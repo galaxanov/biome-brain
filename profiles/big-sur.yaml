@@ -11,6 +11,23 @@ name: big-sur
 crs: "EPSG:32610"          # WGS 84 / UTM Zone 10N
 heightmap_grid_m: 2        # mask resolution, metres per pixel (match terrain)
 
+# Area of interest for `biome-brain fetch`. Give EITHER center+size OR bounds.
+# The playable map is 32 km (easting 590000-622000, northing 4013000-4045000);
+# this 50 km square adds margin around Point Sur for clean edges.
+aoi:
+  center_utm: [598632, 4018493]   # Point Sur lighthouse, EPSG:32610
+  size_m: 50000                   # 50 km square (half-width 25 km each way)
+  # bounds_utm: [590000, 4013000, 622000, 4045000]   # alt: exact map footprint
+
+# Source datasets that `fetch` resolves and downloads for the AOI.
+dem:
+  source: usgs_1m                        # USGS 3DEP 1 m lidar DEM, S3-hosted tiles
+  project: CA_AZ_FEMA_R9_Lidar_2017_D18  # 3DEP project folder (seamless mosaic)
+bathy:
+  cudem_region: CA                       # NCEI ninth-arc-second topobathy subfolder
+  # CRM + CSMP are fetched by documented recipe (see fetch.py BATHY_RECIPES) —
+  # heterogeneous sources, not auto-tiled.
+
 # Land-cover sources, best first. First one that covers a cell wins its class.
 landcover:
   sources: [calveg, osm, nlcd]
