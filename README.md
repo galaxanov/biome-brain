@@ -18,8 +18,10 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 
 ## How it decides (precedence)
 
-1. **Vegetation polygons decide WHAT** — species identity. Authoritative source
-   where available (e.g. CALVEG/CDFW for California; NLCD as a generic fallback).
+1. **Vegetation polygons decide WHAT** — species identity. Sources, best first:
+   CALVEG/CDFW fine-scale vegetation (California, species-level); OpenStreetMap
+   landuse/natural polygons (global, free — forest/scrub/grass/wetland); NLCD
+   (US raster fallback).
 2. **Terrain derivatives REFINE and ARBITRATE** — elevation, slope, aspect,
    distance-to-water, a moisture/fog band, insolation. They set biome banding,
    smooth transitions, and fill where polygons are coarse or missing.
@@ -42,12 +44,38 @@ inputs ──►  engine (map-agnostic)  ──►  per-species density masks (G
 
 See `docs/ARCHITECTURE.md` for detail.
 
+## Prior art — borrow, don't rebuild
+
+The Arma 3 / Reforger terrain scene already solves the plumbing. Biome Brain
+plugs into it and adds the one missing thing: deciding *which species* each area
+is, instead of one generic forest.
+
+- **OSM → polygons:** Arma 3's official Terrain Processor workflow pulls OSM
+  shapefiles (geofabrik) and fills forest/meadow polygons with object templates
+  at a per-hectare density. We reuse OSM the same way, as the global land-cover
+  source.
+- **tubalainen base map generator** (a dependency of the Big Sur map project):
+  turns OSM forest polygons into one spline per forest, ready for an Enfusion
+  Forest Generator prefab. We keep it and split its single "forest" into
+  per-species splines.
+- **ARTE QGIS plugin** (gruppe-adler): DEM/satmap extraction + OSM terrain
+  engineering (flatten under roads, smooth rivers). Use for the terrain side.
+- **LW Map Multi Tool:** rule-based surface repaint (by height/slope/shore).
+  Same idea as our scorer — good reference.
+
+What's new here: a **labeling layer** that assigns a species/biome to each
+polygon from CALVEG + terrain + imagery, then emits **per-species splines**
+(each wired to a different Forest Generator) plus density masks. We do not
+re-implement heightmaps, road flattening, satmaps, or the Enfusion import — the
+tools above do that already.
+
 ## Status / roadmap
 
 - [ ] Terrain-derivative core (DEM → predictors)
-- [ ] Land-cover slot (CALVEG / NLCD loaders)
+- [ ] Land-cover loaders: OSM (geofabrik), CALVEG, NLCD
 - [ ] Imagery slot (NAIP NDVI / canopy density)
-- [ ] Scoring step + mask export
+- [ ] Scoring / labeling step
+- [ ] Export: per-species splines (for Forest Generators) + density masks
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
 

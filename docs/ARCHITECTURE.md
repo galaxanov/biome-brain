@@ -11,18 +11,21 @@ each map define its own biomes and species.
 DEM ─────►│ terrain-derivative core: elevation, slope, aspect, curvature,              │
           │   distance-to-water, moisture/fog band, insolation                         │
 veg ─────►│ land-cover slot: load polygons, reproject, rasterize to the grid           │──► per-species
-polys     │   (CALVEG/CDFW authoritative; NLCD generic fallback)                        │    density masks
-imagery ─►│ imagery slot: NDVI, canopy density, gaps, health                           │    (GeoTIFF + PNG)
-          │ scoring step: combine per profile rules -> species + density               │──► QA overlays
-          └───────────────────────────────────────────────────────────────────────────┘
+polys     │   (CALVEG species > OSM global > NLCD fallback)                             │    splines
+imagery ─►│ imagery slot: NDVI, canopy density, gaps, health                           │    + density masks
+(OSM/     │ scoring / labeling step: combine per profile rules -> species + density     │    + QA overlays
+ CALVEG)  └───────────────────────────────────────────────────────────────────────────┘
 profile ─────────────────────────────► biomes, species palette, rules
 ```
 
 ## Decision precedence
 
-1. **Vegetation polygons decide WHAT.** Species identity comes from authoritative
-   polygons where available. For California that is CALVEG/CDFW fine-scale
-   vegetation. NLCD is the generic nationwide fallback.
+1. **Vegetation polygons decide WHAT.** Species identity comes from vegetation
+   polygons, best source first: CALVEG/CDFW fine-scale vegetation (California,
+   species-level); OpenStreetMap landuse/natural polygons (global, free, coarse —
+   `natural=wood`, `landuse=forest`, `natural=scrub`, `landuse=meadow/grass`,
+   wetland); NLCD (US raster fallback). OSM is how the existing Arma terrain
+   tools get land cover; we use it the same way and refine it.
 2. **Terrain derivatives REFINE and ARBITRATE.** They set biome banding, smooth
    transitions, break ties between overlapping classes, and fill where polygons
    are coarse or missing. Example: redwood only wins in cool, moist, low,
@@ -37,8 +40,10 @@ interface.
 ## The engine (map-agnostic)
 
 - **terrain-derivative core** — pure DEM math; no knowledge of any species.
-- **land-cover slot** — pluggable loaders (`calveg`, `nlcd`, ...). Each returns
-  a rasterized class grid aligned to the heightmap grid.
+- **land-cover slot** — pluggable loaders (`calveg`, `osm`, `nlcd`, ...). Each
+  returns a class grid (and/or polygons) aligned to the heightmap grid. `osm`
+  pulls from a geofabrik extract; `calveg` overrides it with species where it
+  exists.
 - **imagery slot** — pluggable loaders (`naip`, ...). Returns density/health
   rasters aligned to the grid.
 - **scoring step** — reads the profile, combines the layers per the precedence
@@ -58,14 +63,31 @@ Plus global `density` modulation (NDVI cutoffs, gap carving). See
 
 ## Output contract
 
-Per-species masks are single-band rasters, values 0–1 density, on the exact
-heightmap grid and CRS of the target terrain. Consumers:
-- Enfusion procedural foliage layers keyed to each mask (final, Windows/2027).
-- Common terrain generators' forest step (e.g. the Reforger base map generator),
-  extended to be species-aware.
+Two primary outputs, both on the target terrain's exact grid and CRS:
+
+1. **Per-species splines/polygons** — one labeled closed spline set per species
+   (redwood, oak, chaparral, ...). This is the native Enfusion path: each set is
+   wired to a *different* Forest Generator prefab. It is the existing generators'
+   single "forest" spline, split by species. Exported as GeoJSON/shapefile.
+2. **Per-species density masks** — single-band rasters, 0–1 density, for surface
+   painting and for generators that take a mask. Modulated by imagery (NDVI,
+   gaps).
+
+Why both: Reforger places forests with a Forest Generator on a spline, so the
+split splines are the real deliverable; the masks drive surface materials and
+density and keep the output usable by mask-based tools.
 
 Optional add-on: hero per-tree scatter — explicit point lists for a handful of
 landmark trees (giant redwoods), exported as GeoJSON.
+
+## Prior art (reused, not rebuilt)
+
+- Arma 3 **Terrain Processor** — OSM shapefiles → polygon fill with object
+  templates at per-hectare density (the density pattern we mirror).
+- **tubalainen base map generator** — OSM forest polygons → forest splines +
+  heightmap + surface masks + Enfusion project. We split its forest by species.
+- **ARTE QGIS plugin** (gruppe-adler) — DEM/satmap + OSM terrain engineering.
+- **LW Map Multi Tool** — rule-based surface repaint; a reference for the scorer.
 
 ## Platform
 

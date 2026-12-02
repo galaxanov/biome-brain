@@ -11,10 +11,12 @@ name: big-sur
 crs: "EPSG:32610"          # WGS 84 / UTM Zone 10N
 heightmap_grid_m: 2        # mask resolution, metres per pixel (match terrain)
 
-# Authoritative species source, with a generic fallback.
+# Land-cover sources, best first. First one that covers a cell wins its class.
 landcover:
-  primary: calveg          # USFS CALVEG / CDFW fine-scale vegetation
-  fallback: nlcd
+  sources: [calveg, osm, nlcd]
+  # calveg: USFS CALVEG / CDFW fine-scale vegetation (species-level, CA only)
+  # osm:    OpenStreetMap landuse/natural polygons (global, coarse)
+  # nlcd:   National Land Cover Database (US raster fallback)
 
 imagery:
   source: naip             # 4-band RGB+NIR
