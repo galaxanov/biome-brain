@@ -42,7 +42,9 @@ inputs ──►  engine (map-agnostic)  ──►  per-species density masks (G
   imagery slot, a scoring step.
 - **Profile:** biomes, species palette, and the rules mapping inputs to density.
 
-See `docs/ARCHITECTURE.md` for detail.
+See `docs/ARCHITECTURE.md` for the design, and **`docs/PYTHON_PLAN.md` for the
+full implementation plan** (module layout, profile schema, phased build order,
+and the verified Reforger-generator handoff).
 
 ## Prior art — borrow, don't rebuild
 
