@@ -1,0 +1,68 @@
+# Big Sur, California — flagship profile for the Arma 4 Biome Engine.
+#
+# This is a v0 stub. Rules are placeholders to show the schema; they get tuned
+# in Phase 2 against a real hillshade. Elevations are metres above sea level.
+#
+# Decision model (see docs/ARCHITECTURE.md):
+#   vegetation polygons decide the species -> terrain bands refine/arbitrate
+#   -> imagery sets density.
+
+name: big-sur
+crs: "EPSG:32610"          # WGS 84 / UTM Zone 10N
+heightmap_grid_m: 2        # mask resolution, metres per pixel (match terrain)
+
+# Authoritative species source, with a generic fallback.
+landcover:
+  primary: calveg          # USFS CALVEG / CDFW fine-scale vegetation
+  fallback: nlcd
+
+imagery:
+  source: naip             # 4-band RGB+NIR
+  density_from: ndvi       # NDVI -> canopy density / gaps
+
+# Game biomes. Each maps CALVEG communities + terrain bands to a species set.
+biomes:
+  redwood_canyon:
+    calveg_classes: [redwood, "redwood - douglas-fir"]
+    terrain:                # refine: where redwood is allowed to win
+      elevation_max_m: 500
+      aspect: [north, northeast, valley]   # cool, moist, fog-fed
+      near_drainage: true
+    species:
+      - { asset: redwood,      density: high }
+      - { asset: sword_fern,   density: high,   under_canopy: true }
+      - { asset: tanoak,       density: medium }
+
+  oak_woodland:
+    calveg_classes: [montane hardwood, "blue oak - foothill pine", annual grassland]
+    terrain:
+      elevation_m: [150, 900]
+      slope_max_deg: 30
+    species:
+      - { asset: coast_live_oak, density: medium }
+      - { asset: grass,          density: high, in_gaps: true }
+
+  chaparral_shoulder:
+    calveg_classes: [mixed chaparral, chamise - redshank chaparral, coastal scrub]
+    terrain:
+      elevation_min_m: 400
+      aspect: [south, southwest, west]      # hot, dry, sea-facing
+    species:
+      - { asset: manzanita,    density: medium }
+      - { asset: chamise,      density: high }
+      - { asset: coyote_brush, density: medium }
+      - { asset: black_sage,   density: medium }
+
+  coastal_bluff:
+    calveg_classes: [coastal scrub, "monterey cypress", "monterey pine"]
+    terrain:
+      distance_to_coast_max_m: 400
+      wind_exposed: true
+    species:
+      - { asset: wind_cypress, density: low }
+      - { asset: coastal_scrub, density: high }
+
+# Density modulation from imagery applies on top of the per-species density.
+density:
+  ndvi_low_cutoff: 0.2      # below this -> bare / grass only
+  gap_carving: true         # imagery-detected gaps become clearings

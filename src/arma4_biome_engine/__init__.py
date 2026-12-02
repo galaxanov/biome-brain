@@ -1,0 +1,8 @@
+"""Arma 4 Biome Engine — data-driven vegetation mask generator.
+
+Public API is intentionally small while the engine is scaffolded. Modules land
+in roadmap order: terrain derivatives, land-cover slot, imagery slot, scoring,
+mask export. See docs/ARCHITECTURE.md.
+"""
+
+__version__ = "0.0.1"

@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Env / secrets
+.env
+.env.local
+
+# OS
+.DS_Store
+
+# Large GIS data — never commit source rasters or generated masks
+data/
+*.tif
+*.tiff
+*.vrt
+*.img
+*.jp2
+outputs/
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.prj
+
+# Keep small example/fixture rasters explicitly if ever needed:
+# !tests/fixtures/*.tif
