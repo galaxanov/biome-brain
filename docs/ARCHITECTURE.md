@@ -46,8 +46,11 @@ interface.
   exists.
 - **imagery slot** — pluggable loaders (`naip`, ...). Returns density/health
   rasters aligned to the grid.
-- **scoring step** — reads the profile, combines the layers per the precedence
-  above, emits per-species density.
+- **scoring / labeling step** — organized as a *builders catalog* (pattern
+  borrowed from GameRealisticMap): many small builders, each owning one feature
+  class (forest, scrub, grassland, water-edge, ...). Each reads the aligned
+  layers + profile and emits that class's polygons/splines and density, per the
+  precedence above. Keeps species rules modular and testable.
 - **export** — writes GeoTIFF masks (engine use) + PNG previews + QA hillshade
   overlays (human review).
 
@@ -80,8 +83,12 @@ density and keep the output usable by mask-based tools.
 Optional add-on: hero per-tree scatter — explicit point lists for a handful of
 landmark trees (giant redwoods), exported as GeoJSON.
 
-## Prior art (reused, not rebuilt)
+## Prior art (design borrowed — some of these are unlicensed, so code is not)
 
+- **GameRealisticMap** (jetelain/ArmaRealMap) — our design blueprint. Modular
+  builders (`Nature`/`ManMade`/`ElevationModel`) + per-region biome configs
+  (= our profiles), OSM-first. Unlicensed (all-rights-reserved) and Arma 3 only,
+  so we copy the patterns, not the files, and target Reforger ourselves.
 - Arma 3 **Terrain Processor** — OSM shapefiles → polygon fill with object
   templates at per-hectare density (the density pattern we mirror).
 - **tubalainen base map generator** — OSM forest polygons → forest splines +

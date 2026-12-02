@@ -50,6 +50,12 @@ The Arma 3 / Reforger terrain scene already solves the plumbing. Biome Brain
 plugs into it and adds the one missing thing: deciding *which species* each area
 is, instead of one generic forest.
 
+- **GameRealisticMap** (jetelain/ArmaRealMap) — the closest prior art and our
+  **design blueprint**: OSM + SRTM elevation + Sentinel-2 imagery → terrain via a
+  modular *builders* system and per-region *biome configs* (our profiles are the
+  same idea). We follow its architecture, **not its code**: it is unlicensed
+  (all-rights-reserved) and **Arma 3 only**, so we reimplement the vegetation
+  layer for Reforger ourselves.
 - **OSM → polygons:** Arma 3's official Terrain Processor workflow pulls OSM
   shapefiles (geofabrik) and fills forest/meadow polygons with object templates
   at a per-hectare density. We reuse OSM the same way, as the global land-cover
