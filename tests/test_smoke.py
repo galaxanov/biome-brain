@@ -1,5 +1,5 @@
-from arma4_biome_engine import __version__
-from arma4_biome_engine.cli import main
+from biome_brain import __version__
+from biome_brain.cli import main
 
 
 def test_version_is_set():

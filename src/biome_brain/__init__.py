@@ -1,4 +1,4 @@
-"""Arma 4 Biome Engine — data-driven vegetation mask generator.
+"""Biome Brain — data-driven vegetation mask generator for Arma Reforger / Arma 4.
 
 Public API is intentionally small while the engine is scaffolded. Modules land
 in roadmap order: terrain derivatives, land-cover slot, imagery slot, scoring,

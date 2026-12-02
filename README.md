@@ -1,4 +1,4 @@
-# Arma 4 Biome Engine
+# Biome Brain
 
 A data-driven vegetation tool for **Arma Reforger / Arma 4** (Enfusion) terrains.
 

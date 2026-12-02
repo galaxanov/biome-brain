@@ -1,6 +1,6 @@
 # Architecture
 
-The Arma 4 Biome Engine is split in two: a **map-agnostic engine** and a
+Biome Brain is split in two: a **map-agnostic engine** and a
 **per-map profile**. This keeps the tool reusable on any terrain while letting
 each map define its own biomes and species.
 
