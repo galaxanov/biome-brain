@@ -88,7 +88,9 @@ def _blend_shoreline(out, land, cell_m, blend_m):
     for _ in range(r):
         grow_land = binary_dilation(grow_land, struct)
         grow_ocean = binary_dilation(grow_ocean, struct)
-    band = grow_land & grow_ocean
+    # Only smooth the OCEAN side of the seam: this lifts the near-shore seabed
+    # toward the coast (killing the cliff) without lowering land below sea level.
+    band = grow_land & grow_ocean & (~land)
     res = out.copy()
     res[band] = smooth[band]
     return res

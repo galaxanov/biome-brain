@@ -71,6 +71,26 @@ def test_coastal_bathy_gap_fills_negative_not_land(tmp_path):
     assert (m[gap] < -1).all(), "near-shore gap filled from land, not nearest bathy"
 
 
+def test_blend_does_not_lower_land(tmp_path):
+    """Shoreline blend must lift the seabed, never pull land below sea level."""
+    from biome_brain.build_dem import merge_topobathy
+    land = np.full((20, 20), 30.0, "float32")   # steep +30 m coast
+    land[:, :9] = -999999.0                      # ocean cols 0-8
+    bathy = np.full((20, 20), -25.0, "float32")
+    lp, bp, out = tmp_path / "l.tif", tmp_path / "b.tif", tmp_path / "m.tif"
+    _write(lp, land, -999999.0)
+    _write(bp, bathy, None)
+    merge_topobathy(str(lp), [str(bp)], str(out), export_crs=None, blend_m=5, report=False)
+    import rasterio
+    with rasterio.open(out) as d:
+        m = d.read(1)
+    land_mask = land == 30.0
+    np.testing.assert_allclose(m[land_mask], 30.0, atol=1e-3)   # land untouched
+    assert (m[~land_mask] <= 0).all()                           # ocean stays <= 0
+    # near-shore ocean lifted toward 0 (less deep than raw -25)
+    assert m[:, 8].max() > -25.0
+
+
 def test_depth_clamp(tmp_path):
     from biome_brain.build_dem import merge_topobathy
     land = np.full((10, 10), 5.0, "float32")
