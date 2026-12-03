@@ -128,7 +128,8 @@ def coarse_scaffold(sources, area: TerrainArea, coarse_m: float, p: TerrainParam
     ca = TerrainArea(crs=area.crs, transform=from_origin(e0, n1, coarse_m, coarse_m),
                      cell_m=coarse_m, rows=rows, cols=cols, nodata=area.nodata)
     dem = read_window(sources, ca, area.nodata)
-    ocean, _land, _nod = ocean_land_masks(dem, area.nodata, coarse_m, p.min_ocean_area_m2)
+    ocean, _land, _nod = ocean_land_masks(dem, area.nodata, coarse_m,
+                                          p.min_ocean_area_m2, p.sea_level_m)
     if ocean.any():
         dist = (distance_transform_edt(~ocean) * coarse_m).astype("float32")
     else:
@@ -482,7 +483,8 @@ def profile_crs(profile):
 
 
 def _write_preview(bigtiff, png, profile, max_px=4000):
-    """Render a decimated colour preview from the biome_id BigTIFF."""
+    """Render a decimated colour preview from the biome_id BigTIFF, with a biome
+    colour key down the right edge (only biomes actually present, by coverage)."""
     import rasterio
     from .export import build_colormap
     with rasterio.open(bigtiff) as ds:
@@ -493,7 +495,61 @@ def _write_preview(bigtiff, png, profile, max_px=4000):
     cmap = build_colormap(profile.biomes)
     rgb = np.zeros((bid.shape[0], bid.shape[1], 3), "uint8")
     for code, (r, g, b, _a) in cmap.items():
-        m = bid == code
-        rgb[m] = (r, g, b)
+        rgb[bid == code] = (r, g, b)
+    rgb = _add_legend(rgb, bid, profile, cmap)
     from . import rio
     rio.write_png(png, rgb)
+
+
+def _pretty(key: str) -> str:
+    return key.replace("_", " ").title()
+
+
+def _add_legend(rgb, bid, profile, cmap):
+    """Composite a colour key onto the right edge. Returns a new RGB array."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return rgb   # PIL missing -> ship the map without a key rather than fail
+    names = {b.code: _pretty(b.key) for b in profile.biomes}
+    names[0] = "Ocean / none"
+    # biomes present, most-covered first
+    codes, counts = np.unique(bid, return_counts=True)
+    order = sorted(zip(codes.tolist(), counts.tolist()), key=lambda x: -x[1])
+    total = float(bid.size)
+    entries = [(c, n) for c, n in order if c in names]
+
+    H = rgb.shape[0]
+    pad, sw, row = 20, 26, max(26, (H - 60) // max(len(entries), 1))
+    row = min(row, 40)
+    panel_w = 460
+    def _font(sz):
+        for name in ("Helvetica.ttc", "Arial.ttf", "DejaVuSans.ttf",
+                     "/System/Library/Fonts/Helvetica.ttc"):
+            try:
+                return ImageFont.truetype(name, sz)
+            except Exception:
+                continue
+        return ImageFont.load_default()
+    f_title, f_item = _font(26), _font(20)
+
+    panel = Image.new("RGB", (panel_w, H), (24, 24, 24))
+    d = ImageDraw.Draw(panel)
+    d.text((pad, pad), f"{profile.name}  biomes", fill=(235, 235, 235), font=f_title)
+    y = pad + 44
+    for code, n in entries:
+        r, g, b, _a = cmap.get(code, (90, 90, 90, 255))
+        if code == 0:
+            r, g, b = 0, 0, 0
+        d.rectangle([pad, y, pad + sw, y + sw], fill=(r, g, b),
+                    outline=(80, 80, 80))
+        pct = 100.0 * n / total
+        d.text((pad + sw + 12, y + 3), f"{names[code]}  ({pct:.1f}%)",
+               fill=(225, 225, 225), font=f_item)
+        y += row
+        if y > H - row:
+            break
+    out = Image.new("RGB", (rgb.shape[1] + panel_w, H), (24, 24, 24))
+    out.paste(Image.fromarray(rgb, "RGB"), (0, 0))
+    out.paste(panel, (rgb.shape[1], 0))
+    return np.asarray(out)

@@ -34,6 +34,7 @@ class TerrainParams:
     stream_weight: float = 1.0
     flat_slope_deg: float = 2.0
     min_ocean_area_m2: float = 20000.0
+    sea_level_m: float = 0.0   # >0: ocean-connected finite cells <= this are water, not land
     insolation_sun: tuple = ((90, 30), (135, 55), (180, 70), (225, 55), (270, 30))
 
     @classmethod
@@ -55,6 +56,7 @@ class TerrainParams:
             w_fog=mo.get("fog", 0.4), w_canyon=mo.get("canyon", 0.3),
             w_shade=mo.get("shade", 0.2), w_stream=mo.get("stream", 0.1),
             min_ocean_area_m2=ocean.get("min_area_m2", 20000.0),
+            sea_level_m=float(ocean.get("sea_level_m", 0.0)),
             stream_weight=float(drain.get("stream_weight", 1.0)),
         )
         if sun:
@@ -62,14 +64,28 @@ class TerrainParams:
         return cls(**kw)
 
 
-def ocean_land_masks(dem_raw, nodata, cell_m, min_ocean_area_m2=20000.0):
+def ocean_land_masks(dem_raw, nodata, cell_m, min_ocean_area_m2=20000.0,
+                     sea_level_m=0.0):
+    """Split a DEM into (ocean, land, nodata_mask).
+
+    Ocean is the border-connected `wet` region above a minimum area. `wet` is the
+    nodata (no-return) cells, PLUS — when ``sea_level_m`` > 0 — finite cells at or
+    below that elevation. Some lidar products encode water as a near-sea-level
+    constant (e.g. ~0.7 m) rather than nodata; without this those cells read as a
+    thin "land" ribbon offshore and get vegetated. The border-connectivity gate
+    means an inland low spot (not reachable through water) stays land.
+    """
     nodata_mask = (dem_raw == nodata) | ~np.isfinite(dem_raw)
-    lbl, _ = label(nodata_mask)  # 4-connectivity default
+    wet = nodata_mask
+    if sea_level_m > 0.0:
+        low = np.isfinite(dem_raw) & (dem_raw != nodata) & (dem_raw <= sea_level_m)
+        wet = nodata_mask | low
+    lbl, _ = label(wet)  # 4-connectivity default
     border = np.unique(np.concatenate([lbl[0, :], lbl[-1, :], lbl[:, 0], lbl[:, -1]]))
     min_px = min_ocean_area_m2 / (cell_m ** 2)
     keep = [L for L in border if L != 0 and (lbl == L).sum() >= min_px]
     ocean = np.isin(lbl, keep)
-    land = ~nodata_mask
+    land = ~nodata_mask & ~ocean   # finite, non-water-fill cells
     return ocean, land, nodata_mask
 
 
@@ -133,10 +149,18 @@ def build_terrain(area: TerrainArea, dem_raw, nodata, p: TerrainParams, phase: i
 
     if ocean_override is not None:
         nodata_mask = (dem_raw == nodata) | ~np.isfinite(dem_raw)
-        land = ~nodata_mask
-        ocean = ocean_override & nodata_mask     # ocean only where this tile is nodata
+        # Demote the lidar water-fill band (finite cells <= sea level) to ocean,
+        # but only where the whole-map scaffold already calls this ocean — so the
+        # 1 m coastline stays crisp and no inland low spot is eaten.
+        wet = nodata_mask
+        if p.sea_level_m > 0.0:
+            low = np.isfinite(dem_raw) & (dem_raw != nodata) & (dem_raw <= p.sea_level_m)
+            wet = nodata_mask | (ocean_override & low)
+        ocean = ocean_override & wet
+        land = ~nodata_mask & ~ocean
     else:
-        ocean, land, nodata_mask = ocean_land_masks(dem_raw, nodata, cell, p.min_ocean_area_m2)
+        ocean, land, nodata_mask = ocean_land_masks(dem_raw, nodata, cell,
+                                                    p.min_ocean_area_m2, p.sea_level_m)
     dem = fill_nodata(dem_raw, nodata_mask)
     reg["dem"] = dem
     reg["elev"] = dem                       # alias; same array

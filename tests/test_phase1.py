@@ -124,3 +124,29 @@ def test_full_run_acceptance(tmp_path):
     present = set(int(x) for x in gdf["biome_id"])
     assert present.issuperset({1, 4, 5, 21})
     assert len(present) >= 8   # the multi-biome engine resolved a diverse landscape
+
+
+# --------------------------------------------- coastal water-fill (sea_level_m)
+def test_ocean_land_masks_sea_level_demotes_waterfill_band():
+    """USGS lidar encodes near-shore water as a ~0.7 m constant, not nodata.
+    sea_level_m demotes those ocean-connected low cells to ocean, keeps real land,
+    and leaves an inland low spot (not reachable through water) as land."""
+    from biome_brain.terrain import ocean_land_masks
+    nd = -999999.0
+    dem = np.full((40, 40), 50.0, "float32")   # real land everywhere
+    dem[:, :8] = nd                             # open ocean on the left border
+    dem[:, 8:12] = 0.7                          # water-fill band touching the ocean
+    dem[20:23, 30:33] = 0.5                     # inland low pit, NOT ocean-connected
+
+    # sea_level_m = 0 (default): the 0.7 m band reads as land (the artifact).
+    oc0, land0, _ = ocean_land_masks(dem, nd, 1.0, min_ocean_area_m2=10.0,
+                                     sea_level_m=0.0)
+    assert land0[0, 10]      # water-fill band is land -> would be vegetated
+    assert not oc0[0, 10]
+
+    # sea_level_m = 1.0: the ocean-connected band becomes ocean.
+    oc1, land1, _ = ocean_land_masks(dem, nd, 1.0, min_ocean_area_m2=10.0,
+                                     sea_level_m=1.0)
+    assert oc1[0, 10] and not land1[0, 10]      # band demoted to ocean
+    assert land1[0, 20] and not oc1[0, 20]      # real 50 m land preserved
+    assert land1[21, 31] and not oc1[21, 31]    # inland low pit stays land

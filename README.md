@@ -2,6 +2,12 @@
 
 A data-driven vegetation tool for **Arma Reforger / Arma 4** (Enfusion) terrains.
 
+![Big Sur, California — the full 40 km map at 1 m, coloured by biome](preview.png)
+
+*The flagship Big Sur map: a 39,936 m square at 1 m, built from CALVEG species data
+and terrain. Redwood canyons (dark green), chaparral ridges (orange), oak woodland
+and grass terraces, over a crisp Pacific coastline.*
+
 Give it a DEM, optional vegetation polygons, and optional satellite imagery.
 It decides what grows where and exports **per-species density masks** on the
 heightmap grid. Those masks drive Enfusion procedural foliage (and feed common

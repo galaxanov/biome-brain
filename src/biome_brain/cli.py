@@ -54,6 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--window", default=None,
                        help="clip to 'e0,n0,e1,n1' in the DEM CRS (default: full DEM)")
     p_run.add_argument("--out", default="out", help="output root directory (default: out/)")
+    p_run.add_argument("--no-osm", action="store_true",
+                       help="skip all OSM fetches (CALVEG + terrain only; roads/water/"
+                            "buildings will not carve)")
     p_run.add_argument("--debug", action="store_true")
 
     p_full = sub.add_parser("run-full",
@@ -118,7 +121,8 @@ def main(argv: list[str] | None = None) -> int:
             window = tuple(parts)
         print(f"biome-brain run: {prof.name}")
         return run_pipeline(prof, dem_path=args.dem, window=window,
-                            out_root=args.out, debug=args.debug)
+                            out_root=args.out, debug=args.debug,
+                            use_osm=not args.no_osm)
 
     if args.cmd == "run-full":
         from .tiling import run_full

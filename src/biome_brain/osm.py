@@ -112,29 +112,40 @@ def _fetch_overpass(bbox, tags, *, retries: int = 3):
     Returns an empty GeoDataFrame for a genuinely empty area (InsufficientResponse),
     which is a valid result and gets cached; transient server errors are retried.
     """
+    import socket
     import time as _time
     import geopandas as gpd
     import osmnx as ox
     # Bound each request so a slow/overloaded mirror fails fast and rotates,
-    # instead of blocking a multi-hour run on one hung query.
+    # instead of blocking a multi-hour run on one hung query. Two layers:
+    #   1) osmnx's own request timeout (read side);
+    #   2) a GLOBAL socket default timeout, which is the only thing that bounds
+    #      the TCP *connect* phase. Without it a mirror that drops our SYN leaves
+    #      the socket wedged in SYN_SENT forever (osmnx's timeout does not cover
+    #      connect, and osmnx 2.x has no `settings.timeout`). Learned the hard way.
+    tmo = float(os.environ.get("BIOME_OSM_TIMEOUT", "60"))
     try:
-        ox.settings.timeout = int(os.environ.get("BIOME_OSM_TIMEOUT", "60"))
-        ox.settings.requests_timeout = ox.settings.timeout
+        ox.settings.requests_timeout = int(tmo)
     except Exception:
         pass
-    last = None
-    for attempt in range(retries):
-        mirror = OVERPASS_MIRRORS[attempt % len(OVERPASS_MIRRORS)]
-        ox.settings.overpass_url = mirror
-        try:
-            return ox.features_from_bbox(bbox=bbox, tags=tags)
-        except ox._errors.InsufficientResponseError:
-            return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
-        except (ox._errors.ResponseStatusCodeError, Exception) as e:  # transient
-            last = e
-            if attempt < retries - 1:
-                _time.sleep(2.0 * (2 ** attempt))   # 2s, 4s, 8s backoff
-    raise last
+    prev_default = socket.getdefaulttimeout()
+    socket.setdefaulttimeout(tmo)
+    try:
+        last = None
+        for attempt in range(retries):
+            mirror = OVERPASS_MIRRORS[attempt % len(OVERPASS_MIRRORS)]
+            ox.settings.overpass_url = mirror
+            try:
+                return ox.features_from_bbox(bbox=bbox, tags=tags)
+            except ox._errors.InsufficientResponseError:
+                return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+            except (ox._errors.ResponseStatusCodeError, Exception) as e:  # transient
+                last = e
+                if attempt < retries - 1:
+                    _time.sleep(2.0 * (2 ** attempt))   # 2s, 4s, 8s backoff
+        raise last
+    finally:
+        socket.setdefaulttimeout(prev_default)   # never leak the global timeout
 
 
 def fetch_features(area: TerrainArea, tags: dict, *, name: str,

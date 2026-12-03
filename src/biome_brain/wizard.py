@@ -76,16 +76,32 @@ def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "
         if _yn("Enable NAIP satellite (presence + density refine)? Needs internet.", default=False):
             print("  ok — set sources.imagery.enabled: true in the profile.")
 
-    # 4) choose what to build
+    # OSM: roads/water/buildings carve vegetation. On = more realistic, slower
+    # first run (Overpass fetch); off = CALVEG + terrain only, fast.
+    use_osm = _yn("Include OSM (roads, water, buildings carve vegetation)? "
+                  "Slower on the first run", default=True)
+
+    # 4) choose what to build. Offer the small WINDOW test first (fast, ~1 min),
+    # so a first manual test is quick before the ~12 min full 1 m map.
     has_full = C["dem_tiles"]["present"] and C["aoi"]["present"]
     has_win = C["dem_window"]["present"]
+    win_dem = C["dem_window"].get("path")
     print()
+
+    if has_win and _yn(f"Quick WINDOW test first on {os.path.basename(win_dem)} "
+                       f"(fast, recommended)?", default=True):
+        from .pipeline import run_pipeline
+        rc = run_pipeline(profile, dem_path=win_dem, out_root=out_root,
+                          debug=True, use_osm=use_osm)
+        print(f"\n  window test -> {out_root}/{profile.name}/preview.png")
+        if rc != 0 or not has_full:
+            return rc
+        if not _yn("Window test done. Build the FULL 1 m map now too?", default=False):
+            return rc
+
     if has_full and _yn(f"Build the FULL 1 m map now? ({C['aoi'].get('hint','')})", default=True):
         from .tiling import run_full
-        return run_full(profile, out_root=out_root, debug=True)
-    if has_win and _yn("Build the window test run now?", default=True):
-        from .pipeline import run_pipeline
-        return run_pipeline(profile, out_root=out_root, debug=True)
+        return run_full(profile, out_root=out_root, debug=True, use_osm=use_osm)
 
     print(f"\n  nothing built. Suggested next step:\n    {rep.get('next_command') or '(none)'}")
     return 0

@@ -27,14 +27,17 @@ def _osm_cache_dir(profile: Profile, dem_path: str) -> str:
     return os.path.join(base, "osm_cache")
 
 
-def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug):
+def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True):
     """Populate reg with CALVEG/OSM/exclude rasters. Returns True if any
-    vegetation source (CALVEG or OSM) was loaded (-> Phase 2 arbitration)."""
+    vegetation source (CALVEG or OSM) was loaded (-> Phase 2 arbitration).
+
+    use_osm=False skips every OSM network fetch: no OSM land-cover fill and no
+    road/water/building carving. The map builds from CALVEG + terrain alone."""
     from . import calveg, exclude, osm
     srcs = profile.sources
     has_veg = False
 
-    if "osm" in srcs:
+    if use_osm and "osm" in srcs:
         grid, gdf = osm.landcover_grid(area, cache_dir=cache_dir, ttl_days=ttl_days)
         reg["osm_code"] = grid
         has_veg = True
@@ -59,8 +62,15 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug):
                   f"{int((code_grid>0).sum())} cells")
 
     exc = profile.raw.get("exclude")
+    # use_osm=False -> supply empty features for every layer so build_exclude
+    # carves nothing from OSM (no network). CALVEG/terrain exclusions still apply.
+    feats = None
+    if not use_osm:
+        import geopandas as gpd
+        empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=area.crs)
+        feats = {k: empty for k in ("highway", "railway", "cutline", "water", "building")}
     hard, under = exclude.build_exclude(area, exc, cache_dir=cache_dir,
-                                        ttl_days=ttl_days, report=debug)
+                                        ttl_days=ttl_days, report=debug, features=feats)
     reg["hard_clear"] = hard
     reg["understory_clear"] = under
     return has_veg
@@ -68,7 +78,8 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug):
 
 def run_pipeline(profile: Profile, dem_path: str | None = None,
                  window: tuple[float, float, float, float] | None = None,
-                 out_root: str = "out", debug: bool = False) -> int:
+                 out_root: str = "out", debug: bool = False,
+                 use_osm: bool = True) -> int:
     t = {}
     dem_path = dem_path or profile.dem_path
     if not dem_path:
@@ -95,7 +106,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         cache_dir = _osm_cache_dir(profile, dem_path)
         has_veg = _load_landcover(reg, area, profile, cache_dir,
                                   ttl_days=(profile.sources.get("osm", {}) or {}).get("cache_days", 30),
-                                  debug=debug)
+                                  debug=debug, use_osm=use_osm)
         t["landcover"] = time.time() - t0
     else:
         has_veg = False
