@@ -61,10 +61,22 @@ sources:
     source: tiger
     tiger: {year: 2024, counties: ["06053"]}
     # file: {path: roads.shp, class_field: fclass}   # Geofabrik fclass == OSM highway
-  # OSM infrastructure to carve. Roads are handled above, so OSM supplies only
-  # water + buildings here. Add railway/cutline/landcover to re-enable them.
-  osm: {fetch: overpass, cache_days: 30, cache_dir: data/point-sur/osm_cache,
-        layers: [water, building]}
+  # OSM infrastructure to carve (water + buildings). Roads come from sources.roads
+  # above, so OSM supplies only water + buildings here. Two delivery sources:
+  #   source: file     -> a local Geofabrik extract. Fast, no throttle, offline,
+  #                       reproducible. Same OSM data as Overpass. DEFAULT.
+  #   source: overpass -> live OSM query. Current to the minute, but throttled and
+  #                       mirror-flaky. Use via `--osm-source overpass`.
+  # The Geofabrik GPKG (norcal, covers Monterey) is read bbox-filtered, so the 2 GB
+  # file never loads in full. Get an extract for your region at download.geofabrik.de.
+  osm:
+    source: file
+    layers: [water, building]
+    cache_days: 30
+    cache_dir: data/point-sur/osm_cache        # used by the overpass path
+    file:
+      water:    {path: data/geofabrik/norcal/norcal.gpkg, layer: gis_osm_water_a_free,     keep: polygon}
+      building: {path: data/geofabrik/norcal/norcal.gpkg, layer: gis_osm_buildings_a_free, keep: polygon}
   # Phase 3b NAIP imagery (NDVI canopy refine + gap carve). OFF by default so the
   # default run and the test suite stay offline/hermetic. Set enabled: true to
   # pull NAIP via Planetary Computer (windowed COG reads, cached). ~100 s first run.

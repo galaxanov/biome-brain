@@ -239,6 +239,12 @@ def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float
         print(f"    OSM layers: {sorted(layers)}")
 
     chunk_m = float((profile.raw.get("tiling") or {}).get("osm_chunk_m", 10000.0))
+    # osm.source: 'overpass' (live, throttled) or 'file' (a local Geofabrik extract
+    # — fast, no throttle, works for any region). osm.file maps each layer to
+    # {path, layer, keep}. File source covers geometry layers (water/building/
+    # railway/cutline), NOT tag-classified landcover.
+    osm_src = osm_cfg.get("source", "overpass")
+    fcfg = osm_cfg.get("file") or {}
 
     def _try(name, tags, keep):
         """Fetch one OSM layer in chunks; on failure log loudly and continue with
@@ -253,16 +259,33 @@ def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float
                   f"vegetation). Re-run to pick it up once Overpass is reachable.")
             return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=area.crs)
 
+    def _layer(name, tags, keep):
+        """Dispatch one layer to the file source or Overpass. Empty if not wanted."""
+        if name not in layers:
+            return _empty()
+        if osm_src == "file":
+            spec = fcfg.get(name)
+            if not spec:
+                print(f"  WARNING: osm.source=file but osm.file.{name} is missing; "
+                      f"skipping {name} (it will not carve).")
+                return _empty()
+            try:
+                g = osm.load_features_file(area, spec["path"], layer=spec.get("layer"),
+                                           keep_geom=spec.get("keep", keep))
+                print(f"    {name}: {len(g)} features (file)")
+                return g
+            except Exception as e:
+                print(f"  WARNING: osm.file '{name}' load FAILED ({type(e).__name__}: "
+                      f"{e}); continuing WITHOUT it.")
+                return _empty()
+        return _try(name, tags, keep)
+
     if "landcover" in layers and "osm" in srcs:
         out["landcover"] = _try("landcover", osm.LANDCOVER_TAGS, "polygon")
-    out["railway"] = (_try("railway", {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]}, "line")
-                      if "railway" in layers else _empty())
-    out["cutline"] = (_try("cutline", {"man_made": ["cutline"], "power": ["line"], "piste:type": True}, "line")
-                      if "cutline" in layers else _empty())
-    out["water"] = (_try("water", {"natural": ["water"], "landuse": ["reservoir", "basin"]}, "polygon")
-                    if "water" in layers else _empty())
-    out["building"] = (_try("building", {"building": True}, "polygon")
-                       if "building" in layers else _empty())
+    out["railway"] = _layer("railway", {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]}, "line")
+    out["cutline"] = _layer("cutline", {"man_made": ["cutline"], "power": ["line"], "piste:type": True}, "line")
+    out["water"] = _layer("water", {"natural": ["water"], "landuse": ["reservoir", "basin"]}, "polygon")
+    out["building"] = _layer("building", {"building": True}, "polygon")
     if debug:
         print("    prefetch vectors:", {k: len(v) for k, v in out.items() if k != "calveg"})
     return out
