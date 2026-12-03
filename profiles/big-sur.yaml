@@ -50,7 +50,21 @@ sources:
     type_field: CWHR_TYPE
     cover_field: TOTAL_TREE_CFA
     exclude: [URB, MAR, LAC, RIV, BAR, WAT, EST]   # non-vegetation -> no biome
-  osm: {fetch: overpass, cache_days: 30, cache_dir: data/point-sur/osm_cache}
+  # Roads for vegetation carving. Map-agnostic, pluggable source:
+  #   tiger    - US Census TIGER/Line, a free per-county .zip (no API, nationwide).
+  #   file     - any shapefile/GeoJSON you supply (a Geofabrik OSM extract works
+  #              for ANY country; national mapping data too). This is the global path.
+  #   overpass - live OSM query (works anywhere, but Overpass throttles hard).
+  # Every source normalises to an OSM-style `highway` value, so carve widths are
+  # shared. Big Sur sits entirely in Monterey County (FIPS 06053).
+  roads:
+    source: tiger
+    tiger: {year: 2024, counties: ["06053"]}
+    # file: {path: roads.shp, class_field: fclass}   # Geofabrik fclass == OSM highway
+  # OSM infrastructure to carve. Roads are handled above, so OSM supplies only
+  # water + buildings here. Add railway/cutline/landcover to re-enable them.
+  osm: {fetch: overpass, cache_days: 30, cache_dir: data/point-sur/osm_cache,
+        layers: [water, building]}
   # Phase 3b NAIP imagery (NDVI canopy refine + gap carve). OFF by default so the
   # default run and the test suite stay offline/hermetic. Set enabled: true to
   # pull NAIP via Planetary Computer (windowed COG reads, cached). ~100 s first run.

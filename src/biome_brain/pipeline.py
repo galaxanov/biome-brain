@@ -33,11 +33,15 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
 
     use_osm=False skips every OSM network fetch: no OSM land-cover fill and no
     road/water/building carving. The map builds from CALVEG + terrain alone."""
-    from . import calveg, exclude, osm
+    import geopandas as gpd
+    from . import calveg, exclude, osm, roads as roads_mod
     srcs = profile.sources
     has_veg = False
 
-    if use_osm and "osm" in srcs:
+    osm_cfg = srcs.get("osm") or {}
+    layers = set(osm_cfg.get("layers", ["water", "building"])) if use_osm else set()
+
+    if use_osm and "osm" in srcs and "landcover" in layers:
         grid, gdf = osm.landcover_grid(area, cache_dir=cache_dir, ttl_days=ttl_days)
         reg["osm_code"] = grid
         has_veg = True
@@ -62,13 +66,25 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
                   f"{int((code_grid>0).sum())} cells")
 
     exc = profile.raw.get("exclude")
-    # use_osm=False -> supply empty features for every layer so build_exclude
-    # carves nothing from OSM (no network). CALVEG/terrain exclusions still apply.
-    feats = None
-    if not use_osm:
-        import geopandas as gpd
-        empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=area.crs)
-        feats = {k: empty for k in ("highway", "railway", "cutline", "water", "building")}
+    # Roads come from the pluggable source (tiger/file/overpass), not OSM. OSM
+    # supplies only the layers in osm.layers (default water+building): those are
+    # left absent so build_exclude fetches them; every other layer gets an empty
+    # GeoDataFrame so build_exclude carves nothing from it (no network).
+    empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=area.crs)
+    feats = {}
+    try:
+        feats["highway"] = roads_mod.load_roads(profile, area, cache_dir=cache_dir,
+                                                ttl_days=ttl_days, use_osm=use_osm,
+                                                debug=debug)
+        if debug:
+            print(f"    roads: {len(feats['highway'])} lines "
+                  f"(source={(srcs.get('roads') or {}).get('source', 'none')})")
+    except Exception as e:
+        print(f"  WARNING: roads load FAILED ({type(e).__name__}: {e}); no road carve.")
+        feats["highway"] = empty
+    for name in ("railway", "cutline", "water", "building"):
+        if name not in layers:
+            feats[name] = empty
     hard, under = exclude.build_exclude(area, exc, cache_dir=cache_dir,
                                         ttl_days=ttl_days, report=debug, features=feats)
     reg["hard_clear"] = hard
