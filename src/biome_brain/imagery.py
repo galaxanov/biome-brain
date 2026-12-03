@@ -1,0 +1,216 @@
+"""Phase 3b: NAIP imagery -> per-cell NDVI, to refine canopy and carve gaps.
+
+The CALVEG canopy prior is coarse: one cover number per polygon. NAIP (4-band
+R,G,B,NIR aerial, ~0.6 m) gives a per-cell greenness the polygon cannot. We read
+NAIP as Cloud-Optimized GeoTIFFs **windowed** to the grid via GDAL `/vsicurl/`,
+so only the map footprint is fetched (tens of MB), never the whole state. NDVI
+then feeds two refinements:
+
+  - refine_canopy: blend a per-cell NDVI greenness into the canopy factor, so a
+    thinning or a dense pocket inside one CWHR polygon shows through.
+  - carve_gaps: where NDVI is low inside a vegetated biome (a clearing, a rock
+    outcrop, an unmapped building), drop the density so nothing plants there.
+
+Source: Microsoft Planetary Computer STAC (collection 'naip'), SAS-signed; no API
+key. Any fetch/sign failure is swallowed -> ndvi_grid returns None and the
+pipeline runs on the CALVEG canopy alone. This stage is strictly optional.
+
+Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import urllib.parse
+import urllib.request
+
+import numpy as np
+
+from .area import TerrainArea
+
+PC_STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
+PC_SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href="
+# Generic client name only — never leak user/project identity to the service.
+_UA = {"User-Agent": "biome-brain/0.1 (raster tool)"}
+
+# NDVI scaling: bare/urban ~<=0.1, closed canopy ~>=0.6. Map that span to 0..1.
+NDVI_BARE = 0.10
+NDVI_FULL = 0.60
+
+
+# --------------------------------------------------------------------------- #
+# STAC search + SAS signing (network; all failures are soft)
+# --------------------------------------------------------------------------- #
+def _http_json(url: str, *, data: bytes | None = None, timeout: float = 45):
+    req = urllib.request.Request(url, data=data, headers={**_UA,
+                                 **({"Content-Type": "application/json"} if data else {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 (fixed hosts)
+        return json.loads(r.read().decode())
+
+
+def stac_search_naip(bbox_wgs84, *, limit: int = 32, year: int | None = None) -> list[str]:
+    """Return NAIP image hrefs (unsigned) overlapping the WGS84 bbox, newest first.
+    Empty list on any failure."""
+    body = {"collections": ["naip"], "bbox": list(bbox_wgs84), "limit": limit}
+    if year:
+        body["datetime"] = f"{year}-01-01T00:00:00Z/{year}-12-31T23:59:59Z"
+    try:
+        doc = _http_json(PC_STAC, data=json.dumps(body).encode())
+    except Exception:
+        return []
+    if not isinstance(doc, dict):      # a proxy/error page may return non-object JSON
+        return []
+    feats = doc.get("features", [])
+    feats.sort(key=lambda f: f.get("properties", {}).get("datetime", ""), reverse=True)
+    return [f["assets"]["image"]["href"] for f in feats
+            if f.get("assets", {}).get("image", {}).get("href")]
+
+
+def sign_href(href: str, *, cache_dir: str | None = None) -> str | None:
+    """SAS-sign a Planetary Computer blob href. Caches the signed URL to disk
+    (it carries an expiry, so cache is short-lived). None on failure."""
+    import time
+    key = hashlib.sha1(href.encode()).hexdigest()[:16]
+    cache = os.path.join(cache_dir, f"sas_{key}.txt") if cache_dir else None
+    # SAS tokens last ~1 h; reuse a cached signature only while it is < 40 min old.
+    if cache and os.path.exists(cache) and (time.time() - os.path.getmtime(cache) < 40 * 60):
+        try:
+            return open(cache).read().strip() or None
+        except Exception:
+            pass
+    try:
+        doc = _http_json(PC_SIGN + urllib.parse.quote(href, safe=""))
+        signed = doc.get("href")
+    except Exception:
+        return None
+    if signed and cache:
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            open(cache, "w").write(signed)
+        except Exception:
+            pass
+    return signed
+
+
+# --------------------------------------------------------------------------- #
+# NDVI grid (windowed COG reads, mosaicked + resampled to the grid)
+# --------------------------------------------------------------------------- #
+def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
+    key = json.dumps({"bounds": [round(b, 1) for b in area.bounds],
+                      "shape": area.shape, "cell": area.cell_m}, sort_keys=True)
+    h = hashlib.sha1(key.encode()).hexdigest()[:12]
+    return os.path.join(cache_dir, f"ndvi_{h}.tif")
+
+
+def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
+              year: int | None = None, max_tiles: int = 24):
+    """Per-cell NDVI (-1..1, NaN where no imagery) resampled to the grid, or None
+    if no NAIP could be read. Mosaics overlapping tiles (newest wins). Cached."""
+    import rasterio
+    from rasterio.warp import reproject, Resampling
+    from . import rio as _rio  # local import keeps module import cheap
+
+    if cache_dir:
+        cpath = _ndvi_cache_path(cache_dir, area)
+        if os.path.exists(cpath):
+            try:
+                with rasterio.open(cpath) as ds:
+                    arr = ds.read(1).astype("float32")
+                    nd = ds.nodata
+                if nd is not None:
+                    arr[arr == nd] = np.nan   # restore NaN from the -9.0 sentinel
+                return arr
+            except Exception:
+                pass   # corrupt/truncated cache: fall through and recompute
+
+    hrefs = stac_search_naip(area.wgs84_bbox(), limit=max_tiles, year=year)
+    if not hrefs:
+        return None
+
+    # Accumulate R and NIR mosaics on the grid; newest-first so first valid wins.
+    red = np.full(area.shape, np.nan, "float32")
+    nir = np.full(area.shape, np.nan, "float32")
+    env = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+               CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
+               GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1")
+    read_any = False
+    with rasterio.Env(**env):
+        for href in hrefs:
+            if not (np.isnan(red).any() or np.isnan(nir).any()):   # both bands covered
+                break
+            signed = sign_href(href, cache_dir=cache_dir)
+            if not signed:
+                continue
+            try:
+                with rasterio.open("/vsicurl/" + signed) as src:
+                    if src.count < 4:
+                        continue
+                    for band, dst in ((1, red), (4, nir)):
+                        tmp = np.full(area.shape, np.nan, "float32")
+                        reproject(
+                            source=rasterio.band(src, band),
+                            destination=tmp,
+                            src_transform=src.transform, src_crs=src.crs,
+                            dst_transform=area.transform, dst_crs=area.crs,
+                            resampling=Resampling.bilinear,
+                            src_nodata=0, dst_nodata=np.nan)
+                        fill = np.isnan(dst) & ~np.isnan(tmp)
+                        dst[fill] = tmp[fill]
+                    read_any = True
+            except Exception:
+                continue
+
+    if not read_any:
+        return None
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ndvi = (nir - red) / (nir + red)
+    ndvi = ndvi.astype("float32")
+
+    if cache_dir:
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            _rio.write_gtiff(_ndvi_cache_path(cache_dir, area),
+                             np.nan_to_num(ndvi, nan=-9.0), area,
+                             nodata=-9.0, dtype="float32")
+        except Exception:
+            pass
+    return ndvi
+
+
+# --------------------------------------------------------------------------- #
+# Refinements (pure; unit-tested offline)
+# --------------------------------------------------------------------------- #
+def ndvi_to_cover(ndvi: np.ndarray) -> np.ndarray:
+    """Map NDVI to a 0..1 greenness cover, linear between bare and full."""
+    g = (ndvi - NDVI_BARE) / (NDVI_FULL - NDVI_BARE)
+    return np.clip(g, 0.0, 1.0).astype("float32")
+
+
+def refine_canopy(canopy: np.ndarray, ndvi: np.ndarray | None,
+                  *, weight: float = 0.4) -> np.ndarray:
+    """Blend NDVI greenness into the canopy factor. `weight` is the NDVI share
+    (0 = ignore imagery, 1 = NDVI only). Cells with no NDVI keep `canopy`."""
+    if ndvi is None:
+        return canopy
+    w = float(np.clip(weight, 0.0, 1.0))
+    green = ndvi_to_cover(ndvi)
+    valid = ~np.isnan(ndvi)
+    out = canopy.astype("float32").copy()
+    out[valid] = (1.0 - w) * canopy[valid] + w * green[valid]
+    return np.clip(out, 0.0, 1.0).astype("float32")
+
+
+def carve_gaps(density: np.ndarray, ndvi: np.ndarray | None, biome_id,
+               *, veg_ndvi_min: float = 0.15, gap_factor: float = 0.0):
+    """Reduce density where NDVI says bare inside a vegetated biome. Returns
+    (density_out, gap_mask). A cell is a gap when it has a biome, NDVI is valid,
+    and NDVI < veg_ndvi_min. `gap_factor` scales density there (0 = clear it)."""
+    if ndvi is None:
+        return density, np.zeros(density.shape, bool)
+    valid = ~np.isnan(ndvi)
+    gap = (biome_id > 0) & valid & (ndvi < veg_ndvi_min)
+    out = density.astype("float32").copy()
+    out[gap] = out[gap] * float(gap_factor)
+    return out, gap

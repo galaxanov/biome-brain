@@ -1,0 +1,110 @@
+"""Phase 3b imagery tests — pure NDVI logic, offline (no network).
+
+The STAC/COG fetch is network and exercised separately; here we test ndvi_to_cover,
+refine_canopy, and carve_gaps, plus the None (imagery-absent) no-op paths.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from biome_brain import imagery as I
+
+
+def test_ndvi_to_cover_clamps():
+    ndvi = np.array([-0.5, I.NDVI_BARE, 0.35, I.NDVI_FULL, 0.9], "float32")
+    cov = I.ndvi_to_cover(ndvi)
+    assert cov[0] == 0.0                       # below bare -> 0
+    assert cov[1] == 0.0                       # at bare -> 0
+    assert abs(cov[2] - 0.5) < 1e-3            # midpoint
+    assert cov[3] == 1.0                       # at full -> 1
+    assert cov[4] == 1.0                       # above full -> clamp 1
+
+
+def test_refine_canopy_blends():
+    canopy = np.array([[0.2, 0.8]], "float32")
+    ndvi = np.array([[I.NDVI_FULL, I.NDVI_BARE]], "float32")   # green=1.0, green=0.0
+    out = I.refine_canopy(canopy, ndvi, weight=0.5)
+    assert abs(out[0, 0] - (0.5 * 0.2 + 0.5 * 1.0)) < 1e-4
+    assert abs(out[0, 1] - (0.5 * 0.8 + 0.5 * 0.0)) < 1e-4
+
+
+def test_refine_canopy_none_is_noop():
+    canopy = np.array([[0.3, 0.7]], "float32")
+    assert I.refine_canopy(canopy, None) is canopy
+
+
+def test_refine_canopy_keeps_nan_cells():
+    canopy = np.array([[0.5, 0.5]], "float32")
+    ndvi = np.array([[np.nan, I.NDVI_FULL]], "float32")
+    out = I.refine_canopy(canopy, ndvi, weight=1.0)
+    assert out[0, 0] == 0.5                     # no NDVI -> canopy unchanged
+    assert out[0, 1] == 1.0                     # full green -> 1.0
+
+
+def test_carve_gaps_clears_bare_in_biome():
+    density = np.ones((1, 4), "float32")
+    biome = np.array([[1, 1, 0, 1]], np.uint8)
+    ndvi = np.array([[0.05, 0.5, 0.05, np.nan]], "float32")   # bare, green, bare(no biome), unknown
+    out, gap = I.carve_gaps(density, ndvi, biome, veg_ndvi_min=0.15, gap_factor=0.0)
+    assert out[0, 0] == 0.0 and gap[0, 0]       # bare + biome -> carved
+    assert out[0, 1] == 1.0 and not gap[0, 1]   # green -> kept
+    assert out[0, 2] == 1.0 and not gap[0, 2]   # bare but no biome -> untouched
+    assert out[0, 3] == 1.0 and not gap[0, 3]   # NaN ndvi -> untouched
+
+
+def test_carve_gaps_factor_scales():
+    density = np.full((1, 2), 0.8, "float32")
+    biome = np.ones((1, 2), np.uint8)
+    ndvi = np.array([[0.0, 0.0]], "float32")
+    out, _ = I.carve_gaps(density, ndvi, biome, veg_ndvi_min=0.15, gap_factor=0.25)
+    assert np.allclose(out, 0.2)                # 0.8 * 0.25
+
+
+def test_carve_gaps_none_is_noop():
+    density = np.ones((2, 2), "float32")
+    out, gap = I.carve_gaps(density, None, np.ones((2, 2), np.uint8))
+    assert out is density and not gap.any()
+
+
+def test_stac_non_dict_json_is_empty(monkeypatch):
+    # a proxy/error page returning valid non-object JSON must soft-fail, not raise
+    monkeypatch.setattr(I, "_http_json", lambda *a, **k: ["not", "a", "dict"])
+    assert I.stac_search_naip((-121.9, 36.3, -121.8, 36.4)) == []
+
+
+def test_ndvi_cache_restores_nan(tmp_path):
+    rasterio = pytest.importorskip("rasterio")
+    from rasterio.transform import from_origin
+    from biome_brain.area import TerrainArea
+    from biome_brain import rio as _rio
+    area = TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910),
+                       transform=from_origin(0, 10, 1.0, 1.0), cell_m=1.0, rows=10, cols=10)
+    cpath = I._ndvi_cache_path(str(tmp_path), area)
+    arr = np.full((10, 10), 0.5, "float32"); arr[0, 0] = -9.0   # the nodata sentinel
+    _rio.write_gtiff(cpath, arr, area, nodata=-9.0, dtype="float32")
+    out = I.ndvi_grid(area, cache_dir=str(tmp_path))             # cache hit, no network
+    assert np.isnan(out[0, 0])                                   # sentinel -> NaN
+    assert abs(out[5, 5] - 0.5) < 1e-4                           # real value kept
+
+
+def test_ndvi_corrupt_cache_soft_fails(tmp_path, monkeypatch):
+    rasterio = pytest.importorskip("rasterio")
+    from rasterio.transform import from_origin
+    from biome_brain.area import TerrainArea
+    area = TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910),
+                       transform=from_origin(0, 10, 1.0, 1.0), cell_m=1.0, rows=10, cols=10)
+    cpath = I._ndvi_cache_path(str(tmp_path), area)
+    open(cpath, "wb").write(b"not a tif")                        # corrupt cache file
+    monkeypatch.setattr(I, "stac_search_naip", lambda *a, **k: [])  # no network fallback
+    assert I.ndvi_grid(area, cache_dir=str(tmp_path)) is None    # soft-fail, no raise
+
+
+def test_stac_search_bad_bbox_returns_empty(monkeypatch):
+    # force the HTTP helper to raise -> soft empty result, never an exception
+    def boom(*a, **k):
+        raise RuntimeError("no network")
+    monkeypatch.setattr(I, "_http_json", boom)
+    assert I.stac_search_naip((-121.9, 36.3, -121.8, 36.4)) == []
+    assert I.sign_href("https://example/x.tif") is None

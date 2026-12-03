@@ -1,0 +1,133 @@
+"""Phase 5 Enfusion handoff tests — offline.
+
+forest_type / surface mapping, the vegetation FeatureCollection schema (woody
+biomes only, generator-readable keys), and the surface-mask raster encoding.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+rasterio = pytest.importorskip("rasterio")
+gpd = pytest.importorskip("geopandas")
+pytest.importorskip("PIL")
+from rasterio.transform import from_origin                 # noqa: E402
+
+from biome_brain import enfusion as E                      # noqa: E402
+from biome_brain.area import TerrainArea                   # noqa: E402
+from biome_brain.profile import load_profile               # noqa: E402
+
+_PROF = """\
+profile: t
+geometry: {sieve_m2: 4}
+sources: {}
+biomes:
+  redwood:   {kind: forest, weight: 1.0, when: null, claims: {calveg: [RDW]}}
+  coastal_scrub: {kind: scrub, weight: 0.9, when: null, claims: {calveg: [CSC]}}
+  annual_grassland: {kind: grass, weight: 0.0, when: null, claims: {calveg: [AGS]}}
+fallback: {biome: annual_grassland}
+"""
+
+
+def _prof(tmp_path):
+    p = tmp_path / "p.yaml"; p.write_text(_PROF)
+    return load_profile(str(p))
+
+
+def _area():
+    return TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910),
+                       transform=from_origin(0, 100, 1.0, 1.0), cell_m=1.0,
+                       rows=100, cols=100)
+
+
+def test_forest_type_and_surface_maps(tmp_path):
+    prof = _prof(tmp_path)
+    by = {b.key: b for b in prof.biomes}
+    assert E.forest_type_for(by["redwood"]) == "coniferous"
+    assert E.forest_type_for(by["coastal_scrub"]) == "scrub"
+    assert E.forest_type_for(by["annual_grassland"]) is None   # grass -> no veg spline
+    assert E.surface_for(by["redwood"]) == "pine_floor"
+    assert E.surface_for(by["annual_grassland"]) == "grass"
+
+
+def test_vegetation_features_woody_only(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.zeros((100, 100), np.uint8)
+    bid[:50, :] = 1        # redwood (forest)
+    bid[50:, :50] = 2      # coastal_scrub
+    bid[50:, 50:] = 3      # grassland -> excluded from veg features
+    veg = E.build_vegetation_features(bid, area, prof.biomes, min_area_m2=10)
+    assert veg.crs.to_epsg() == 4326               # generator wants WGS84
+    biomes = set(veg["biome"])
+    assert "redwood" in biomes and "coastal_scrub" in biomes
+    assert "annual_grassland" not in biomes        # grass has no forest_type
+    # generator-readable keys present
+    row = veg[veg["biome"] == "redwood"].iloc[0]
+    assert row["leaf_type"] == "needleleaved" and row["forest_type"] == "coniferous"
+
+
+def test_surface_masks_encoding(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)            # all redwood -> pine_floor
+    bid[0, 0] = 3                                   # one grass cell
+    reg = {"land": np.ones((100, 100), bool),
+           "slope_deg": np.zeros((100, 100), "float32")}
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes)
+    assert "pine_floor" in masks and "grass" in masks
+    assert masks["pine_floor"].dtype == np.uint8
+    assert set(np.unique(masks["pine_floor"])) <= {0, 255}
+    assert masks["grass"][0, 0] == 255
+
+
+def test_surface_rock_from_slope(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)
+    slope = np.zeros((100, 100), "float32"); slope[0, :] = 45.0   # a steep row
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0)
+    assert "rock" in masks and masks["rock"][0, 0] == 255
+    assert masks["pine_floor"][0, 0] == 0          # steep cell ceded to rock
+
+
+def test_empty_vegetation_is_wgs84_with_schema(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.full((100, 100), 3, np.uint8)         # all grass -> no woody biome
+    veg = E.build_vegetation_features(bid, area, prof.biomes)
+    assert len(veg) == 0
+    assert veg.crs.to_epsg() == 4326               # empty result still WGS84
+    assert "cwhr" in veg.columns and "forest_type" in veg.columns
+
+
+def test_rock_fully_covers_drops_ground_mask(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)            # all redwood -> pine_floor
+    slope = np.full((100, 100), 45.0, "float32")   # everywhere steep -> all rock
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0)
+    assert "rock" in masks
+    assert "pine_floor" not in masks               # fully ceded -> dropped, no all-zero PNG
+
+
+def test_export_enfusion_writes_all(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8); bid[50:, :] = 2
+    dclass = np.full((100, 100), 2, np.uint8); dclass[bid == 0] = 0
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32")}
+    out = tmp_path / "handoff"
+    rep = E.export_enfusion(reg, bid, dclass, area, prof, str(out))
+    assert (out / "biome_forests.geojson").exists()
+    assert (out / "enfusion_mapping.json").exists()
+    assert any(p.name.startswith("surface_") for p in out.iterdir())
+    mapping = json.loads((out / "enfusion_mapping.json").read_text())
+    assert "coniferous" in mapping["forest_types"]
+    assert mapping["forest_types"]["coniferous"]["fg_prefab"] == ""   # user fills
+    assert rep["vegetation_polygons"] >= 2

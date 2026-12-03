@@ -64,7 +64,10 @@ def _drop_small_holes(poly, min_hole_m2):
 
 
 def write_biome_splines(biome_id, area: TerrainArea, biomes, min_area_m2,
-                        min_hole_m2, simplify_m, path) -> dict:
+                        min_hole_m2, simplify_m, path, class_grid=None) -> dict:
+    """Per-biome vegetation polygons (GeoJSON). When `class_grid` is given each
+    biome is cut per density class (1 sparse, 2 medium, 3 dense) and every
+    polygon carries `density_class`; otherwise one set per biome (class 0)."""
     import geopandas as gpd
     import rasterio.features
     import shapely
@@ -74,27 +77,34 @@ def write_biome_splines(biome_id, area: TerrainArea, biomes, min_area_m2,
     per_biome = {}
     for spec in biomes:
         code = spec.code
-        mask = (biome_id == code)
-        if not mask.any():
+        base = (biome_id == code)
+        if not base.any():
             per_biome[spec.key] = 0
             continue
+        # one pass per density class, or a single pass (class 0) with no split
+        classes = [1, 2, 3] if class_grid is not None else [0]
         n = 0
-        for geom, _ in rasterio.features.shapes(mask.astype("uint8"), mask=mask,
-                                                transform=area.transform, connectivity=8):
-            g = shapely.make_valid(shape(geom))
-            for part in _polygon_parts(g):
-                if part.area < min_area_m2:
-                    continue
-                part = _drop_small_holes(part, min_hole_m2)
-                part = shapely.make_valid(part.simplify(simplify_m, preserve_topology=True))
-                for p2 in _polygon_parts(part):
-                    if p2.area < min_area_m2:
+        for cls in classes:
+            mask = base & (class_grid == cls) if class_grid is not None else base
+            if not mask.any():
+                continue
+            for geom, _ in rasterio.features.shapes(mask.astype("uint8"), mask=mask,
+                                                    transform=area.transform, connectivity=8):
+                g = shapely.make_valid(shape(geom))
+                for part in _polygon_parts(g):
+                    if part.area < min_area_m2:
                         continue
-                    polys.append(p2)
-                    props.append({"id": len(polys) - 1, "name": spec.key,
-                                  "biome_id": code, "kind": spec.kind,
-                                  "area_m2": round(p2.area, 1)})
-                    n += 1
+                    part = _drop_small_holes(part, min_hole_m2)
+                    part = shapely.make_valid(part.simplify(simplify_m, preserve_topology=True))
+                    for p2 in _polygon_parts(part):
+                        if p2.area < min_area_m2:
+                            continue
+                        polys.append(p2)
+                        props.append({"id": len(polys) - 1, "name": spec.key,
+                                      "biome_id": code, "kind": spec.kind,
+                                      "density_class": int(cls),
+                                      "area_m2": round(p2.area, 1)})
+                        n += 1
         per_biome[spec.key] = n
 
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -102,7 +112,8 @@ def write_biome_splines(biome_id, area: TerrainArea, biomes, min_area_m2,
         gdf = gpd.GeoDataFrame(props, geometry=polys, crs=area.crs)
     else:
         gdf = gpd.GeoDataFrame({"id": [], "name": [], "biome_id": [], "kind": [],
-                                "area_m2": []}, geometry=[], crs=area.crs)
+                                "density_class": [], "area_m2": []},
+                               geometry=[], crs=area.crs)
     gdf.to_file(path, driver="GeoJSON")
     return per_biome
 
@@ -133,13 +144,26 @@ def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5):
     write_png(path, rgb)
 
 
-def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root) -> dict:
+def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root,
+                  density=None, density_class=None) -> dict:
     out_dir = os.path.join(out_root, profile.name)
     os.makedirs(out_dir, exist_ok=True)
     colormap = build_colormap(profile.biomes)
 
     write_biome_id_tif(biome_id, area, colormap, os.path.join(out_dir, "biome_id.tif"))
     write_gtiff(os.path.join(out_dir, "zone.tif"), zone, area, nodata=0, dtype="uint8")
+    if density is not None:
+        # Honor the declared nodata: off-biome / ocean cells (density_class 0, or
+        # density 0 with no class grid) are written as -1.0, so a consumer can
+        # tell "no biome" from a planted-but-zero cell instead of reading 0.0.
+        dens_out = density.astype("float32").copy()
+        nomask = (density_class == 0) if density_class is not None else (density <= 0)
+        dens_out[nomask] = -1.0
+        write_gtiff(os.path.join(out_dir, "density.tif"), dens_out,
+                    area, nodata=-1.0, dtype="float32")
+    if density_class is not None:
+        write_gtiff(os.path.join(out_dir, "density_class.tif"),
+                    density_class.astype("uint8"), area, nodata=0, dtype="uint8")
 
     geom = profile.geometry or {}
     out = (profile.output or {}).get("splines", {}) or {}
@@ -148,7 +172,8 @@ def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root) -> 
         min_area_m2=out.get("min_area_m2", 200),
         min_hole_m2=geom.get("min_part_m2", 25),
         simplify_m=out.get("simplify_m", 1.5),
-        path=os.path.join(out_dir, "splines", "biomes.geojson"))
+        path=os.path.join(out_dir, "splines", "biomes.geojson"),
+        class_grid=density_class)
 
     write_preview_png(reg["dem"], reg["land"], biome_id, colormap, area.cell_m,
                       os.path.join(out_dir, "preview.png"))
@@ -171,6 +196,13 @@ def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root) -> 
         "land_cells": int(land.sum()), "ocean_cells": int(reg["ocean"].sum()),
         "biomes": biomes_rep,
     }
+    if density_class is not None:
+        planted = int((density_class > 0).sum())
+        report["density"] = {
+            "planted_cells": planted,
+            "class_cells": {str(c): int((density_class == c).sum()) for c in (1, 2, 3)},
+            "mean_factor": round(float(density[density_class > 0].mean()), 4) if planted else 0.0,
+        }
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2)
     return report

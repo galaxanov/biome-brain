@@ -32,6 +32,16 @@ sources:
     cover_field: TOTAL_TREE_CFA
     exclude: [URB, MAR, LAC, RIV, BAR, WAT, EST]   # non-vegetation -> no biome
   osm: {fetch: overpass, cache_days: 30, cache_dir: data/point-sur/osm_cache}
+  # Phase 3b NAIP imagery (NDVI canopy refine + gap carve). OFF by default so the
+  # default run and the test suite stay offline/hermetic. Set enabled: true to
+  # pull NAIP via Planetary Computer (windowed COG reads, cached). ~100 s first run.
+  imagery:
+    enabled: false
+    year: 2024
+    weight: 0.4          # NDVI share of the blended canopy factor
+    veg_ndvi_min: 0.15   # below this inside a biome -> carved gap
+    gap_factor: 0.0      # density multiplier in carved gaps (0 = clear)
+    cache_dir: data/point-sur/naip_cache
 
 terrain:
   smooth_m: 3
@@ -296,6 +306,13 @@ biomes:
     mix: [{species: wild_oats, weight: 0.28}, {species: ripgut_brome, weight: 0.2}, {species: soft_chess, weight: 0.16}, {species: italian_ryegrass, weight: 0.14}, {species: redstem_filaree, weight: 0.12}, {species: california_poppy, weight: 0.1}]
 
 fallback: {biome: annual_grassland}
-geometry: {sieve_m2: 100, min_part_m2: 25}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  # Phase 3a density: factor < class_breaks[0] -> sparse(1), < [1] -> medium(2), else dense(3).
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  # Phase 4 zone: outward apron (m) around woody core, thinned by density halo_factor.
+  zone: {halo_m: 12.0}
 output:
   splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true        # Phase 5 handoff: biome_forests.geojson + surface masks + mapping

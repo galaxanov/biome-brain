@@ -6,7 +6,8 @@ Biome Brain ports design and algorithms from GameRealisticMap / ArmaRealMap
 stated by its author as licensed under MIT license terms (GameRealisticMap Studio
 About view). No GameRealisticMap source code is included; the logic is
 reimplemented in Python. Modules that port GRM design/algorithms carry a header
-noting this (area, profile, landcover, zones, osm, exclude, calveg).
+noting this (area, profile, landcover, zones, osm, exclude, calveg, density,
+imagery, enfusion).
 
 Data sources
 ------------
@@ -19,7 +20,8 @@ Output derived from the following sources carries their attribution:
                          Existing Vegetation. Public domain.
 - CWHR classification    California Dept. of Fish & Wildlife.
 - NLCD                   U.S. Geological Survey. Public domain. (future)
-- NAIP imagery           USDA Farm Service Agency. Public domain. (future)
+- NAIP imagery           USDA Farm Service Agency. Public domain. Accessed via
+                         Microsoft Planetary Computer STAC (SAS-signed, no key).
 
 Terrain / bathymetry
 --------------------

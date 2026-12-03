@@ -1,0 +1,257 @@
+"""Phase 5: Arma Reforger / Enfusion handoff.
+
+Biome Brain does not write Enfusion `.ent`/`.layer` text itself. It feeds the
+tubalainen map generator, which turns a forests GeoJSON into one closed
+`SplineShapeEntity` per polygon and (when a prefab is cataloged) attaches a
+Forest Generator. The generator's `forest_type_from_osm()` reads `leaf_type`
+(needleleaved/broadleaved/mixed) and `type` (scrub/heath) to pick the forest
+type, so we set those keys directly — no generator change is needed.
+
+This module emits three things into the handoff directory:
+
+  * ``biome_forests.geojson`` — WGS84 polygons, one per (woody biome, density
+    class). Properties carry `leaf_type`/`type`/`forest_type` for the generator
+    plus `biome`/`cwhr`/`density_class`/`density_factor` for us. The generator
+    (or the user) passes this as its `forest_features` instead of OSM woodland.
+  * ``surface_*.png`` — 8-bit grayscale surface masks (0 = absent, 255 = full)
+    aligned to the biome grid, one per surface class present, matching the
+    generator's surface-mask contract (face-resolution grayscale 'L').
+  * ``enfusion_mapping.json`` — the biome→forest_type→FG_*.et and biome→surface
+    tables, with FG_*/surface prefab paths left EMPTY for the user to fill from
+    their own Reforger install (mirrors config/forests.py::KNOWN_FOREST_PREFABS).
+
+The FG_*.et prefab paths are install-specific and MUST be confirmed by the user
+in Workbench; until then the generator emits spline-only vegetation (still
+valid). Surface masks for the real export must be N x N on the square terrain —
+the per-window masks here are a format demo.
+
+Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+import numpy as np
+
+from .area import TerrainArea
+
+# Forest-type per biome key: coniferous | deciduous | mixed | scrub, or None
+# (grass/crop/wetland get no vegetation spline, only a surface mask).
+FOREST_TYPE_BY_BIOME = {
+    "redwood": "coniferous",
+    "closed_cone_pine_cypress": "coniferous",
+    "santa_lucia_mixed_conifer": "coniferous",
+    "ponderosa_pine": "coniferous",
+    "montane_hardwood": "deciduous",
+    "blue_oak_woodland": "deciduous",
+    "coastal_oak_woodland": "deciduous",
+    "valley_oak_woodland": "deciduous",
+    "valley_foothill_riparian": "deciduous",
+    "eucalyptus": "deciduous",
+    "deciduous_orchard": "deciduous",
+    "montane_hardwood_conifer": "mixed",
+    "mixed_chaparral": "scrub",
+    "chamise_redshank_chaparral": "scrub",
+    "coastal_scrub": "scrub",
+}
+# OSM-style keys the generator's forest_type_from_osm() consumes.
+_LEAF_TYPE = {"coniferous": "needleleaved", "deciduous": "broadleaved", "mixed": "mixed"}
+
+# Surface class per biome key (generator surface vocabulary). Woody floors +
+# grass/crop/water_edge. Unlisted biomes fall back by kind.
+SURFACE_BY_BIOME = {
+    "redwood": "pine_floor", "closed_cone_pine_cypress": "pine_floor",
+    "santa_lucia_mixed_conifer": "pine_floor", "ponderosa_pine": "pine_floor",
+    "montane_hardwood": "forest_floor", "blue_oak_woodland": "forest_floor",
+    "coastal_oak_woodland": "forest_floor", "valley_oak_woodland": "forest_floor",
+    "valley_foothill_riparian": "forest_floor", "eucalyptus": "forest_floor",
+    "montane_hardwood_conifer": "forest_floor",
+    "deciduous_orchard": "crop", "vineyard": "crop",
+    "mixed_chaparral": "grass", "chamise_redshank_chaparral": "grass",
+    "coastal_scrub": "grass",
+    "annual_grassland": "grass", "perennial_grassland": "grass",
+    "pasture": "grass", "wet_meadow": "grass",
+    "saline_emergent_wetland": "water_edge",
+}
+SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "grass",
+                   "grass": "grass", "water_edge": "water_edge", "rock": "rock"}
+# Grayscale value per surface class for the combined preview (generator values).
+SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
+                "grass": 100, "forest_floor": 80, "pine_floor": 70,
+                "rock": 200, "sand": 220, "water_edge": 180}
+
+
+def forest_type_for(biome) -> str | None:
+    return FOREST_TYPE_BY_BIOME.get(biome.key)
+
+
+def surface_for(biome) -> str:
+    return SURFACE_BY_BIOME.get(biome.key) or SURFACE_BY_KIND.get(biome.kind, "grass")
+
+
+# --------------------------------------------------------------------------- #
+# Vegetation GeoJSON (drop-in forest_features for the generator)
+# --------------------------------------------------------------------------- #
+def build_vegetation_features(biome_id, area: TerrainArea, biomes, density_class=None,
+                              *, min_area_m2=200, min_hole_m2=25, simplify_m=1.5):
+    """FeatureCollection (WGS84) of woody-biome patches, one feature per
+    (biome, density class). Only biomes with a forest_type produce features."""
+    import geopandas as gpd
+    import rasterio.features
+    import shapely
+    from shapely.geometry import shape
+    from .export import _polygon_parts, _drop_small_holes
+
+    polys, props = [], []
+    for spec in biomes:
+        ft = forest_type_for(spec)
+        if ft is None:
+            continue
+        base = (biome_id == spec.code)
+        if not base.any():
+            continue
+        classes = [1, 2, 3] if density_class is not None else [0]
+        for cls in classes:
+            mask = base & (density_class == cls) if density_class is not None else base
+            if not mask.any():
+                continue
+            for geom, _ in rasterio.features.shapes(mask.astype("uint8"), mask=mask,
+                                                    transform=area.transform, connectivity=8):
+                g = shapely.make_valid(shape(geom))
+                for part in _polygon_parts(g):
+                    if part.area < min_area_m2:
+                        continue
+                    part = _drop_small_holes(part, min_hole_m2)
+                    part = shapely.make_valid(part.simplify(simplify_m, preserve_topology=True))
+                    for p2 in _polygon_parts(part):
+                        if p2.area < min_area_m2:
+                            continue
+                        polys.append(p2)
+                        props.append({
+                            "biome": spec.key, "cwhr": _cwhr_of(spec),
+                            "forest_type": ft, "leaf_type": _LEAF_TYPE.get(ft, ""),
+                            "type": "scrub" if ft == "scrub" else "forest",
+                            "density_class": int(cls),
+                            "area_m2": round(p2.area, 1),
+                        })
+    if polys:
+        return gpd.GeoDataFrame(props, geometry=polys, crs=area.crs).to_crs(4326)
+    # Empty result still honors the output contract: WGS84, full property schema.
+    cols = ["biome", "cwhr", "forest_type", "leaf_type", "type", "density_class", "area_m2"]
+    return gpd.GeoDataFrame({c: [] for c in cols}, geometry=[], crs="EPSG:4326")
+
+
+def _cwhr_of(spec) -> str:
+    codes = spec.claim_codes("calveg")
+    return codes[0] if codes else ""
+
+
+# --------------------------------------------------------------------------- #
+# Surface masks (8-bit grayscale, one per class present)
+# --------------------------------------------------------------------------- #
+def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
+                        *, rock_slope_deg=38.0):
+    """Return {surface_class: uint8 mask (0/255)} for every class present.
+
+    biome_id drives vegetation/ground classes; steep land adds `rock`; the
+    coast fringe adds `sand` if dist_coast is in the registry."""
+    land = reg["land"]
+    masks = {}
+
+    def _add(name, m):
+        if m.any():
+            masks.setdefault(name, np.zeros(biome_id.shape, "uint8"))
+            masks[name][m] = 255
+
+    surf_of_code = {spec.code: surface_for(spec) for spec in biomes}
+    for code, name in surf_of_code.items():
+        _add(name, (biome_id == code) & land)
+
+    # rock: steep land overrides whatever ground class sat there
+    slope = reg.get("slope_deg")
+    if slope is not None:
+        rock = land & (slope >= rock_slope_deg)
+        for name, m in masks.items():
+            m[rock] = 0                       # steep cells leave their ground class
+        _add("rock", rock)
+
+    # sand: a thin shoreline fringe (optional, needs dist_coast)
+    dc = reg.get("dist_coast_m")
+    if dc is not None:
+        sand = land & (dc <= max(area.cell_m, 2.0) * 3)
+        _add("sand", sand)
+    # Drop any mask the rock override emptied, so we never write an all-zero PNG.
+    return {k: v for k, v in masks.items() if v.any()}
+
+
+def write_surface_masks(masks: dict, area: TerrainArea, out_dir: str) -> list[str]:
+    from PIL import Image
+    os.makedirs(out_dir, exist_ok=True)
+    written = []
+    for name, arr in masks.items():
+        p = os.path.join(out_dir, f"surface_{name}.png")
+        Image.fromarray(arr, mode="L").save(p)
+        written.append(p)
+    # combined preview using the generator grayscale values
+    preview = np.zeros(area.shape, "uint8")
+    for name, arr in masks.items():
+        preview[arr > 0] = SURFACE_GRAY.get(name, 120)
+    Image.fromarray(preview, mode="L").save(os.path.join(out_dir, "surface_preview.png"))
+    return written
+
+
+# --------------------------------------------------------------------------- #
+# Mapping manifest (user fills FG_*/surface prefab paths)
+# --------------------------------------------------------------------------- #
+def build_mapping(biomes) -> dict:
+    forest = {}
+    for spec in biomes:
+        ft = forest_type_for(spec)
+        if ft is None:
+            continue
+        forest.setdefault(ft, {"biomes": [], "fg_prefab": ""})
+        forest[ft]["biomes"].append(spec.key)
+    surfaces = {}
+    for spec in biomes:
+        s = surface_for(spec)
+        surfaces.setdefault(s, {"gray": SURFACE_GRAY.get(s, 120), "biomes": []})
+        surfaces[s]["biomes"].append(spec.key)
+    return {
+        "note": "Fill fg_prefab with confirmed FG_*.et paths from YOUR Reforger "
+                "install (Resource Browser -> search 'FG_Forest'). Empty = "
+                "spline-only vegetation (still valid). Mirrors "
+                "config/forests.py::KNOWN_FOREST_PREFABS in the map generator.",
+        "forest_types": forest,
+        "surfaces": surfaces,
+    }
+
+
+def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
+                    out_dir: str) -> dict:
+    """Write the full Enfusion handoff into out_dir. Returns a small report."""
+    os.makedirs(out_dir, exist_ok=True)
+    veg = build_vegetation_features(biome_id, area, profile.biomes, density_class,
+                                    min_area_m2=(profile.output or {}).get("splines", {})
+                                    .get("min_area_m2", 200))
+    veg_path = os.path.join(out_dir, "biome_forests.geojson")
+    veg.to_file(veg_path, driver="GeoJSON")
+
+    masks = build_surface_masks(biome_id, reg, area, profile.biomes)
+    written = write_surface_masks(masks, area, out_dir)
+
+    mapping = build_mapping(profile.biomes)
+    with open(os.path.join(out_dir, "enfusion_mapping.json"), "w") as f:
+        json.dump(mapping, f, indent=2)
+
+    report = {
+        "vegetation_polygons": int(len(veg)),
+        "surface_masks": sorted(os.path.basename(p) for p in written),
+        "forest_types": sorted(mapping["forest_types"].keys()),
+        "square_terrain_note": "surface_*.png must be N x N on the square export "
+                               "terrain; window masks are a format demo.",
+    }
+    with open(os.path.join(out_dir, "handoff_report.json"), "w") as f:
+        json.dump(report, f, indent=2)
+    return report

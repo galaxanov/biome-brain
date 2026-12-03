@@ -15,6 +15,7 @@ from .landcover import build_biome_id, build_landcover, confusion_table
 from .profile import Profile
 from .terrain import TerrainParams, build_terrain
 from .zones import build_zone
+from .density import build_density
 
 
 def _osm_cache_dir(profile: Profile, dem_path: str) -> str:
@@ -107,16 +108,48 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     t["biome_id"] = time.time() - t0
 
     t0 = time.time()
-    zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"))
+    halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
+    zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
+                      halo_m=halo_m, cell_m=area.cell_m)
     t["zone"] = time.time() - t0
 
+    # Phase 3b: optional NAIP imagery (NDVI refine + gap carve). Soft — skipped
+    # if disabled or unreachable; density then runs on the CALVEG canopy alone.
+    ndvi = None
+    img = profile.sources.get("imagery") or {}
+    if img.get("enabled"):
+        t0 = time.time()
+        from .imagery import ndvi_grid
+        icache = img.get("cache_dir") or os.path.join(
+            os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
+        ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"))
+        t["imagery"] = time.time() - t0
+        if debug:
+            print(f"    naip ndvi: {'none' if ndvi is None else 'ok'}")
+
     t0 = time.time()
-    report = export_phase1(reg, biome_id, zone, area, profile, out_root)
+    density, density_class = build_density(
+        reg, profile, biome_id, zone, area.cell_m, ndvi=ndvi,
+        ndvi_weight=img.get("weight", 0.4),
+        veg_ndvi_min=img.get("veg_ndvi_min", 0.15),
+        gap_factor=img.get("gap_factor", 0.0))
+    t["density"] = time.time() - t0
+
+    t0 = time.time()
+    report = export_phase1(reg, biome_id, zone, area, profile, out_root,
+                           density=density, density_class=density_class)
     if has_veg:
         report["confusion"] = confusion_table(reg, profile)
-        import json
-        with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
-            json.dump(report, f, indent=2, default=str)
+    # Phase 5: Enfusion / Reforger handoff (forests GeoJSON + surface masks +
+    # prefab mapping). On by default; set output.enfusion: false to skip.
+    if (profile.output or {}).get("enfusion", True):
+        from .enfusion import export_enfusion
+        hoff = export_enfusion(reg, biome_id, density_class, area, profile,
+                               os.path.join(out_root, profile.name, "handoff"))
+        report["handoff"] = hoff
+    import json
+    with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
+        json.dump(report, f, indent=2, default=str)
     t["export"] = time.time() - t0
 
     print("  biomes :")
