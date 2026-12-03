@@ -31,9 +31,14 @@ def main(argv: list[str] | None = None) -> int:
     p_fetch.add_argument("--what", choices=["all", "dem", "bathy"], default="all")
     p_fetch.add_argument("--dry-run", action="store_true", help="list tiles + sizes, download nothing")
 
-    p_run = sub.add_parser("run", help="Run the pipeline (Phase 1+, not implemented yet)")
+    p_run = sub.add_parser("run", help="Run the Phase 1 pipeline (DEM -> biome banding)")
     p_run.add_argument("profile", help="path to a profile YAML")
-    p_run.add_argument("--out", help="output directory")
+    p_run.add_argument("--dem", default=None,
+                       help="DEM GeoTIFF (default: sources.dem.path / area.window in the profile)")
+    p_run.add_argument("--window", default=None,
+                       help="clip to 'e0,n0,e1,n1' in the DEM CRS (default: full DEM)")
+    p_run.add_argument("--out", default="out", help="output root directory (default: out/)")
+    p_run.add_argument("--debug", action="store_true")
 
     args = parser.parse_args(argv)
 
@@ -51,8 +56,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "run":
-        print("`run` is not implemented yet — Phase 1. See docs/PYTHON_PLAN.md.")
-        return 1
+        from .pipeline import run_pipeline
+        from .profile import load_profile
+        prof = load_profile(args.profile)
+        window = None
+        if args.window:
+            try:
+                parts = [float(x) for x in args.window.split(",")]
+            except ValueError:
+                parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
+            if len(parts) != 4:
+                parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
+            window = tuple(parts)
+        print(f"biome-brain run: {prof.name}")
+        return run_pipeline(prof, dem_path=args.dem, window=window,
+                            out_root=args.out, debug=args.debug)
 
     parser.print_help()
     return 0
