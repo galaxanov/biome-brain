@@ -212,12 +212,31 @@ def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float
         if debug:
             print(f"    prefetch calveg: {len(out['calveg'])} polys")
 
+    # Roads: a pluggable, map-agnostic source (tiger/file/overpass), NOT tied to
+    # OSM/Overpass. Normalised to an OSM-style `highway` column so the carve logic
+    # is unchanged. Loaded even when use_osm=False (tiger/file are local/bulk;
+    # load_roads gates only the overpass backend on use_osm).
+    from . import roads as roads_mod
+    try:
+        out["highway"] = roads_mod.load_roads(profile, area, cache_dir=cache_dir,
+                                              ttl_days=ttl_days, use_osm=use_osm,
+                                              debug=debug)
+        rsrc = (srcs.get("roads") or {}).get("source", "none")
+        if debug or len(out["highway"]):
+            print(f"    roads: {len(out['highway'])} lines (source={rsrc})")
+    except Exception as e:
+        print(f"  WARNING: roads load FAILED ({type(e).__name__}: {e}); "
+              f"continuing WITHOUT roads (they will not carve vegetation).")
+        out["highway"] = _empty()
+
+    # OSM infrastructure to carve, chosen by osm.layers (default: water+building).
+    # Roads come from the roads source above; landcover/railway/cutline are opt-in.
+    osm_cfg = srcs.get("osm") or {}
+    layers = set(osm_cfg.get("layers", ["water", "building"])) if use_osm else set()
     if not use_osm:
-        # supply empty OSM layers so build_exclude uses them (no per-tile network)
-        for k in ("highway", "railway", "cutline", "water", "building"):
-            out[k] = _empty()
-        print("    OSM: DISABLED (CALVEG + terrain only; roads/buildings will not carve)")
-        return out
+        print("    OSM: DISABLED (CALVEG + terrain + roads only; no water/buildings)")
+    elif layers:
+        print(f"    OSM layers: {sorted(layers)}")
 
     chunk_m = float((profile.raw.get("tiling") or {}).get("osm_chunk_m", 10000.0))
 
@@ -230,19 +249,22 @@ def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float
                                   chunk_m=chunk_m, debug=debug)
         except Exception as e:
             print(f"  WARNING: OSM '{name}' fetch FAILED ({type(e).__name__}: {e}); "
-                  f"continuing WITHOUT it (roads/buildings of this layer will not "
-                  f"carve vegetation). Re-run to pick it up once Overpass is reachable.")
+                  f"continuing WITHOUT it (features of this layer will not carve "
+                  f"vegetation). Re-run to pick it up once Overpass is reachable.")
             return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=area.crs)
 
-    if "osm" in srcs:
+    if "landcover" in layers and "osm" in srcs:
         out["landcover"] = _try("landcover", osm.LANDCOVER_TAGS, "polygon")
-    out["highway"] = _try("highway", {"highway": True}, "line")
-    out["railway"] = _try("railway", {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]}, "line")
-    out["cutline"] = _try("cutline", {"man_made": ["cutline"], "power": ["line"], "piste:type": True}, "line")
-    out["water"] = _try("water", {"natural": ["water"], "landuse": ["reservoir", "basin"]}, "polygon")
-    out["building"] = _try("building", {"building": True}, "polygon")
+    out["railway"] = (_try("railway", {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]}, "line")
+                      if "railway" in layers else _empty())
+    out["cutline"] = (_try("cutline", {"man_made": ["cutline"], "power": ["line"], "piste:type": True}, "line")
+                      if "cutline" in layers else _empty())
+    out["water"] = (_try("water", {"natural": ["water"], "landuse": ["reservoir", "basin"]}, "polygon")
+                    if "water" in layers else _empty())
+    out["building"] = (_try("building", {"building": True}, "polygon")
+                       if "building" in layers else _empty())
     if debug:
-        print("    prefetch osm:", {k: len(v) for k, v in out.items() if k != "calveg"})
+        print("    prefetch vectors:", {k: len(v) for k, v in out.items() if k != "calveg"})
     return out
 
 
