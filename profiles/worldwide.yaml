@@ -1,0 +1,128 @@
+# Worldwide — generic profile for Fetch mode (any place on Earth).
+#
+# No local species data: biomes come from ESA WorldCover land cover (the global
+# "what grows here" slot) refined by terrain, with OpenStreetMap water/buildings/
+# roads carved in. This is biome-level, not species-level — coarser than a
+# region profile like big-sur (which has CALVEG). See src/biome_brain/fetch_world.py.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: worldwide
+version: 2
+credit: "Elevation: NASA SRTM (via AWS terrain tiles). Land cover: ESA WorldCover. Vectors: OpenStreetMap contributors (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326        # placeholder; the fetched DEM sets the real (UTM) CRS
+  cell_m: 10.0
+
+sources:
+  # Filled in by Fetch mode (jobs.py): the fetched SRTM DEM, a WorldCover mosaic,
+  # and live OSM via Overpass. Defaults here keep the profile runnable standalone.
+  roads:
+    source: overpass
+    cache_days: 30
+  osm:
+    source: overpass
+    layers: [water, building]
+    cache_days: 30
+  landcover:
+    source: worldcover
+    worldcover: {path: ""}     # set to the fetched WorldCover mosaic at run time
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  # SRTM encodes sea as ~0 m (not nodata), so flag ocean-connected low cells.
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 600, fade_m: 200, reach_m: 6000}
+  moisture: {fog: 0.3, canyon: 0.4, shade: 0.2, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+# Generic temperate species set (placeholder mixes; tune per region later).
+species:
+  generic_conifer:   {label: Conifer, layer: tree, spacing_radius_m: 3.0}
+  generic_broadleaf: {label: Broadleaf tree, layer: tree, spacing_radius_m: 3.0}
+  generic_shrub:     {label: Shrub, layer: shrub, spacing_radius_m: 1.0}
+  generic_grass:     {label: Grass, layer: grass, spacing_radius_m: 0.3}
+  generic_crop:      {label: Cropland grass, layer: grass, spacing_radius_m: 0.3}
+  generic_reed:      {label: Reed / rush, layer: grass, spacing_radius_m: 0.3}
+
+# One biome per WorldCover land-cover class (via candidates.osm). Terrain `when:`
+# refines forest into conifer-leaning (cool/north/high) vs broadleaf-leaning.
+biomes:
+  conifer_forest:
+    kind: forest
+    weight: 1.0
+    color: [40, 70, 55]
+    candidates: {osm: [forest]}
+    when: "elev > 800 or northness > 0.3"
+    mix: [{species: generic_conifer, weight: 0.75}, {species: generic_broadleaf, weight: 0.25}]
+
+  broadleaf_forest:
+    kind: forest
+    weight: 0.9
+    color: [70, 100, 55]
+    candidates: {osm: [forest]}
+    when: null
+    mix: [{species: generic_broadleaf, weight: 0.75}, {species: generic_conifer, weight: 0.25}]
+
+  shrubland:
+    kind: scrub
+    weight: 0.8
+    color: [160, 150, 100]
+    candidates: {osm: [scrub, heath]}
+    when: null
+    mix: [{species: generic_shrub, weight: 0.85}, {species: generic_grass, weight: 0.15}]
+
+  cropland:
+    kind: grass
+    weight: 0.7
+    color: [190, 185, 120]
+    candidates: {osm: [farmland, orchard]}
+    when: null
+    mix: [{species: generic_crop, weight: 1.0}]
+
+  wetland:
+    kind: water_edge
+    weight: 0.6
+    color: [100, 155, 135]
+    candidates: {osm: [wetland]}
+    when: null
+    mix: [{species: generic_reed, weight: 0.8}, {species: generic_shrub, weight: 0.2}]
+
+  barren:
+    kind: grass
+    weight: 0.5
+    color: [175, 170, 150]
+    candidates: {osm: [bare]}
+    when: null
+    mix: [{species: generic_grass, weight: 1.0}]
+
+  grassland:
+    kind: grass
+    weight: 0.0
+    color: [170, 185, 110]
+    candidates: {osm: [grassland]}
+    when: "slope_deg < 35"
+    mix: [{species: generic_grass, weight: 1.0}]
+
+fallback: {biome: grassland}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

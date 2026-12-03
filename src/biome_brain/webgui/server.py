@@ -153,10 +153,14 @@ class App:
     # ---- runs -----------------------------------------------------------
     def start_run(self, job: dict) -> Run:
         run_id = uuid.uuid4().hex[:12]
-        prof_name = job.get("profile_name") or \
-            os.path.basename(job["profile_path"]).rsplit(".", 1)[0]
+        if job.get("origin") == "fetch":
+            prof_name = "worldwide"
+        else:
+            prof_name = job.get("profile_name") or \
+                os.path.basename(job["profile_path"]).rsplit(".", 1)[0]
         out_dir = os.path.join(self.out_root, prof_name)
         job["out_root"] = self.out_root
+        job["project_root"] = self.project_root
         run = Run(run_id, out_dir, prof_name)
         self.runs[run_id] = run
 
@@ -332,9 +336,10 @@ def make_handler(app: App):
                 req = json.loads(self._read_body() or b"{}")
             except json.JSONDecodeError:
                 return self._json({"error": "bad json"}, 400)
-            prof = req.get("profile_path")
-            if not prof or not os.path.exists(prof):
-                return self._json({"error": "profile not found"}, 400)
+            if req.get("origin") != "fetch":
+                prof = req.get("profile_path")
+                if not prof or not os.path.exists(prof):
+                    return self._json({"error": "profile not found"}, 400)
             run = app.start_run(req)
             return self._json({"run_id": run.id, "out_dir": run.out_dir})
 
