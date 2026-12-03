@@ -46,12 +46,29 @@ def _road_halfwidth(highway: str, road_m: dict) -> float:
 
 def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
                   cache_dir: str | None = None, ttl_days: float = 30,
-                  report: bool = False) -> tuple[np.ndarray, np.ndarray]:
+                  report: bool = False,
+                  features: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Return (hard_clear, understory_clear) boolean grids.
 
     `cfg` is the profile `exclude` block; missing keys fall back to defaults.
+    `features` (optional) supplies pre-fetched OSM GeoDataFrames keyed by layer
+    name ("highway", "railway", "cutline", "water", "building"); when present the
+    network fetch is skipped and the provided (already-CRS) features are clipped
+    to this grid. The tiled full-map run fetches once at the AOI and passes them
+    per tile (see tiling.py / docs/TILING.md).
     """
     cfg = cfg or {}
+
+    def _feat(name, tags, keep_geom):
+        if features is not None and name in features:
+            gdf = features[name]
+            if gdf is None or len(gdf) == 0:
+                return gdf
+            left, bottom, right, top = area.bounds
+            return gdf.cx[left:right, bottom:top]
+        return osm.fetch_features(area, tags, name=name, cache_dir=cache_dir,
+                                  ttl_days=ttl_days, keep_geom=keep_geom)
+
     hc = (cfg.get("hard_clear") or {})
     uc = (cfg.get("understory_clear") or {})
     road_m = {**DEFAULT_ROAD_M, **(hc.get("road_m") or {})}
@@ -65,8 +82,7 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
     under = np.zeros(area.shape, bool)
 
     # --- roads (lines) ------------------------------------------------------
-    roads = osm.fetch_features(area, {"highway": True}, name="highway",
-                               cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="line")
+    roads = _feat("highway", {"highway": True}, "line")
     counts = {"road_hard": 0, "trail": 0, "railway": 0, "water": 0, "cutline": 0, "building": 0}
     for _, r in roads.iterrows():
         hw = r.get("highway")
@@ -81,16 +97,13 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
             counts["road_hard"] += 1
 
     # --- railways (lines) ---------------------------------------------------
-    rails = osm.fetch_features(area, {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]},
-                               name="railway", cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="line")
+    rails = _feat("railway", {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]}, "line")
     if len(rails):
         hard |= rio.rasterize_mask(list(rails.geometry), area, buffer_m=railway_m / 2.0)
         counts["railway"] = len(rails)
 
     # --- cutlines / firebreaks / power lines / pistes (lines) --------------
-    cuts = osm.fetch_features(area, {"man_made": ["cutline"], "power": ["line"],
-                                     "piste:type": True},
-                              name="cutline", cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="line")
+    cuts = _feat("cutline", {"man_made": ["cutline"], "power": ["line"], "piste:type": True}, "line")
     for _, r in cuts.iterrows():
         g = r.geometry
         if r.get("power") == "line":
@@ -103,8 +116,7 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
         counts["cutline"] += 1
 
     # --- lakes / reservoirs (polygons, above min area) ----------------------
-    water = osm.fetch_features(area, {"natural": ["water"], "landuse": ["reservoir", "basin"]},
-                               name="water", cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="polygon")
+    water = _feat("water", {"natural": ["water"], "landuse": ["reservoir", "basin"]}, "polygon")
     if len(water):
         big = [g for g in water.geometry if g is not None and g.area >= min_water]
         if big:
@@ -112,8 +124,7 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
             counts["water"] = len(big)
 
     # --- buildings (polygons) -> understory setback -------------------------
-    bld = osm.fetch_features(area, {"building": True}, name="building",
-                             cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="polygon")
+    bld = _feat("building", {"building": True}, "polygon")
     if len(bld):
         under |= rio.rasterize_mask(list(bld.geometry), area, buffer_m=buildings_m)
         hard |= rio.rasterize_mask(list(bld.geometry), area, buffer_m=0.0)   # building footprint itself

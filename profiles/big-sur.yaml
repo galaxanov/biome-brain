@@ -23,6 +23,25 @@ area:
   cell_m: 1.0
   margin_m: 300
 
+# Full-map AOI for the tiled 1 m production run (`biome-brain run-full`). A
+# 39936 m square (= 19968 faces x 2 m = 156 x 128, engine-legal) centered on
+# Point Sur lighthouse (E 598607, N 4018492). The western half is open Pacific
+# (nodata -> ocean); intended, for a coastal map with a real seabed. The size is
+# snapped to Enfusion's 128-face / 256 m terrain rule. See docs/TILING.md.
+aoi:
+  crs: EPSG:26910
+  bounds_utm: [578639, 3998524, 618575, 4038460]   # E0, N0, E1, N1 (39936 m square)
+  cell_m: 1.0
+  # Source DEM for the full run: the 20 USGS 1 m lidar tiles, mosaicked per
+  # window on the fly (no 4 GB merge; seabed is a separate heightmap job).
+  dem_tiles: "/Volumes/Harrison/Claude Projects/arma-bigsur-map/gis/source_raw/usgs_1m/*.tif"
+
+tiling:
+  core_px: 4096          # core block size; 32000/4096 -> 8x8 = 64 tiles
+  margin_px: 384         # >= tpi_canyon 300 px + smooth; makes cores seam-exact
+  coarse_m: 8.0          # resolution of the global ocean / dist_coast scaffold
+  persist_derivatives: false   # full 1 m derivative rasters (4 GB each) off by default
+
 sources:
   dem: {path: data/point-sur/window/pointsur_8x4km.tif, nodata: -999999}
   calveg:

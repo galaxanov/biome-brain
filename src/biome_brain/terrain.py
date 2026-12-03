@@ -113,11 +113,30 @@ def insolation(slope_deg, aspect_deg, land, sun_list):
     return out
 
 
-def build_terrain(area: TerrainArea, dem_raw, nodata, p: TerrainParams, phase: int = 1) -> dict:
+def build_terrain(area: TerrainArea, dem_raw, nodata, p: TerrainParams, phase: int = 1,
+                  *, ocean_override=None, dist_coast_override=None) -> dict:
+    """Build the terrain-derivative stack for one grid.
+
+    For the tiled full-map run, two globals are injected instead of computed
+    locally (they cannot be made seam-exact with a finite margin):
+
+    * ``ocean_override`` — the whole-map ocean mask (coarse scaffold, upsampled
+      to this tile). Land stays the crisp 1 m ``~nodata`` so the coastline is
+      sharp; only the ocean-vs-lake decision comes from the override.
+    * ``dist_coast_override`` — the whole-map distance-to-coast (coarse, bilinear
+      upsample). Feeds fog on a 6 km scale, so coarse resolution is invisible.
+
+    See docs/TILING.md.
+    """
     cell = area.cell_m
     reg: dict = {}
 
-    ocean, land, nodata_mask = ocean_land_masks(dem_raw, nodata, cell, p.min_ocean_area_m2)
+    if ocean_override is not None:
+        nodata_mask = (dem_raw == nodata) | ~np.isfinite(dem_raw)
+        land = ~nodata_mask
+        ocean = ocean_override & nodata_mask     # ocean only where this tile is nodata
+    else:
+        ocean, land, nodata_mask = ocean_land_masks(dem_raw, nodata, cell, p.min_ocean_area_m2)
     dem = fill_nodata(dem_raw, nodata_mask)
     reg["dem"] = dem
     reg["elev"] = dem                       # alias; same array
@@ -144,7 +163,14 @@ def build_terrain(area: TerrainArea, dem_raw, nodata, p: TerrainParams, phase: i
     tpi_canyon = tpi(dem, land, p.tpi_canyon_m, cell)
     reg["tpi_canyon"] = tpi_canyon
 
-    if ocean.any():
+    if dist_coast_override is not None:
+        # Global dist_coast (coarse, upsampled) for fog; refine to 1 m near shore
+        # where this tile actually contains ocean, so the sand fringe stays crisp.
+        dist_coast = dist_coast_override.astype("float32").copy()
+        if ocean.any():
+            local = (distance_transform_edt(~ocean) * cell).astype("float32")
+            dist_coast = np.minimum(dist_coast, local)
+    elif ocean.any():
         dist_coast = (distance_transform_edt(~ocean) * cell).astype("float32")
     else:
         dist_coast = np.full(area.shape, p.fog_reach_m, dtype="float32")

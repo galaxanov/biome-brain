@@ -123,3 +123,39 @@ def test_real_window_merge_is_enfusion_ready(tmp_path):
     assert np.isfinite(arr).all()                 # hole-free
     assert arr.min() < 0 < arr.max()              # topo + bathy
     assert rep["shoreline_ring_m"]["median"] > -20   # blended seam, not a wall
+
+
+# --- deep-seabed detail reduction (--smooth-below) -------------------------
+def test_smooth_deep_reduces_deep_detail_only():
+    """Below the depth threshold the seabed loses roughness; land and the
+    shallows are untouched and the deep mean depth is preserved."""
+    import numpy as np
+    from biome_brain.build_dem import _smooth_deep
+    rng = np.random.default_rng(0)
+    cols = np.arange(200)
+    base = np.where(cols < 40, -20 - cols,
+                    np.where(cols < 80, -60 - (cols - 40) * 6, -300 - (cols - 80) * 1.0))
+    out = np.tile(base, (120, 1)).astype("float32") + 8 * rng.standard_normal((120, 200)).astype("float32")
+    land = np.zeros_like(out, bool); land[:, :15] = True; out[:, :15] = 15.0
+    res = _smooth_deep(out.copy(), land, 1.0, deep_m=100.0, ramp_m=100.0, sigma_m=30.0)
+
+    assert np.allclose(res[land], out[land])                       # land untouched
+    shallow = (~land) & (out < 0) & (-out < 100)
+    assert np.allclose(res[shallow], out[shallow], atol=1e-3)      # shallows untouched
+    deep = (-out) >= 200
+    rb = float(np.std(np.diff(out, axis=1)[deep[:, 1:]]))
+    ra = float(np.std(np.diff(res, axis=1)[deep[:, 1:]]))
+    assert ra < 0.25 * rb                                          # detail cut hard
+    assert abs(res[deep].mean() - out[deep].mean()) < 20.0         # depth preserved (no land/shallow bleed)
+
+
+def test_smooth_deep_no_land_bleed():
+    """A deep cell next to tall land must not be lifted by the land value."""
+    import numpy as np
+    from biome_brain.build_dem import _smooth_deep
+    out = np.full((40, 40), -400.0, "float32")
+    land = np.zeros((40, 40), bool); land[:, :20] = True; out[:, :20] = 500.0   # tall cliff
+    res = _smooth_deep(out.copy(), land, 1.0, deep_m=100.0, ramp_m=50.0, sigma_m=20.0)
+    deep = ~land
+    assert res[deep].max() < -300.0        # never pulled up toward +500 land
+    assert abs(res[deep].mean() + 400.0) < 5.0

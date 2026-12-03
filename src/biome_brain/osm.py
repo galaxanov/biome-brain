@@ -115,6 +115,13 @@ def _fetch_overpass(bbox, tags, *, retries: int = 3):
     import time as _time
     import geopandas as gpd
     import osmnx as ox
+    # Bound each request so a slow/overloaded mirror fails fast and rotates,
+    # instead of blocking a multi-hour run on one hung query.
+    try:
+        ox.settings.timeout = int(os.environ.get("BIOME_OSM_TIMEOUT", "60"))
+        ox.settings.requests_timeout = ox.settings.timeout
+    except Exception:
+        pass
     last = None
     for attempt in range(retries):
         mirror = OVERPASS_MIRRORS[attempt % len(OVERPASS_MIRRORS)]
@@ -211,15 +218,24 @@ def _tag_dict(row) -> dict:
 
 
 def landcover_grid(area: TerrainArea, *, cache_dir: str | None = None,
-                   ttl_days: float = 30, all_touched: bool = False):
+                   ttl_days: float = 30, all_touched: bool = False,
+                   gdf=None):
     """Return (code_grid uint8, classified GeoDataFrame).
 
     code_grid: 0 = no OSM land cover, else CLASS_CODE[name]. Classes are burned
     in LANDCOVER_CLASSES order so vegetation wins over agriculture/water/urban on
     overlap (rasterio burns later shapes over earlier ones).
+
+    `gdf` (optional) is a pre-fetched landcover GeoDataFrame (already in the grid
+    CRS); when given the network fetch is skipped and it is clipped to this grid.
+    The tiled full-map run passes the AOI features per tile (see tiling.py).
     """
-    gdf = fetch_features(area, LANDCOVER_TAGS, name="landcover",
-                         cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="polygon")
+    if gdf is None:
+        gdf = fetch_features(area, LANDCOVER_TAGS, name="landcover",
+                             cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="polygon")
+    else:
+        left, bottom, right, top = area.bounds
+        gdf = gdf.cx[left:right, bottom:top]
     if len(gdf) == 0:
         return np.zeros(area.shape, "uint8"), gdf
     classes = [classify_landcover(_tag_dict(r)) for _, r in gdf.iterrows()]

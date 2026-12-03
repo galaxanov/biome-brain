@@ -24,6 +24,7 @@ data/
 *.jp2
 outputs/
 out/
+out_*/
 cache/
 *.gpkg
 *.shp

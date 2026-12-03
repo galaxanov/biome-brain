@@ -39,6 +39,13 @@ def main(argv: list[str] | None = None) -> int:
     p_dem.add_argument("--export-crs", default="EPSG:32610", help="output CRS (default EPSG:32610 for the generator)")
     p_dem.add_argument("--min-depth", type=float, default=None, help="clamp sea floor to this depth, e.g. -500")
     p_dem.add_argument("--blend", type=float, default=0.0, help="shoreline blend width in metres (0 = off)")
+    p_dem.add_argument("--smooth-below", type=float, default=None, metavar="DEPTH_M",
+                       help="reduce seabed detail past this depth in metres (e.g. 100); "
+                            "ramped, nearshore stays full detail")
+    p_dem.add_argument("--smooth-ramp", type=float, default=None, metavar="M",
+                       help="depth over which smoothing ramps in (default: = --smooth-below)")
+    p_dem.add_argument("--smooth-sigma", type=float, default=None, metavar="M",
+                       help="smoothing length scale in metres for the deep seabed (default auto)")
 
     p_run = sub.add_parser("run", help="Run the Phase 1 pipeline (DEM -> biome banding)")
     p_run.add_argument("profile", help="path to a profile YAML")
@@ -48,6 +55,28 @@ def main(argv: list[str] | None = None) -> int:
                        help="clip to 'e0,n0,e1,n1' in the DEM CRS (default: full DEM)")
     p_run.add_argument("--out", default="out", help="output root directory (default: out/)")
     p_run.add_argument("--debug", action="store_true")
+
+    p_full = sub.add_parser("run-full",
+                            help="Tiled full-map run at 1 m over the profile AOI (memory-bounded)")
+    p_full.add_argument("profile", help="path to a profile YAML (needs an aoi + tiling block)")
+    p_full.add_argument("--out", default="out", help="output root directory (default: out/)")
+    p_full.add_argument("--limit-tiles", type=int, default=None,
+                        help="process only the first N tiles (smoke test)")
+    p_full.add_argument("--no-osm", action="store_true",
+                        help="skip all OSM fetches (CALVEG + terrain only; roads/buildings "
+                             "will not carve). Add OSM later with a cached re-run.")
+    p_full.add_argument("--debug", action="store_true")
+
+    p_doc = sub.add_parser("doctor",
+                           help="Report what a profile has / needs / should run next")
+    p_doc.add_argument("profile", help="path to a profile YAML")
+    p_doc.add_argument("--out", default="out", help="output root to check (default: out/)")
+    p_doc.add_argument("--json", action="store_true", help="emit the report as JSON (for agents)")
+
+    p_wiz = sub.add_parser("wizard", help="Interactive setup wizard (humans; needs a terminal)")
+    p_wiz.add_argument("profile", nargs="?", default="profiles/big-sur.yaml",
+                       help="starting profile YAML (default: profiles/big-sur.yaml)")
+    p_wiz.add_argument("--out", default="out", help="output root directory (default: out/)")
 
     args = parser.parse_args(argv)
 
@@ -69,7 +98,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.bathy:
             parser.error("build-dem needs at least one --bathy source")
         merge_topobathy(args.land, args.bathy, args.out, export_crs=args.export_crs,
-                        min_depth_m=args.min_depth, blend_m=args.blend)
+                        min_depth_m=args.min_depth, blend_m=args.blend,
+                        smooth_below_m=args.smooth_below, smooth_ramp_m=args.smooth_ramp,
+                        smooth_sigma_m=args.smooth_sigma)
         return 0
 
     if args.cmd == "run":
@@ -88,6 +119,29 @@ def main(argv: list[str] | None = None) -> int:
         print(f"biome-brain run: {prof.name}")
         return run_pipeline(prof, dem_path=args.dem, window=window,
                             out_root=args.out, debug=args.debug)
+
+    if args.cmd == "run-full":
+        from .tiling import run_full
+        from .profile import load_profile
+        prof = load_profile(args.profile)
+        print(f"biome-brain run-full: {prof.name}")
+        return run_full(prof, out_root=args.out, debug=args.debug,
+                        limit_tiles=args.limit_tiles, use_osm=not args.no_osm)
+
+    if args.cmd == "doctor":
+        from .doctor import inventory, print_report
+        from .profile import load_profile
+        rep = inventory(load_profile(args.profile), out_root=args.out)
+        if args.json:
+            import json
+            print(json.dumps(rep, indent=2, default=str))
+        else:
+            print_report(rep)
+        return 0
+
+    if args.cmd == "wizard":
+        from .wizard import run_wizard
+        return run_wizard(default_profile=args.profile, out_root=args.out)
 
     parser.print_help()
     return 0

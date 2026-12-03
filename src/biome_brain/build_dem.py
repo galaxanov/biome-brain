@@ -96,8 +96,35 @@ def _blend_shoreline(out, land, cell_m, blend_m):
     return res
 
 
+def _smooth_deep(out, land, cell_m, deep_m=100.0, ramp_m=None, sigma_m=None):
+    """Reduce seabed detail below `deep_m` depth, ramped so there is no step at
+    the contour. Full detail shallower than deep_m; blends to a Gaussian-smoothed
+    seabed as it deepens (full smoothing by deep_m + ramp_m). Land is never
+    touched (weight 0 on land and above sea level).
+
+    Rationale: nearshore (dive depth) keeps 1 m detail; the deep abyss, where the
+    source bathy is coarse anyway and players do not go, is simplified — smaller,
+    smoother heightmap without losing the shallows."""
+    from scipy.ndimage import gaussian_filter
+    ramp_m = deep_m if ramp_m is None else ramp_m
+    sigma_px = max(1.0, (sigma_m if sigma_m else max(4.0 * cell_m, 30.0)) / cell_m)
+    depth = -out                                   # positive in the ocean
+    ocean = (~land) & (out < 0.0)
+    # Normalized (masked) smoothing over OCEAN cells only, so land and the sea
+    # surface never bleed their values into the deep seabed (which would bias the
+    # depth, not just the detail). den = fraction of the kernel that is ocean.
+    oc = ocean.astype("float32")
+    num = gaussian_filter(np.where(ocean, out, 0.0).astype("float32"), sigma_px, mode="nearest")
+    den = gaussian_filter(oc, sigma_px, mode="nearest")
+    smooth = np.where(den > 1e-6, num / np.clip(den, 1e-6, None), out).astype("float32")
+    w = np.clip((depth - deep_m) / max(ramp_m, 1e-6), 0.0, 1.0).astype("float32")
+    w[~ocean] = 0.0                                # never smooth land or the shallows/surface
+    return (out * (1.0 - w) + smooth * w).astype("float32")
+
+
 def merge_topobathy(land_path, bathy_paths, out_path, *, export_crs="EPSG:32610",
-                    min_depth_m=None, blend_m=0.0, report=True) -> dict:
+                    min_depth_m=None, blend_m=0.0, smooth_below_m=None,
+                    smooth_ramp_m=None, smooth_sigma_m=None, report=True) -> dict:
     """Fuse a land DEM with bathymetry (priority order) into an Enfusion-ready DEM."""
     area, dem_raw, nodata = rio.read_dem(land_path)
     land = (dem_raw != nodata) & np.isfinite(dem_raw) & (np.abs(dem_raw) < 1e6)
@@ -134,6 +161,11 @@ def merge_topobathy(land_path, bathy_paths, out_path, *, export_crs="EPSG:32610"
     if min_depth_m is not None:
         out = np.maximum(out, float(min_depth_m))
 
+    # Reduce detail on the deep seabed (past `smooth_below_m` depth), ramped.
+    if smooth_below_m is not None:
+        out = _smooth_deep(out, land, area.cell_m, deep_m=float(smooth_below_m),
+                           ramp_m=smooth_ramp_m, sigma_m=smooth_sigma_m)
+
     # Seam diagnostic BEFORE blend (first wet ring depth should be near 0).
     seam_before = _ring_depth(out, land)
 
@@ -153,7 +185,8 @@ def merge_topobathy(land_path, bathy_paths, out_path, *, export_crs="EPSG:32610"
            "holes_nearest_filled": holes, "sources_used": sources_used,
            "shoreline_ring_m": seam_after, "shoreline_ring_m_preblend": seam_before,
            "elev_min_m": round(float(out.min()), 1), "elev_max_m": round(float(out.max()), 1),
-           "min_depth_clamp_m": min_depth_m, "blend_m": blend_m}
+           "min_depth_clamp_m": min_depth_m, "blend_m": blend_m,
+           "smooth_below_m": smooth_below_m}
     if report:
         print(f"  merged -> {out_path}  [{export_crs}, Float32, no nodata]")
         print(f"  land {rep['land_cells']} / ocean {rep['ocean_cells']} cells; "
