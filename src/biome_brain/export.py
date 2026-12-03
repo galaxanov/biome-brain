@@ -21,6 +21,7 @@ BIOME_COLORS = {
     "cypress_bluff": (46, 139, 134),
     "chaparral": (201, 143, 74),
     "oak_woodland": (124, 152, 60),
+    "coastal_scrub": (170, 162, 92),
     "grassland": (205, 203, 128),
 }
 OCEAN_RGB = (24, 52, 94)
@@ -30,8 +31,10 @@ _GREY = (150, 150, 150)
 def build_colormap(biomes) -> dict:
     cmap = {0: (0, 0, 0, 0)}
     for spec in biomes:
-        r, g, b = BIOME_COLORS.get(spec.key, _GREY)
-        cmap[spec.code] = (r, g, b, 255)
+        color = tuple(spec.color) if len(getattr(spec, "color", ()) or ()) == 3 \
+            else BIOME_COLORS.get(spec.key, _GREY)
+        r, g, b = color
+        cmap[spec.code] = (int(r), int(g), int(b), 255)
     return cmap
 
 
@@ -124,7 +127,9 @@ def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5):
             continue
         m = (biome_id == code)
         rgb[m] = (1 - tint) * rgb[m] + tint * np.array([r, g, b], "float32")
-    rgb[biome_id == 0] = np.array(OCEAN_RGB, "float32")
+    # biome 0: ocean/nodata is blue; excluded/non-biome LAND (urban, water,
+    # barren CALVEG) stays hillshade grey, not sea.
+    rgb[(biome_id == 0) & ~land] = np.array(OCEAN_RGB, "float32")
     write_png(path, rgb)
 
 

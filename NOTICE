@@ -1,0 +1,34 @@
+Biome Brain
+===========
+
+Biome Brain ports design and algorithms from GameRealisticMap / ArmaRealMap
+(https://github.com/jetelain/ArmaRealMap), Copyright (c) 2021-2023 Julien Etelain,
+stated by its author as licensed under MIT license terms (GameRealisticMap Studio
+About view). No GameRealisticMap source code is included; the logic is
+reimplemented in Python. Modules that port GRM design/algorithms carry a header
+noting this (area, profile, landcover, zones, osm, exclude, calveg).
+
+Data sources
+------------
+
+Output derived from the following sources carries their attribution:
+
+- OpenStreetMap          (c) OpenStreetMap contributors, ODbL
+                         https://www.openstreetmap.org/copyright
+- CALVEG / EVeg          USDA Forest Service, Pacific Southwest Region (R5),
+                         Existing Vegetation. Public domain.
+- CWHR classification    California Dept. of Fish & Wildlife.
+- NLCD                   U.S. Geological Survey. Public domain. (future)
+- NAIP imagery           USDA Farm Service Agency. Public domain. (future)
+
+Terrain / bathymetry
+--------------------
+
+- USGS 3DEP 1 m lidar    U.S. Geological Survey. Public domain.
+- NOAA CUDEM / CRM       NOAA National Centers for Environmental Information.
+                         Public domain.
+
+Reforger / Enfusion
+-------------------
+
+- Map generator          tubalainen arma_reforger_base_map_generator_ng, MIT.

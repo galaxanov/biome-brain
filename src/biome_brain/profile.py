@@ -24,6 +24,16 @@ class Biome:
     when: str | None
     when_compiled: CompiledWhen | None
     mix: tuple = ()
+    color: tuple = ()         # [r,g,b] preview color; falls back to export default
+    # Phase 2 land-cover precedence (empty in a terrain-only profile):
+    claims: dict = field(default_factory=dict)       # definite: {"calveg": ["RDW"]}
+    candidates: dict = field(default_factory=dict)    # possible: {"calveg": [..], "osm": [..]}
+
+    def claim_codes(self, source: str) -> list:
+        return list((self.claims or {}).get(source, []) or [])
+
+    def candidate_codes(self, source: str) -> list:
+        return list((self.candidates or {}).get(source, []) or [])
 
 
 @dataclass
@@ -74,6 +84,9 @@ def load_profile(path: str, allowed: frozenset = PHASE1_RASTERS) -> Profile:
             key=key, kind=spec.get("kind", "forest"), code=i,
             weight=float(spec.get("weight", 0.0)), when=when,
             when_compiled=compiled, mix=tuple(spec.get("mix", []) or ()),
+            color=tuple(spec.get("color", []) or ()),
+            claims=dict(spec.get("claims", {}) or {}),
+            candidates=dict(spec.get("candidates", {}) or {}),
         ))
 
     fallback = (raw.get("fallback", {}) or {}).get("biome")
@@ -105,3 +118,12 @@ def _validate(prof: Profile) -> None:
         warnings.warn(
             f"[{prof.name}] biome weights are not non-increasing {ws}; "
             "weight-primary arbitration may diverge from declaration order.")
+    # Lint: a CALVEG claim code is definite, so it may appear in only one claims list.
+    seen: dict[str, str] = {}
+    for b in prof.biomes:
+        for code in b.claim_codes("calveg"):
+            if code in seen:
+                raise ProfileError(
+                    f"[{prof.name}] CALVEG claim {code!r} is in two biomes: "
+                    f"{seen[code]!r} and {b.key!r} (a claim must be unique)")
+            seen[code] = b.key

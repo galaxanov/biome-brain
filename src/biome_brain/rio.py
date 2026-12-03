@@ -67,6 +67,86 @@ def write_png(path: str, rgb: np.ndarray) -> None:
     Image.fromarray(np.clip(rgb, 0, 255).astype("uint8"), "RGB").save(path)
 
 
+def read_vector(src, area: TerrainArea, layer: str | None = None,
+                bbox_pad_m: float = 0.0):
+    """Read a vector source, clip to the grid bbox, reproject to the grid CRS,
+    and repair geometries. `src` is a path or an existing GeoDataFrame.
+
+    Clipping happens in the source CRS (cheap bbox filter via pyogrio) before the
+    reprojection, so we never load the whole state. Returns a GeoDataFrame in
+    `area.crs`; empty (not an error) if nothing falls in the window.
+    """
+    import geopandas as gpd
+    from shapely import make_valid
+
+    left, bottom, right, top = area.bounds
+    if isinstance(src, gpd.GeoDataFrame):
+        gdf = src.to_crs(area.crs)
+        gdf = gdf.cx[left - bbox_pad_m:right + bbox_pad_m, bottom - bbox_pad_m:top + bbox_pad_m]
+    else:
+        # Transform the grid bbox into the source CRS to push the filter into the read.
+        import rasterio
+        src_crs = None
+        try:
+            import pyogrio
+            info = pyogrio.read_info(src, layer=layer)
+            src_crs = info.get("crs")
+        except Exception:
+            pass
+        read_bbox = None
+        if src_crs:
+            from pyproj import Transformer
+            t = Transformer.from_crs(area.crs, src_crs, always_xy=True)
+            xs, ys = zip(*(t.transform(x, y) for x, y in
+                          [(left, bottom), (right, bottom), (left, top), (right, top)]))
+            pad = bbox_pad_m
+            read_bbox = (min(xs), min(ys), max(xs), max(ys))
+            # pad in source units is approximate; pad after reprojection instead
+        gdf = gpd.read_file(src, layer=layer, bbox=read_bbox)
+        if len(gdf):
+            gdf = gdf.to_crs(area.crs)
+            if bbox_pad_m:
+                gdf = gdf.cx[left - bbox_pad_m:right + bbox_pad_m, bottom - bbox_pad_m:top + bbox_pad_m]
+    if len(gdf):
+        gdf = gdf.copy()
+        gdf["geometry"] = gdf.geometry.apply(lambda g: make_valid(g) if g is not None and not g.is_valid else g)
+        gdf = gdf[~gdf.geometry.is_empty & gdf.geometry.notna()]
+    return gdf
+
+
+def rasterize_field(gdf, area: TerrainArea, value_field: str, *, fill: int = 0,
+                    dtype: str = "uint16", all_touched: bool = False) -> np.ndarray:
+    """Burn an integer-coded field of a GeoDataFrame onto the grid.
+
+    `value_field` must already hold small positive ints (0 = nothing). Later
+    polygons in `gdf` order win on overlap (rasterio burns in sequence).
+    """
+    import rasterio.features as rf
+    if gdf is None or len(gdf) == 0:
+        return np.full(area.shape, fill, dtype=dtype)
+    shapes = ((geom, int(val)) for geom, val in zip(gdf.geometry, gdf[value_field])
+              if geom is not None and not geom.is_empty and int(val) != fill)
+    out = rf.rasterize(shapes, out_shape=area.shape, transform=area.transform,
+                       fill=fill, all_touched=all_touched, dtype=dtype)
+    return out
+
+
+def rasterize_mask(geoms, area: TerrainArea, *, buffer_m: float = 0.0,
+                   all_touched: bool = True) -> np.ndarray:
+    """Rasterize geometries (optionally buffered) to a boolean grid mask."""
+    import rasterio.features as rf
+    geoms = [g for g in geoms if g is not None and not g.is_empty]
+    if buffer_m:
+        geoms = [g.buffer(buffer_m) for g in geoms]
+    geoms = [g for g in geoms if g is not None and not g.is_empty]
+    if not geoms:
+        return np.zeros(area.shape, dtype=bool)
+    out = rf.rasterize(((g, 1) for g in geoms), out_shape=area.shape,
+                       transform=area.transform, fill=0, all_touched=all_touched,
+                       dtype="uint8")
+    return out.astype(bool)
+
+
 def write_registry(out_dir: str, reg: Registry, area: TerrainArea,
                    float_nodata: float = -999999.0) -> None:
     """Write every raster in the registry to <out_dir>/<key>.tif. Bool -> uint8

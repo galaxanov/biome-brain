@@ -102,8 +102,15 @@ def test_full_run_acceptance(tmp_path):
         bid, btr, bcrs = b.read(1), b.transform, b.crs
     with rasterio.open(out / "rasters" / "dem.tif") as d:
         dem, dnod = d.read(1), d.nodata
-    # ocean empty: biome_id==0 exactly where DEM is nodata
-    assert np.array_equal(bid == 0, dem == dnod)
+    # ocean always empty: every DEM-nodata cell is biome 0 (no biome off land).
+    # Phase 2 also zeroes excluded land (CALVEG urban/marine/barren/water), so the
+    # reverse direction no longer holds — biome 0 is ocean OR an exclusion. Bound
+    # the zeroed land so a bug that wiped everything still fails.
+    ocean = dem == dnod
+    assert bool((bid[ocean] == 0).all())
+    land = ~ocean
+    excl_land = land & (bid == 0)
+    assert excl_land.sum() < 0.6 * land.sum(), "too much land has no biome — exclusion bug?"
     # alignment
     with rasterio.open(out / "rasters" / "slope_deg.tif") as s:
         assert s.crs == bcrs and s.transform == btr and s.shape == bid.shape
@@ -112,4 +119,8 @@ def test_full_run_acceptance(tmp_path):
     gdf = gpd.read_file(out / "splines" / "biomes.geojson")
     assert gdf.crs.to_epsg() == 26910
     assert bool(gdf.geometry.is_valid.all())
-    assert set(gdf["biome_id"]).issuperset({1, 3, 4, 5})   # redwood, chaparral, oak, grass present
+    # major Point Sur biomes present (21-biome profile codes): 1 redwood,
+    # 4 coastal_oak_woodland, 5 mixed_chaparral, 21 annual_grassland.
+    present = set(int(x) for x in gdf["biome_id"])
+    assert present.issuperset({1, 4, 5, 21})
+    assert len(present) >= 8   # the multi-biome engine resolved a diverse landscape

@@ -1,0 +1,237 @@
+# Logic ported from GameRealisticMap (https://github.com/jetelain/ArmaRealMap),
+# (c) Julien Etelain, MIT. Reimplemented in Python; see NOTICE.
+"""OSM land-cover + infrastructure loader.
+
+OSM is the *global* land-cover source: coarse, always `candidates` (never a
+definite `claims`). CALVEG overrides it with species where it has coverage.
+This module also fetches the line/area features the `exclude` masks need
+(roads, railways, water, cutlines).
+
+Fetches go through `osmnx.features_from_bbox` with a key filter and are cached to
+a GeoPackage keyed by (bbox, tag set, TTL). A failed or errored fetch is **never**
+cached (a GRM defect we fix): only a successful reply is written.
+
+`osmnx` returns a GeoDataFrame indexed by (element_type, osmid); we keep only
+(multi)polygons for land-cover and lines for roads/water.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+
+import numpy as np
+
+from .area import TerrainArea
+from . import rio
+
+# ---------------------------------------------------------------------------
+# Land-cover class vocabulary (stable; profiles reference these as osm candidates)
+# ---------------------------------------------------------------------------
+LANDCOVER_CLASSES = [
+    "forest", "scrub", "heath", "grassland", "wetland",
+    "farmland", "orchard", "bare", "water", "urban",
+]
+CLASS_CODE = {name: i + 1 for i, name in enumerate(LANDCOVER_CLASSES)}  # 0 = none
+CODE_CLASS = {v: k for k, v in CLASS_CODE.items()}
+
+# Tags we request for land cover (key -> list of values, or True for any).
+LANDCOVER_TAGS = {
+    "natural": ["wood", "scrub", "heath", "grassland", "wetland", "bare_rock",
+                "scree", "sand", "beach", "shingle", "water"],
+    "landuse": ["forest", "meadow", "grass", "farmland", "farmyard", "orchard",
+                "vineyard", "reservoir", "basin", "residential", "commercial",
+                "industrial", "retail"],
+    "wetland": True,
+}
+
+
+def classify_landcover(tags: dict) -> str | None:
+    """Map an OSM feature's tags to one land-cover class, or None to drop it.
+
+    First match wins, most-specific first. Vegetation beats agriculture beats
+    water beats urban so a forest inside a residential polygon stays forest.
+    """
+    natural = tags.get("natural")
+    landuse = tags.get("landuse")
+    if natural in ("wood",) or landuse == "forest":
+        return "forest"
+    if natural == "scrub":
+        return "scrub"
+    if natural == "heath":
+        return "heath"
+    if natural == "grassland" or landuse in ("meadow", "grass"):
+        return "grassland"
+    if natural == "wetland" or "wetland" in tags:
+        return "wetland"
+    if landuse == "orchard" or landuse == "vineyard":
+        return "orchard"
+    if landuse in ("farmland", "farmyard"):
+        return "farmland"
+    if natural in ("bare_rock", "scree", "sand", "beach", "shingle"):
+        return "bare"
+    if natural == "water" or landuse in ("reservoir", "basin"):
+        return "water"
+    if landuse in ("residential", "commercial", "industrial", "retail"):
+        return "urban"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Cache + fetch
+# ---------------------------------------------------------------------------
+def _cache_path(cache_dir: str, name: str, area: TerrainArea, tags: dict) -> str:
+    bbox = tuple(round(v, 4) for v in area.wgs84_bbox())
+    key = json.dumps({"bbox": bbox, "tags": tags}, sort_keys=True)
+    h = hashlib.sha1(key.encode()).hexdigest()[:12]
+    return os.path.join(cache_dir, f"osm_{name}_{h}.gpkg")
+
+
+def _fresh(path: str, ttl_days: float) -> bool:
+    if not os.path.exists(path):
+        return False
+    if ttl_days is None or ttl_days <= 0:
+        return True
+    age_days = (time.time() - os.path.getmtime(path)) / 86400.0
+    return age_days <= ttl_days
+
+
+# Overpass mirrors tried in order on a transient server error (429/502/504/timeout).
+OVERPASS_MIRRORS = [
+    "https://overpass-api.de/api",
+    "https://overpass.kumi.systems/api",
+    "https://overpass.osm.ch/api",
+]
+
+
+def _fetch_overpass(bbox, tags, *, retries: int = 3):
+    """Call osmnx with retry+backoff and mirror rotation. Raises on final failure.
+
+    Returns an empty GeoDataFrame for a genuinely empty area (InsufficientResponse),
+    which is a valid result and gets cached; transient server errors are retried.
+    """
+    import time as _time
+    import geopandas as gpd
+    import osmnx as ox
+    last = None
+    for attempt in range(retries):
+        mirror = OVERPASS_MIRRORS[attempt % len(OVERPASS_MIRRORS)]
+        ox.settings.overpass_url = mirror
+        try:
+            return ox.features_from_bbox(bbox=bbox, tags=tags)
+        except ox._errors.InsufficientResponseError:
+            return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+        except (ox._errors.ResponseStatusCodeError, Exception) as e:  # transient
+            last = e
+            if attempt < retries - 1:
+                _time.sleep(2.0 * (2 ** attempt))   # 2s, 4s, 8s backoff
+    raise last
+
+
+def fetch_features(area: TerrainArea, tags: dict, *, name: str,
+                   cache_dir: str | None = None, ttl_days: float = 30,
+                   keep_geom: str | None = None):
+    """Fetch OSM features for the grid bbox with a tag filter. Cached to GeoPackage.
+
+    keep_geom: None=all, 'polygon'=(Multi)Polygon only, 'line'=(Multi)LineString only.
+    Returns a GeoDataFrame in the grid CRS (possibly empty). Never caches a failure.
+    """
+    import geopandas as gpd  # noqa: F401
+
+    cache_file = None
+    empty_marker = None
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+        cache_file = _cache_path(cache_dir, name, area, tags)
+        empty_marker = cache_file + ".empty"
+        if _fresh(cache_file, ttl_days):
+            gdf = gpd.read_file(cache_file)
+            return _postprocess(gdf, area, keep_geom)
+        if _fresh(empty_marker, ttl_days):     # a cached genuinely-empty area
+            return _postprocess(None, area, keep_geom)
+
+    left, bottom, right, top = area.wgs84_bbox()   # (W,S,E,N) == osmnx bbox order
+    raw = _fetch_overpass((left, bottom, right, top), tags)
+    # A failed fetch raises above; we only reach here on success -> safe to cache.
+
+    if cache_file is not None:
+        if len(raw):
+            # Keep only columns GeoPackage can store; stringify list/dict cells.
+            to_save = raw.reset_index()
+            for c in to_save.columns:
+                if c == "geometry":
+                    continue
+                if to_save[c].map(lambda v: isinstance(v, (list, dict))).any():
+                    to_save[c] = to_save[c].map(lambda v: json.dumps(v) if isinstance(v, (list, dict)) else v)
+            try:
+                to_save.to_crs(area.crs).to_file(cache_file, driver="GPKG")
+            except Exception:
+                pass   # a cache write failure must never break the fetch
+        else:
+            # Genuinely-empty area (valid reply, no features): cache a marker so we
+            # don't re-hit Overpass every run. GPKG can't store an empty layer.
+            try:
+                open(empty_marker, "w").close()
+            except Exception:
+                pass
+    return _postprocess(raw, area, keep_geom)
+
+
+def _postprocess(gdf, area: TerrainArea, keep_geom: str | None):
+    from shapely import make_valid
+    if gdf is None or len(gdf) == 0:
+        import geopandas as gpd
+        return gpd.GeoDataFrame(geometry=[], crs=area.crs)
+    g = gdf.to_crs(area.crs) if gdf.crs is not None else gdf.set_crs(area.crs)
+    if keep_geom == "polygon":
+        g = g[g.geom_type.isin(["Polygon", "MultiPolygon"])]
+    elif keep_geom == "line":
+        g = g[g.geom_type.isin(["LineString", "MultiLineString"])]
+    g = g.copy()
+    g["geometry"] = g.geometry.apply(lambda x: make_valid(x) if x is not None and not x.is_valid else x)
+    g = g[~g.geometry.is_empty & g.geometry.notna()]
+    # clip to grid bbox
+    left, bottom, right, top = area.bounds
+    g = g.cx[left:right, bottom:top]
+    return g
+
+
+# ---------------------------------------------------------------------------
+# Land-cover grid
+# ---------------------------------------------------------------------------
+def _tag_dict(row) -> dict:
+    """Reconstruct a plain tag dict from a GeoDataFrame row (osmnx columns)."""
+    out = {}
+    for k in ("natural", "landuse", "wetland", "leisure", "surface"):
+        if k in row and row[k] is not None and row[k] == row[k]:   # not NaN
+            out[k] = row[k]
+    return out
+
+
+def landcover_grid(area: TerrainArea, *, cache_dir: str | None = None,
+                   ttl_days: float = 30, all_touched: bool = False):
+    """Return (code_grid uint8, classified GeoDataFrame).
+
+    code_grid: 0 = no OSM land cover, else CLASS_CODE[name]. Classes are burned
+    in LANDCOVER_CLASSES order so vegetation wins over agriculture/water/urban on
+    overlap (rasterio burns later shapes over earlier ones).
+    """
+    gdf = fetch_features(area, LANDCOVER_TAGS, name="landcover",
+                         cache_dir=cache_dir, ttl_days=ttl_days, keep_geom="polygon")
+    if len(gdf) == 0:
+        return np.zeros(area.shape, "uint8"), gdf
+    classes = [classify_landcover(_tag_dict(r)) for _, r in gdf.iterrows()]
+    gdf = gdf.assign(lc_class=classes)
+    gdf = gdf[gdf["lc_class"].notna()].copy()
+    if len(gdf) == 0:
+        return np.zeros(area.shape, "uint8"), gdf
+    gdf["lc_code"] = gdf["lc_class"].map(CLASS_CODE).astype("uint16")
+    # Burn in ascending class rank so higher-priority (lower index) classes win:
+    # rasterize burns in row order and later wins, so sort so priority burns LAST.
+    rank = {name: i for i, name in enumerate(LANDCOVER_CLASSES)}
+    gdf_sorted = gdf.iloc[np.argsort([-rank[c] for c in gdf["lc_class"]])]
+    grid = rio.rasterize_field(gdf_sorted, area, "lc_code", fill=0,
+                               dtype="uint8", all_touched=all_touched)
+    return grid.astype("uint8"), gdf

@@ -23,6 +23,8 @@ data/
 *.img
 *.jp2
 outputs/
+out/
+cache/
 *.gpkg
 *.shp
 *.dbf
