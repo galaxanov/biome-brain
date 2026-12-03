@@ -106,16 +106,23 @@ OVERPASS_MIRRORS = [
 ]
 
 
-def _fetch_overpass(bbox, tags, *, retries: int = 3):
+def _fetch_overpass(bbox, tags, *, retries: int | None = None):
     """Call osmnx with retry+backoff and mirror rotation. Raises on final failure.
 
     Returns an empty GeoDataFrame for a genuinely empty area (InsufficientResponse),
     which is a valid result and gets cached; transient server errors are retried.
+
+    `retries` defaults to BIOME_OSM_RETRIES (env, default 3). Fetch mode lowers it
+    so a slow/overloaded Overpass fails fast instead of blocking the build for
+    minutes per query — the build still completes, just without those vectors.
     """
     import socket
     import time as _time
     import geopandas as gpd
     import osmnx as ox
+    if retries is None:
+        retries = int(os.environ.get("BIOME_OSM_RETRIES", "3"))
+    retries = max(1, retries)
     # Bound each request so a slow/overloaded mirror fails fast and rotates,
     # instead of blocking a multi-hour run on one hung query. Two layers:
     #   1) osmnx's own request timeout (read side);

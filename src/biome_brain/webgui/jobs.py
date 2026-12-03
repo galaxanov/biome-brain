@@ -245,9 +245,13 @@ def _run_fetch(job: dict, out_root: str) -> int:
         print("error: fetch mode needs lat, lon, size_m, cell_m")
         return 1
 
-    # Live Overpass throttles; bound each query so a slow mirror can't stall the
-    # build. If it times out the engine carves no vectors and continues.
-    os.environ.setdefault("BIOME_OSM_TIMEOUT", "90")
+    # Live Overpass throttles; bound each query tightly so a slow mirror can't
+    # stall the build. Fetch runs 3 queries (roads, water, buildings); with a
+    # 45 s timeout and 2 attempts that is ~4 min worst case (seconds when
+    # Overpass is healthy) instead of ~14 min. On timeout the engine carves no
+    # vectors and continues — terrain + land cover still build.
+    os.environ.setdefault("BIOME_OSM_TIMEOUT", "45")
+    os.environ.setdefault("BIOME_OSM_RETRIES", "2")
 
     proot = job.get("project_root") or os.getcwd()
     wp = os.path.join(proot, "profiles", "worldwide.yaml")
