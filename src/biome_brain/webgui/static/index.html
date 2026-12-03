@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Biome Brain</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --bg2: #e9ebf0;
+    --surface: rgba(255,255,255,0.72); --surface-solid: #ffffff;
+    --ink: #1c1c1e; --ink-dim: #6b7079; --line: rgba(0,0,0,0.08);
+    --accent: #2f6b4f; --accent-ink: #ffffff;
+    --radius: 18px; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 12px 32px rgba(0,0,0,.10);
+    --console-bg: #0f1412; --console-ink: #cfe8d8;
+    font: 100%/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1013; --bg2: #15181d;
+      --surface: rgba(32,34,40,0.66); --surface-solid: #1c1f25;
+      --ink: #f2f3f5; --ink-dim: #9aa0aa; --line: rgba(255,255,255,0.10);
+      --accent: #5bbd8c; --accent-ink: #0a140e;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5);
+      --console-bg: #0a0d0b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; color: var(--ink);
+    background:
+      radial-gradient(1200px 600px at 15% -10%, var(--bg2), transparent 60%),
+      radial-gradient(1000px 700px at 110% 10%, var(--bg2), transparent 55%), var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10; padding: 18px 28px 14px;
+    background: var(--surface); backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0; font-size: clamp(1.4rem, 2.4vw, 1.9rem); line-height: 1.04;
+              letter-spacing: -0.021em; font-weight: 640; }
+  header p { margin: 3px 0 0; color: var(--ink-dim); font-size: .92rem; letter-spacing: 0; }
+  .logo-dot { display:inline-block; width:.62em; height:.62em; border-radius:50%;
+              background: var(--accent); margin-right:.5em; vertical-align:.04em; }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 26px 28px 64px;
+         display: grid; grid-template-columns: 410px 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .card { background: var(--surface); backdrop-filter: blur(18px) saturate(160%);
+          -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid var(--line);
+          border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+  .card h2 { margin: 0 0 14px; font-size: .78rem; font-weight: 680; text-transform: uppercase;
+             letter-spacing: .06em; color: var(--ink-dim); }
+  .field { margin-bottom: 16px; }
+  label.lbl { display:block; font-size:.86rem; font-weight:560; margin-bottom:7px; }
+  .hint { font-size:.74rem; color:var(--ink-dim); margin-top:6px; word-break:break-all; }
+
+  select, input.txt {
+    width: 100%; appearance: none; font: inherit; font-size: .92rem;
+    padding: 10px 13px; border-radius: 11px; border: 1px solid var(--line);
+    background: var(--surface-solid); color: var(--ink);
+  }
+  select { padding-right: 36px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%),
+                      linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%);
+    background-position: calc(100% - 18px) 54%, calc(100% - 13px) 54%;
+    background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+  input.txt::placeholder { color: var(--ink-dim); }
+  .row2 { display:grid; grid-template-columns:1fr 92px; gap:9px; }
+
+  .drop { border: 1.5px dashed var(--line); border-radius: 13px; padding: 16px 14px;
+          text-align: center; cursor: pointer;
+          background: color-mix(in srgb, var(--surface-solid) 55%, transparent);
+          transition: transform .18s cubic-bezier(.2,.7,.2,1), border-color .18s ease, background .18s ease;
+          will-change: transform; }
+  .drop:active { transform: scale(.985); }
+  .drop.over { border-color: var(--accent); transform: scale(1.015);
+               background: color-mix(in srgb, var(--accent) 12%, var(--surface-solid)); }
+  .drop.has { border-style: solid; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .drop .big { font-size: .92rem; font-weight: 560; }
+  .drop .sub { font-size: .76rem; color: var(--ink-dim); margin-top: 3px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+  .chip { display:inline-flex; align-items:center; gap:7px; font-size:.76rem;
+          padding:4px 8px 4px 10px; border-radius:999px;
+          background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+          font-variant-numeric: tabular-nums; }
+  .chip button { all:unset; cursor:pointer; font-size:.95rem; line-height:1; opacity:.7; }
+  .chip button:hover { opacity:1; }
+
+  details.sources { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 12px; }
+  details.sources > summary { cursor: pointer; font-size: .78rem; font-weight: 680;
+    text-transform: uppercase; letter-spacing: .06em; color: var(--ink-dim);
+    list-style: none; display:flex; align-items:center; gap:8px; margin-bottom: 14px; }
+  details.sources > summary::-webkit-details-marker { display:none; }
+  details.sources > summary::before { content:"▸"; transition: transform .2s ease; }
+  details.sources[open] > summary::before { transform: rotate(90deg); }
+
+  .toggle { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .toggle .desc { font-size:.78rem; color:var(--ink-dim); margin-top:3px; }
+  .switch { position:relative; width:46px; height:28px; flex:0 0 auto; }
+  .switch input { opacity:0; width:0; height:0; }
+  .slider { position:absolute; inset:0; border-radius:999px; cursor:pointer;
+            background: color-mix(in srgb, var(--ink-dim) 45%, transparent); transition: background .22s ease; }
+  .slider::before { content:""; position:absolute; height:22px; width:22px; left:3px; top:3px;
+                    border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3);
+                    transition: transform .26s cubic-bezier(.2,.8,.2,1); }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(18px); }
+
+  .run { width:100%; font:inherit; font-size:1rem; font-weight:620; padding:13px 16px;
+         border:none; border-radius:13px; background: var(--accent); color: var(--accent-ink);
+         cursor:pointer; margin-top: 6px;
+         transition: transform .1s ease-out, filter .15s ease, opacity .15s ease; will-change: transform; }
+  .run:active { transform: scale(.975); }
+  .run:disabled { opacity:.5; cursor:not-allowed; }
+  .run.running { background: color-mix(in srgb, var(--accent) 60%, var(--ink-dim)); }
+
+  .out { display:flex; flex-direction:column; gap:22px; min-width:0; }
+  .console { background: var(--console-bg); color: var(--console-ink); border-radius: var(--radius);
+             border:1px solid var(--line); box-shadow: var(--shadow); padding:16px 18px;
+             min-height:220px; max-height:46vh; overflow:auto;
+             font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:.8rem; line-height:1.5;
+             white-space:pre-wrap; word-break:break-word; }
+  .console .ln { opacity:0; transform: translateY(3px); animation: lineIn .22s forwards; }
+  @keyframes lineIn { to { opacity:1; transform:none; } }
+  .console .cmd { color:#7fd0a3; } .console .warn { color:#f0c674; } .console .ok { color:#8be9a6; }
+  .console-head { display:flex; align-items:center; gap:9px; margin-bottom:10px; font-size:.78rem;
+                  color:var(--ink-dim); font-weight:620; text-transform:uppercase; letter-spacing:.06em; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--ink-dim); }
+  .dot.live { background:var(--accent); animation: pulse 1.1s ease-in-out infinite; }
+  .dot.ok { background:#39b36a; } .dot.err { background:#e5533c; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.35;} }
+
+  .result { opacity:0; transform: scale(.985) translateY(6px); pointer-events:none;
+            transition: opacity .4s ease, transform .4s cubic-bezier(.2,.8,.2,1); }
+  .result.show { opacity:1; transform:none; pointer-events:auto; }
+  .preview-wrap { border-radius:var(--radius); overflow:hidden; border:1px solid var(--line);
+                  box-shadow:var(--shadow); background:var(--surface-solid); }
+  .preview-wrap img { display:block; width:100%; height:auto; filter: blur(14px); transform: scale(1.03);
+                      transition: filter .6s ease, transform .6s cubic-bezier(.2,.8,.2,1); }
+  .preview-wrap img.loaded { filter:none; transform:none; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:16px; }
+  @media (max-width:520px){ .stats{ grid-template-columns:repeat(2,1fr); } }
+  .stat { background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:11px 13px; }
+  .stat .k { font-size:.7rem; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.05em; }
+  .stat .v { font-size:1.15rem; font-weight:640; letter-spacing:-.01em; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .biomes { margin-top:16px; display:flex; flex-direction:column; gap:9px; }
+  .biome { display:grid; grid-template-columns:14px 1fr auto; align-items:center; gap:11px; font-size:.9rem; }
+  .biome .sw { width:14px; height:14px; border-radius:4px; }
+  .biome .bar { height:7px; border-radius:999px; background:var(--line); position:relative; overflow:hidden; margin-top:4px; }
+  .biome .bar > i { position:absolute; inset:0 auto 0 0; border-radius:999px; transform-origin:left;
+                    transform:scaleX(0); transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+  .biome .nm { font-weight:540; } .biome .meta { font-size:.76rem; color:var(--ink-dim); }
+  .biome .pct { color:var(--ink-dim); font-variant-numeric:tabular-nums; font-size:.84rem; }
+  .empty { color:var(--ink-dim); font-size:.9rem; text-align:center; padding:40px 10px; }
+  .hidden { display:none !important; }
+
+  /* Segmented control (data origin) */
+  .seg { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px;
+         background: color-mix(in srgb, var(--ink-dim) 16%, transparent);
+         border-radius:12px; margin-bottom:6px; }
+  .seg button { all:unset; text-align:center; cursor:pointer; font-size:.86rem; font-weight:560;
+                padding:8px 6px; border-radius:9px; color:var(--ink-dim);
+                transition: background .18s ease, color .18s ease; }
+  .seg button.on { background: var(--surface-solid); color: var(--ink);
+                   box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+  .warn-banner { font-size:.8rem; line-height:1.45; border-radius:11px; padding:11px 13px;
+                 margin: 2px 0 2px; border:1px solid color-mix(in srgb, #e0a53a 45%, var(--line));
+                 background: color-mix(in srgb, #e0a53a 14%, transparent);
+                 color: color-mix(in srgb, #9a6a12 70%, var(--ink)); }
+  @media (prefers-color-scheme: dark) { .warn-banner { color:#f0c674; } }
+
+  /* AOI area-select canvas */
+  .aoi-wrap { position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--line);
+              margin-top:10px; touch-action:none; cursor:crosshair; background:#0c1016; }
+  .aoi-wrap img { display:block; width:100%; height:auto; user-select:none; -webkit-user-drag:none; }
+  .aoi-box { position:absolute; border:1.5px solid var(--accent); cursor:move;
+             background: color-mix(in srgb, var(--accent) 16%, transparent);
+             box-shadow: 0 0 0 9999px rgba(0,0,0,.34); }
+  .aoi-info { font-family: ui-monospace, Menlo, monospace; font-size:.76rem; color:var(--ink-dim);
+              margin-top:8px; font-variant-numeric:tabular-nums; }
+  .coords { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:9px; }
+
+  @media (prefers-reduced-transparency: reduce) {
+    header, .card { background: var(--surface-solid); backdrop-filter:none; -webkit-backdrop-filter:none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { transition-duration:.001ms !important; animation-duration:.001ms !important; }
+    .result, .preview-wrap img { transform:none; filter:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo-dot"></span>Biome Brain</h1>
+  <p>Arma 4 map building</p>
+</header>
+
+<main>
+  <!-- Controls -->
+  <section class="card" aria-label="Build controls">
+    <h2>Build</h2>
+
+    <div class="field">
+      <label class="lbl">Data origin</label>
+      <div class="seg" id="originSeg">
+        <button data-origin="supplied" class="on">My data</button>
+        <button data-origin="fetch">Fetch (NASA + OSM)</button>
+      </div>
+      <div class="warn-banner hidden" id="fetchWarn">
+        <strong>Lower detail.</strong> Fetch mode pulls global NASA elevation (~30 m) and
+        OpenStreetMap / ESA WorldCover land cover for the chosen area. It skips your local
+        lidar DEM and species-level vegetation (e.g. CALVEG), so forests and terrain are
+        coarser. Supply your own data for a detailed map.
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="lbl" for="profile">Profile</label>
+      <select id="profile"></select>
+    </div>
+
+    <!-- Heightmap: topo + bathy, each accepts several tiles -->
+    <div class="field">
+      <label class="lbl">Topography tiles (land DEM)</label>
+      <div class="drop" id="dropTopo" tabindex="0" role="button">
+        <div class="big">Drop topo tiles</div>
+        <div class="sub">several .tif tiles are combined · empty = profile default</div>
+      </div>
+      <div class="chips" id="chipsTopo"></div>
+      <div class="hint" id="demHint"></div>
+      <input type="file" id="fileTopo" accept=".tif,.tiff,.vrt" multiple hidden>
+    </div>
+
+    <div class="field">
+      <label class="lbl">Bathymetry tiles (sea floor)</label>
+      <div class="drop" id="dropBathy" tabindex="0" role="button">
+        <div class="big">Drop bathy tiles</div>
+        <div class="sub">optional · merged under the land DEM, finest first</div>
+      </div>
+      <div class="chips" id="chipsBathy"></div>
+      <input type="file" id="fileBathy" accept=".tif,.tiff,.vrt" multiple hidden>
+    </div>
+
+    <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
+    <div class="field">
+      <label class="lbl" for="aoiMode">Build area</label>
+      <select id="aoiMode">
+        <option value="full">Whole DEM</option>
+        <option value="pick">Pick a square (Enfusion size)</option>
+      </select>
+
+      <div id="aoiPanel" class="hidden">
+        <div style="margin-top:9px">
+          <label class="lbl" for="aoiSize">Terrain size</label>
+          <select id="aoiSize"></select>
+        </div>
+
+        <div class="aoi-wrap hidden" id="aoiWrap">
+          <img id="aoiImg" alt="DEM hillshade">
+          <div class="aoi-box hidden" id="aoiBox"></div>
+        </div>
+        <div class="aoi-info" id="aoiInfo">drag a square on the map, or type a center below</div>
+
+        <div style="margin-top:9px">
+          <label class="lbl" for="aoiAnchor">Position by</label>
+          <select id="aoiAnchor">
+            <option value="center">Center coordinate</option>
+            <option value="sw">SW corner coordinate</option>
+          </select>
+          <div class="coords">
+            <input class="txt" id="aoiX" inputmode="decimal" placeholder="easting (X)">
+            <input class="txt" id="aoiY" inputmode="decimal" placeholder="northing (Y)">
+          </div>
+          <div class="hint" id="aoiCrsHint"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Data sources: where everything comes from, pre-filled from the profile -->
+    <details class="sources" open>
+      <summary>Data sources</summary>
+
+      <div class="field">
+        <label class="lbl" for="calveg">Vegetation — species polygons (CALVEG)</label>
+        <input class="txt" id="calveg" placeholder="path to CALVEG .gdb / .shp (optional)">
+      </div>
+
+      <div class="field">
+        <label class="lbl" for="roadsSrc">Roads</label>
+        <select id="roadsSrc">
+          <option value="tiger">TIGER / Line — US Census (per county)</option>
+          <option value="file">File — local shapefile / GeoJSON</option>
+          <option value="overpass">Overpass — live OpenStreetMap</option>
+        </select>
+        <div id="roadsTiger" class="row2" style="margin-top:9px">
+          <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
+          <input class="txt" id="roadsYear" placeholder="year">
+        </div>
+        <input class="txt" id="roadsFile" placeholder="path to roads shapefile / GeoJSON"
+               style="margin-top:9px">
+      </div>
+
+      <div class="field">
+        <label class="lbl" for="osmSrc">Water + buildings</label>
+        <select id="osmSrc">
+          <option value="file">File — Geofabrik extract (.gpkg / .shp)</option>
+          <option value="overpass">Overpass — live OpenStreetMap</option>
+        </select>
+        <div id="osmFile" style="margin-top:9px">
+          <input class="txt" id="osmWater" placeholder="water layer path"
+                 style="margin-bottom:9px">
+          <input class="txt" id="osmBuilding" placeholder="buildings layer path">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="lbl" for="lcSrc">Global land cover (outside California)</label>
+        <select id="lcSrc">
+          <option value="none">None — use CALVEG + terrain only</option>
+          <option value="worldcover">ESA WorldCover (10 m, global)</option>
+        </select>
+        <input class="txt" id="lcPath" placeholder="path to WorldCover GeoTIFF"
+               style="margin-top:9px" hidden>
+      </div>
+    </details>
+
+    <div class="field">
+      <div class="toggle">
+        <div>
+          <label class="lbl" for="osm" style="margin:0">Use water / building carve</label>
+          <div class="desc">Off = terrain + vegetation only (fully offline, faster).</div>
+        </div>
+        <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span>
+      </div>
+    </div>
+
+    <button class="run" id="run">Build map</button>
+  </section>
+
+  <!-- Output -->
+  <div class="out">
+    <section class="card" aria-label="Live log">
+      <div class="console-head"><span class="dot" id="statusDot"></span><span id="statusTxt">Idle</span></div>
+      <div class="console" id="console"><div class="empty">The build log appears here.</div></div>
+    </section>
+    <section class="result" id="result" aria-label="Result">
+      <div class="card">
+        <h2>Result</h2>
+        <div class="preview-wrap"><img id="preview" alt="Biome preview"></div>
+        <div class="stats" id="stats"></div>
+        <div class="biomes" id="biomes"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const el = {};
+  ["profile","dropTopo","fileTopo","chipsTopo","demHint","dropBathy","fileBathy","chipsBathy",
+   "calveg","roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFile",
+   "osmSrc","osmFile","osmWater","osmBuilding","lcSrc","lcPath",
+   "osm","run","console","statusDot","statusTxt","result","preview","stats","biomes",
+   "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiWrap","aoiImg","aoiBox",
+   "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint"]
+   .forEach(id => el[id] = $("#" + id));
+
+  let topoTiles = [], bathyTiles = [], running = false, es = null, curProfileName = "";
+  let origin = "supplied";
+  // AOI state: world bounds + current square (metres, DEM CRS)
+  const aoi = { bounds: null, crs: "", cell_m: 1, sizeM: 0, cx: 0, cy: 0, ready: false };
+
+  const biomeColor = key => {
+    let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
+    return `hsl(${h % 360} 42% 48%)`;
+  };
+
+  // ---- Profiles + defaults -----------------------------------------
+  async function loadProfiles() {
+    const { profiles } = await (await fetch("/api/profiles")).json();
+    el.profile.innerHTML = "";
+    for (const p of profiles) {
+      const o = document.createElement("option");
+      o.value = p.path; o.textContent = p.name; o.dataset.name = p.name;
+      el.profile.appendChild(o);
+    }
+    if (profiles.length) loadDefaults();
+  }
+  el.profile.addEventListener("change", loadDefaults);
+
+  async function loadDefaults() {
+    const path = el.profile.value;
+    curProfileName = el.profile.selectedOptions[0]?.dataset.name || "";
+    let d;
+    try { d = await (await fetch("/api/profile?path=" + encodeURIComponent(path))).json(); }
+    catch (_) { return; }
+    if (!d || d.error) { el.demHint.textContent = d?.error || ""; return; }
+    el.demHint.textContent = d.dem ? "default DEM: " + d.dem : "";
+    el.calveg.value = d.calveg || "";
+    el.roadsSrc.value = d.roads?.source || "tiger";
+    el.roadsCounties.value = d.roads?.tiger_counties || "";
+    el.roadsYear.value = d.roads?.tiger_year || "";
+    el.roadsFile.value = d.roads?.file_path || "";
+    el.osmSrc.value = d.osm?.source || "file";
+    el.osmWater.value = d.osm?.water_path || "";
+    el.osmBuilding.value = d.osm?.building_path || "";
+    el.lcSrc.value = d.landcover?.source || "none";
+    el.lcPath.value = d.landcover?.path || "";
+    syncConditionals();
+    aoi.ready = false; el.aoiBox.classList.add("hidden");
+    if (el.aoiMode.value === "pick") loadPreview();
+  }
+
+  // ---- Conditional source fields -----------------------------------
+  function syncConditionals() {
+    el.roadsTiger.classList.toggle("hidden", el.roadsSrc.value !== "tiger");
+    el.roadsFile.classList.toggle("hidden", el.roadsSrc.value !== "file");
+    el.osmFile.classList.toggle("hidden", el.osmSrc.value !== "file");
+    el.lcPath.hidden = el.lcSrc.value !== "worldcover";
+  }
+  el.roadsSrc.addEventListener("change", syncConditionals);
+  el.osmSrc.addEventListener("change", syncConditionals);
+  el.lcSrc.addEventListener("change", syncConditionals);
+
+  // ---- Tile drop zones (multi) -------------------------------------
+  function wireDrop(drop, input, list, which) {
+    drop.addEventListener("click", () => input.click());
+    drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") input.click(); });
+    ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev,
+      e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave","drop"].forEach(ev => drop.addEventListener(ev,
+      e => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files], which));
+    input.addEventListener("change", () => addFiles([...input.files], which));
+  }
+  async function addFiles(files, which) {
+    const arr = which === "topo" ? topoTiles : bathyTiles;
+    for (const f of files) {
+      const idx = arr.push({ name: f.name, bytes: f.size, path: null, up: true }) - 1;
+      renderChips(which);
+      try {
+        const r = await fetch("/api/upload", { method: "POST",
+          headers: { "X-Filename": f.name }, body: f });
+        const j = await r.json();
+        arr[idx].path = j.path; arr[idx].bytes = j.bytes; arr[idx].up = false;
+      } catch (_) { arr[idx].up = false; arr[idx].err = true; }
+      renderChips(which);
+    }
+  }
+  function renderChips(which) {
+    const arr = which === "topo" ? topoTiles : bathyTiles;
+    const drop = which === "topo" ? el.dropTopo : el.dropBathy;
+    const box = which === "topo" ? el.chipsTopo : el.chipsBathy;
+    drop.classList.toggle("has", arr.length > 0);
+    box.innerHTML = arr.map((t, i) =>
+      `<span class="chip">${t.up ? "⏳" : (t.err ? "⚠️" : "📄")} ${t.name}` +
+      `${t.bytes ? " · " + (t.bytes/1e6).toFixed(1) + " MB" : ""}` +
+      `<button data-w="${which}" data-i="${i}" title="remove">✕</button></span>`).join("");
+    box.querySelectorAll("button").forEach(b => b.onclick = () => {
+      (b.dataset.w === "topo" ? topoTiles : bathyTiles).splice(+b.dataset.i, 1);
+      renderChips(b.dataset.w);
+    });
+  }
+  wireDrop(el.dropTopo, el.fileTopo, el.chipsTopo, "topo");
+  wireDrop(el.dropBathy, el.fileBathy, el.chipsBathy, "bathy");
+
+  // ---- Data origin: supplied data vs NASA+OSM fetch ----------------
+  el.originSeg.querySelectorAll("button").forEach(b => b.onclick = () => {
+    origin = b.dataset.origin;
+    el.originSeg.querySelectorAll("button").forEach(x =>
+      x.classList.toggle("on", x === b));
+    el.fetchWarn.classList.toggle("hidden", origin !== "fetch");
+  });
+
+  // ---- AOI: pick a square snapped to a valid Enfusion size ----------
+  const ENF_CELLS = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768];
+  const MAX_AOI_M = 40000;   // Enfusion / Terrain Builder practical ceiling (~40 km)
+  const worldW = () => aoi.bounds[2] - aoi.bounds[0];
+  const worldH = () => aoi.bounds[3] - aoi.bounds[1];
+  const dispW = () => el.aoiImg.clientWidth || 1;
+  const dispH = () => el.aoiImg.clientHeight || 1;
+  const pxToE = px => aoi.bounds[0] + (px / dispW()) * worldW();
+  const pxToN = py => aoi.bounds[3] - (py / dispH()) * worldH();
+  const eToPx = e => (e - aoi.bounds[0]) / worldW() * dispW();
+  const nToPy = n => (aoi.bounds[3] - n) / worldH() * dispH();
+
+  // All valid Enfusion square sizes up to the 40 km ceiling (independent of the
+  // loaded DEM — a larger supplied DEM or Fetch mode can use the big sizes).
+  function validSizes() {
+    return ENF_CELLS.map(c => ({ cells: c, m: c * aoi.cell_m }))
+                    .filter(s => s.m <= MAX_AOI_M + 1);
+  }
+  const demMaxM = () => Math.min(worldW(), worldH());
+  function fmtKm(m) { return (m / 1000).toFixed(m < 1000 ? 2 : 1) + " km"; }
+  function fillSizes() {
+    const sizes = validSizes(), dmax = demMaxM();
+    el.aoiSize.innerHTML = sizes.map(s => {
+      const over = s.m > dmax + 1e-6 ? " · beyond DEM" : "";
+      return `<option value="${s.m}">${fmtKm(s.m)} · ${s.cells}² cells @ ${aoi.cell_m} m${over}</option>`;
+    }).join("");
+    // Default to the largest size that still fits the supplied DEM.
+    const fit = sizes.filter(s => s.m <= dmax + 1e-6);
+    aoi.sizeM = (fit[fit.length - 1] || sizes[0]).m;
+    el.aoiSize.value = aoi.sizeM;
+  }
+  function clampCenter() {
+    const h = aoi.sizeM / 2;
+    if (aoi.sizeM >= worldW()) aoi.cx = (aoi.bounds[0] + aoi.bounds[2]) / 2;
+    else aoi.cx = Math.min(Math.max(aoi.cx, aoi.bounds[0] + h), aoi.bounds[2] - h);
+    if (aoi.sizeM >= worldH()) aoi.cy = (aoi.bounds[1] + aoi.bounds[3]) / 2;
+    else aoi.cy = Math.min(Math.max(aoi.cy, aoi.bounds[1] + h), aoi.bounds[3] - h);
+  }
+  function drawBox() {
+    if (!aoi.ready) return;
+    clampCenter();
+    const sPx = aoi.sizeM / worldW() * dispW();
+    el.aoiBox.style.left = eToPx(aoi.cx - aoi.sizeM / 2) + "px";
+    el.aoiBox.style.top = nToPy(aoi.cy + aoi.sizeM / 2) + "px";
+    el.aoiBox.style.width = sPx + "px";
+    el.aoiBox.style.height = sPx + "px";
+    el.aoiBox.classList.remove("hidden");
+    const cells = Math.round(aoi.sizeM / aoi.cell_m);
+    const over = aoi.sizeM > demMaxM() + 1e-6 ? " · exceeds DEM (padded)" : "";
+    el.aoiInfo.textContent =
+      `${fmtKm(aoi.sizeM)} · ${cells}² cells · center ` +
+      `${Math.round(aoi.cx)}, ${Math.round(aoi.cy)}${over}`;
+    syncCoordInputs();
+  }
+  function syncCoordInputs() {
+    if (document.activeElement === el.aoiX || document.activeElement === el.aoiY) return;
+    if (el.aoiAnchor.value === "center") {
+      el.aoiX.value = Math.round(aoi.cx); el.aoiY.value = Math.round(aoi.cy);
+    } else {
+      el.aoiX.value = Math.round(aoi.cx - aoi.sizeM / 2);
+      el.aoiY.value = Math.round(aoi.cy - aoi.sizeM / 2);
+    }
+  }
+  function coordsToCenter() {
+    const x = parseFloat(el.aoiX.value), y = parseFloat(el.aoiY.value);
+    if (!isFinite(x) || !isFinite(y)) return;
+    if (el.aoiAnchor.value === "center") { aoi.cx = x; aoi.cy = y; }
+    else { aoi.cx = x + aoi.sizeM / 2; aoi.cy = y + aoi.sizeM / 2; }
+    aoi.ready = true; drawBox();
+  }
+
+  async function loadPreview() {
+    el.aoiInfo.textContent = "rendering DEM…"; el.aoiWrap.classList.add("hidden");
+    const body = { profile_path: el.profile.value, topo: pathsOf(topoTiles) };
+    let d;
+    try { d = await (await fetch("/api/dempreview", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json(); }
+    catch (e) { el.aoiInfo.textContent = "preview failed: " + e; return; }
+    if (!d || d.error || !d.png_b64) { el.aoiInfo.textContent = d?.error || "no preview"; return; }
+    aoi.bounds = d.bounds; aoi.crs = d.crs; aoi.cell_m = d.cell_m;
+    el.aoiCrsHint.textContent = "coordinates in " + d.crs;
+    el.aoiImg.onload = () => {
+      fillSizes();
+      aoi.cx = (aoi.bounds[0] + aoi.bounds[2]) / 2;
+      aoi.cy = (aoi.bounds[1] + aoi.bounds[3]) / 2;
+      aoi.ready = true; el.aoiWrap.classList.remove("hidden"); drawBox();
+    };
+    el.aoiImg.src = "data:image/png;base64," + d.png_b64;
+  }
+
+  el.aoiMode.addEventListener("change", () => {
+    const pick = el.aoiMode.value === "pick";
+    el.aoiPanel.classList.toggle("hidden", !pick);
+    if (pick && !aoi.ready) loadPreview();
+  });
+  el.aoiSize.addEventListener("change", () => { aoi.sizeM = parseFloat(el.aoiSize.value); drawBox(); });
+  el.aoiAnchor.addEventListener("change", syncCoordInputs);
+  el.aoiX.addEventListener("change", coordsToCenter);
+  el.aoiY.addEventListener("change", coordsToCenter);
+
+  // Drag on the hillshade: inside the box = move; elsewhere = draw a new square.
+  (() => {
+    let mode = null, grab = null, startE = 0, startN = 0;
+    const rectXY = e => {
+      const r = el.aoiWrap.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    el.aoiWrap.addEventListener("pointerdown", e => {
+      if (!aoi.ready) return;
+      el.aoiWrap.setPointerCapture(e.pointerId);
+      const [px, py] = rectXY(e), E = pxToE(px), N = pxToN(py);
+      if (e.target === el.aoiBox) { mode = "move"; grab = [E - aoi.cx, N - aoi.cy]; }
+      else { mode = "draw"; startE = E; startN = N; }
+    });
+    el.aoiWrap.addEventListener("pointermove", e => {
+      if (!mode) return;
+      const [px, py] = rectXY(e), E = pxToE(px), N = pxToN(py);
+      if (mode === "move") { aoi.cx = E - grab[0]; aoi.cy = N - grab[1]; drawBox(); }
+      else {
+        const side = Math.max(Math.abs(E - startE), Math.abs(N - startN));
+        const e0 = Math.min(startE, startE + Math.sign(E - startE) * side);
+        const n0 = Math.min(startN, startN + Math.sign(N - startN) * side);
+        Object.assign(el.aoiBox.style, {
+          left: eToPx(e0) + "px", top: nToPy(n0 + side) + "px",
+          width: side / worldW() * dispW() + "px", height: side / worldW() * dispW() + "px" });
+        el.aoiBox.classList.remove("hidden");
+        const cells = Math.max(1, Math.round(side / aoi.cell_m));
+        el.aoiInfo.textContent = `drag… ${Math.round(side)} m (${cells} cells) — release to snap`;
+      }
+    });
+    el.aoiWrap.addEventListener("pointerup", e => {
+      if (mode === "draw") {
+        const [px, py] = rectXY(e), E = pxToE(px), N = pxToN(py);
+        const side = Math.max(Math.abs(E - startE), Math.abs(N - startN));
+        if (side > aoi.cell_m) {
+          // snap side to the nearest valid Enfusion size
+          const sizes = validSizes();
+          let best = sizes[0] || { m: aoi.sizeM };
+          for (const s of sizes) if (Math.abs(s.m - side) < Math.abs(best.m - side)) best = s;
+          aoi.sizeM = best.m; el.aoiSize.value = best.m;
+          aoi.cx = (startE + E) / 2; aoi.cy = (startN + N) / 2;
+        }
+        drawBox();
+      }
+      mode = null;
+    });
+  })();
+
+  // ---- Console -----------------------------------------------------
+  function logLine(text) {
+    const first = el.console.querySelector(".empty"); if (first) first.remove();
+    const div = document.createElement("div"); div.className = "ln";
+    if (text.startsWith("$")) div.classList.add("cmd");
+    else if (/WARNING|FAILED|error|Traceback/i.test(text)) div.classList.add("warn");
+    else if (/TOTAL=|out\s*:|mosaic|merge/i.test(text)) div.classList.add("ok");
+    div.textContent = text; el.console.appendChild(div);
+    el.console.scrollTop = el.console.scrollHeight;
+  }
+  const setStatus = (kind, txt) => {
+    el.statusDot.className = "dot" + (kind ? " " + kind : ""); el.statusTxt.textContent = txt;
+  };
+
+  // ---- Run ---------------------------------------------------------
+  el.run.addEventListener("click", startRun);
+  function pathsOf(arr) { return arr.filter(t => t.path).map(t => t.path); }
+  function aoiWindow() {
+    if (el.aoiMode.value !== "pick" || !aoi.ready) return null;
+    const h = aoi.sizeM / 2;
+    return [aoi.cx - h, aoi.cy - h, aoi.cx + h, aoi.cy + h];
+  }
+  async function startRun() {
+    if (running) return;
+    if (origin === "fetch") {
+      el.console.innerHTML = ""; setStatus("err", "Not wired yet");
+      logLine("Fetch (NASA + OSM) is not wired to the engine yet.");
+      logLine("It needs a global DEM fetch + Overpass pull for the chosen area.");
+      logLine("Use \"My data\" for now — drop a DEM and build.");
+      return;
+    }
+    if (topoTiles.some(t => t.up) || bathyTiles.some(t => t.up)) {
+      logLine("… still uploading tiles, try again in a moment"); return;
+    }
+    running = true;
+    el.run.disabled = true; el.run.classList.add("running"); el.run.textContent = "Building…";
+    el.result.classList.remove("show"); el.console.innerHTML = ""; setStatus("live", "Starting…");
+
+    const job = {
+      profile_path: el.profile.value, profile_name: curProfileName,
+      origin: origin, use_osm: el.osm.checked, window: aoiWindow(),
+      topo: pathsOf(topoTiles), bathy: pathsOf(bathyTiles),
+      merge: { blend: 0, min_depth: null, smooth_below: null },
+      sources: {
+        calveg_path: el.calveg.value.trim(),
+        roads: { source: el.roadsSrc.value, tiger_year: el.roadsYear.value.trim(),
+                 tiger_counties: el.roadsCounties.value.trim(), file_path: el.roadsFile.value.trim() },
+        osm: { source: el.osmSrc.value, water_path: el.osmWater.value.trim(),
+               building_path: el.osmBuilding.value.trim() },
+        landcover: { source: el.lcSrc.value, path: el.lcPath.value.trim() },
+      },
+    };
+    let rid;
+    try {
+      const j = await (await fetch("/api/run", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(job) })).json();
+      if (j.error) { logLine("!! " + j.error); return finish(1); }
+      rid = j.run_id;
+    } catch (e) { logLine("!! " + e); return finish(1); }
+
+    setStatus("live", "Running");
+    es = new EventSource(`/api/runs/${rid}/stream`);
+    es.addEventListener("log", e => logLine(JSON.parse(e.data).line));
+    es.addEventListener("done", e => {
+      const { rc, report } = JSON.parse(e.data); es.close(); es = null; finish(rc, rid, report);
+    });
+    es.onerror = () => { if (es) { es.close(); es = null; finish(1, rid); } };
+  }
+  function finish(rc, rid, hasReport) {
+    running = false;
+    el.run.disabled = false; el.run.classList.remove("running"); el.run.textContent = "Build map";
+    if (rc === 0) { setStatus("ok", "Done"); if (rid) showResult(rid, hasReport); }
+    else setStatus("err", "Failed (exit " + rc + ")");
+  }
+
+  async function showResult(rid, hasReport) {
+    el.preview.classList.remove("loaded");
+    el.preview.onload = () => requestAnimationFrame(() => el.preview.classList.add("loaded"));
+    el.preview.src = `/api/runs/${rid}/preview.png?t=` + Date.now();
+    el.stats.innerHTML = ""; el.biomes.innerHTML = "";
+    if (hasReport) {
+      try { const { report } = await (await fetch(`/api/runs/${rid}/report`)).json();
+            if (report) renderReport(report); } catch (_) {}
+    }
+    el.result.classList.add("show");
+    el.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  function renderReport(rep) {
+    const land = rep.land_cells || 0, biomes = Object.entries(rep.biomes || {});
+    const splines = biomes.reduce((a, [, b]) => a + (b.splines || 0), 0);
+    el.stats.innerHTML = stat("Profile", rep.profile || "—") +
+      stat("Land cells", land.toLocaleString()) + stat("Biomes", biomes.length) +
+      stat("Splines", splines.toLocaleString());
+    biomes.sort((a, b) => (b[1].area_pct_land || 0) - (a[1].area_pct_land || 0));
+    el.biomes.innerHTML = biomes.map(([key, b]) => {
+      const pct = b.area_pct_land || 0, col = biomeColor(key);
+      return `<div class="biome"><span class="sw" style="background:${col}"></span>
+        <div><span class="nm">${key}</span>
+          <span class="meta"> · code ${b.code} · ${b.splines || 0} splines</span>
+          <div class="bar"><i style="background:${col}"></i></div></div>
+        <span class="pct">${pct.toFixed(1)}%</span></div>`;
+    }).join("");
+    requestAnimationFrame(() => {
+      [...el.biomes.querySelectorAll(".bar > i")].forEach((bar, i) =>
+        bar.style.transform = `scaleX(${Math.min(1, (biomes[i][1].area_pct_land || 0) / 100)})`);
+    });
+  }
+
+  loadProfiles();
+})();
+</script>
+</body>
+</html>

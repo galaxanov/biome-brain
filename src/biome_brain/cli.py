@@ -84,6 +84,12 @@ def main(argv: list[str] | None = None) -> int:
                        help="starting profile YAML (default: profiles/big-sur.yaml)")
     p_wiz.add_argument("--out", default="out", help="output root directory (default: out/)")
 
+    p_gui = sub.add_parser("gui", help="Launch the local web GUI (control panel in your browser)")
+    p_gui.add_argument("--out", default="out", help="output root directory (default: out/)")
+    p_gui.add_argument("--profiles", default=None, help="profiles directory (default: ./profiles)")
+    p_gui.add_argument("--port", type=int, default=8713, help="port (default: 8713)")
+    p_gui.add_argument("--no-browser", action="store_true", help="do not open a browser")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "inspect":
@@ -152,6 +158,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "wizard":
         from .wizard import run_wizard
         return run_wizard(default_profile=args.profile, out_root=args.out)
+
+    if args.cmd == "gui":
+        from .webgui import serve
+        return serve(profiles_dir=args.profiles, out_root=args.out,
+                     port=args.port, open_browser=not args.no_browser)
 
     parser.print_help()
     return 0
