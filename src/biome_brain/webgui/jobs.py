@@ -134,11 +134,53 @@ def cmd_preview(job_path: str) -> int:
     out_png = job["out_png"]
     os.makedirs(os.path.dirname(out_png), exist_ok=True)
     Image.fromarray(rgb).save(out_png)
+
+    # DEM centre in lat/lon, so the GUI can drop the hillshade onto the slippy
+    # map at its real place on Earth (overlay bounds are derived client-side
+    # from the metre spans, matching the Fetch map's metre->degree convention).
+    center = None
+    try:
+        from pyproj import Transformer
+        t = Transformer.from_crs(crs, 4326, always_xy=True)
+        lon, lat = t.transform((b.left + b.right) / 2.0, (b.bottom + b.top) / 2.0)
+        center = [lat, lon]
+    except Exception:
+        center = None
+
     print(json.dumps({
         "bounds": [b.left, b.bottom, b.right, b.top], "crs": crs,
-        "cell_m": res, "png_w": w, "png_h": h,
+        "cell_m": res, "png_w": w, "png_h": h, "center_lonlat": center,
     }))
     return 0
+
+
+def _resample_window(dem: str, bounds, cell_m: float, out_path: str):
+    """Crop `dem` to `bounds` (its own CRS) and resample to `cell_m`, so the
+    output grid is the chosen Enfusion faces × cell size. Returns out_path."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import Affine
+    from rasterio.warp import Resampling, reproject
+    e0, n0, e1, n1 = (float(x) for x in bounds)
+    w = max(1, round((e1 - e0) / cell_m))
+    h = max(1, round((n1 - n0) / cell_m))
+    with rasterio.open(dem) as src:
+        crs = src.crs
+        nod = src.nodata if src.nodata is not None else -999999.0
+        dst_tf = Affine.translation(e0, n1) * Affine.scale(cell_m, -cell_m)
+        dst = np.full((h, w), nod, dtype="float32")
+        reproject(source=rasterio.band(src, 1), destination=dst,
+                  src_transform=src.transform, src_crs=crs,
+                  dst_transform=dst_tf, dst_crs=crs,
+                  src_nodata=src.nodata, dst_nodata=nod,
+                  resampling=Resampling.bilinear)
+        meta = dict(driver="GTiff", height=h, width=w, count=1, dtype="float32",
+                    crs=crs, transform=dst_tf, nodata=nod, compress="deflate",
+                    tiled=True)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with rasterio.open(out_path, "w", **meta) as d:
+        d.write(dst, 1)
+    return out_path
 
 
 def _apply_overrides(prof, src: dict) -> None:
@@ -188,14 +230,65 @@ def _apply_overrides(prof, src: dict) -> None:
         srcs.pop("landcover", None)
 
 
+def _run_fetch(job: dict, out_root: str) -> int:
+    """Fetch an SRTM DEM + WorldCover for the AOI, then run the worldwide
+    profile with OSM (Overpass) vectors."""
+    from ..pipeline import run_pipeline
+    from ..profile import load_profile
+    from .. import fetch_world as fw
+
+    f = job.get("fetch") or {}
+    try:
+        lat, lon = float(f["lat"]), float(f["lon"])
+        size_m, cell_m = float(f["size_m"]), float(f["cell_m"])
+    except (KeyError, TypeError, ValueError):
+        print("error: fetch mode needs lat, lon, size_m, cell_m")
+        return 1
+
+    # Live Overpass throttles; bound each query so a slow mirror can't stall the
+    # build. If it times out the engine carves no vectors and continues.
+    os.environ.setdefault("BIOME_OSM_TIMEOUT", "90")
+
+    proot = job.get("project_root") or os.getcwd()
+    wp = os.path.join(proot, "profiles", "worldwide.yaml")
+    if not os.path.exists(wp):
+        print(f"error: worldwide profile not found: {wp}")
+        return 1
+    prof = load_profile(wp)
+
+    tmp = os.path.join(out_root, "_fetch")
+    cache = os.path.join(tmp, "cache")
+    print(f"biome-brain fetch: lat {lat:.5f}, lon {lon:.5f}  "
+          f"{int(size_m)} m @ {cell_m:g} m", flush=True)
+    dem_info = fw.fetch_dem(lat, lon, size_m, cell_m,
+                            os.path.join(tmp, "dem.tif"), cache_dir=cache)
+    wc = fw.fetch_worldcover(lat, lon, size_m, os.path.join(tmp, "worldcover.tif"),
+                             cache_dir=cache)
+    if wc:
+        prof.sources["landcover"] = {"source": "worldcover",
+                                     "worldcover": {"path": wc}}
+    else:
+        prof.sources.pop("landcover", None)
+    print("  vectors: roads + water + buildings via OpenStreetMap (Overpass)",
+          flush=True)
+    return run_pipeline(prof, dem_path=dem_info["path"], window=None,
+                        out_root=out_root, debug=True,
+                        use_osm=bool(job.get("use_osm", True)))
+
+
 def cmd_run(job_path: str) -> int:
     from ..pipeline import run_pipeline
     from ..profile import load_profile
 
     with open(job_path) as f:
         job = json.load(f)
-
     out_root = job["out_root"]
+
+    # Fetch mode: build anywhere from SRTM elevation + ESA WorldCover + OSM,
+    # GRM-style. Overrides the supplied-data path entirely.
+    if job.get("origin") == "fetch":
+        return _run_fetch(job, out_root)
+
     prof = load_profile(job["profile_path"])
     _apply_overrides(prof, job.get("sources") or {})
 
@@ -232,6 +325,24 @@ def cmd_run(job_path: str) -> int:
               flush=True)
     else:
         window = None
+
+    # 4) Resample to the chosen Enfusion cell size (faces x cell = world size).
+    #    Crop to the AOI window and resample in one step, so the output grid is
+    #    exactly the terrain the user picked. Without a cell_m we build at the
+    #    DEM's native resolution (old behaviour).
+    cell_m = job.get("cell_m")
+    if cell_m:
+        import rasterio
+        if window is None:
+            with rasterio.open(dem) as s:
+                b = s.bounds
+                bounds = (b.left, b.bottom, b.right, b.top)
+        else:
+            bounds = window
+        resampled = os.path.join(tmp, "resampled.tif")
+        dem = _resample_window(dem, bounds, float(cell_m), resampled)
+        window = None  # already cropped
+        print(f"  grid   : resampled to {cell_m:g} m cell", flush=True)
 
     print(f"biome-brain run: {prof.name}  (dem={dem})", flush=True)
     return run_pipeline(prof, dem_path=dem, window=window, out_root=out_root,

@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Biome Brain</title>
+<!-- Leaflet (Fetch mode only; Fetch is online by nature) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
   :root {
     --bg: #f4f5f7; --bg2: #e9ebf0;
@@ -190,6 +195,15 @@
     *, *::before { transition-duration:.001ms !important; animation-duration:.001ms !important; }
     .result, .preview-wrap img { transform:none; filter:none; }
   }
+
+  /* Fetch-mode slippy map (Leaflet) */
+  #fetchMap, #aoiMap { height: 300px; border-radius:12px; overflow:hidden; border:1px solid var(--line);
+              margin-top:10px; background:#0c1016; z-index:0; }
+  .leaflet-container { font: inherit; background:#0c1016; }
+  .search-row { display:grid; grid-template-columns:1fr auto; gap:9px; margin-top:10px; }
+  .search-row button { all:unset; cursor:pointer; padding:10px 14px; border-radius:11px;
+                       background: color-mix(in srgb, var(--accent) 18%, transparent);
+                       color: var(--accent); font-weight:560; font-size:.88rem; text-align:center; }
 </style>
 </head>
 <body>
@@ -217,13 +231,28 @@
       </div>
     </div>
 
-    <div class="field">
+    <!-- Fetch mode: pan/zoom an OSM map, click to place the square -->
+    <div class="field fetch-only hidden" id="fetchPanel">
+      <label class="lbl">Location — pan the map, click to place the square</label>
+      <div class="search-row">
+        <input class="txt" id="fetchSearch" placeholder="place name, or 'lat, lon'">
+        <button id="fetchGo">Go</button>
+      </div>
+      <div id="fetchMap"></div>
+      <div style="margin-top:10px">
+        <label class="lbl" for="fetchSize">Terrain size</label>
+        <select id="fetchSize"></select>
+      </div>
+      <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
+    </div>
+
+    <div class="field supplied-only">
       <label class="lbl" for="profile">Profile</label>
       <select id="profile"></select>
     </div>
 
     <!-- Heightmap: topo + bathy, each accepts several tiles -->
-    <div class="field">
+    <div class="field supplied-only">
       <label class="lbl">Topography tiles (land DEM)</label>
       <div class="drop" id="dropTopo" tabindex="0" role="button">
         <div class="big">Drop topo tiles</div>
@@ -234,7 +263,7 @@
       <input type="file" id="fileTopo" accept=".tif,.tiff,.vrt" multiple hidden>
     </div>
 
-    <div class="field">
+    <div class="field supplied-only">
       <label class="lbl">Bathymetry tiles (sea floor)</label>
       <div class="drop" id="dropBathy" tabindex="0" role="button">
         <div class="big">Drop bathy tiles</div>
@@ -245,7 +274,7 @@
     </div>
 
     <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
-    <div class="field">
+    <div class="field supplied-only">
       <label class="lbl" for="aoiMode">Build area</label>
       <select id="aoiMode">
         <option value="full">Whole DEM</option>
@@ -258,11 +287,8 @@
           <select id="aoiSize"></select>
         </div>
 
-        <div class="aoi-wrap hidden" id="aoiWrap">
-          <img id="aoiImg" alt="DEM hillshade">
-          <div class="aoi-box hidden" id="aoiBox"></div>
-        </div>
-        <div class="aoi-info" id="aoiInfo">drag a square on the map, or type a center below</div>
+        <div id="aoiMap" class="hidden"></div>
+        <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
 
         <div style="margin-top:9px">
           <label class="lbl" for="aoiAnchor">Position by</label>
@@ -280,7 +306,7 @@
     </div>
 
     <!-- Data sources: where everything comes from, pre-filled from the profile -->
-    <details class="sources" open>
+    <details class="sources supplied-only" open>
       <summary>Data sources</summary>
 
       <div class="field">
@@ -327,7 +353,7 @@
       </div>
     </details>
 
-    <div class="field">
+    <div class="field supplied-only">
       <div class="toggle">
         <div>
           <label class="lbl" for="osm" style="margin:0">Use water / building carve</label>
@@ -365,14 +391,18 @@
    "calveg","roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFile",
    "osmSrc","osmFile","osmWater","osmBuilding","lcSrc","lcPath",
    "osm","run","console","statusDot","statusTxt","result","preview","stats","biomes",
-   "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiWrap","aoiImg","aoiBox",
-   "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint"]
+   "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
+   "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
+   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo"]
    .forEach(id => el[id] = $("#" + id));
 
   let topoTiles = [], bathyTiles = [], running = false, es = null, curProfileName = "";
   let origin = "supplied";
+  // Fetch state: a square centred on (lat, lon), built at cell = size/2048.
+  const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null };
   // AOI state: world bounds + current square (metres, DEM CRS)
-  const aoi = { bounds: null, crs: "", cell_m: 1, sizeM: 0, cx: 0, cy: 0, ready: false };
+  const aoi = { bounds: null, crs: "", cell_m: 1, sizeM: 0, cx: 0, cy: 0, ready: false,
+                center: null, demRes: null, map: null, rect: null, overlay: null };
 
   const biomeColor = key => {
     let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
@@ -411,7 +441,7 @@
     el.lcSrc.value = d.landcover?.source || "none";
     el.lcPath.value = d.landcover?.path || "";
     syncConditionals();
-    aoi.ready = false; el.aoiBox.classList.add("hidden");
+    aoi.ready = false; if (aoi.rect) { aoi.rect.remove(); aoi.rect = null; }
     if (el.aoiMode.value === "pick") loadPreview();
   }
 
@@ -473,39 +503,144 @@
     origin = b.dataset.origin;
     el.originSeg.querySelectorAll("button").forEach(x =>
       x.classList.toggle("on", x === b));
-    el.fetchWarn.classList.toggle("hidden", origin !== "fetch");
+    const fetch_ = origin === "fetch";
+    el.fetchWarn.classList.toggle("hidden", !fetch_);
+    document.querySelectorAll(".supplied-only").forEach(e => e.classList.toggle("hidden", fetch_));
+    document.querySelectorAll(".fetch-only").forEach(e => e.classList.toggle("hidden", !fetch_));
+    if (fetch_) initFetchMap();
   });
 
-  // ---- AOI: pick a square snapped to a valid Enfusion size ----------
-  const ENF_CELLS = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768];
-  const MAX_AOI_M = 40000;   // Enfusion / Terrain Builder practical ceiling (~40 km)
+  // ---- Reforger terrain sizes -------------------------------------
+  // A Reforger terrain = Terrain Grid Size (faces, power-of-two best practice)
+  // x Grid Cell Size (metres between vertices, a free parameter). Total size =
+  // faces x cell. So the real size set is a 2-D matrix, not one ladder. These
+  // presets span common real sizes (2 km to ~51 km / Everon scale). The build
+  // resamples the DEM to the chosen faces/cell (webgui/jobs.py).
+  const PRESETS = [
+    { cells: 2048,  cell: 1 },      // 2.05 km
+    { cells: 2048,  cell: 2 },      // 4.10 km
+    { cells: 4096,  cell: 1 },      // 4.10 km
+    { cells: 4096,  cell: 1.5 },    // 6.14 km
+    { cells: 4096,  cell: 2 },      // 8.19 km
+    { cells: 4096,  cell: 2.5 },    // 10.24 km
+    { cells: 8192,  cell: 1 },      // 8.19 km
+    { cells: 8192,  cell: 1.5 },    // 12.29 km  (BI terrain tutorial)
+    { cells: 8192,  cell: 2 },      // 16.38 km
+    { cells: 8192,  cell: 2.5 },    // 20.48 km
+    { cells: 8192,  cell: 3 },      // 24.58 km
+    { cells: 16384, cell: 2 },      // 32.77 km
+    { cells: 16384, cell: 2.5 },    // 40.96 km
+    { cells: 16384, cell: 3 },      // 49.15 km
+    { cells: 16384, cell: 3.125 },  // 51.2 km   (Everon scale)
+  ].map(p => ({ ...p, m: p.cells * p.cell }));
+  function fmtKm(m) { return (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km"; }
+  function presetLabel(p, suffix = "") {
+    return `${fmtKm(p.m)} · ${p.cells}² faces @ ${p.cell} m${suffix}`;
+  }
+
+  const presetIndex = (m, cell) =>
+    Math.max(0, PRESETS.findIndex(p => p.m === m && p.cell === cell));
+
+  // ---- Fetch: slippy OSM map (pan/zoom, click to place the square) --
+  function fillFetchSizes() {
+    el.fetchSize.innerHTML = PRESETS.map((p, i) =>
+      `<option value="${i}">${presetLabel(p)}</option>`).join("");
+    el.fetchSize.value = String(presetIndex(fetchSel.size_m, fetchSel.cell_m));
+    const p = PRESETS[+el.fetchSize.value];
+    fetchSel.size_m = p.m; fetchSel.cell_m = p.cell;
+  }
+  function drawFetchRect() {
+    if (fetchSel.lat == null || !fetchSel.map || !window.L) return;
+    const h = fetchSel.size_m / 2;
+    const dLat = h / 111320;
+    const dLon = h / (111320 * Math.cos(fetchSel.lat * Math.PI / 180));
+    const b = [[fetchSel.lat - dLat, fetchSel.lon - dLon],
+               [fetchSel.lat + dLat, fetchSel.lon + dLon]];
+    if (fetchSel.rect) fetchSel.rect.setBounds(b);
+    else fetchSel.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
+      fillColor: "#5bbd8c", fillOpacity: 0.15 }).addTo(fetchSel.map);
+    const cells = Math.round(fetchSel.size_m / fetchSel.cell_m);
+    el.fetchInfo.textContent =
+      `${fmtKm(fetchSel.size_m)} · ${cells}² faces @ ${fetchSel.cell_m} m · `
+      + `${fetchSel.lat.toFixed(5)}, ${fetchSel.lon.toFixed(5)}`;
+  }
+  function setFetchCenter(lat, lon, zoom) {
+    fetchSel.lat = lat; fetchSel.lon = lon;
+    if (zoom && fetchSel.map) fetchSel.map.setView([lat, lon], zoom);
+    drawFetchRect();
+  }
+  function initFetchMap() {
+    fillFetchSizes();
+    if (fetchSel.map || !window.L) {               // Leaflet may still be loading
+      if (!window.L) return void setTimeout(initFetchMap, 150);
+      setTimeout(() => fetchSel.map && fetchSel.map.invalidateSize(), 60);
+      return;
+    }
+    const m = L.map(el.fetchMap, { zoomControl: true }).setView([36.25, -121.8], 11);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
+    m.on("click", e => setFetchCenter(e.latlng.lat, e.latlng.lng));
+    fetchSel.map = m;
+    setTimeout(() => m.invalidateSize(), 60);
+  }
+  el.fetchSize.addEventListener("change", () => {
+    const p = PRESETS[+el.fetchSize.value];
+    fetchSel.size_m = p.m; fetchSel.cell_m = p.cell;
+    drawFetchRect();
+  });
+  async function fetchSearchGo() {
+    const q = el.fetchSearch.value.trim();
+    if (!q) return;
+    const ll = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (ll) { setFetchCenter(parseFloat(ll[1]), parseFloat(ll[2]), 12); return; }
+    el.fetchInfo.textContent = "searching…";
+    try {
+      const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q="
+                            + encodeURIComponent(q));
+      const j = await r.json();
+      if (j[0]) setFetchCenter(parseFloat(j[0].lat), parseFloat(j[0].lon), 12);
+      else el.fetchInfo.textContent = "no match for “" + q + "”";
+    } catch (e) { el.fetchInfo.textContent = "search failed"; }
+  }
+  el.fetchGo.addEventListener("click", fetchSearchGo);
+  el.fetchSearch.addEventListener("keydown", e => { if (e.key === "Enter") fetchSearchGo(); });
+
+  // ---- AOI: pick a Reforger-sized square on the slippy map ----------
+  // The DEM is projected (e.g. UTM); the map is lat/lon. We keep the AOI centre
+  // in DEM metres (aoi.cx/cy, the single source of truth, so the coordinate
+  // inputs stay exact) and map to/from lat/lon by linear interpolation across
+  // the DEM footprint — the same rectangle the hillshade overlay occupies, so
+  // what you see on the map is what the build uses.
   const worldW = () => aoi.bounds[2] - aoi.bounds[0];
   const worldH = () => aoi.bounds[3] - aoi.bounds[1];
-  const dispW = () => el.aoiImg.clientWidth || 1;
-  const dispH = () => el.aoiImg.clientHeight || 1;
-  const pxToE = px => aoi.bounds[0] + (px / dispW()) * worldW();
-  const pxToN = py => aoi.bounds[3] - (py / dispH()) * worldH();
-  const eToPx = e => (e - aoi.bounds[0]) / worldW() * dispW();
-  const nToPy = n => (aoi.bounds[3] - n) / worldH() * dispH();
-
-  // All valid Enfusion square sizes up to the 40 km ceiling (independent of the
-  // loaded DEM — a larger supplied DEM or Fetch mode can use the big sizes).
-  function validSizes() {
-    return ENF_CELLS.map(c => ({ cells: c, m: c * aoi.cell_m }))
-                    .filter(s => s.m <= MAX_AOI_M + 1);
-  }
   const demMaxM = () => Math.min(worldW(), worldH());
-  function fmtKm(m) { return (m / 1000).toFixed(m < 1000 ? 2 : 1) + " km"; }
+  function overlayLL() {
+    // lat/lon rectangle for the DEM footprint, from its metre spans at centre.
+    const [clat, clon] = aoi.center;
+    const latH = (worldH() / 2) / 111320;
+    const lonH = (worldW() / 2) / (111320 * Math.cos(clat * Math.PI / 180));
+    return { south: clat - latH, north: clat + latH, west: clon - lonH, east: clon + lonH };
+  }
+  const demToLat = N => { const o = overlayLL();
+    return o.south + (N - aoi.bounds[1]) / worldH() * (o.north - o.south); };
+  const demToLon = E => { const o = overlayLL();
+    return o.west + (E - aoi.bounds[0]) / worldW() * (o.east - o.west); };
+  const latToN = lat => { const o = overlayLL();
+    return aoi.bounds[1] + (lat - o.south) / (o.north - o.south) * worldH(); };
+  const lonToE = lon => { const o = overlayLL();
+    return aoi.bounds[0] + (lon - o.west) / (o.east - o.west) * worldW(); };
+
+  // One option per Reforger size preset. Mark the sizes larger than the loaded
+  // DEM — the build pads them, but the detail stops at the DEM edge.
   function fillSizes() {
-    const sizes = validSizes(), dmax = demMaxM();
-    el.aoiSize.innerHTML = sizes.map(s => {
-      const over = s.m > dmax + 1e-6 ? " · beyond DEM" : "";
-      return `<option value="${s.m}">${fmtKm(s.m)} · ${s.cells}² cells @ ${aoi.cell_m} m${over}</option>`;
-    }).join("");
-    // Default to the largest size that still fits the supplied DEM.
-    const fit = sizes.filter(s => s.m <= dmax + 1e-6);
-    aoi.sizeM = (fit[fit.length - 1] || sizes[0]).m;
-    el.aoiSize.value = aoi.sizeM;
+    const dmax = demMaxM();
+    el.aoiSize.innerHTML = PRESETS.map((p, i) =>
+      `<option value="${i}">${presetLabel(p, p.m > dmax + 1e-6 ? " · beyond DEM" : "")}</option>`).join("");
+    // Default to the largest preset that still fits the supplied DEM.
+    let best = 0;
+    PRESETS.forEach((p, i) => { if (p.m <= dmax + 1e-6) best = i; });
+    el.aoiSize.value = String(best);
+    aoi.sizeM = PRESETS[best].m; aoi.cell_m = PRESETS[best].cell;
   }
   function clampCenter() {
     const h = aoi.sizeM / 2;
@@ -515,18 +650,18 @@
     else aoi.cy = Math.min(Math.max(aoi.cy, aoi.bounds[1] + h), aoi.bounds[3] - h);
   }
   function drawBox() {
-    if (!aoi.ready) return;
+    if (!aoi.ready || !aoi.map || !window.L) return;
     clampCenter();
-    const sPx = aoi.sizeM / worldW() * dispW();
-    el.aoiBox.style.left = eToPx(aoi.cx - aoi.sizeM / 2) + "px";
-    el.aoiBox.style.top = nToPy(aoi.cy + aoi.sizeM / 2) + "px";
-    el.aoiBox.style.width = sPx + "px";
-    el.aoiBox.style.height = sPx + "px";
-    el.aoiBox.classList.remove("hidden");
+    const h = aoi.sizeM / 2;
+    const b = [[demToLat(aoi.cy - h), demToLon(aoi.cx - h)],
+               [demToLat(aoi.cy + h), demToLon(aoi.cx + h)]];
+    if (aoi.rect) aoi.rect.setBounds(b);
+    else aoi.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
+      fillColor: "#5bbd8c", fillOpacity: 0.12 }).addTo(aoi.map);
     const cells = Math.round(aoi.sizeM / aoi.cell_m);
     const over = aoi.sizeM > demMaxM() + 1e-6 ? " · exceeds DEM (padded)" : "";
     el.aoiInfo.textContent =
-      `${fmtKm(aoi.sizeM)} · ${cells}² cells · center ` +
+      `${fmtKm(aoi.sizeM)} · ${cells}² faces @ ${aoi.cell_m} m · center ` +
       `${Math.round(aoi.cx)}, ${Math.round(aoi.cy)}${over}`;
     syncCoordInputs();
   }
@@ -547,82 +682,64 @@
     aoi.ready = true; drawBox();
   }
 
+  // Put the DEM onto the slippy map: an OSM basemap for context, the hillshade
+  // overlaid at the DEM footprint, and a click handler to place the square.
+  function initAoiMap(pngB64) {
+    const o = overlayLL();
+    const b = [[o.south, o.west], [o.north, o.east]];
+    if (!aoi.map) {
+      const m = L.map(el.aoiMap, { zoomControl: true });
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
+      m.on("click", e => {
+        aoi.cx = lonToE(e.latlng.lng); aoi.cy = latToN(e.latlng.lat);
+        aoi.ready = true; drawBox();
+      });
+      aoi.map = m;
+    }
+    if (aoi.overlay) aoi.overlay.remove();
+    aoi.overlay = L.imageOverlay("data:image/png;base64," + pngB64, b,
+      { opacity: 0.85 }).addTo(aoi.map);
+    if (aoi.rect) { aoi.rect.remove(); aoi.rect = null; }
+    el.aoiMap.classList.remove("hidden");
+    aoi.map.fitBounds(b, { padding: [20, 20] });
+    setTimeout(() => aoi.map.invalidateSize(), 60);
+  }
+
   async function loadPreview() {
-    el.aoiInfo.textContent = "rendering DEM…"; el.aoiWrap.classList.add("hidden");
+    el.aoiInfo.textContent = "rendering DEM…";
+    if (!window.L) return void setTimeout(loadPreview, 150);  // Leaflet still loading
     const body = { profile_path: el.profile.value, topo: pathsOf(topoTiles) };
     let d;
     try { d = await (await fetch("/api/dempreview", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json(); }
     catch (e) { el.aoiInfo.textContent = "preview failed: " + e; return; }
     if (!d || d.error || !d.png_b64) { el.aoiInfo.textContent = d?.error || "no preview"; return; }
-    aoi.bounds = d.bounds; aoi.crs = d.crs; aoi.cell_m = d.cell_m;
-    el.aoiCrsHint.textContent = "coordinates in " + d.crs;
-    el.aoiImg.onload = () => {
-      fillSizes();
-      aoi.cx = (aoi.bounds[0] + aoi.bounds[2]) / 2;
-      aoi.cy = (aoi.bounds[1] + aoi.bounds[3]) / 2;
-      aoi.ready = true; el.aoiWrap.classList.remove("hidden"); drawBox();
-    };
-    el.aoiImg.src = "data:image/png;base64," + d.png_b64;
+    if (!d.center_lonlat) { el.aoiInfo.textContent = "could not locate the DEM on Earth"; return; }
+    aoi.bounds = d.bounds; aoi.crs = d.crs; aoi.demRes = d.cell_m; aoi.center = d.center_lonlat;
+    el.aoiCrsHint.textContent = "coordinates in " + d.crs
+      + " · DEM source ≈ " + (d.cell_m || "?") + " m";
+    fillSizes();
+    aoi.cx = (aoi.bounds[0] + aoi.bounds[2]) / 2;
+    aoi.cy = (aoi.bounds[1] + aoi.bounds[3]) / 2;
+    aoi.ready = true;
+    initAoiMap(d.png_b64);
+    drawBox();
   }
 
   el.aoiMode.addEventListener("change", () => {
     const pick = el.aoiMode.value === "pick";
     el.aoiPanel.classList.toggle("hidden", !pick);
     if (pick && !aoi.ready) loadPreview();
+    else if (pick && aoi.map) setTimeout(() => aoi.map.invalidateSize(), 60);
   });
-  el.aoiSize.addEventListener("change", () => { aoi.sizeM = parseFloat(el.aoiSize.value); drawBox(); });
+  el.aoiSize.addEventListener("change", () => {
+    const p = PRESETS[+el.aoiSize.value];
+    aoi.sizeM = p.m; aoi.cell_m = p.cell; drawBox();
+  });
   el.aoiAnchor.addEventListener("change", syncCoordInputs);
   el.aoiX.addEventListener("change", coordsToCenter);
   el.aoiY.addEventListener("change", coordsToCenter);
-
-  // Drag on the hillshade: inside the box = move; elsewhere = draw a new square.
-  (() => {
-    let mode = null, grab = null, startE = 0, startN = 0;
-    const rectXY = e => {
-      const r = el.aoiWrap.getBoundingClientRect();
-      return [e.clientX - r.left, e.clientY - r.top];
-    };
-    el.aoiWrap.addEventListener("pointerdown", e => {
-      if (!aoi.ready) return;
-      el.aoiWrap.setPointerCapture(e.pointerId);
-      const [px, py] = rectXY(e), E = pxToE(px), N = pxToN(py);
-      if (e.target === el.aoiBox) { mode = "move"; grab = [E - aoi.cx, N - aoi.cy]; }
-      else { mode = "draw"; startE = E; startN = N; }
-    });
-    el.aoiWrap.addEventListener("pointermove", e => {
-      if (!mode) return;
-      const [px, py] = rectXY(e), E = pxToE(px), N = pxToN(py);
-      if (mode === "move") { aoi.cx = E - grab[0]; aoi.cy = N - grab[1]; drawBox(); }
-      else {
-        const side = Math.max(Math.abs(E - startE), Math.abs(N - startN));
-        const e0 = Math.min(startE, startE + Math.sign(E - startE) * side);
-        const n0 = Math.min(startN, startN + Math.sign(N - startN) * side);
-        Object.assign(el.aoiBox.style, {
-          left: eToPx(e0) + "px", top: nToPy(n0 + side) + "px",
-          width: side / worldW() * dispW() + "px", height: side / worldW() * dispW() + "px" });
-        el.aoiBox.classList.remove("hidden");
-        const cells = Math.max(1, Math.round(side / aoi.cell_m));
-        el.aoiInfo.textContent = `drag… ${Math.round(side)} m (${cells} cells) — release to snap`;
-      }
-    });
-    el.aoiWrap.addEventListener("pointerup", e => {
-      if (mode === "draw") {
-        const [px, py] = rectXY(e), E = pxToE(px), N = pxToN(py);
-        const side = Math.max(Math.abs(E - startE), Math.abs(N - startN));
-        if (side > aoi.cell_m) {
-          // snap side to the nearest valid Enfusion size
-          const sizes = validSizes();
-          let best = sizes[0] || { m: aoi.sizeM };
-          for (const s of sizes) if (Math.abs(s.m - side) < Math.abs(best.m - side)) best = s;
-          aoi.sizeM = best.m; el.aoiSize.value = best.m;
-          aoi.cx = (startE + E) / 2; aoi.cy = (startN + N) / 2;
-        }
-        drawBox();
-      }
-      mode = null;
-    });
-  })();
 
   // ---- Console -----------------------------------------------------
   function logLine(text) {
@@ -648,34 +765,35 @@
   }
   async function startRun() {
     if (running) return;
+    let job;
     if (origin === "fetch") {
-      el.console.innerHTML = ""; setStatus("err", "Not wired yet");
-      logLine("Fetch (NASA + OSM) is not wired to the engine yet.");
-      logLine("It needs a global DEM fetch + Overpass pull for the chosen area.");
-      logLine("Use \"My data\" for now — drop a DEM and build.");
-      return;
-    }
-    if (topoTiles.some(t => t.up) || bathyTiles.some(t => t.up)) {
-      logLine("… still uploading tiles, try again in a moment"); return;
+      if (fetchSel.lat == null) { logLine("Click the map to choose a centre first."); return; }
+      job = { origin: "fetch", profile_name: "worldwide", use_osm: true,
+              fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
+                       size_m: fetchSel.size_m, cell_m: fetchSel.cell_m } };
+    } else {
+      if (topoTiles.some(t => t.up) || bathyTiles.some(t => t.up)) {
+        logLine("… still uploading tiles, try again in a moment"); return;
+      }
+      job = {
+        profile_path: el.profile.value, profile_name: curProfileName,
+        origin: "supplied", use_osm: el.osm.checked, window: aoiWindow(),
+        cell_m: (el.aoiMode.value === "pick" && aoi.ready) ? aoi.cell_m : null,
+        topo: pathsOf(topoTiles), bathy: pathsOf(bathyTiles),
+        merge: { blend: 0, min_depth: null, smooth_below: null },
+        sources: {
+          calveg_path: el.calveg.value.trim(),
+          roads: { source: el.roadsSrc.value, tiger_year: el.roadsYear.value.trim(),
+                   tiger_counties: el.roadsCounties.value.trim(), file_path: el.roadsFile.value.trim() },
+          osm: { source: el.osmSrc.value, water_path: el.osmWater.value.trim(),
+                 building_path: el.osmBuilding.value.trim() },
+          landcover: { source: el.lcSrc.value, path: el.lcPath.value.trim() },
+        },
+      };
     }
     running = true;
     el.run.disabled = true; el.run.classList.add("running"); el.run.textContent = "Building…";
     el.result.classList.remove("show"); el.console.innerHTML = ""; setStatus("live", "Starting…");
-
-    const job = {
-      profile_path: el.profile.value, profile_name: curProfileName,
-      origin: origin, use_osm: el.osm.checked, window: aoiWindow(),
-      topo: pathsOf(topoTiles), bathy: pathsOf(bathyTiles),
-      merge: { blend: 0, min_depth: null, smooth_below: null },
-      sources: {
-        calveg_path: el.calveg.value.trim(),
-        roads: { source: el.roadsSrc.value, tiger_year: el.roadsYear.value.trim(),
-                 tiger_counties: el.roadsCounties.value.trim(), file_path: el.roadsFile.value.trim() },
-        osm: { source: el.osmSrc.value, water_path: el.osmWater.value.trim(),
-               building_path: el.osmBuilding.value.trim() },
-        landcover: { source: el.lcSrc.value, path: el.lcPath.value.trim() },
-      },
-    };
     let rid;
     try {
       const j = await (await fetch("/api/run", { method: "POST",
