@@ -299,7 +299,16 @@ def _tile_landcover(reg, tile_area: TerrainArea, profile, vectors: dict) -> bool
     has_veg = False
     left, bottom, right, top = tile_area.bounds
 
-    if "landcover" in vectors:
+    # Global land-cover slot (osm_code): ESA WorldCover (raster, warped per tile)
+    # where configured, else the pre-fetched OSM landcover polygons.
+    lc = srcs.get("landcover") or {}
+    if lc.get("source") == "worldcover":
+        from . import worldcover
+        wc_path = (lc.get("worldcover") or {}).get("path") or lc.get("path")
+        if wc_path:
+            reg["osm_code"] = worldcover.worldcover_grid(tile_area, wc_path)
+            has_veg = True
+    elif "landcover" in vectors:
         grid, _gdf = osm.landcover_grid(tile_area, gdf=vectors["landcover"])
         reg["osm_code"] = grid
         has_veg = True

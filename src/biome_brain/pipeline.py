@@ -41,7 +41,21 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
     osm_cfg = srcs.get("osm") or {}
     layers = set(osm_cfg.get("layers", ["water", "building"])) if use_osm else set()
 
-    if use_osm and "osm" in srcs and "landcover" in layers:
+    # Global land-cover slot (fills osm_code): ESA WorldCover where configured,
+    # else OSM landcover polygons. WorldCover is the no-CALVEG source for regions
+    # outside California; it wins the slot when set.
+    lc = srcs.get("landcover") or {}
+    if lc.get("source") == "worldcover":
+        from . import worldcover
+        wc_path = (lc.get("worldcover") or {}).get("path") or lc.get("path")
+        if wc_path:
+            reg["osm_code"] = worldcover.worldcover_grid(area, wc_path)
+            has_veg = True
+            if debug:
+                print(f"    worldcover: {int((reg['osm_code'] > 0).sum())} classified cells")
+        else:
+            print("  WARNING: sources.landcover.source=worldcover but no path; skipping.")
+    elif use_osm and "osm" in srcs and "landcover" in layers:
         grid, gdf = osm.landcover_grid(area, cache_dir=cache_dir, ttl_days=ttl_days)
         reg["osm_code"] = grid
         has_veg = True
@@ -134,7 +148,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
 
     # Phase 2: load land cover if the profile declares CALVEG/OSM sources.
     phase2 = bool(profile.sources.get("calveg") or profile.sources.get("osm")
-                  or profile.raw.get("exclude"))
+                  or profile.sources.get("landcover") or profile.raw.get("exclude"))
     if phase2:
         t0 = time.time()
         cache_dir = _osm_cache_dir(profile, dem_path)
