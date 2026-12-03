@@ -1,0 +1,177 @@
+"""Merge land lidar + bathymetry into one seamless topo-bathy DEM that imports
+cleanly into Enfusion (via the tubalainen generator).
+
+Land comes from the lidar (authoritative, 1 m). Ocean cells (lidar nodata) are
+filled from bathymetry sources in priority order (best/finest first), each warped
+onto the lidar grid. The result is fused, optionally blended across the shoreline
+to kill the seam, depth-clamped so deep water does not waste vertical precision,
+reprojected to the generator CRS, and written hole-free.
+
+Generator / Enfusion contract (from the map project CLAUDE.md): single-band
+Float32, EPSG:32610, metres, sea level 0 / sea floor negative, NO nodata,
+extent = drawn area + margin. The local-dem branch keeps this sea floor.
+
+This is the assembly half of the acquisition phase: `fetch` downloads the tiles,
+`build-dem` fuses them.
+"""
+
+from __future__ import annotations
+
+import os
+
+import numpy as np
+
+from . import rio
+from .area import TerrainArea
+
+
+def warp_to_grid(src_path: str, area: TerrainArea, resampling: str = "bilinear"):
+    """Reproject/resample a raster onto the target grid. Returns (values f32, valid mask)."""
+    import rasterio
+    from rasterio.warp import Resampling, reproject
+    rs = getattr(Resampling, resampling)
+    dst = np.full(area.shape, np.nan, dtype="float32")
+    with rasterio.open(src_path) as src:
+        reproject(
+            source=rasterio.band(src, 1), destination=dst,
+            src_transform=src.transform, src_crs=src.crs,
+            dst_transform=area.transform, dst_crs=area.crs,
+            src_nodata=src.nodata, dst_nodata=np.nan, resampling=rs,
+        )
+    # Guard against a source whose nodata tag was dropped (void fill leaks as depth):
+    # no real elevation/depth is beyond +/-100 km. Does not catch a 0-fill (declare
+    # nodata on the source for that); it catches float-max / large-sentinel fills.
+    valid = np.isfinite(dst) & (np.abs(dst) < 1e5)
+    return dst, valid
+
+
+def _reproject_dem(array, area: TerrainArea, dst_crs: str):
+    """Warp a filled DEM to dst_crs at the same resolution. Returns (new_area, new_array)."""
+    import rasterio
+    from rasterio.warp import Resampling, calculate_default_transform, reproject
+    left, bottom, right, top = area.bounds
+    transform, w, h = calculate_default_transform(
+        area.crs, dst_crs, area.cols, area.rows, left, bottom, right, top,
+        resolution=area.cell_m)
+    dst = np.full((h, w), np.nan, dtype="float32")
+    reproject(source=array, destination=dst,
+              src_transform=area.transform, src_crs=area.crs,
+              dst_transform=transform, dst_crs=dst_crs,
+              src_nodata=None, dst_nodata=np.nan, resampling=Resampling.bilinear)
+    new_area = TerrainArea(crs=rasterio.crs.CRS.from_string(dst_crs), transform=transform,
+                           cell_m=area.cell_m, rows=h, cols=w, nodata=area.nodata)
+    # fill any warp-edge NaN by nearest so the export is hole-free
+    if not np.isfinite(dst).all():
+        from scipy.ndimage import distance_transform_edt
+        miss = ~np.isfinite(dst)
+        ind = distance_transform_edt(miss, return_distances=False, return_indices=True)
+        dst = dst[tuple(ind)]
+    return new_area, dst.astype("float32")
+
+
+def _blend_shoreline(out, land, cell_m, blend_m):
+    """Feather the land/ocean transition so the coast descends smoothly (no wall).
+
+    Replaces values within `blend_m` of the shoreline (either side) with a
+    Gaussian-smoothed version, so lidar coast and coarse bathy meet continuously.
+    """
+    if not blend_m:
+        return out
+    from scipy.ndimage import binary_dilation, gaussian_filter
+    sigma = max(1.0, blend_m / cell_m / 2.0)
+    smooth = gaussian_filter(out, sigma=sigma, mode="nearest")
+    # shoreline band = cells within blend_m of the land/ocean boundary
+    r = int(round(blend_m / cell_m))
+    struct = np.ones((3, 3), bool)
+    grow_land = land.copy()
+    grow_ocean = (~land).copy()
+    for _ in range(r):
+        grow_land = binary_dilation(grow_land, struct)
+        grow_ocean = binary_dilation(grow_ocean, struct)
+    band = grow_land & grow_ocean
+    res = out.copy()
+    res[band] = smooth[band]
+    return res
+
+
+def merge_topobathy(land_path, bathy_paths, out_path, *, export_crs="EPSG:32610",
+                    min_depth_m=None, blend_m=0.0, report=True) -> dict:
+    """Fuse a land DEM with bathymetry (priority order) into an Enfusion-ready DEM."""
+    area, dem_raw, nodata = rio.read_dem(land_path)
+    land = (dem_raw != nodata) & np.isfinite(dem_raw) & (np.abs(dem_raw) < 1e6)
+    out = np.where(land, dem_raw, np.nan).astype("float32")
+    ocean = ~land
+
+    remaining = ocean.copy()
+    sources_used = {}
+    for bp in bathy_paths:
+        if not remaining.any():
+            break
+        vals, valid = warp_to_grid(bp, area)
+        fill = remaining & valid
+        out[fill] = vals[fill]
+        sources_used[os.path.basename(bp)] = int(fill.sum())
+        remaining &= ~fill
+
+    # Fill any ocean cell with no bathy coverage from the nearest WET (bathy-filled)
+    # cell only — never from land, which would stamp a positive elevation into the
+    # sea (a positive "sea floor" + a shoreline wall). Guaranteed <= 0.
+    holes = int(remaining.sum())
+    miss = ~np.isfinite(out)
+    if miss.any():
+        from scipy.ndimage import distance_transform_edt
+        wet = np.isfinite(out) & ocean
+        if wet.any():
+            ind = distance_transform_edt(~wet, return_distances=False, return_indices=True)
+            nearest = out[tuple(ind)]
+            out[miss] = np.minimum(nearest[miss], 0.0)
+        else:
+            out[miss] = 0.0   # degenerate: no bathy covered any ocean -> flat sea surface
+
+    # Clamp abyssal depth so deep water does not eat vertical precision near 0.
+    if min_depth_m is not None:
+        out = np.maximum(out, float(min_depth_m))
+
+    # Seam diagnostic BEFORE blend (first wet ring depth should be near 0).
+    seam_before = _ring_depth(out, land)
+
+    if blend_m:
+        out = _blend_shoreline(out, land, area.cell_m, blend_m)
+    seam_after = _ring_depth(out, land)
+
+    # Reproject to the generator/Enfusion CRS.
+    if export_crs and (area.crs.to_string() != export_crs and
+                       f"EPSG:{area.crs.to_epsg()}" != export_crs):
+        area, out = _reproject_dem(out, area, export_crs)
+
+    rio.write_gtiff(out_path, out.astype("float32"), area, nodata=None, dtype="float32")
+
+    rep = {"out": out_path, "export_crs": export_crs, "grid": repr(area),
+           "land_cells": int(land.sum()), "ocean_cells": int(ocean.sum()),
+           "holes_nearest_filled": holes, "sources_used": sources_used,
+           "shoreline_ring_m": seam_after, "shoreline_ring_m_preblend": seam_before,
+           "elev_min_m": round(float(out.min()), 1), "elev_max_m": round(float(out.max()), 1),
+           "min_depth_clamp_m": min_depth_m, "blend_m": blend_m}
+    if report:
+        print(f"  merged -> {out_path}  [{export_crs}, Float32, no nodata]")
+        print(f"  land {rep['land_cells']} / ocean {rep['ocean_cells']} cells; "
+              f"sources: {sources_used}; holes filled: {holes}")
+        if seam_after:
+            print(f"  shoreline ring depth: median {seam_after['median']} m, "
+                  f"min {seam_after['min']} m (near 0 = clean seam; blend_m={blend_m})")
+        print(f"  range {rep['elev_min_m']} .. {rep['elev_max_m']} m "
+              "(sea level 0, floor negative)")
+    return rep
+
+
+def _ring_depth(out, land):
+    from scipy.ndimage import binary_dilation
+    ocean = ~land
+    if not (ocean.any() and land.any()):
+        return None
+    ring = binary_dilation(land) & ocean
+    if not ring.any():
+        return None
+    rv = out[ring]
+    return {"cells": int(ring.sum()), "median": round(float(np.median(rv)), 2),
+            "mean": round(float(rv.mean()), 2), "min": round(float(rv.min()), 2)}

@@ -31,6 +31,15 @@ def main(argv: list[str] | None = None) -> int:
     p_fetch.add_argument("--what", choices=["all", "dem", "bathy"], default="all")
     p_fetch.add_argument("--dry-run", action="store_true", help="list tiles + sizes, download nothing")
 
+    p_dem = sub.add_parser("build-dem", help="Merge land lidar + bathymetry into one Enfusion-ready DEM")
+    p_dem.add_argument("--land", required=True, help="land DEM (lidar GeoTIFF/VRT; ocean = nodata)")
+    p_dem.add_argument("--bathy", action="append", default=[],
+                       help="bathymetry source (repeatable, best/finest first)")
+    p_dem.add_argument("--out", required=True, help="output merged DEM path")
+    p_dem.add_argument("--export-crs", default="EPSG:32610", help="output CRS (default EPSG:32610 for the generator)")
+    p_dem.add_argument("--min-depth", type=float, default=None, help="clamp sea floor to this depth, e.g. -500")
+    p_dem.add_argument("--blend", type=float, default=0.0, help="shoreline blend width in metres (0 = off)")
+
     p_run = sub.add_parser("run", help="Run the Phase 1 pipeline (DEM -> biome banding)")
     p_run.add_argument("profile", help="path to a profile YAML")
     p_run.add_argument("--dem", default=None,
@@ -53,6 +62,14 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.profile) as f:
             prof = yaml.safe_load(f)
         fetch(prof, args.dest, what=args.what, dry=args.dry_run)
+        return 0
+
+    if args.cmd == "build-dem":
+        from .build_dem import merge_topobathy
+        if not args.bathy:
+            parser.error("build-dem needs at least one --bathy source")
+        merge_topobathy(args.land, args.bathy, args.out, export_crs=args.export_crs,
+                        min_depth_m=args.min_depth, blend_m=args.blend)
         return 0
 
     if args.cmd == "run":
