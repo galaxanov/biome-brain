@@ -22,6 +22,41 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 > engine required to produce masks — only the final in-engine import needs
 > Workbench.
 
+## Quick start — the web GUI
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e .            # needs GDAL/PROJ for rasterio + geopandas (brew install gdal)
+biome-brain gui            # opens a control panel at http://localhost:8713
+```
+
+The GUI drives the whole build from your browser. Two ways to get the data:
+
+- **My data** — drop your own GeoTIFF tiles into one box. Land tiles mosaic into
+  the DEM; sea-floor (bathymetry) tiles merge under it. The box guesses land vs
+  sea from each file name; click a tile's pill to flip it. Fill in the data
+  sources (CALVEG, roads, water) or take the profile defaults.
+- **Fetch (NASA + OSM)** — build anywhere on Earth with no local data, GRM-style:
+  SRTM elevation (keyless AWS terrain tiles) + ESA WorldCover land cover + live
+  OpenStreetMap vectors. Lower detail than your own lidar — the GUI warns you.
+
+**Picking the area.** A slippy OpenStreetMap map runs in both modes. In *My data*
+mode your DEM's hillshade is overlaid at its real place on Earth. Click to drop a
+terrain square, or type a centre coordinate.
+
+**Terrain size.** A Reforger terrain is *grid size (faces) × grid cell size (m)*,
+so the size menu offers that matrix — 2 km up to ~51 km (Everon scale), e.g.
+`8192² faces @ 1.5 m = 12.3 km`. The engine resamples the DEM to the faces/cell
+you choose before the build.
+
+### Scripting (no GUI)
+
+```bash
+biome-brain run   profiles/big-sur.yaml --out out      # one window
+biome-brain run-full profiles/big-sur.yaml --out out   # tile the whole AOI
+biome-brain doctor profiles/big-sur.yaml --out out     # sanity-check a result
+```
+
 ## How it decides (precedence)
 
 1. **Vegetation polygons decide WHAT** — species identity. Sources, best first:
@@ -85,11 +120,14 @@ tools above do that already.
 
 ## Status / roadmap
 
-- [ ] Terrain-derivative core (DEM → predictors)
-- [ ] Land-cover loaders: OSM (geofabrik), CALVEG, NLCD
+- [x] Terrain-derivative core (DEM → predictors)
+- [x] Land-cover loaders: OSM (geofabrik / Overpass), CALVEG, ESA WorldCover
+- [x] Scoring / labeling step
+- [x] Export: per-species splines (for Forest Generators) + density masks
+- [x] Topo + bathymetry merge into one Enfusion-ready DEM
+- [x] Local web GUI (`biome-brain gui`) — drop data, pick the area on a map, build
+- [x] Fetch mode — build anywhere from SRTM + ESA WorldCover + OSM (GRM-style)
 - [ ] Imagery slot (NAIP NDVI / canopy density)
-- [ ] Scoring / labeling step
-- [ ] Export: per-species splines (for Forest Generators) + density masks
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
 

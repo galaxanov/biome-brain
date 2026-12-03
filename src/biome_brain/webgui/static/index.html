@@ -49,9 +49,15 @@
   .logo-dot { display:inline-block; width:.62em; height:.62em; border-radius:50%;
               background: var(--accent); margin-right:.5em; vertical-align:.04em; }
 
-  main { max-width: 1180px; margin: 0 auto; padding: 26px 28px 64px;
-         display: grid; grid-template-columns: 410px 1fr; gap: 22px; align-items: start; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  main { max-width: 1460px; margin: 0 auto; padding: 26px 28px 64px;
+         display: grid; grid-template-columns: minmax(560px, 660px) 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 1060px) { main { grid-template-columns: 1fr; } }
+
+  /* Two-column form so controls spread across the width instead of stacking. */
+  .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 18px; align-items:start; }
+  .form-grid > .field { margin-bottom: 14px; }
+  .form-grid > .span2 { grid-column: 1 / -1; }
+  @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
 
   .card { background: var(--surface); backdrop-filter: blur(18px) saturate(160%);
           -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid var(--line);
@@ -93,6 +99,12 @@
           font-variant-numeric: tabular-nums; }
   .chip button { all:unset; cursor:pointer; font-size:.95rem; line-height:1; opacity:.7; }
   .chip button:hover { opacity:1; }
+  /* click to flip a dropped tile between land (topo) and sea (bathy) */
+  .chip .kind { all:unset; cursor:pointer; font-size:.66rem; font-weight:680;
+    letter-spacing:.04em; text-transform:uppercase; padding:2px 7px; border-radius:999px;
+    background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  .chip.sea { background: color-mix(in srgb, #3f7bd6 18%, transparent); color:#7fb0f0; }
+  .chip.sea .kind { background: color-mix(in srgb, #3f7bd6 30%, transparent); }
 
   details.sources { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 12px; }
   details.sources > summary { cursor: pointer; font-size: .78rem; font-weight: 680;
@@ -178,12 +190,6 @@
   @media (prefers-color-scheme: dark) { .warn-banner { color:#f0c674; } }
 
   /* AOI area-select canvas */
-  .aoi-wrap { position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--line);
-              margin-top:10px; touch-action:none; cursor:crosshair; background:#0c1016; }
-  .aoi-wrap img { display:block; width:100%; height:auto; user-select:none; -webkit-user-drag:none; }
-  .aoi-box { position:absolute; border:1.5px solid var(--accent); cursor:move;
-             background: color-mix(in srgb, var(--accent) 16%, transparent);
-             box-shadow: 0 0 0 9999px rgba(0,0,0,.34); }
   .aoi-info { font-family: ui-monospace, Menlo, monospace; font-size:.76rem; color:var(--ink-dim);
               margin-top:8px; font-variant-numeric:tabular-nums; }
   .coords { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:9px; }
@@ -217,153 +223,150 @@
   <section class="card" aria-label="Build controls">
     <h2>Build</h2>
 
-    <div class="field">
-      <label class="lbl">Data origin</label>
-      <div class="seg" id="originSeg">
-        <button data-origin="supplied" class="on">My data</button>
-        <button data-origin="fetch">Fetch (NASA + OSM)</button>
-      </div>
-      <div class="warn-banner hidden" id="fetchWarn">
-        <strong>Lower detail.</strong> Fetch mode pulls global NASA elevation (~30 m) and
-        OpenStreetMap / ESA WorldCover land cover for the chosen area. It skips your local
-        lidar DEM and species-level vegetation (e.g. CALVEG), so forests and terrain are
-        coarser. Supply your own data for a detailed map.
-      </div>
-    </div>
+    <div class="form-grid">
 
-    <!-- Fetch mode: pan/zoom an OSM map, click to place the square -->
-    <div class="field fetch-only hidden" id="fetchPanel">
-      <label class="lbl">Location — pan the map, click to place the square</label>
-      <div class="search-row">
-        <input class="txt" id="fetchSearch" placeholder="place name, or 'lat, lon'">
-        <button id="fetchGo">Go</button>
-      </div>
-      <div id="fetchMap"></div>
-      <div style="margin-top:10px">
-        <label class="lbl" for="fetchSize">Terrain size</label>
-        <select id="fetchSize"></select>
-      </div>
-      <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
-    </div>
-
-    <div class="field supplied-only">
-      <label class="lbl" for="profile">Profile</label>
-      <select id="profile"></select>
-    </div>
-
-    <!-- Heightmap: topo + bathy, each accepts several tiles -->
-    <div class="field supplied-only">
-      <label class="lbl">Topography tiles (land DEM)</label>
-      <div class="drop" id="dropTopo" tabindex="0" role="button">
-        <div class="big">Drop topo tiles</div>
-        <div class="sub">several .tif tiles are combined · empty = profile default</div>
-      </div>
-      <div class="chips" id="chipsTopo"></div>
-      <div class="hint" id="demHint"></div>
-      <input type="file" id="fileTopo" accept=".tif,.tiff,.vrt" multiple hidden>
-    </div>
-
-    <div class="field supplied-only">
-      <label class="lbl">Bathymetry tiles (sea floor)</label>
-      <div class="drop" id="dropBathy" tabindex="0" role="button">
-        <div class="big">Drop bathy tiles</div>
-        <div class="sub">optional · merged under the land DEM, finest first</div>
-      </div>
-      <div class="chips" id="chipsBathy"></div>
-      <input type="file" id="fileBathy" accept=".tif,.tiff,.vrt" multiple hidden>
-    </div>
-
-    <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
-    <div class="field supplied-only">
-      <label class="lbl" for="aoiMode">Build area</label>
-      <select id="aoiMode">
-        <option value="full">Whole DEM</option>
-        <option value="pick">Pick a square (Enfusion size)</option>
-      </select>
-
-      <div id="aoiPanel" class="hidden">
-        <div style="margin-top:9px">
-          <label class="lbl" for="aoiSize">Terrain size</label>
-          <select id="aoiSize"></select>
+      <div class="field span2">
+        <label class="lbl">Data origin</label>
+        <div class="seg" id="originSeg">
+          <button data-origin="supplied" class="on">My data</button>
+          <button data-origin="fetch">Fetch (NASA + OSM)</button>
         </div>
+        <div class="warn-banner hidden" id="fetchWarn">
+          <strong>Lower detail.</strong> Fetch mode pulls global NASA elevation (~30 m) and
+          OpenStreetMap / ESA WorldCover land cover for the chosen area. It skips your local
+          lidar DEM and species-level vegetation (e.g. CALVEG), so forests and terrain are
+          coarser. Supply your own data for a detailed map.
+        </div>
+      </div>
 
-        <div id="aoiMap" class="hidden"></div>
-        <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
+      <!-- Fetch mode: pan/zoom an OSM map, click to place the square -->
+      <div class="field fetch-only hidden span2" id="fetchPanel">
+        <label class="lbl">Location — pan the map, click to place the square</label>
+        <div class="search-row">
+          <input class="txt" id="fetchSearch" placeholder="place name, or 'lat, lon'">
+          <button id="fetchGo">Go</button>
+        </div>
+        <div id="fetchMap"></div>
+        <div style="margin-top:10px">
+          <label class="lbl" for="fetchSize">Terrain size</label>
+          <select id="fetchSize"></select>
+        </div>
+        <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
+      </div>
 
-        <div style="margin-top:9px">
-          <label class="lbl" for="aoiAnchor">Position by</label>
-          <select id="aoiAnchor">
-            <option value="center">Center coordinate</option>
-            <option value="sw">SW corner coordinate</option>
-          </select>
-          <div class="coords">
-            <input class="txt" id="aoiX" inputmode="decimal" placeholder="easting (X)">
-            <input class="txt" id="aoiY" inputmode="decimal" placeholder="northing (Y)">
+      <div class="field supplied-only">
+        <label class="lbl" for="profile">Profile</label>
+        <select id="profile"></select>
+      </div>
+
+      <div class="field supplied-only">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="osm" style="margin:0">Water / building carve</label>
+            <div class="desc">Off = terrain + vegetation only (offline, faster).</div>
           </div>
-          <div class="hint" id="aoiCrsHint"></div>
+          <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span>
         </div>
       </div>
+
+      <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
+      <div class="field supplied-only span2">
+        <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here</label>
+        <div class="drop" id="dropTiles" tabindex="0" role="button">
+          <div class="big">Drop GeoTIFF tiles</div>
+          <div class="sub">land tiles combine into one DEM · sea-floor tiles merge under it ·
+            tap a tile to flip land ⇄ sea · empty = profile default</div>
+        </div>
+        <div class="chips" id="chipsTiles"></div>
+        <div class="hint" id="demHint"></div>
+        <input type="file" id="fileTiles" accept=".tif,.tiff,.vrt" multiple hidden>
+      </div>
+
+      <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
+      <div class="field supplied-only span2">
+        <label class="lbl" for="aoiMode">Build area</label>
+        <select id="aoiMode">
+          <option value="full">Whole DEM</option>
+          <option value="pick">Pick a square (Enfusion size)</option>
+        </select>
+
+        <div id="aoiPanel" class="hidden">
+          <div style="margin-top:9px">
+            <label class="lbl" for="aoiSize">Terrain size</label>
+            <select id="aoiSize"></select>
+          </div>
+
+          <div id="aoiMap" class="hidden"></div>
+          <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
+
+          <div style="margin-top:9px">
+            <label class="lbl" for="aoiAnchor">Position by</label>
+            <select id="aoiAnchor">
+              <option value="center">Center coordinate</option>
+              <option value="sw">SW corner coordinate</option>
+            </select>
+            <div class="coords">
+              <input class="txt" id="aoiX" inputmode="decimal" placeholder="easting (X)">
+              <input class="txt" id="aoiY" inputmode="decimal" placeholder="northing (Y)">
+            </div>
+            <div class="hint" id="aoiCrsHint"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Data sources: where everything comes from, pre-filled from the profile -->
+      <details class="sources supplied-only span2" open>
+        <summary>Data sources</summary>
+        <div class="form-grid">
+
+          <div class="field">
+            <label class="lbl" for="calveg">Vegetation — species polygons (CALVEG)</label>
+            <input class="txt" id="calveg" placeholder="path to CALVEG .gdb / .shp (optional)">
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="lcSrc">Global land cover (outside California)</label>
+            <select id="lcSrc">
+              <option value="none">None — use CALVEG + terrain only</option>
+              <option value="worldcover">ESA WorldCover (10 m, global)</option>
+            </select>
+            <input class="txt" id="lcPath" placeholder="path to WorldCover GeoTIFF"
+                   style="margin-top:9px" hidden>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="roadsSrc">Roads</label>
+            <select id="roadsSrc">
+              <option value="tiger">TIGER / Line — US Census (per county)</option>
+              <option value="file">File — local shapefile / GeoJSON</option>
+              <option value="overpass">Overpass — live OpenStreetMap</option>
+            </select>
+            <div id="roadsTiger" class="row2" style="margin-top:9px">
+              <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
+              <input class="txt" id="roadsYear" placeholder="year">
+            </div>
+            <input class="txt" id="roadsFile" placeholder="path to roads shapefile / GeoJSON"
+                   style="margin-top:9px">
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="osmSrc">Water + buildings</label>
+            <select id="osmSrc">
+              <option value="file">File — Geofabrik extract (.gpkg / .shp)</option>
+              <option value="overpass">Overpass — live OpenStreetMap</option>
+            </select>
+            <div id="osmFile" style="margin-top:9px">
+              <input class="txt" id="osmWater" placeholder="water layer path"
+                     style="margin-bottom:9px">
+              <input class="txt" id="osmBuilding" placeholder="buildings layer path">
+            </div>
+          </div>
+
+        </div>
+      </details>
+
+      <button class="run span2" id="run">Build map</button>
     </div>
-
-    <!-- Data sources: where everything comes from, pre-filled from the profile -->
-    <details class="sources supplied-only" open>
-      <summary>Data sources</summary>
-
-      <div class="field">
-        <label class="lbl" for="calveg">Vegetation — species polygons (CALVEG)</label>
-        <input class="txt" id="calveg" placeholder="path to CALVEG .gdb / .shp (optional)">
-      </div>
-
-      <div class="field">
-        <label class="lbl" for="roadsSrc">Roads</label>
-        <select id="roadsSrc">
-          <option value="tiger">TIGER / Line — US Census (per county)</option>
-          <option value="file">File — local shapefile / GeoJSON</option>
-          <option value="overpass">Overpass — live OpenStreetMap</option>
-        </select>
-        <div id="roadsTiger" class="row2" style="margin-top:9px">
-          <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
-          <input class="txt" id="roadsYear" placeholder="year">
-        </div>
-        <input class="txt" id="roadsFile" placeholder="path to roads shapefile / GeoJSON"
-               style="margin-top:9px">
-      </div>
-
-      <div class="field">
-        <label class="lbl" for="osmSrc">Water + buildings</label>
-        <select id="osmSrc">
-          <option value="file">File — Geofabrik extract (.gpkg / .shp)</option>
-          <option value="overpass">Overpass — live OpenStreetMap</option>
-        </select>
-        <div id="osmFile" style="margin-top:9px">
-          <input class="txt" id="osmWater" placeholder="water layer path"
-                 style="margin-bottom:9px">
-          <input class="txt" id="osmBuilding" placeholder="buildings layer path">
-        </div>
-      </div>
-
-      <div class="field">
-        <label class="lbl" for="lcSrc">Global land cover (outside California)</label>
-        <select id="lcSrc">
-          <option value="none">None — use CALVEG + terrain only</option>
-          <option value="worldcover">ESA WorldCover (10 m, global)</option>
-        </select>
-        <input class="txt" id="lcPath" placeholder="path to WorldCover GeoTIFF"
-               style="margin-top:9px" hidden>
-      </div>
-    </details>
-
-    <div class="field supplied-only">
-      <div class="toggle">
-        <div>
-          <label class="lbl" for="osm" style="margin:0">Use water / building carve</label>
-          <div class="desc">Off = terrain + vegetation only (fully offline, faster).</div>
-        </div>
-        <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span>
-      </div>
-    </div>
-
-    <button class="run" id="run">Build map</button>
   </section>
 
   <!-- Output -->
@@ -387,7 +390,7 @@
 (() => {
   const $ = s => document.querySelector(s);
   const el = {};
-  ["profile","dropTopo","fileTopo","chipsTopo","demHint","dropBathy","fileBathy","chipsBathy",
+  ["profile","dropTiles","fileTiles","chipsTiles","demHint",
    "calveg","roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFile",
    "osmSrc","osmFile","osmWater","osmBuilding","lcSrc","lcPath",
    "osm","run","console","statusDot","statusTxt","result","preview","stats","biomes",
@@ -396,7 +399,7 @@
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo"]
    .forEach(id => el[id] = $("#" + id));
 
-  let topoTiles = [], bathyTiles = [], running = false, es = null, curProfileName = "";
+  let tiles = [], running = false, es = null, curProfileName = "";
   let origin = "supplied";
   // Fetch state: a square centred on (lat, lon), built at cell = size/2048.
   const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null };
@@ -456,47 +459,52 @@
   el.osmSrc.addEventListener("change", syncConditionals);
   el.lcSrc.addEventListener("change", syncConditionals);
 
-  // ---- Tile drop zones (multi) -------------------------------------
-  function wireDrop(drop, input, list, which) {
+  // ---- One drop box for every tile; land vs sea floor is per chip ----
+  // Guess sea-floor tiles by name (bathy/depth/seafloor/...); the user flips
+  // any chip by tapping its land/sea pill.
+  const SEA_RE = /bath|depth|sea[-_ ]?floor|seabed|ocean|sounding/i;
+  (function wireDrop() {
+    const drop = el.dropTiles, input = el.fileTiles;
     drop.addEventListener("click", () => input.click());
     drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") input.click(); });
     ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev,
       e => { e.preventDefault(); drop.classList.add("over"); }));
     ["dragleave","drop"].forEach(ev => drop.addEventListener(ev,
       e => { e.preventDefault(); drop.classList.remove("over"); }));
-    drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files], which));
-    input.addEventListener("change", () => addFiles([...input.files], which));
-  }
-  async function addFiles(files, which) {
-    const arr = which === "topo" ? topoTiles : bathyTiles;
+    drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files]));
+    input.addEventListener("change", () => addFiles([...input.files]));
+  })();
+  async function addFiles(files) {
     for (const f of files) {
-      const idx = arr.push({ name: f.name, bytes: f.size, path: null, up: true }) - 1;
-      renderChips(which);
+      const kind = SEA_RE.test(f.name) ? "bathy" : "topo";
+      const idx = tiles.push({ name: f.name, bytes: f.size, path: null, up: true, kind }) - 1;
+      renderChips();
       try {
         const r = await fetch("/api/upload", { method: "POST",
           headers: { "X-Filename": f.name }, body: f });
         const j = await r.json();
-        arr[idx].path = j.path; arr[idx].bytes = j.bytes; arr[idx].up = false;
-      } catch (_) { arr[idx].up = false; arr[idx].err = true; }
-      renderChips(which);
+        tiles[idx].path = j.path; tiles[idx].bytes = j.bytes; tiles[idx].up = false;
+      } catch (_) { tiles[idx].up = false; tiles[idx].err = true; }
+      renderChips();
     }
   }
-  function renderChips(which) {
-    const arr = which === "topo" ? topoTiles : bathyTiles;
-    const drop = which === "topo" ? el.dropTopo : el.dropBathy;
-    const box = which === "topo" ? el.chipsTopo : el.chipsBathy;
-    drop.classList.toggle("has", arr.length > 0);
-    box.innerHTML = arr.map((t, i) =>
-      `<span class="chip">${t.up ? "⏳" : (t.err ? "⚠️" : "📄")} ${t.name}` +
-      `${t.bytes ? " · " + (t.bytes/1e6).toFixed(1) + " MB" : ""}` +
-      `<button data-w="${which}" data-i="${i}" title="remove">✕</button></span>`).join("");
-    box.querySelectorAll("button").forEach(b => b.onclick = () => {
-      (b.dataset.w === "topo" ? topoTiles : bathyTiles).splice(+b.dataset.i, 1);
-      renderChips(b.dataset.w);
+  function renderChips() {
+    el.dropTiles.classList.toggle("has", tiles.length > 0);
+    el.chipsTiles.innerHTML = tiles.map((t, i) => {
+      const sea = t.kind === "bathy";
+      const icon = t.up ? "⏳" : (t.err ? "⚠️" : (sea ? "🌊" : "⛰️"));
+      const sz = t.bytes ? " · " + (t.bytes / 1e6).toFixed(1) + " MB" : "";
+      return `<span class="chip${sea ? " sea" : ""}">${icon} ${t.name}${sz}` +
+        `<button class="kind" data-k="${i}" title="flip land / sea">${sea ? "sea" : "land"}</button>` +
+        `<button data-i="${i}" title="remove">✕</button></span>`;
+    }).join("");
+    el.chipsTiles.querySelectorAll("button.kind").forEach(b => b.onclick = () => {
+      const t = tiles[+b.dataset.k]; t.kind = t.kind === "bathy" ? "topo" : "bathy"; renderChips();
+    });
+    el.chipsTiles.querySelectorAll("button:not(.kind)").forEach(b => b.onclick = () => {
+      tiles.splice(+b.dataset.i, 1); renderChips();
     });
   }
-  wireDrop(el.dropTopo, el.fileTopo, el.chipsTopo, "topo");
-  wireDrop(el.dropBathy, el.fileBathy, el.chipsBathy, "bathy");
 
   // ---- Data origin: supplied data vs NASA+OSM fetch ----------------
   el.originSeg.querySelectorAll("button").forEach(b => b.onclick = () => {
@@ -709,7 +717,7 @@
   async function loadPreview() {
     el.aoiInfo.textContent = "rendering DEM…";
     if (!window.L) return void setTimeout(loadPreview, 150);  // Leaflet still loading
-    const body = { profile_path: el.profile.value, topo: pathsOf(topoTiles) };
+    const body = { profile_path: el.profile.value, topo: tilePaths("topo") };
     let d;
     try { d = await (await fetch("/api/dempreview", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json(); }
@@ -757,7 +765,7 @@
 
   // ---- Run ---------------------------------------------------------
   el.run.addEventListener("click", startRun);
-  function pathsOf(arr) { return arr.filter(t => t.path).map(t => t.path); }
+  const tilePaths = k => tiles.filter(t => t.kind === k && t.path).map(t => t.path);
   function aoiWindow() {
     if (el.aoiMode.value !== "pick" || !aoi.ready) return null;
     const h = aoi.sizeM / 2;
@@ -772,14 +780,14 @@
               fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
                        size_m: fetchSel.size_m, cell_m: fetchSel.cell_m } };
     } else {
-      if (topoTiles.some(t => t.up) || bathyTiles.some(t => t.up)) {
+      if (tiles.some(t => t.up)) {
         logLine("… still uploading tiles, try again in a moment"); return;
       }
       job = {
         profile_path: el.profile.value, profile_name: curProfileName,
         origin: "supplied", use_osm: el.osm.checked, window: aoiWindow(),
         cell_m: (el.aoiMode.value === "pick" && aoi.ready) ? aoi.cell_m : null,
-        topo: pathsOf(topoTiles), bathy: pathsOf(bathyTiles),
+        topo: tilePaths("topo"), bathy: tilePaths("bathy"),
         merge: { blend: 0, min_depth: null, smooth_below: null },
         sources: {
           calveg_path: el.calveg.value.trim(),
