@@ -148,6 +148,37 @@ def _fetch_overpass(bbox, tags, *, retries: int = 3):
         socket.setdefaulttimeout(prev_default)   # never leak the global timeout
 
 
+def load_features_file(area: TerrainArea, path: str, *, layer: str | None = None,
+                       keep_geom: str | None = None, bbox_filter: bool = True):
+    """Load vector features from a LOCAL file (e.g. a Geofabrik OSM extract:
+    a .gpkg layer or a .shp), reproject to the grid CRS, keep the requested geom
+    type, clip to the AOI. A fast, throttle-free alternative to live Overpass for
+    bulk layers (water, buildings).
+
+    path:  a .gpkg/.shp/.geojson on disk. layer: layer name for multi-layer files
+    (GeoPackage); ignored for single-layer shapefiles. keep_geom: None/'polygon'/'line'.
+
+    Reads only the AOI window when the driver supports a spatial filter (bbox_filter),
+    so a 1 GB statewide extract does not load into memory in full.
+    """
+    import geopandas as gpd
+    path = os.path.expanduser(path)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"vector file not found: {path}")
+    kw = {}
+    if layer:
+        kw["layer"] = layer
+    if bbox_filter:
+        # Geofabrik extracts are stored in EPSG:4326; filter in that CRS.
+        kw["bbox"] = tuple(area.wgs84_bbox())   # (W, S, E, N)
+    try:
+        gdf = gpd.read_file(path, **kw)
+    except Exception:
+        kw.pop("bbox", None)                    # driver without bbox support: full read
+        gdf = gpd.read_file(path, **kw)
+    return _postprocess(gdf, area, keep_geom)
+
+
 def fetch_features(area: TerrainArea, tags: dict, *, name: str,
                    cache_dir: str | None = None, ttl_days: float = 30,
                    keep_geom: str | None = None):

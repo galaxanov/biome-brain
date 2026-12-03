@@ -68,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     p_full.add_argument("--no-osm", action="store_true",
                         help="skip all OSM fetches (CALVEG + terrain only; roads/buildings "
                              "will not carve). Add OSM later with a cached re-run.")
+    p_full.add_argument("--osm-source", choices=["overpass", "file"], default=None,
+                        help="override sources.osm.source (overpass=live/throttled, "
+                             "file=local Geofabrik extract). Default: profile setting.")
     p_full.add_argument("--debug", action="store_true")
 
     p_doc = sub.add_parser("doctor",
@@ -128,6 +131,9 @@ def main(argv: list[str] | None = None) -> int:
         from .tiling import run_full
         from .profile import load_profile
         prof = load_profile(args.profile)
+        if args.osm_source:
+            prof.sources.setdefault("osm", {})["source"] = args.osm_source
+            print(f"  osm.source overridden -> {args.osm_source}")
         print(f"biome-brain run-full: {prof.name}")
         return run_full(prof, out_root=args.out, debug=args.debug,
                         limit_tiles=args.limit_tiles, use_osm=not args.no_osm)
