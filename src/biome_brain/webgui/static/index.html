@@ -330,6 +330,30 @@
         </select>
       </div>
 
+      <!-- Export water / rivers / named locations / lone trees. Both modes. -->
+      <div class="field">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="features" style="margin:0">Export features</label>
+            <div class="desc">Water + rivers + named places + lone trees (OSM) → objects/.</div>
+          </div>
+          <span class="switch"><input type="checkbox" id="features"><span class="slider"></span></span>
+        </div>
+      </div>
+
+      <!-- Vegetation: optional satellite (NAIP NDVI) upstream refine. -->
+      <div class="field">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)</label>
+            <div class="desc">NAIP NDVI sharpens canopy density, carves clearings, and
+              finds lone trees in open ground. Optional; US only.</div>
+          </div>
+          <span class="switch"><input type="checkbox" id="imagery"><span class="slider"></span></span>
+        </div>
+        <input class="txt hidden" id="imageryYear" type="number" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:8px">
+      </div>
+
       <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
       <div class="field supplied-only span2">
         <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here</label>
@@ -454,7 +478,7 @@
   ["profile","dropTiles","fileTiles","chipsTiles","demHint",
    "calveg","roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFile",
    "osmSrc","osmFile","osmWater","osmBuilding","lcSrc","lcPath",
-   "osm","objects","objectsSource","run","console","statusDot","statusTxt","result","preview","stats","biomes",
+   "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo",
@@ -522,6 +546,8 @@
   el.osmSrc.addEventListener("change", syncConditionals);
   el.objects.addEventListener("change", () =>
     el.objectsSource.classList.toggle("hidden", !el.objects.checked));
+  el.imagery.addEventListener("change", () =>
+    el.imageryYear.classList.toggle("hidden", !el.imagery.checked));
   el.lcSrc.addEventListener("change", syncConditionals);
 
   // ---- One drop box for every tile; the user says what each tile is ----
@@ -883,6 +909,9 @@
     }
     job.objects = el.objects.checked;
     job.objects_source = el.objectsSource.value;
+    job.features = el.features.checked;
+    job.imagery = el.imagery.checked;
+    job.imagery_year = el.imageryYear.value.trim() || null;
     running = true;
     el.run.disabled = true; el.run.classList.add("running"); el.run.textContent = "Building…";
     el.result.classList.remove("show"); el.console.innerHTML = ""; setStatus("live", "Starting…");
@@ -959,11 +988,13 @@
        done:()=>el.aoiMode.value==="full" || (el.aoiMode.value==="pick" && aoi.ready),
        d:"Keep the whole DEM, or place a square on the map at a Reforger size (faces × cell)."},
       {t:"Set vegetation sources", done:()=>true,
-       d:"California: point CALVEG at species polygons under Data sources. Elsewhere: keep the OSM / WorldCover defaults.",
+       d:"California: point CALVEG at species polygons under Data sources. Elsewhere: keep the OSM / WorldCover defaults. Optional: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and find lone trees in open ground (US only).",
        links:[["CALVEG (USFS)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
               ["ESA WorldCover","https://viewer.esa-worldcover.org/worldcover/"]]},
       {t:"Export objects", opt:true, done:()=>el.objects.checked,
        d:"Also write buildings + fences/power as World Editor import CSVs."},
+      {t:"Export features", opt:true, done:()=>el.features.checked,
+       d:"Also write water, rivers, named places, and lone trees from OSM."},
       {t:"Build the map", action:true, done:()=>false,
        d:"Press Build map and watch the log on the right."},
     ],
@@ -972,8 +1003,12 @@
        d:"Search a place name or click the map to drop a centre. Elevation, land cover and roads are fetched for you."},
       {t:"Set the terrain size", done:()=>!!el.fetchSize.value,
        d:"Pick faces × cell — the map size, 2 km up to ~51 km."},
+      {t:"Refine vegetation", opt:true, done:()=>el.imagery.checked,
+       d:"Optional: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and place lone trees standing in open ground (US only)."},
       {t:"Export objects", opt:true, done:()=>el.objects.checked,
        d:"Also write buildings + fences/power as World Editor import CSVs."},
+      {t:"Export features", opt:true, done:()=>el.features.checked,
+       d:"Also write water, rivers, named places, and lone trees from OSM."},
       {t:"Build the map", action:true, done:()=>false,
        d:"Press Build map and watch the log on the right."},
     ],

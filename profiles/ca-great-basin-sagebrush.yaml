@@ -1,0 +1,108 @@
+# Great Basin sagebrush steppe (E Sierra / NE California) — Modoc, Owens Valley,
+# Honey Lake, the eastern rain shadow.
+#
+# Terrain-driven: ESA WorldCover (shrubland / grassland) — big-sagebrush steppe
+# on the flats, bitterbrush and western juniper woodland on the slopes, Jeffrey
+# pine where it gets high and cool, wet meadow in the swales. OSM carved in.
+# Fetch or your own DEM. Biome-level; mixes are a first pass.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: ca-great-basin-sagebrush
+version: 2
+credit: "Elevation: NASA SRTM / your DEM. Land cover: ESA WorldCover. Vectors: OpenStreetMap (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326
+  cell_m: 10.0
+
+sources:
+  roads: {source: overpass, cache_days: 30}
+  osm:   {source: overpass, layers: [water, building], cache_days: 30}
+  landcover: {source: worldcover, worldcover: {path: ""}}
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 500, fade_m: 200, reach_m: 2000}
+  moisture: {fog: 0.1, canyon: 0.5, shade: 0.2, stream: 0.2}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  jeffrey_pine:     {label: Jeffrey pine, layer: tree, spacing_radius_m: 3.0}
+  western_juniper:  {label: Western juniper, layer: tree, spacing_radius_m: 2.5}
+  singleleaf_pinyon: {label: Singleleaf pinyon, layer: tree, spacing_radius_m: 2.5}
+  quaking_aspen:    {label: Quaking aspen, layer: tree, spacing_radius_m: 2.5}
+  black_cottonwood: {label: Black cottonwood, layer: tree, spacing_radius_m: 3.0}
+  great_basin_sagebrush: {label: Great Basin (big) sagebrush, layer: shrub, spacing_radius_m: 1.0}
+  antelope_bitterbrush: {label: Antelope bitterbrush, layer: shrub, spacing_radius_m: 1.0}
+  rabbitbrush:      {label: Rubber rabbitbrush, layer: shrub, spacing_radius_m: 1.0}
+  mountain_mahogany: {label: Curl-leaf mountain mahogany, layer: shrub, spacing_radius_m: 1.5}
+  greasewood:       {label: Greasewood, layer: shrub, spacing_radius_m: 1.0}
+  idaho_fescue:     {label: Idaho fescue, layer: grass, spacing_radius_m: 0.3}
+  bluebunch_wheatgrass: {label: Bluebunch wheatgrass, layer: grass, spacing_radius_m: 0.3}
+  great_basin_wildrye: {label: Great Basin wildrye, layer: grass, spacing_radius_m: 0.3}
+  mountain_sedge:   {label: Mountain sedge, layer: grass, spacing_radius_m: 0.3}
+
+biomes:
+  jeffrey_pine_woodland:
+    kind: forest
+    weight: 1.0
+    color: [60, 92, 60]
+    candidates: {osm: [forest]}
+    when: "elev > 1900 and northness > -0.1"
+    mix: [{species: jeffrey_pine, weight: 0.55}, {species: mountain_mahogany, weight: 0.2}, {species: western_juniper, weight: 0.15}, {species: antelope_bitterbrush, weight: 0.1}]
+
+  pinyon_juniper:
+    kind: forest
+    weight: 0.9
+    color: [115, 128, 88]
+    candidates: {osm: [forest, scrub]}
+    when: "elev > 1500"
+    mix: [{species: singleleaf_pinyon, weight: 0.45}, {species: western_juniper, weight: 0.35}, {species: great_basin_sagebrush, weight: 0.2}]
+
+  riparian_aspen:
+    kind: water_edge
+    weight: 0.85
+    color: [120, 165, 110]
+    candidates: {osm: [wetland]}
+    when: "tpi_canyon < -2"
+    mix: [{species: quaking_aspen, weight: 0.45}, {species: black_cottonwood, weight: 0.3}, {species: mountain_sedge, weight: 0.25}]
+
+  bitterbrush_slope:
+    kind: scrub
+    weight: 0.75
+    color: [170, 160, 110]
+    candidates: {osm: [scrub, heath]}
+    when: "slope_deg >= 8"
+    mix: [{species: antelope_bitterbrush, weight: 0.4}, {species: great_basin_sagebrush, weight: 0.35}, {species: mountain_mahogany, weight: 0.15}, {species: rabbitbrush, weight: 0.1}]
+
+  sagebrush_steppe:
+    kind: scrub
+    weight: 0.0
+    color: [170, 170, 120]
+    candidates: {osm: [scrub, heath, grassland, bare]}
+    when: "slope_deg < 20"
+    mix: [{species: great_basin_sagebrush, weight: 0.45}, {species: rabbitbrush, weight: 0.18}, {species: bluebunch_wheatgrass, weight: 0.15}, {species: idaho_fescue, weight: 0.12}, {species: great_basin_wildrye, weight: 0.1}]
+
+fallback: {biome: sagebrush_steppe}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

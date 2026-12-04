@@ -1,0 +1,111 @@
+# Transverse & Peninsular ranges (SoCal mountains) — San Gabriel / San Bernardino
+# / San Jacinto / Santa Lucia high country.
+#
+# Terrain-driven: ESA WorldCover banded by elevation — montane conifer up high,
+# bigcone Douglas-fir and canyon oak mid-slope, mixed chaparral below, with
+# pinyon–juniper on the dry desert-facing slopes. OSM carved in. Fetch or DEM.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: ca-transverse-ranges
+version: 2
+credit: "Elevation: NASA SRTM / your DEM. Land cover: ESA WorldCover. Vectors: OpenStreetMap (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326
+  cell_m: 10.0
+
+sources:
+  roads: {source: overpass, cache_days: 30}
+  osm:   {source: overpass, layers: [water, building], cache_days: 30}
+  landcover: {source: worldcover, worldcover: {path: ""}}
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 600, fade_m: 200, reach_m: 4000}
+  moisture: {fog: 0.1, canyon: 0.5, shade: 0.3, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  jeffrey_pine:     {label: Jeffrey pine, layer: tree, spacing_radius_m: 3.0}
+  ponderosa_pine:   {label: Ponderosa pine, layer: tree, spacing_radius_m: 3.0}
+  white_fir:        {label: White fir, layer: tree, spacing_radius_m: 3.0}
+  sugar_pine:       {label: Sugar pine, layer: tree, spacing_radius_m: 3.5}
+  incense_cedar:    {label: Incense cedar, layer: tree, spacing_radius_m: 3.0}
+  bigcone_douglas_fir: {label: Bigcone Douglas-fir, layer: tree, spacing_radius_m: 3.0}
+  canyon_live_oak:  {label: Canyon live oak, layer: tree, spacing_radius_m: 3.0}
+  coulter_pine:     {label: Coulter pine, layer: tree, spacing_radius_m: 3.0}
+  black_oak:        {label: California black oak, layer: tree, spacing_radius_m: 3.0}
+  singleleaf_pinyon: {label: Singleleaf pinyon, layer: tree, spacing_radius_m: 2.5}
+  california_juniper: {label: California juniper, layer: tree, spacing_radius_m: 2.5}
+  chamise:          {label: Chamise, layer: shrub, spacing_radius_m: 1.0}
+  hoaryleaf_ceanothus: {label: Hoaryleaf ceanothus, layer: shrub, spacing_radius_m: 1.0}
+  bigberry_manzanita: {label: Bigberry manzanita, layer: shrub, spacing_radius_m: 1.0}
+  scrub_oak:        {label: Scrub oak, layer: shrub, spacing_radius_m: 1.0}
+  great_basin_sagebrush: {label: Great Basin sagebrush, layer: shrub, spacing_radius_m: 1.0}
+  idaho_fescue:     {label: Idaho fescue, layer: grass, spacing_radius_m: 0.3}
+  wild_oats:        {label: Wild oat, layer: grass, spacing_radius_m: 0.3}
+
+biomes:
+  montane_conifer:
+    kind: forest
+    weight: 1.0
+    color: [48, 82, 55]
+    candidates: {osm: [forest]}
+    when: "elev > 1700"
+    mix: [{species: jeffrey_pine, weight: 0.32}, {species: white_fir, weight: 0.22}, {species: ponderosa_pine, weight: 0.18}, {species: sugar_pine, weight: 0.14}, {species: incense_cedar, weight: 0.14}]
+
+  bigcone_canyon_oak:
+    kind: forest
+    weight: 0.9
+    color: [70, 100, 55]
+    candidates: {osm: [forest]}
+    when: "northness > -0.1"
+    mix: [{species: bigcone_douglas_fir, weight: 0.35}, {species: canyon_live_oak, weight: 0.3}, {species: coulter_pine, weight: 0.2}, {species: black_oak, weight: 0.15}]
+
+  pinyon_juniper:
+    kind: forest
+    weight: 0.8
+    color: [120, 130, 90]
+    candidates: {osm: [forest, scrub]}
+    when: "insolation > 0.5 and elev > 1200"
+    mix: [{species: singleleaf_pinyon, weight: 0.5}, {species: california_juniper, weight: 0.35}, {species: great_basin_sagebrush, weight: 0.15}]
+
+  mixed_chaparral:
+    kind: scrub
+    weight: 0.7
+    color: [196, 150, 92]
+    candidates: {osm: [scrub, heath]}
+    when: null
+    mix: [{species: chamise, weight: 0.4}, {species: hoaryleaf_ceanothus, weight: 0.22}, {species: bigberry_manzanita, weight: 0.2}, {species: scrub_oak, weight: 0.18}]
+
+  mountain_grassland:
+    kind: grass
+    weight: 0.0
+    color: [170, 180, 110]
+    candidates: {osm: [grassland, farmland, bare]}
+    when: "slope_deg < 35"
+    mix: [{species: idaho_fescue, weight: 0.55}, {species: wild_oats, weight: 0.45}]
+
+fallback: {biome: mountain_grassland}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

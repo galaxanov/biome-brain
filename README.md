@@ -70,13 +70,48 @@ optional `duckdb` package (`pip install -e '.[objects]'`).
 > is the longest-wall bearing, and each prefab path in `prefab_mapping.json` is a
 > placeholder until you drop in a real resource name from your asset set.
 
+**Feature export (optional).** Turn on *Export features* to also write, into the
+same `objects/` folder:
+- `water.geojson` — lake / reservoir / river-bank polygons (with `name`/`kind`).
+- `rivers.geojson` — waterway centre-lines (river / stream / canal) for splines.
+- `locations.geojson` + `locations.csv` — named places and landmarks (town /
+  hamlet / peak / bay …) as points, with world X/Z/Y for map markers.
+- `trees.csv` — **lone trees**: individual trees standing in open ground, not in
+  any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
+  lines. With *Satellite refine* on, it also places trees found from the imagery
+  (isolated canopy blobs the map never recorded).
+
+**Satellite refine (optional, US).** Turn on *Satellite refine* in the vegetation
+section to pull NAIP imagery (NDVI) as an upstream refiner: it sharpens canopy
+density, carves clearings, and feeds the lone-tree detector. Off = terrain +
+land cover alone. It never changes which *species* a biome is — only how much,
+and where the odd field tree stands.
+
+**Surface layers.** The Enfusion handoff (`<profile>/handoff/`) writes the
+surface masks plus `surface_layers.json` — an ordered, importable terrain
+material-layer stack (base first, hard surfaces on top), with each
+`material_prefab` left empty for you to fill from your Reforger install.
+
 ### Scripting (no GUI)
 
 ```bash
+biome-brain profiles                                   # list the bundled presets
+biome-brain profiles --json                            # same, machine-readable (agents)
 biome-brain run   profiles/big-sur.yaml --out out      # one window
+biome-brain run   profiles/big-sur.yaml --objects --features --out out
 biome-brain run-full profiles/big-sur.yaml --out out   # tile the whole AOI
 biome-brain doctor profiles/big-sur.yaml --out out     # sanity-check a result
+biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
 ```
+
+Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
+run, export objects, check results — all machine-readable).
+
+There are also a dozen **California ecoregion presets** (`profiles/ca-*.yaml`) —
+redwood coast, Sierra conifer and subalpine, Central Valley, oak-woodland
+foothills, Central and South coast chaparral, Transverse ranges, and Mojave,
+Sonoran and Great Basin deserts. All are terrain-driven (ESA WorldCover + terrain
+bands + OSM), so they run in Fetch mode or with just a DEM — no CALVEG needed.
 
 ## How it decides (precedence)
 
