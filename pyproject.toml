@@ -21,6 +21,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.5"]
+# Overture building footprints (object export gap-fill). Without it, object
+# export falls back to live OSM.
+objects = ["duckdb>=1.1"]
 
 [project.scripts]
 biome-brain = "biome_brain.cli:main"

@@ -277,7 +277,9 @@ def _run_fetch(job: dict, out_root: str) -> int:
           flush=True)
     return run_pipeline(prof, dem_path=dem_info["path"], window=None,
                         out_root=out_root, debug=True,
-                        use_osm=bool(job.get("use_osm", True)))
+                        use_osm=bool(job.get("use_osm", True)),
+                        run_objects=bool(job.get("objects")),
+                        objects_source=job.get("objects_source", "auto"))
 
 
 def cmd_run(job_path: str) -> int:
@@ -350,7 +352,9 @@ def cmd_run(job_path: str) -> int:
 
     print(f"biome-brain run: {prof.name}  (dem={dem})", flush=True)
     return run_pipeline(prof, dem_path=dem, window=window, out_root=out_root,
-                        debug=True, use_osm=bool(job.get("use_osm", True)))
+                        debug=True, use_osm=bool(job.get("use_osm", True)),
+                        run_objects=bool(job.get("objects")),
+                        objects_source=job.get("objects_source", "auto"))
 
 
 def main(argv: list[str] | None = None) -> int:

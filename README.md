@@ -49,6 +49,27 @@ so the size menu offers that matrix — 2 km up to ~51 km (Everon scale), e.g.
 `8192² faces @ 1.5 m = 12.3 km`. The engine resamples the DEM to the faces/cell
 you choose before the build.
 
+**Object export (optional).** Turn on *Export objects* to also write per-class
+CSVs under `objects/` for the Arma Reforger **Object Import Tool** (or *Import
+Objects Extended*) to place in the World Editor:
+- `buildings.csv` — one prefab per footprint, yaw aligned to the longest wall.
+- `fences.csv`, `walls.csv` — a segment prefab stamped along each OSM barrier.
+- `powerlines.csv` — a pole along each power line; `powertowers.csv` — one per
+  OSM tower/pole node.
+
+Plus `buildings.geojson` + `vectors.geojson` (durable data) and an editable
+`prefab_mapping.json`. Buildings come from **Overture Maps** (OSM + Google +
+Microsoft + Esri, merged and de-duplicated), which fills the rural gaps bare OSM
+misses, falling back to OSM; fences/walls/power come from OSM. Overture needs the
+optional `duckdb` package (`pip install -e '.[objects]'`).
+
+> Biome Brain does not place buildings itself — it feeds a tool that does. Read
+> the header of `src/biome_brain/objects.py` for the coordinate handoff: object
+> X/Z are Enfusion world metres from the map's south-west corner, Y is a
+> best-effort DEM sample (use the import tool's terrain snapping for exact), yaw
+> is the longest-wall bearing, and each prefab path in `prefab_mapping.json` is a
+> placeholder until you drop in a real resource name from your asset set.
+
 ### Scripting (no GUI)
 
 ```bash
@@ -127,6 +148,8 @@ tools above do that already.
 - [x] Topo + bathymetry merge into one Enfusion-ready DEM
 - [x] Local web GUI (`biome-brain gui`) — drop data, pick the area on a map, build
 - [x] Fetch mode — build anywhere from SRTM + ESA WorldCover + OSM (GRM-style)
+- [x] Object export — Overture (OSM+ML) buildings + OSM fences/walls/power → World Editor CSVs
+- [ ] Object export phase 2 — proper Wall/Powerline generator shapes (not stamped segments)
 - [ ] Imagery slot (NAIP NDVI / canopy density)
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
