@@ -57,6 +57,14 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--no-osm", action="store_true",
                        help="skip all OSM fetches (CALVEG + terrain only; roads/water/"
                             "buildings will not carve)")
+    p_run.add_argument("--objects", action="store_true",
+                       help="also export buildings + fences/walls/power as World "
+                            "Editor import CSVs (out/<profile>/objects/)")
+    p_run.add_argument("--objects-source", choices=["auto", "overture", "osm"],
+                       default="auto",
+                       help="building source for --objects (auto=Overture if "
+                            "available else OSM; default: auto). Fences/walls/"
+                            "power always come from OSM.")
     p_run.add_argument("--debug", action="store_true")
 
     p_full = sub.add_parser("run-full",
@@ -131,7 +139,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"biome-brain run: {prof.name}")
         return run_pipeline(prof, dem_path=args.dem, window=window,
                             out_root=args.out, debug=args.debug,
-                            use_osm=not args.no_osm)
+                            use_osm=not args.no_osm,
+                            run_objects=args.objects,
+                            objects_source=args.objects_source)
 
     if args.cmd == "run-full":
         from .tiling import run_full

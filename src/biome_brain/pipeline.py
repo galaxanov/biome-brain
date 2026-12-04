@@ -127,7 +127,8 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
 def run_pipeline(profile: Profile, dem_path: str | None = None,
                  window: tuple[float, float, float, float] | None = None,
                  out_root: str = "out", debug: bool = False,
-                 use_osm: bool = True) -> int:
+                 use_osm: bool = True, run_objects: bool = False,
+                 objects_source: str = "auto") -> int:
     t = {}
     dem_path = dem_path or profile.dem_path
     if not dem_path:
@@ -206,6 +207,17 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"))
         report["handoff"] = hoff
+    # Optional: man-made object export (building footprints -> World Editor CSV).
+    # Off by default; enable with output.objects (true, or a config dict) or the
+    # run_objects argument (the GUI toggle).
+    if run_objects or (profile.output or {}).get("objects"):
+        from .objects import export_objects
+        cache_dir = _osm_cache_dir(profile, dem_path)
+        orep = export_objects(reg, area, profile,
+                              os.path.join(out_root, profile.name, "objects"),
+                              source=objects_source, cache_dir=cache_dir,
+                              debug=debug)
+        report["objects"] = orep
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

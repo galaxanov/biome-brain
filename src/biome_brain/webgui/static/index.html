@@ -277,6 +277,22 @@
         </div>
       </div>
 
+      <!-- Export building objects (footprints -> World Editor import CSV). Both modes. -->
+      <div class="field">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="objects" style="margin:0">Export objects</label>
+            <div class="desc">Buildings + fences/walls/power → World Editor CSVs (objects/).</div>
+          </div>
+          <span class="switch"><input type="checkbox" id="objects"><span class="slider"></span></span>
+        </div>
+        <select id="objectsSource" class="hidden" style="margin-top:8px">
+          <option value="auto">Auto — Overture if available, else OSM</option>
+          <option value="overture">Overture (OSM + Google + Microsoft)</option>
+          <option value="osm">OpenStreetMap only</option>
+        </select>
+      </div>
+
       <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
       <div class="field supplied-only span2">
         <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here</label>
@@ -401,7 +417,7 @@
   ["profile","dropTiles","fileTiles","chipsTiles","demHint",
    "calveg","roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFile",
    "osmSrc","osmFile","osmWater","osmBuilding","lcSrc","lcPath",
-   "osm","run","console","statusDot","statusTxt","result","preview","stats","biomes",
+   "osm","objects","objectsSource","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo"]
@@ -465,6 +481,8 @@
   }
   el.roadsSrc.addEventListener("change", syncConditionals);
   el.osmSrc.addEventListener("change", syncConditionals);
+  el.objects.addEventListener("change", () =>
+    el.objectsSource.classList.toggle("hidden", !el.objects.checked));
   el.lcSrc.addEventListener("change", syncConditionals);
 
   // ---- One drop box for every tile; the user says what each tile is ----
@@ -822,6 +840,8 @@
         },
       };
     }
+    job.objects = el.objects.checked;
+    job.objects_source = el.objectsSource.value;
     running = true;
     el.run.disabled = true; el.run.classList.add("running"); el.run.textContent = "Building…";
     el.result.classList.remove("show"); el.console.innerHTML = ""; setStatus("live", "Starting…");
