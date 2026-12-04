@@ -49,9 +49,36 @@
   .logo-dot { display:inline-block; width:.62em; height:.62em; border-radius:50%;
               background: var(--accent); margin-right:.5em; vertical-align:.04em; }
 
-  main { max-width: 1460px; margin: 0 auto; padding: 26px 28px 64px;
-         display: grid; grid-template-columns: minmax(560px, 660px) 1fr; gap: 22px; align-items: start; }
-  @media (max-width: 1060px) { main { grid-template-columns: 1fr; } }
+  main { max-width: 1620px; margin: 0 auto; padding: 26px 28px 64px;
+         display: grid; grid-template-columns: 248px minmax(520px, 620px) 1fr;
+         gap: 22px; align-items: start; }
+  @media (max-width: 1300px) { main { grid-template-columns: 248px 1fr; } }
+  @media (max-width: 900px)  { main { grid-template-columns: 1fr; } }
+
+  /* Get-started checklist (left rail) */
+  .wizard { position: sticky; top: 20px; align-self: start; }
+  .wizard .whead { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .wizard h2 { margin:0; }
+  .wizard .wtoggle { all:unset; cursor:pointer; font-size:.74rem; color:var(--ink-dim);
+    padding:3px 8px; border-radius:999px; background:color-mix(in srgb,var(--ink-dim) 16%,transparent); }
+  .wizard .wtoggle:hover { color:var(--ink); }
+  .wizard .mode-note { font-size:.75rem; color:var(--ink-dim); margin:8px 0 14px; line-height:1.4; }
+  .wizard.collapsed .mode-note, .wizard.collapsed ol { display:none; }
+  .wizard ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:13px; }
+  .wizard li { display:grid; grid-template-columns:24px 1fr; gap:10px; }
+  .wizard li .num { width:22px; height:22px; border-radius:50%; display:grid; place-items:center;
+    font-size:.72rem; font-weight:700; line-height:1; flex:0 0 auto;
+    background:color-mix(in srgb,var(--ink-dim) 22%,transparent); color:var(--ink); }
+  .wizard li.done .num { background:var(--accent); color:#06281c; }
+  .wizard li.action .num { background:transparent; border:1px dashed var(--accent); color:var(--accent); }
+  .wizard li .stitle { font-weight:650; font-size:.85rem; }
+  .wizard li.done .stitle { color:var(--ink-dim); }
+  .wizard li .sdesc { font-size:.76rem; color:var(--ink-dim); margin-top:2px; line-height:1.4; }
+  .wizard li .slinks { margin-top:4px; display:flex; flex-wrap:wrap; gap:3px 12px; }
+  .wizard li .slinks a { font-size:.74rem; color:var(--accent); text-decoration:none; }
+  .wizard li .slinks a:hover { text-decoration:underline; }
+  .wizard .opt { font-size:.64rem; color:var(--ink-dim); font-weight:700; text-transform:uppercase;
+    letter-spacing:.05em; margin-left:7px; }
 
   /* Two-column form so controls spread across the width instead of stacking. */
   .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 18px; align-items:start; }
@@ -227,6 +254,16 @@
 </header>
 
 <main>
+  <!-- Get-started checklist -->
+  <section class="card wizard" id="wizard" aria-label="Get started">
+    <div class="whead">
+      <h2>Get started</h2>
+      <button class="wtoggle" id="wToggle" type="button">hide</button>
+    </div>
+    <div class="mode-note" id="wNote"></div>
+    <ol id="wSteps"></ol>
+  </section>
+
   <!-- Controls -->
   <section class="card" aria-label="Build controls">
     <h2>Build</h2>
@@ -420,7 +457,8 @@
    "osm","objects","objectsSource","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
-   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo"]
+   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo",
+   "wizard","wToggle","wNote","wSteps"]
    .forEach(id => el[id] = $("#" + id));
 
   let tiles = [], running = false, es = null, curProfileName = "";
@@ -446,6 +484,7 @@
       el.profile.appendChild(o);
     }
     if (profiles.length) loadDefaults();
+    window.updateWizard && window.updateWizard();
   }
   el.profile.addEventListener("change", loadDefaults);
 
@@ -612,6 +651,7 @@
   }
   function setFetchCenter(lat, lon, zoom) {
     fetchSel.lat = lat; fetchSel.lon = lon;
+    window.updateWizard && window.updateWizard();
     if (zoom && fetchSel.map) fetchSel.map.setView([lat, lon], zoom);
     drawFetchRect();
   }
@@ -771,6 +811,7 @@
     aoi.ready = true;
     initAoiMap(d.png_b64);
     drawBox();
+    window.updateWizard && window.updateWizard();
   }
 
   el.aoiMode.addEventListener("change", () => {
@@ -901,6 +942,72 @@
         bar.style.transform = `scaleX(${Math.min(1, (biomes[i][1].area_pct_land || 0) / 100)})`);
     });
   }
+
+  // ---- Get-started checklist --------------------------------------
+  const WIZARD = {
+    supplied: [
+      {t:"Choose a profile", done:()=>!!el.profile.value,
+       d:"Sets the species palette and defaults. Big Sur is the flagship — California coastal species."},
+      {t:"Get an elevation DEM", done:()=>tiles.some(t=>t.kind==="topo"),
+       d:"A GeoTIFF heightmap of your area (US lidar is best). Drop it in the tile box and mark it 'terrain'.",
+       links:[["USGS 3DEP (National Map)","https://apps.nationalmap.gov/downloader/"],
+              ["OpenTopography","https://portal.opentopography.org/"]]},
+      {t:"Add bathymetry", opt:true, done:()=>tiles.some(t=>t.kind==="bathy"),
+       d:"Sea-floor GeoTIFF for a coastline. Drop it and mark it 'ocean floor'. Skip for an inland map.",
+       links:[["NOAA bathymetry","https://www.ncei.noaa.gov/maps/bathymetry/"]]},
+      {t:"Pick the build area and size",
+       done:()=>el.aoiMode.value==="full" || (el.aoiMode.value==="pick" && aoi.ready),
+       d:"Keep the whole DEM, or place a square on the map at a Reforger size (faces × cell)."},
+      {t:"Set vegetation sources", done:()=>true,
+       d:"California: point CALVEG at species polygons under Data sources. Elsewhere: keep the OSM / WorldCover defaults.",
+       links:[["CALVEG (USFS)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
+              ["ESA WorldCover","https://viewer.esa-worldcover.org/worldcover/"]]},
+      {t:"Export objects", opt:true, done:()=>el.objects.checked,
+       d:"Also write buildings + fences/power as World Editor import CSVs."},
+      {t:"Build the map", action:true, done:()=>false,
+       d:"Press Build map and watch the log on the right."},
+    ],
+    fetch: [
+      {t:"Find your place", done:()=>fetchSel.lat!=null,
+       d:"Search a place name or click the map to drop a centre. Elevation, land cover and roads are fetched for you."},
+      {t:"Set the terrain size", done:()=>!!el.fetchSize.value,
+       d:"Pick faces × cell — the map size, 2 km up to ~51 km."},
+      {t:"Export objects", opt:true, done:()=>el.objects.checked,
+       d:"Also write buildings + fences/power as World Editor import CSVs."},
+      {t:"Build the map", action:true, done:()=>false,
+       d:"Press Build map and watch the log on the right."},
+    ],
+  };
+  function updateWizard(){
+    const mode = origin==="fetch" ? "fetch" : "supplied";
+    el.wNote.innerHTML = mode==="fetch"
+      ? "You're in <b>Fetch</b> mode — no local data needed. Switch with the Data origin buttons."
+      : "You're in <b>My data</b> mode — bring your own files. Switch with the Data origin buttons.";
+    el.wSteps.innerHTML = WIZARD[mode].map((s,i)=>{
+      let done=false; try { done=!!s.done(); } catch(_) {}
+      const num = s.action ? "▶" : (done ? "✓" : (i+1));
+      const links = (s.links||[]).map(([t,u]) =>
+        `<a href="${u}" target="_blank" rel="noopener noreferrer">${t} ↗</a>`).join("");
+      return `<li class="${done?"done ":""}${s.action?"action":""}">`+
+        `<span class="num">${num}</span>`+
+        `<div><div class="stitle">${s.t}${s.opt?'<span class="opt">optional</span>':''}</div>`+
+        `<div class="sdesc">${s.d}</div>`+
+        (links?`<div class="slinks">${links}</div>`:"")+
+      `</div></li>`;
+    }).join("");
+  }
+  el.wToggle.onclick = () => {
+    const c = el.wizard.classList.toggle("collapsed");
+    el.wToggle.textContent = c ? "show" : "hide";
+    try { localStorage.setItem("bbWizCollapsed", c?"1":""); } catch(_) {}
+  };
+  try { if (localStorage.getItem("bbWizCollapsed")==="1") {
+    el.wizard.classList.add("collapsed"); el.wToggle.textContent="show"; } } catch(_) {}
+  const main = document.querySelector("main");
+  main.addEventListener("change", updateWizard);
+  main.addEventListener("click", () => setTimeout(updateWizard, 0));
+  window.updateWizard = updateWizard;   // let async handlers refresh ticks
+  updateWizard();
 
   loadProfiles();
 })();
