@@ -105,6 +105,13 @@
     background: color-mix(in srgb, var(--accent) 24%, transparent); }
   .chip.sea { background: color-mix(in srgb, #3f7bd6 18%, transparent); color:#7fb0f0; }
   .chip.sea .kind { background: color-mix(in srgb, #3f7bd6 30%, transparent); }
+  /* a just-dropped tile waits for the user to say terrain or ocean floor */
+  .chip.ask { background: color-mix(in srgb, var(--ink-dim) 16%, transparent); color: var(--ink); }
+  .chip .pick { all:unset; cursor:pointer; font-size:.66rem; font-weight:680;
+    letter-spacing:.03em; padding:2px 8px; border-radius:999px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+  .chip .pick.sea { background: color-mix(in srgb, #3f7bd6 26%, transparent); color:#7fb0f0; }
+  .chip .pick:hover { filter: brightness(1.15); }
 
   details.sources { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 12px; }
   details.sources > summary { cursor: pointer; font-size: .78rem; font-weight: 680;
@@ -117,7 +124,8 @@
   .toggle { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .toggle .desc { font-size:.78rem; color:var(--ink-dim); margin-top:3px; }
   .switch { position:relative; width:46px; height:28px; flex:0 0 auto; }
-  .switch input { opacity:0; width:0; height:0; }
+  .switch input { position:absolute; inset:0; width:100%; height:100%; margin:0;
+                  opacity:0; cursor:pointer; z-index:1; }
   .slider { position:absolute; inset:0; border-radius:999px; cursor:pointer;
             background: color-mix(in srgb, var(--ink-dim) 45%, transparent); transition: background .22s ease; }
   .slider::before { content:""; position:absolute; height:22px; width:22px; left:3px; top:3px;
@@ -274,8 +282,8 @@
         <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here</label>
         <div class="drop" id="dropTiles" tabindex="0" role="button">
           <div class="big">Drop GeoTIFF tiles</div>
-          <div class="sub">land tiles combine into one DEM · sea-floor tiles merge under it ·
-            tap a tile to flip land ⇄ sea · empty = profile default</div>
+          <div class="sub">each tile asks: terrain or ocean floor · terrain tiles combine into
+            one DEM · ocean-floor tiles merge under it · empty = profile default</div>
         </div>
         <div class="chips" id="chipsTiles"></div>
         <div class="hint" id="demHint"></div>
@@ -459,10 +467,9 @@
   el.osmSrc.addEventListener("change", syncConditionals);
   el.lcSrc.addEventListener("change", syncConditionals);
 
-  // ---- One drop box for every tile; land vs sea floor is per chip ----
-  // Guess sea-floor tiles by name (bathy/depth/seafloor/...); the user flips
-  // any chip by tapping its land/sea pill.
-  const SEA_RE = /bath|depth|sea[-_ ]?floor|seabed|ocean|sounding/i;
+  // ---- One drop box for every tile; the user says what each tile is ----
+  // A new tile waits for a choice: terrain (topo) or ocean floor (bathy).
+  // After the choice, a land/sea pill flips it if the user picks wrong.
   (function wireDrop() {
     const drop = el.dropTiles, input = el.fileTiles;
     drop.addEventListener("click", () => input.click());
@@ -476,8 +483,7 @@
   })();
   async function addFiles(files) {
     for (const f of files) {
-      const kind = SEA_RE.test(f.name) ? "bathy" : "topo";
-      const idx = tiles.push({ name: f.name, bytes: f.size, path: null, up: true, kind }) - 1;
+      const idx = tiles.push({ name: f.name, bytes: f.size, path: null, up: true, kind: null }) - 1;
       renderChips();
       try {
         const r = await fetch("/api/upload", { method: "POST",
@@ -491,17 +497,31 @@
   function renderChips() {
     el.dropTiles.classList.toggle("has", tiles.length > 0);
     el.chipsTiles.innerHTML = tiles.map((t, i) => {
+      const sz = t.bytes ? " · " + (t.bytes / 1e6).toFixed(1) + " MB" : "";
+      const rm = `<button class="rm" data-i="${i}" title="remove">✕</button>`;
+      if (t.kind == null) {           // not classified yet — ask
+        const icon = t.up ? "⏳" : (t.err ? "⚠️" : "📄");
+        return `<span class="chip ask">${icon} ${t.name}${sz}` +
+          `<button class="pick" data-t="${i}" title="use as terrain">⛰️ terrain</button>` +
+          `<button class="pick sea" data-b="${i}" title="use as ocean floor">🌊 ocean floor</button>` +
+          rm + `</span>`;
+      }
       const sea = t.kind === "bathy";
       const icon = t.up ? "⏳" : (t.err ? "⚠️" : (sea ? "🌊" : "⛰️"));
-      const sz = t.bytes ? " · " + (t.bytes / 1e6).toFixed(1) + " MB" : "";
       return `<span class="chip${sea ? " sea" : ""}">${icon} ${t.name}${sz}` +
         `<button class="kind" data-k="${i}" title="flip land / sea">${sea ? "sea" : "land"}</button>` +
-        `<button data-i="${i}" title="remove">✕</button></span>`;
+        rm + `</span>`;
     }).join("");
+    el.chipsTiles.querySelectorAll("button.pick[data-t]").forEach(b => b.onclick = () => {
+      tiles[+b.dataset.t].kind = "topo"; renderChips();
+    });
+    el.chipsTiles.querySelectorAll("button.pick[data-b]").forEach(b => b.onclick = () => {
+      tiles[+b.dataset.b].kind = "bathy"; renderChips();
+    });
     el.chipsTiles.querySelectorAll("button.kind").forEach(b => b.onclick = () => {
       const t = tiles[+b.dataset.k]; t.kind = t.kind === "bathy" ? "topo" : "bathy"; renderChips();
     });
-    el.chipsTiles.querySelectorAll("button:not(.kind)").forEach(b => b.onclick = () => {
+    el.chipsTiles.querySelectorAll("button.rm").forEach(b => b.onclick = () => {
       tiles.splice(+b.dataset.i, 1); renderChips();
     });
   }
@@ -782,6 +802,9 @@
     } else {
       if (tiles.some(t => t.up)) {
         logLine("… still uploading tiles, try again in a moment"); return;
+      }
+      if (tiles.some(t => t.kind == null)) {
+        logLine("Say terrain or ocean floor for each tile first."); return;
       }
       job = {
         profile_path: el.profile.value, profile_name: curProfileName,
