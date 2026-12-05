@@ -83,8 +83,40 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "rock": 200, "sand": 220, "water_edge": 180}
 
 
+# Leaf subtype inferred from the biome key for forest-kind biomes that are not
+# in the explicit species map. Conifer tokens win over broadleaf so a mixed
+# conifer reads coniferous; any woody biome left unclassified falls back to
+# "mixed", which still emits trees.
+_CONIFER_TOKENS = ("conifer", "pine", "fir", "redwood", "cypress", "juniper",
+                   "pinyon", "sequoia", "cedar", "spruce")
+_BROADLEAF_TOKENS = ("oak", "hardwood", "broadleaf", "aspen", "alder",
+                     "eucalyptus", "savanna")
+_NON_WOODY_KEYS = {"vineyard"}    # scrub-kind by surface, but grows no trees
+
+
 def forest_type_for(biome) -> str | None:
-    return FOREST_TYPE_BY_BIOME.get(biome.key)
+    """coniferous | deciduous | mixed | scrub, or None (no vegetation spline).
+
+    The explicit per-species map wins. Otherwise fall back to the profile's own
+    `kind`, so every woody biome in every profile emits a vegetation spline, not
+    only the Big Sur CALVEG species. Before this, the worldwide (Fetch) profile
+    and the ca-* presets emitted zero forest polygons."""
+    ft = FOREST_TYPE_BY_BIOME.get(biome.key)
+    if ft is not None:
+        return ft
+    if biome.key in _NON_WOODY_KEYS:
+        return None
+    kind = getattr(biome, "kind", None)
+    if kind == "scrub":
+        return "scrub"
+    if kind == "forest":
+        parts = set(biome.key.split("_"))        # whole words, so "subalpine" != "pine"
+        if parts & set(_CONIFER_TOKENS):
+            return "coniferous"
+        if parts & set(_BROADLEAF_TOKENS):
+            return "deciduous"
+        return "mixed"
+    return None
 
 
 def surface_for(biome) -> str:
