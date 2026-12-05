@@ -339,6 +339,7 @@ def _run_fetch(job: dict, out_root: str) -> int:
                         run_objects=bool(job.get("objects")),
                         objects_source=job.get("objects_source", "auto"),
                         run_features=bool(job.get("features")),
+                        run_roads=bool(job.get("roads")),
                         dem_source=dem_info.get("source", "fetch"))
 
 
@@ -432,6 +433,7 @@ def cmd_run(job_path: str) -> int:
                         run_objects=bool(job.get("objects")),
                         objects_source=job.get("objects_source", "auto"),
                         run_features=bool(job.get("features")),
+                        run_roads=bool(job.get("roads")),
                         dem_source=f"supplied:{os.path.basename(dem)}")
 
 

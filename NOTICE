@@ -34,3 +34,7 @@ Reforger / Enfusion
 -------------------
 
 - Map generator          tubalainen arma_reforger_base_map_generator_ng, MIT.
+                         The roadlayer module adapts its Atlas 2 road prefab
+                         catalogue, prefab GUIDs, and the spline simplify/chunk
+                         logic, and follows its spline-only roads.layer design
+                         (a nested road generator hangs the World Editor).

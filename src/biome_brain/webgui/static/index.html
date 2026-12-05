@@ -450,6 +450,16 @@
         </div>
       </div>
 
+      <!-- Export roads + trails as an Enfusion World Editor layer. -->
+      <div class="field">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="roads" style="margin:0">Export roads + trails<span class="info r" tabindex="0" role="button" aria-label="About export roads">i<span class="tip">Writes roads.layer: one spline per road and trail, placed in local metres and following the terrain, with the matching Arma Reforger road prefab named on each. In Workbench you drag a RoadGeneratorEntity onto each spline per surface group. Uses the roads source (set it to Geofabrik for full OSM trail coverage; TIGER has almost no trails). Per-road detail is in objects/roads_reference.csv.</span></span></label>
+          </div>
+          <span class="switch"><input type="checkbox" id="roads"><span class="slider"></span></span>
+        </div>
+      </div>
+
       <!-- Vegetation: optional satellite (NAIP NDVI) upstream refine. -->
       <div class="field">
         <div class="toggle">
@@ -699,7 +709,7 @@
    "dropRoads","fileRoads","chipsRoads","hintRoads",
    "dropWater","fileWater","chipsWater","hintWater",
    "dropBuild","fileBuild","chipsBuild","hintBuild",
-   "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
+   "osm","objects","objectsSource","features","roads","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "outPath","outPathVal","outPathCopy","outFiles","previewSeg","segSat",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "fullCellBox","fullCell","fullCellHint","preserveFeat","autoBathy",
@@ -1263,6 +1273,7 @@
     job.objects = el.objects.checked;
     job.objects_source = el.objectsSource.value;
     job.features = el.features.checked;
+    job.roads = el.roads.checked;
     job.imagery = el.imagery.checked;
     job.imagery_year = el.imageryYear.value.trim() || null;
     running = true;
@@ -1299,6 +1310,7 @@
                      "handoff/"];
       if (el.imagery.checked) files.push("satellite_map.png");
       if (el.objects.checked) files.push("objects/");
+      if (el.roads.checked) files.push("roads.layer");
       el.outFiles.textContent = "Contains: " + files.join(" · ");
       el.outPathCopy.onclick = () => {
         navigator.clipboard?.writeText(curOut).then(() => {
@@ -1382,6 +1394,8 @@
        d:"Optional: also write buildings plus fences, walls and power lines as World Editor import CSVs."},
       {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
        d:"Optional: also write water, rivers, named places and lone trees from OSM as helper layers."},
+      {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
+       d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
       {t:"Build the map", sel:"run", action:true, done:()=>false,
        d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
     ],
@@ -1396,6 +1410,8 @@
        d:"Optional: also write buildings plus fences, walls and power lines as World Editor import CSVs."},
       {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
        d:"Optional: also write water, rivers, named places and lone trees from OSM as helper layers."},
+      {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
+       d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
       {t:"Build the map", sel:"run", action:true, done:()=>false,
        d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
     ],

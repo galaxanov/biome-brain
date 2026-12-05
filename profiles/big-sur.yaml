@@ -50,16 +50,21 @@ sources:
     type_field: CWHR_TYPE
     cover_field: TOTAL_TREE_CFA
     exclude: [URB, MAR, LAC, RIV, BAR, WAT, EST]   # non-vegetation -> no biome
-  # Roads for vegetation carving. Map-agnostic, pluggable source:
-  #   tiger    - US Census TIGER/Line, a free per-county .zip (no API, nationwide).
-  #   file     - any shapefile/GeoJSON you supply (a Geofabrik OSM extract works
-  #              for ANY country; national mapping data too). This is the global path.
-  #   overpass - live OSM query (works anywhere, but Overpass throttles hard).
-  # Every source normalises to an OSM-style `highway` value, so carve widths are
-  # shared. Big Sur sits entirely in Monterey County (FIPS 06053).
+  # Roads + trails. Feeds both the vegetation carve and the roads.layer export.
+  # Map-agnostic, pluggable source:
+  #   geofabrik - auto-download the smallest Geofabrik OSM extract covering the
+  #               AOI, cache it, read offline. Best trail coverage (OSM has the
+  #               Big Sur / Ventana Wilderness hiking network; TIGER does not).
+  #   tiger     - US Census TIGER/Line, a free per-county .zip. Good public
+  #               roads, almost no trails.
+  #   file      - any shapefile/GeoJSON you supply (a Geofabrik extract works for
+  #               ANY country; national mapping data too).
+  #   overpass  - live OSM query (works anywhere, but Overpass throttles hard).
+  # Every source normalises to an OSM-style `highway` value, so carve widths and
+  # road prefabs are shared. Big Sur sits entirely in Monterey County (06053).
   roads:
-    source: tiger
-    tiger: {year: 2024, counties: ["06053"]}
+    source: geofabrik
+    # tiger: {year: 2024, counties: ["06053"]}       # US public roads, no trails
     # file: {path: roads.shp, class_field: fclass}   # Geofabrik fclass == OSM highway
   # OSM infrastructure to carve (water + buildings). Roads come from sources.roads
   # above, so OSM supplies only water + buildings here. Two delivery sources:

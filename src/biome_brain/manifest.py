@@ -59,6 +59,16 @@ def _layers(report: dict) -> tuple[list, dict]:
                        "count": 1, "source": "NAIP true colour",
                        "import": "World Editor > Terrain Tool > Manage > "
                        "Import satellite map"})
+    roads = report.get("roads") or {}
+    if roads:
+        rc = (roads.get("counts") or {})
+        layers.append({"layer": "roads", "file": "roads.layer",
+                       "count": int(rc.get("splines", 0) or 0),
+                       "source": "roads source (OSM/Geofabrik/TIGER) splines",
+                       "import": "Workbench: drag a RoadGeneratorEntity onto each "
+                       "spline per surface group (prefab named in each // comment)"})
+        if not rc.get("splines"):
+            empty["roads"] = "no roads/trails in this AOI, or roads source not set"
 
     obj = report.get("objects") or {}
     if obj:

@@ -177,6 +177,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                  out_root: str = "out", debug: bool = False,
                  use_osm: bool = True, run_objects: bool = False,
                  objects_source: str = "auto", run_features: bool = False,
+                 run_roads: bool = False,
                  dem_source: str | None = None) -> int:
     t = {}
     dem_path = dem_path or profile.dem_path
@@ -296,6 +297,24 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                cache_dir=cache_dir, debug=debug,
                                ndvi=ndvi, biome_id=biome_id)
         report["features"] = frep
+
+    # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
+    # Off by default; enable with output.roads or run_roads. Uses the same
+    # roads source as the vegetation carve (sources.roads), so trails come
+    # through when that source is Geofabrik/OSM.
+    if run_roads or (profile.output or {}).get("roads"):
+        from .roads import load_roads
+        from .roadlayer import write_roads_layer
+        cache_dir = _osm_cache_dir(profile, dem_path)
+        rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
+                          debug=debug)
+        odir = os.path.join(out_root, profile.name, "objects")
+        rrep = write_roads_layer(
+            rgdf, area, reg["dem"],
+            os.path.join(out_root, profile.name, "roads.layer"),
+            ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug)
+        report["roads"] = rrep
+
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)
