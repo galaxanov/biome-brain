@@ -281,6 +281,11 @@ def _run_fetch(job: dict, out_root: str) -> int:
         print(f"error: worldwide profile not found: {wp}")
         return 1
     prof = load_profile(wp)
+    # Vector sources (roads, water, buildings). Default is live Overpass, but the
+    # Fetch panel can pick Geofabrik (download the region extract, then offline)
+    # or TIGER roads (US, per county). The engine is source-agnostic, so this is
+    # the same override the My-data path uses.
+    _apply_overrides(prof, {"roads": f.get("roads") or {}, "osm": f.get("osm") or {}})
 
     tmp = os.path.join(out_root, "_fetch")
     cache = os.path.join(tmp, "cache")
@@ -324,8 +329,9 @@ def _run_fetch(job: dict, out_root: str) -> int:
                                      "worldcover": {"path": wc}}
     else:
         prof.sources.pop("landcover", None)
-    print("  vectors: roads + water + buildings via OpenStreetMap (Overpass)",
-          flush=True)
+    rsrc = (prof.sources.get("roads") or {}).get("source", "overpass")
+    osrc = (prof.sources.get("osm") or {}).get("source", "overpass")
+    print(f"  vectors: roads via {rsrc}, water + buildings via {osrc}", flush=True)
     _apply_imagery(prof, job)
     return run_pipeline(prof, dem_path=dem_info["path"], window=None,
                         out_root=out_root, debug=True,
