@@ -23,7 +23,7 @@ def test_buildings_overlaid(tmp_path):
     bld = np.zeros((8, 8), bool)
     bld[2:4, 2:4] = True
     arr = _make(tmp_path, bld)
-    assert tuple(arr[2, 2]) == BUILDING_RGB          # footprint is terracotta
+    assert tuple(arr[2, 2]) == BUILDING_RGB          # footprint is the overlay color
     assert tuple(arr[0, 0]) != BUILDING_RGB          # plain biome is not
 
 
