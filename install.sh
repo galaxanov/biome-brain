@@ -93,9 +93,14 @@ make_shortcut() {
     warn "No Desktop folder found ($desktop); skipping the shortcut."
     return 0
   fi
+  local icon_src="$HERE/brand/terrain-builder-icon.png"
   if [[ "$(uname)" == "Darwin" ]]; then
-    local f="$desktop/Biome Brain.command"
-    cat > "$f" <<SH
+    # A .app bundle (not a .command) so Finder shows the vintage icon.
+    rm -f "$desktop/Biome Brain.command"       # tidy up the old-style shortcut
+    local app="$desktop/Biome Brain.app"
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cat > "$app/Contents/MacOS/biome-brain" <<SH
 #!/bin/bash
 # Launch the Biome Brain control panel, then open it in the browser.
 cd "$HERE" || exit 1
@@ -103,10 +108,47 @@ source .venv/bin/activate
 ( sleep 2; open http://localhost:8713 ) >/dev/null 2>&1 &
 exec biome-brain gui
 SH
-    chmod +x "$f"
-    say "Desktop shortcut added: $f"
+    chmod +x "$app/Contents/MacOS/biome-brain"
+    cat > "$app/Contents/Info.plist" <<SH
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Biome Brain</string>
+  <key>CFBundleDisplayName</key><string>Biome Brain</string>
+  <key>CFBundleIdentifier</key><string>com.galaxanov.biomebrain</string>
+  <key>CFBundleExecutable</key><string>biome-brain</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSMinimumSystemVersion</key><string>10.13</string>
+</dict>
+</plist>
+SH
+    local made_icon=0
+    if [ -f "$icon_src" ] && command -v sips >/dev/null 2>&1 \
+       && command -v iconutil >/dev/null 2>&1; then
+      local tmp iset ok=1
+      tmp="$(mktemp -d)"; iset="$tmp/AppIcon.iconset"; mkdir -p "$iset"
+      for s in 16 32 128 256 512; do
+        sips -z "$s" "$s" "$icon_src" --out "$iset/icon_${s}x${s}.png" >/dev/null 2>&1 || ok=0
+        sips -z "$((s*2))" "$((s*2))" "$icon_src" --out "$iset/icon_${s}x${s}@2x.png" >/dev/null 2>&1 || ok=0
+      done
+      if [ "$ok" = 1 ] && iconutil -c icns "$iset" -o "$app/Contents/Resources/AppIcon.icns" >/dev/null 2>&1; then
+        made_icon=1
+      fi
+      rm -rf "$tmp"
+    fi
+    touch "$app"                               # nudge Finder to pick up the icon
+    if [ "$made_icon" = 1 ]; then
+      say "Desktop shortcut added (vintage icon): $app"
+    else
+      warn "Desktop shortcut added, but the icon could not be built: $app"
+    fi
   else
     local f="$desktop/biome-brain.desktop"
+    local icon_line=""
+    [ -f "$icon_src" ] && icon_line="Icon=$icon_src"
     cat > "$f" <<SH
 [Desktop Entry]
 Type=Application
@@ -115,6 +157,7 @@ Comment=Build Arma Reforger vegetation terrain
 Exec=sh -c 'cd "$HERE"; (sleep 2; xdg-open http://localhost:8713) >/dev/null 2>&1 & exec "$VENV/bin/biome-brain" gui'
 Path=$HERE
 Terminal=true
+$icon_line
 Categories=Graphics;Science;
 SH
     chmod +x "$f"
