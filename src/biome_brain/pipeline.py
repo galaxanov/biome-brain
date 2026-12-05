@@ -289,5 +289,6 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
           + f"  TOTAL={sum(t.values()):.1f}s")
     out_abs = os.path.abspath(os.path.join(out_root, profile.name))
     print(f"  out    : {out_abs}/ "
-          "(biome_id.tif, zone.tif, splines/biomes.geojson, preview.png, rasters/, report.json)")
+          "(heightmap.asc, biome_id.tif, zone.tif, splines/biomes.geojson, "
+          "preview.png, rasters/, report.json)")
     return 0

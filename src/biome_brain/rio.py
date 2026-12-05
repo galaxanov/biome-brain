@@ -67,6 +67,36 @@ def write_png(path: str, rgb: np.ndarray) -> None:
     Image.fromarray(np.clip(rgb, 0, 255).astype("uint8"), "RGB").save(path)
 
 
+def write_heightmap(dem: np.ndarray, area: TerrainArea, asc_path: str, *,
+                    tif_path: str | None = None, nodata: float = -9999.0,
+                    fmt: str = "%.2f") -> None:
+    """Write the terrain DEM as an Esri ASCII grid (.asc) for Enfusion World
+    Editor import, and optionally a GeoTIFF copy for GIS.
+
+    The .asc is a uniform grid: one `cellsize`, a lower-left corner, and rows
+    north-first (row 0 of the array is the top/north row, which Esri ASCII
+    expects). Non-finite cells and the DEM's own nodata are written as `nodata`
+    (default -9999, the value World Editor treats as empty)."""
+    a = np.asarray(dem, dtype="float64").copy()
+    bad = ~np.isfinite(a) | (a == area.nodata)
+    a[bad] = nodata
+    left, bottom, _right, _top = area.bounds
+    nd = int(nodata) if float(nodata).is_integer() else nodata
+    header = (f"ncols        {area.cols}\n"
+              f"nrows        {area.rows}\n"
+              f"xllcorner    {left:.4f}\n"
+              f"yllcorner    {bottom:.4f}\n"
+              f"cellsize     {area.cell_m:.6f}\n"
+              f"NODATA_value {nd}\n")
+    os.makedirs(os.path.dirname(os.path.abspath(asc_path)), exist_ok=True)
+    with open(asc_path, "w") as f:
+        f.write(header)
+        np.savetxt(f, a, fmt=fmt)
+    if tif_path is not None:
+        write_gtiff(tif_path, np.asarray(dem, "float32"), area,
+                    nodata=area.nodata, dtype="float32")
+
+
 def read_vector(src, area: TerrainArea, layer: str | None = None,
                 bbox_pad_m: float = 0.0):
     """Read a vector source, clip to the grid bbox, reproject to the grid CRS,
