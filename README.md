@@ -25,9 +25,18 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 ## Quick start — the web GUI
 
 ```bash
+./install.sh               # one command: venv + install (uv or pip), then smoke-tests it
+#   ./install.sh --objects # also install the Overture building export (duckdb)
+source .venv/bin/activate
+biome-brain gui            # opens a control panel at http://localhost:8713
+```
+
+Or do it by hand:
+
+```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e .            # needs GDAL/PROJ for rasterio + geopandas (brew install gdal)
-biome-brain gui            # opens a control panel at http://localhost:8713
+biome-brain gui
 ```
 
 The GUI drives the whole build from your browser. Two ways to get the data:
