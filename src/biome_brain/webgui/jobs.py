@@ -306,6 +306,17 @@ def _run_fetch(job: dict, out_root: str) -> int:
     if dem_info is None:
         dem_info = fw.fetch_dem_auto(lat, lon, size_m, cell_m, dem_out,
                                      cache_dir=cache, res=dem_res)
+    # 3DEP is land only (ocean = nodata). For a coastal map, fill the ocean
+    # (and any land gaps) from the SRTM/terrain-tiles DEM, which carries GEBCO
+    # bathymetry. fetch_dem builds the identical grid, so the two align. Result:
+    # 1 m land cliffs plus a coarse but real sea floor, in one DEM. SRTM already
+    # has bathy, so skip when the DEM did not come from 3DEP.
+    if str(dem_info.get("source", "")).startswith("3dep"):
+        srtm = fw.fetch_dem(lat, lon, size_m, cell_m,
+                            os.path.join(tmp, "srtm.tif"), cache_dir=cache)
+        merged = fw.fill_ocean_from(dem_info["path"], srtm["path"],
+                                    os.path.join(tmp, "dem_topobathy.tif"))
+        dem_info = {"path": merged, "source": dem_info["source"] + "+srtm-bathy"}
     wc = fw.fetch_worldcover(lat, lon, size_m, os.path.join(tmp, "worldcover.tif"),
                              cache_dir=cache)
     if wc:

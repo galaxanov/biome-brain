@@ -282,6 +282,40 @@ def fetch_dem_auto(lat: float, lon: float, size_m: float, cell_m: float,
     return fetch_dem(lat, lon, size_m, cell_m, out_path, cache_dir=cache_dir, log=log)
 
 
+def fill_ocean_from(topo_path: str, fill_path: str, out_path: str, *,
+                    log=print) -> str:
+    """Fill the nodata cells of `topo_path` (3DEP: land only, ocean = nodata)
+    with `fill_path` (SRTM/terrain-tiles: carries GEBCO bathymetry). Both must
+    be on the same grid; fetch_dem and fetch_dem_3dep build the identical UTM
+    grid for the same (lat, lon, size_m, cell_m), so they align. Returns the
+    merged path, or `topo_path` unchanged if the grids do not match."""
+    import numpy as np
+    import rasterio
+    with rasterio.open(topo_path) as t:
+        topo = t.read(1).astype("float32")
+        meta = t.meta.copy()
+        tnod = t.nodata if t.nodata is not None else NODATA
+    with rasterio.open(fill_path) as f:
+        base = f.read(1).astype("float32")
+        fnod = f.nodata if f.nodata is not None else NODATA
+    if topo.shape != base.shape:
+        log("  fetch  : ocean fill skipped (grid mismatch)")
+        return topo_path
+    gap = (topo == tnod) | ~np.isfinite(topo)
+    base_ok = (base != fnod) & np.isfinite(base)
+    fillable = gap & base_ok
+    out = topo.copy()
+    out[fillable] = base[fillable]
+    meta.update(driver="GTiff", dtype="float32", nodata=tnod,
+                compress="deflate", tiled=True)
+    import os as _os
+    _os.makedirs(_os.path.dirname(out_path) or ".", exist_ok=True)
+    with rasterio.open(out_path, "w", **meta) as d:
+        d.write(out, 1)
+    log(f"  fetch  : ocean/gap fill from SRTM+GEBCO -> {int(fillable.sum())} cells")
+    return out_path
+
+
 def _wc_tile_name(lat_sw: int, lon_sw: int) -> str:
     ns = f"N{lat_sw:02d}" if lat_sw >= 0 else f"S{abs(lat_sw):02d}"
     ew = f"E{lon_sw:03d}" if lon_sw >= 0 else f"W{abs(lon_sw):03d}"
