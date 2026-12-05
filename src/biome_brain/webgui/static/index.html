@@ -1279,7 +1279,7 @@
   async function showResult(rid, hasReport) {
     if (curOut) {
       el.outPathVal.textContent = curOut;
-      const files = ["preview.png", "biome_id.tif", "zone.tif",
+      const files = ["heightmap.asc", "preview.png", "biome_id.tif", "zone.tif",
                      "splines/biomes.geojson", "rasters/", "report.json", "handoff/"];
       if (el.objects.checked) files.push("objects/");
       el.outFiles.textContent = "Contains: " + files.join(" · ");

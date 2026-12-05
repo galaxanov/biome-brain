@@ -13,7 +13,7 @@ import os
 import numpy as np
 
 from .area import TerrainArea
-from .rio import write_gtiff, write_png, write_registry
+from .rio import write_gtiff, write_heightmap, write_png, write_registry
 
 # RGB per biome key; unknown keys fall back to grey.
 BIOME_COLORS = {
@@ -185,6 +185,11 @@ def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root,
     write_preview_png(reg["dem"], reg["land"], biome_id, colormap, area.cell_m,
                       os.path.join(out_dir, "preview.png"),
                       buildings=reg.get("buildings"))
+
+    # Enfusion heightmap: the terrain DEM as an Esri ASCII grid (World Editor
+    # import), plus a GeoTIFF copy for GIS. One uniform grid, north-first rows.
+    write_heightmap(reg["dem"], area, os.path.join(out_dir, "heightmap.asc"),
+                    tif_path=os.path.join(out_dir, "heightmap.tif"))
 
     write_registry(os.path.join(out_dir, "rasters"), reg, area)
 
