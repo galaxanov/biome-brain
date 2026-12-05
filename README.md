@@ -24,6 +24,10 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 
 ## Quick start: the web GUI
 
+![The Biome Brain web GUI, with the guided walkthrough open on step 1](docs/img/gui-wizard.png)
+
+*The control panel runs in your browser. A guided walkthrough explains each step.*
+
 ```bash
 ./install.sh               # one command: venv + install (uv or pip), then smoke-tests it
 #   ./install.sh --objects # also install the Overture building export (duckdb)
@@ -48,6 +52,20 @@ The GUI drives the whole build from your browser. Two ways to get the data:
 - **Fetch (NASA + OSM)**. Build anywhere on Earth with no local data, GRM-style:
   SRTM elevation (keyless AWS terrain tiles) + ESA WorldCover land cover + live
   OpenStreetMap vectors. Detail is lower than your own lidar. The GUI warns you.
+
+The same 2 km area, built both ways. Fetch uses coarse global data. My data uses
+1 m lidar and CALVEG species polygons, so the terrain and vegetation are sharper.
+
+<table>
+<tr>
+<td align="center"><b>Fetch (SRTM + WorldCover)</b></td>
+<td align="center"><b>My data (1 m lidar + CALVEG)</b></td>
+</tr>
+<tr>
+<td><img src="docs/img/compare-auto-fetch.png" width="380" alt="Fetch mode preview"></td>
+<td><img src="docs/img/compare-manual-mydata.png" width="380" alt="My data mode preview"></td>
+</tr>
+</table>
 
 **Picking the area.** A slippy OpenStreetMap map runs in both modes. In *My data*
 mode the GUI overlays your DEM's hillshade at its real place on Earth. Click to
@@ -216,3 +234,9 @@ open issues for where help is most useful.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+![Biome Brain, Terrain Builder, retro desktop wallpaper](brand/wallpaper.png)
+
+*A retro desktop wallpaper ships in `brand/`, with a matching icon.*
