@@ -2,7 +2,7 @@
 
 A data-driven vegetation tool for **Arma Reforger / Arma 4** (Enfusion) terrains.
 
-![Big Sur, California — the full 40 km map at 1 m, coloured by biome](preview.png)
+![Big Sur, California. The full 40 km map at 1 m, coloured by biome](preview.png)
 
 *The flagship Big Sur map: a 39,936 m square at 1 m, built from CALVEG species data
 and terrain. Redwood canyons (dark green), chaparral ridges (orange), oak woodland
@@ -19,10 +19,10 @@ The flagship profile is **Big Sur, California** (redwood canyons, oak and grass
 mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 
 > Status: early development. Mac-first (pure Python + GDAL). No Windows or game
-> engine required to produce masks — only the final in-engine import needs
+> engine is required to produce masks. Only the final in-engine import needs
 > Workbench.
 
-## Quick start — the web GUI
+## Quick start: the web GUI
 
 ```bash
 ./install.sh               # one command: venv + install (uv or pip), then smoke-tests it
@@ -41,37 +41,37 @@ biome-brain gui
 
 The GUI drives the whole build from your browser. Two ways to get the data:
 
-- **My data** — drop your own GeoTIFF tiles into one box. Land tiles mosaic into
-  the DEM; sea-floor (bathymetry) tiles merge under it. The box guesses land vs
-  sea from each file name; click a tile's pill to flip it. Fill in the data
+- **My data**. Drop your own GeoTIFF tiles into one box. Land tiles mosaic into
+  the DEM. Sea-floor (bathymetry) tiles merge under it. The box guesses land vs
+  sea from each file name. Click a tile's pill to flip it. Fill in the data
   sources (CALVEG, roads, water) or take the profile defaults.
-- **Fetch (NASA + OSM)** — build anywhere on Earth with no local data, GRM-style:
+- **Fetch (NASA + OSM)**. Build anywhere on Earth with no local data, GRM-style:
   SRTM elevation (keyless AWS terrain tiles) + ESA WorldCover land cover + live
-  OpenStreetMap vectors. Lower detail than your own lidar — the GUI warns you.
+  OpenStreetMap vectors. Detail is lower than your own lidar. The GUI warns you.
 
 **Picking the area.** A slippy OpenStreetMap map runs in both modes. In *My data*
-mode your DEM's hillshade is overlaid at its real place on Earth. Click to drop a
-terrain square, or type a centre coordinate.
+mode the GUI overlays your DEM's hillshade at its real place on Earth. Click to
+drop a terrain square, or type a centre coordinate.
 
-**Terrain size.** A Reforger terrain is *grid size (faces) × grid cell size (m)*,
-so the size menu offers that matrix — 2 km up to ~51 km (Everon scale), e.g.
+**Terrain size.** A Reforger terrain is *grid size (faces) × grid cell size (m)*.
+The size menu offers that matrix, from 2 km up to ~51 km (Everon scale), e.g.
 `8192² faces @ 1.5 m = 12.3 km`. The engine resamples the DEM to the faces/cell
 you choose before the build. In *Whole DEM* mode an **Output cell size** control
-coarsens the whole map — e.g. export a 2 m map from a 1 m lidar DEM (Bohemia
+coarsens the whole map. For example, export a 2 m map from a 1 m lidar DEM (Bohemia
 recommends 2 m: a quarter of the data, plenty for most terrain).
 
-**Where water, buildings and roads come from.** Each has a source dropdown:
-*Overpass* (live OSM, bounded to the area — best for a small map), *File* (drop a
-Geofabrik `.gpkg`/`.shp` you already have), or **Geofabrik — auto-download**,
-which fetches the smallest Geofabrik region extract covering your area, caches
-it, then reads it offline. Roads add *TIGER/Line* (US Census, per county).
+**Where water, buildings and roads come from.** Each has a source dropdown.
+*Overpass* is live OSM, bounded to the area, best for a small map. *File* uses a
+Geofabrik `.gpkg`/`.shp` you already have. **Geofabrik** auto-downloads the
+smallest Geofabrik region extract covering your area, caches it, then reads it
+offline. Roads add *TIGER/Line* (US Census, per county).
 
 **Object export (optional).** Turn on *Export objects* to also write per-class
 CSVs under `objects/` for the Arma Reforger **Object Import Tool** (or *Import
 Objects Extended*) to place in the World Editor:
-- `buildings.csv` — one prefab per footprint, yaw aligned to the longest wall.
-- `fences.csv`, `walls.csv` — a segment prefab stamped along each OSM barrier.
-- `powerlines.csv` — a pole along each power line; `powertowers.csv` — one per
+- `buildings.csv`: one prefab per footprint, yaw aligned to the longest wall.
+- `fences.csv`, `walls.csv`: a segment prefab stamped along each OSM barrier.
+- `powerlines.csv`: a pole along each power line. `powertowers.csv`: one per
   OSM tower/pole node.
 
 Plus `buildings.geojson` + `vectors.geojson` (durable data) and an editable
@@ -80,7 +80,7 @@ Microsoft + Esri, merged and de-duplicated), which fills the rural gaps bare OSM
 misses, falling back to OSM; fences/walls/power come from OSM. Overture needs the
 optional `duckdb` package (`pip install -e '.[objects]'`).
 
-> Biome Brain does not place buildings itself — it feeds a tool that does. Read
+> Biome Brain does not place buildings itself. It feeds a tool that does. Read
 > the header of `src/biome_brain/objects.py` for the coordinate handoff: object
 > X/Z are Enfusion world metres from the map's south-west corner, Y is a
 > best-effort DEM sample (use the import tool's terrain snapping for exact), yaw
@@ -89,11 +89,11 @@ optional `duckdb` package (`pip install -e '.[objects]'`).
 
 **Feature export (optional).** Turn on *Export features* to also write, into the
 same `objects/` folder:
-- `water.geojson` — lake / reservoir / river-bank polygons (with `name`/`kind`).
-- `rivers.geojson` — waterway centre-lines (river / stream / canal) for splines.
-- `locations.geojson` + `locations.csv` — named places and landmarks (town /
+- `water.geojson`: lake / reservoir / river-bank polygons (with `name`/`kind`).
+- `rivers.geojson`: waterway centre-lines (river / stream / canal) for splines.
+- `locations.geojson` + `locations.csv`: named places and landmarks (town /
   hamlet / peak / bay …) as points, with world X/Z/Y for map markers.
-- `trees.csv` — **lone trees**: individual trees standing in open ground, not in
+- `trees.csv`: **lone trees**, individual trees standing in open ground, not in
   any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
   lines. With *Satellite refine* on, it also places trees found from the imagery
   (isolated canopy blobs the map never recorded).
@@ -101,13 +101,13 @@ same `objects/` folder:
 **Satellite refine (optional, US).** Turn on *Satellite refine* in the vegetation
 section to pull NAIP imagery (NDVI) as an upstream refiner: it sharpens canopy
 density, carves clearings, and feeds the lone-tree detector. Off = terrain +
-land cover alone. It never changes which *species* a biome is — only how much,
-and where the odd field tree stands.
+land cover alone. It never changes which *species* a biome is. It changes only
+how much, and where the odd field tree stands.
 
 **Surface layers.** The Enfusion handoff (`<profile>/handoff/`) writes the
-surface masks plus `surface_layers.json` — an ordered, importable terrain
-material-layer stack (base first, hard surfaces on top), with each
-`material_prefab` left empty for you to fill from your Reforger install.
+surface masks plus `surface_layers.json`. This is an ordered, importable terrain
+material-layer stack (base first, hard surfaces on top). Each
+`material_prefab` is empty for you to fill from your Reforger install.
 
 ### Scripting (no GUI)
 
@@ -122,26 +122,26 @@ biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
 ```
 
 Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
-run, export objects, check results — all machine-readable). Want your own agent
-to drive it for you? **`docs/AGENT_PROMPTS.md`** has copy-paste prompts (build a
-map anywhere, compare auto vs manual, export objects, author a new region).
+run, export objects, check results, all machine-readable). To make your own
+agent drive it, see **`docs/AGENT_PROMPTS.md`**. It has copy-paste prompts (build
+a map anywhere, compare auto vs manual, export objects, author a new region).
 
-There are also a dozen **California ecoregion presets** (`profiles/ca-*.yaml`) —
-redwood coast, Sierra conifer and subalpine, Central Valley, oak-woodland
+A dozen **California ecoregion presets** (`profiles/ca-*.yaml`) are also
+available: redwood coast, Sierra conifer and subalpine, Central Valley, oak-woodland
 foothills, Central and South coast chaparral, Transverse ranges, and Mojave,
 Sonoran and Great Basin deserts. All are terrain-driven (ESA WorldCover + terrain
-bands + OSM), so they run in Fetch mode or with just a DEM — no CALVEG needed.
+bands + OSM). They run in Fetch mode or with just a DEM. No CALVEG is needed.
 
 ## How it decides (precedence)
 
-1. **Vegetation polygons decide WHAT** — species identity. Sources, best first:
+1. **Vegetation polygons decide WHAT**: species identity. Sources, best first:
    CALVEG/CDFW fine-scale vegetation (California, species-level); OpenStreetMap
-   landuse/natural polygons (global, free — forest/scrub/grass/wetland); NLCD
+   landuse/natural polygons (global, free: forest/scrub/grass/wetland); NLCD
    (US raster fallback).
-2. **Terrain derivatives REFINE and ARBITRATE** — elevation, slope, aspect,
+2. **Terrain derivatives REFINE and ARBITRATE**: elevation, slope, aspect,
    distance-to-water, a moisture/fog band, insolation. They set biome banding,
    smooth transitions, and fill where polygons are coarse or missing.
-3. **Satellite imagery decides HOW MUCH** — NDVI, canopy density, gaps, health.
+3. **Satellite imagery decides HOW MUCH**: NDVI, canopy density, gaps, health.
    It modulates density. It never overrides the species name.
 
 Rules-first and tunable, not a black box. An ML classifier is an optional later
@@ -162,13 +162,13 @@ See `docs/ARCHITECTURE.md` for the design, and **`docs/PYTHON_PLAN.md` for the
 full implementation plan** (module layout, profile schema, phased build order,
 and the verified Reforger-generator handoff).
 
-## Prior art — borrow, don't rebuild
+## Prior art: borrow, don't rebuild
 
 The Arma 3 / Reforger terrain scene already solves the plumbing. Biome Brain
 plugs into it and adds the one missing thing: deciding *which species* each area
 is, instead of one generic forest.
 
-- **GameRealisticMap** (jetelain/ArmaRealMap) — the closest prior art and our
+- **GameRealisticMap** (jetelain/ArmaRealMap) is the closest prior art and our
   **design blueprint**: OSM + SRTM elevation + Sentinel-2 imagery → terrain via a
   modular *builders* system and per-region *biome configs* (our profiles are the
   same idea). We follow its architecture, **not its code**: it is unlicensed
@@ -185,12 +185,12 @@ is, instead of one generic forest.
 - **ARTE QGIS plugin** (gruppe-adler): DEM/satmap extraction + OSM terrain
   engineering (flatten under roads, smooth rivers). Use for the terrain side.
 - **LW Map Multi Tool:** rule-based surface repaint (by height/slope/shore).
-  Same idea as our scorer — good reference.
+  Same idea as our scorer. A good reference.
 
 What's new here: a **labeling layer** that assigns a species/biome to each
 polygon from CALVEG + terrain + imagery, then emits **per-species splines**
 (each wired to a different Forest Generator) plus density masks. We do not
-re-implement heightmaps, road flattening, satmaps, or the Enfusion import — the
+re-implement heightmaps, road flattening, satmaps, or the Enfusion import. The
 tools above do that already.
 
 ## Status / roadmap
@@ -200,17 +200,17 @@ tools above do that already.
 - [x] Scoring / labeling step
 - [x] Export: per-species splines (for Forest Generators) + density masks
 - [x] Topo + bathymetry merge into one Enfusion-ready DEM
-- [x] Local web GUI (`biome-brain gui`) — drop data, pick the area on a map, build
-- [x] Fetch mode — build anywhere from SRTM + ESA WorldCover + OSM (GRM-style)
-- [x] Object export — Overture (OSM+ML) buildings + OSM fences/walls/power → World Editor CSVs
-- [ ] Object export phase 2 — proper Wall/Powerline generator shapes (not stamped segments)
+- [x] Local web GUI (`biome-brain gui`): drop data, pick the area on a map, build
+- [x] Fetch mode: build anywhere from SRTM + ESA WorldCover + OSM (GRM-style)
+- [x] Object export: Overture (OSM+ML) buildings + OSM fences/walls/power → World Editor CSVs
+- [ ] Object export phase 2: proper Wall/Powerline generator shapes (not stamped segments)
 - [ ] Imagery slot (NAIP NDVI / canopy density)
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
 
 ## Contributing
 
-Issues and PRs welcome. This is a small two-person project to start — see the
+Issues and PRs welcome. This is a small two-person project to start. See the
 open issues for where help is most useful.
 
 ## License
