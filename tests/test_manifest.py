@@ -58,6 +58,43 @@ def test_manifest_local_origin_offset(tmp_path):
     assert "easting - 601000" in o["convert"]
 
 
+def _layer(m, name):
+    return next(l for l in m["layers"] if l["layer"] == name)
+
+
+def test_manifest_reads_nested_counts(tmp_path):
+    # The real report nests counts under objects.counts / features.counts (the
+    # shape objects.export_objects / features.export_features return). A bug read
+    # the flat level and reported every count as 0. Pin the nested read here.
+    report = {
+        "objects": {"source": "overture",
+                    "counts": {"buildings": 10, "fence": 0, "wall": 2,
+                               "powerline": 1, "powertower": 3}},
+        "features": {"counts": {"water_polygons": 4, "waterways": 1,
+                                "locations": 0, "trees": 7}},
+    }
+    m = write_manifest(str(tmp_path), report, _Prof(), _area(), _reg())
+    assert _layer(m, "buildings")["count"] == 10
+    assert _layer(m, "walls")["count"] == 2
+    assert _layer(m, "powerlines")["count"] == 1
+    assert _layer(m, "powertowers")["count"] == 3
+    assert _layer(m, "water")["count"] == 4
+    assert _layer(m, "rivers")["count"] == 1
+    assert _layer(m, "trees")["count"] == 7
+    # object source carried onto each object layer row
+    assert _layer(m, "buildings")["source"] == "overture"
+    # empties still flagged with a reason
+    assert "fences" in m["empty_or_skipped"]
+    assert "locations" in m["empty_or_skipped"]
+
+
+def test_manifest_satellite_map_layer(tmp_path):
+    report = {"satellite_map": {"file": "satellite_map.png",
+                                "px": [3413, 3413], "cell_m": 0.6}}
+    m = write_manifest(str(tmp_path), report, _Prof(), _area(), _reg())
+    assert _layer(m, "satellite_map")["count"] == 1
+
+
 def test_manifest_seabed_and_empties(tmp_path):
     report = {"handoff": {"vegetation_polygons": 0, "surface_masks": []}}
     m = write_manifest(str(tmp_path), report, _Prof(), _area(), _reg())

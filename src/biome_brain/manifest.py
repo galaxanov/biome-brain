@@ -62,25 +62,32 @@ def _layers(report: dict) -> tuple[list, dict]:
 
     obj = report.get("objects") or {}
     if obj:
-        for k in ("buildings", "fences", "walls", "powerlines", "powertowers"):
-            n = int(obj.get(k, 0) or 0)
-            layers.append({"layer": k, "file": f"objects/{k}.csv", "count": n,
-                           "source": obj.get("source", "auto")})
+        oc = obj.get("counts", obj)          # counts live under "counts"
+        src = obj.get("source", "auto")
+        # (layer name, report key, output file)
+        for name, key, fn in (("buildings", "buildings", "objects/buildings.csv"),
+                              ("fences", "fence", "objects/fences.csv"),
+                              ("walls", "wall", "objects/walls.csv"),
+                              ("powerlines", "powerline", "objects/powerlines.csv"),
+                              ("powertowers", "powertower", "objects/powertowers.csv")):
+            n = int(oc.get(key, 0) or 0)
+            layers.append({"layer": name, "file": fn, "count": n, "source": src})
             if not n:
-                empty[k] = "none found by the object source in this AOI"
+                empty[name] = "none found by the object source in this AOI"
     else:
         empty["objects"] = "object export not run (enable Export objects)"
 
     feat = report.get("features") or {}
     if feat:
-        for k, fn in (("water", "objects/water.geojson"),
-                      ("rivers", "objects/rivers.geojson"),
-                      ("locations", "objects/locations.geojson"),
-                      ("trees", "objects/trees.csv")):
-            n = int(feat.get(k, 0) or 0)
-            layers.append({"layer": k, "file": fn, "count": n, "source": "OSM/NAIP"})
+        fc = feat.get("counts", feat)
+        for name, key, fn in (("water", "water_polygons", "objects/water.geojson"),
+                              ("rivers", "waterways", "objects/rivers.geojson"),
+                              ("locations", "locations", "objects/locations.geojson"),
+                              ("trees", "trees", "objects/trees.csv")):
+            n = int(fc.get(key, 0) or 0)
+            layers.append({"layer": name, "file": fn, "count": n, "source": "OSM/NAIP"})
             if not n:
-                empty[k] = "none found in this AOI"
+                empty[name] = "none found in this AOI"
     else:
         empty["features"] = "feature export not run (enable Export features)"
     return layers, empty

@@ -107,6 +107,25 @@ def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
     return os.path.join(cache_dir, f"ndvi_{_grid_hash(area)}.tif")
 
 
+NAIP_GSD_M = 0.6          # NAIP nominal ground sample distance (metres/pixel)
+
+
+def satmap_grid(area: TerrainArea, *, gsd_m: float = NAIP_GSD_M,
+                max_px: int = 8192) -> TerrainArea:
+    """A finer grid, same bounds and CRS as `area`, for rendering the satellite
+    map at (close to) NAIP native resolution instead of the coarse heightmap
+    cell. Pixel size = max(gsd_m, longest_side / max_px), so detail is kept while
+    the longest side never exceeds max_px (bounds memory and file size)."""
+    from rasterio.transform import from_origin
+    left, bottom, right, top = area.bounds
+    w_m, h_m = right - left, top - bottom
+    cell = max(gsd_m, max(w_m, h_m) / float(max_px))
+    cols = max(1, round(w_m / cell))
+    rows = max(1, round(h_m / cell))
+    return TerrainArea(crs=area.crs, transform=from_origin(left, top, cell, cell),
+                       cell_m=cell, rows=rows, cols=cols, nodata=area.nodata)
+
+
 def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
                   year: int | None = None, max_tiles: int = 24):
     """True-colour NAIP mosaic (R,G,B) resampled to the grid as HxWx3 uint8, or

@@ -252,15 +252,21 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
     if img.get("enabled"):
-        from .imagery import satellite_rgb
+        from .imagery import satellite_rgb, satmap_grid
         icache = img.get("cache_dir") or os.path.join(
             os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
-        rgb = satellite_rgb(area, cache_dir=icache, year=img.get("year"))
+        # Render at NAIP native resolution, not the coarse heightmap cell, so the
+        # satmap keeps its detail (the terrain grid can be 2 m; NAIP is ~0.6 m).
+        sat_area = satmap_grid(area, max_px=int(img.get("satmap_max_px", 8192)))
+        rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"))
         if rgb is not None:
             rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
-            report["satellite_map"] = "satellite_map.png"
+            report["satellite_map"] = {"file": "satellite_map.png",
+                                       "px": [sat_area.cols, sat_area.rows],
+                                       "cell_m": round(sat_area.cell_m, 3)}
             if debug:
-                print("    satellite_map: NAIP true colour written")
+                print(f"    satellite_map: NAIP true colour "
+                      f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")
     # Phase 5: Enfusion / Reforger handoff (forests GeoJSON + surface masks +
     # prefab mapping). On by default; set output.enfusion: false to skip.
     if (profile.output or {}).get("enfusion", True):
