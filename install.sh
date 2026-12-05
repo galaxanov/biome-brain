@@ -100,15 +100,24 @@ make_shortcut() {
     local app="$desktop/Biome Brain.app"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cat > "$app/Contents/MacOS/biome-brain" <<SH
+    # The app opens a Terminal window running the GUI, then exits. This keeps a
+    # visible, stoppable window (Ctrl-C to quit) and avoids the "app is not open"
+    # error you get when a .app's own process just blocks on a server.
+    cat > "$app/Contents/MacOS/biome-brain" <<'SH'
 #!/bin/bash
-# Launch the Biome Brain control panel, then open it in the browser.
-cd "$HERE" || exit 1
-source .venv/bin/activate
-( sleep 2; open http://localhost:8713 ) >/dev/null 2>&1 &
-exec biome-brain gui
+D="$(cd "$(dirname "$0")" && pwd)"
+exec open -a Terminal "$D/../Resources/launch-gui.command"
 SH
     chmod +x "$app/Contents/MacOS/biome-brain"
+    # The GUI opens the browser itself, so do NOT open it here (that made two
+    # tabs). Just start the server in this Terminal window.
+    cat > "$app/Contents/Resources/launch-gui.command" <<SH
+#!/bin/bash
+cd "$HERE" || exit 1
+source .venv/bin/activate
+exec biome-brain gui
+SH
+    chmod +x "$app/Contents/Resources/launch-gui.command"
     cat > "$app/Contents/Info.plist" <<SH
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
