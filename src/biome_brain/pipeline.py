@@ -176,7 +176,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                  window: tuple[float, float, float, float] | None = None,
                  out_root: str = "out", debug: bool = False,
                  use_osm: bool = True, run_objects: bool = False,
-                 objects_source: str = "auto", run_features: bool = False) -> int:
+                 objects_source: str = "auto", run_features: bool = False,
+                 dem_source: str | None = None) -> int:
     t = {}
     dem_path = dem_path or profile.dem_path
     if not dem_path:
@@ -280,6 +281,11 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)
+    # Build manifest: version, grid, Enfusion local origin + offset, sea level,
+    # elevation/seabed stats, and per-layer counts with reasons for empties.
+    from .manifest import write_manifest
+    write_manifest(os.path.join(out_root, profile.name), report, profile, area, reg,
+                   dem_source=dem_source)
     t["export"] = time.time() - t0
 
     print("  biomes :")
@@ -289,6 +295,6 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
           + f"  TOTAL={sum(t.values()):.1f}s")
     out_abs = os.path.abspath(os.path.join(out_root, profile.name))
     print(f"  out    : {out_abs}/ "
-          "(heightmap.asc, biome_id.tif, zone.tif, splines/biomes.geojson, "
-          "preview.png, rasters/, report.json)")
+          "(heightmap.asc, manifest.json, biome_id.tif, zone.tif, "
+          "splines/biomes.geojson, preview.png, rasters/, report.json)")
     return 0

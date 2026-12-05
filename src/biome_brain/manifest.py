@@ -1,0 +1,126 @@
+"""Build manifest: a machine- and human-readable summary of one Biome Brain
+build, written as manifest.json next to the other outputs.
+
+It records what the tool knows so nobody has to reconstruct it by hand: the
+generator version, the grid and CRS, the Enfusion local origin and the exact
+offset to place any map coordinate, the sea level and a vertical-datum caveat,
+elevation and seabed statistics, and every output layer with its source, count,
+and the reason it is empty when it is. This replaces the hand-written manifest.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+import numpy as np
+
+from . import __version__
+from .area import TerrainArea
+
+
+def _elevation_stats(reg) -> dict:
+    dem = np.asarray(reg["dem"], dtype="float64")
+    land = np.asarray(reg.get("land"))
+    ocean = np.asarray(reg.get("ocean")) if reg.get("ocean") is not None else None
+    finite = np.isfinite(dem)
+    out = {"min_m": None, "max_m": None, "ocean_cells": 0,
+           "seabed_min_m": None, "seabed_max_m": None}
+    v = dem[finite]
+    if v.size:
+        out["min_m"] = round(float(v.min()), 2)
+        out["max_m"] = round(float(v.max()), 2)
+    if ocean is not None and ocean.any():
+        out["ocean_cells"] = int(ocean.sum())
+        sb = dem[ocean & finite]
+        if sb.size:
+            out["seabed_min_m"] = round(float(sb.min()), 2)
+            out["seabed_max_m"] = round(float(sb.max()), 2)
+    return out
+
+
+def _layers(report: dict) -> tuple[list, dict]:
+    """One row per output layer: name, file, count, source. Also return a map of
+    empty/skipped layers to a short reason, so a reader can tell "no data here"
+    from "this step did not run"."""
+    layers, empty = [], {}
+    hoff = report.get("handoff") or {}
+    veg = int(hoff.get("vegetation_polygons", 0))
+    layers.append({"layer": "vegetation", "file": "handoff/biome_forests.geojson",
+                   "count": veg, "source": "biome splines (forest/scrub biomes)"})
+    if not veg:
+        empty["vegetation"] = "no forest/scrub biome cells in this AOI"
+    masks = hoff.get("surface_masks") or []
+    layers.append({"layer": "surface_masks", "file": "handoff/surface_*.png",
+                   "count": len(masks), "source": "biome surface classes",
+                   "files": masks})
+
+    obj = report.get("objects") or {}
+    if obj:
+        for k in ("buildings", "fences", "walls", "powerlines", "powertowers"):
+            n = int(obj.get(k, 0) or 0)
+            layers.append({"layer": k, "file": f"objects/{k}.csv", "count": n,
+                           "source": obj.get("source", "auto")})
+            if not n:
+                empty[k] = "none found by the object source in this AOI"
+    else:
+        empty["objects"] = "object export not run (enable Export objects)"
+
+    feat = report.get("features") or {}
+    if feat:
+        for k, fn in (("water", "objects/water.geojson"),
+                      ("rivers", "objects/rivers.geojson"),
+                      ("locations", "objects/locations.geojson"),
+                      ("trees", "objects/trees.csv")):
+            n = int(feat.get(k, 0) or 0)
+            layers.append({"layer": k, "file": fn, "count": n, "source": "OSM/NAIP"})
+            if not n:
+                empty[k] = "none found in this AOI"
+    else:
+        empty["features"] = "feature export not run (enable Export features)"
+    return layers, empty
+
+
+def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
+                   *, dem_source: str | None = None) -> dict:
+    left, bottom, right, top = area.bounds
+    try:
+        epsg = f"EPSG:{area.crs.to_epsg()}"
+    except Exception:
+        epsg = str(area.crs)
+    ocean_cfg = (profile.raw.get("terrain", {}) or {}).get("ocean", {}) or {}
+    sea_level = float(ocean_cfg.get("sea_level_m", 0.0))
+    layers, empty = _layers(report)
+
+    manifest = {
+        "generator": f"biome-brain {__version__}",
+        "version": __version__,
+        "profile": profile.name,
+        "dem_source": dem_source or "unknown",
+        "crs": epsg,
+        "grid": {"rows": area.rows, "cols": area.cols, "cell_m": area.cell_m,
+                 "bounds": [round(b, 3) for b in area.bounds]},
+        # Enfusion places the SW corner at local (0,0). To convert any coordinate
+        # in this CRS to the terrain's local metres: X = easting - origin.easting,
+        # Z = northing - origin.northing. The object CSVs are already in local
+        # metres; the GeoJSON vector layers are in CRS/WGS84 and need this offset.
+        "local_origin": {
+            "easting": round(left, 3), "northing": round(bottom, 3),
+            "convert": "X = easting - %.3f ; Z = northing - %.3f" % (left, bottom),
+            "note": "SW corner = Enfusion local (0, 0).",
+        },
+        "sea_level_m": sea_level,
+        "vertical_datum": ("DEM native vertical datum (3DEP lidar is NAVD88 metres; "
+                           "SRTM/GEBCO is EGM96). Not reconciled across sources; treat "
+                           "sea level as approximate until checked against a survey."),
+        "elevation": _elevation_stats(reg),
+        "layers": layers,
+        "empty_or_skipped": empty,
+        "heightmap": {"file": "heightmap.asc", "format": "Esri ASCII grid",
+                      "nodata": -9999, "import": "World Editor > Terrain Tool > "
+                      "Manage > Import height map (Invert Z on, Resample off)"},
+    }
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=2, default=str)
+    return manifest
