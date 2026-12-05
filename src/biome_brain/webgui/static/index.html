@@ -375,6 +375,25 @@
             Keep cliffs and ridges sharp<span class="info" tabindex="0" role="button" aria-label="About keeping features sharp">i<span class="tip">When 1 m lidar is available (US) and you build a coarser cell such as 2 m, fetch at 1 m and keep cliffs, ridges, river channels and road cuts sharp. Flat ground is unchanged, so the file size is the same as plain 2 m. This suits multiplayer. No effect where only coarse elevation (SRTM) is available.</span></span>
           </label>
         </div>
+        <div style="margin-top:10px">
+          <label class="lbl" for="fetchRoadsSrc">Roads source<span class="info" tabindex="0" role="button" aria-label="About fetch roads source">i<span class="tip">Where road centre-lines come from. Overpass queries live OpenStreetMap (fast for small areas, but a busy mirror can return nothing). Geofabrik auto-downloads the OSM region extract for your area, caches it, then reads it offline (reliable, best for repeat builds). TIGER / Line is US Census roads per county; enter the county FIPS (06053 = Monterey).</span></span></label>
+          <select id="fetchRoadsSrc">
+            <option value="overpass">Overpass: live OpenStreetMap (default)</option>
+            <option value="geofabrik">Geofabrik: download region, then offline</option>
+            <option value="tiger">TIGER / Line: US Census (per county)</option>
+          </select>
+          <div id="fetchRoadsTiger" class="row2 hidden" style="margin-top:9px">
+            <input class="txt" id="fetchRoadsCounties" placeholder="county FIPS, e.g. 06053">
+            <input class="txt" id="fetchRoadsYear" placeholder="year">
+          </div>
+        </div>
+        <div style="margin-top:10px">
+          <label class="lbl" for="fetchOsmSrc">Water + buildings source<span class="info" tabindex="0" role="button" aria-label="About fetch water and buildings source">i<span class="tip">Lakes, rivers and building footprints. Overpass queries live OpenStreetMap (fast for small areas). Geofabrik auto-downloads the OSM region extract, caches it, then reads it offline (reliable). Water carves shorelines and riverbanks; buildings feed the object export.</span></span></label>
+          <select id="fetchOsmSrc">
+            <option value="overpass">Overpass: live OpenStreetMap (default)</option>
+            <option value="geofabrik">Geofabrik: download region, then offline</option>
+          </select>
+        </div>
         <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
       </div>
 
@@ -653,6 +672,7 @@
    "fullCellBox","fullCell","fullCellHint","preserveFeat",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchPreserve","fetchInfo",
+   "fetchRoadsSrc","fetchRoadsTiger","fetchRoadsCounties","fetchRoadsYear","fetchOsmSrc",
    "guideBtn","tourRing","tourCard","tourStep","tourSkip","tourTitle","tourDesc",
    "tourLinks","tourDots","tourBack","tourNext"]
    .forEach(id => el[id] = $("#" + id));
@@ -715,9 +735,11 @@
     el.roadsFileBox.classList.toggle("hidden", el.roadsSrc.value !== "file");
     el.osmFile.classList.toggle("hidden", el.osmSrc.value !== "file");
     el.lcFile.hidden = el.lcSrc.value !== "worldcover";
+    el.fetchRoadsTiger.classList.toggle("hidden", el.fetchRoadsSrc.value !== "tiger");
   }
   el.roadsSrc.addEventListener("change", syncConditionals);
   el.osmSrc.addEventListener("change", syncConditionals);
+  el.fetchRoadsSrc.addEventListener("change", syncConditionals);
   el.objects.addEventListener("change", () =>
     el.objectsSource.classList.toggle("hidden", !el.objects.checked));
   el.imagery.addEventListener("change", () =>
@@ -1173,7 +1195,11 @@
               fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
                        size_m: fetchSel.size_m, cell_m: fetchSel.cell_m,
                        dem_res: el.fetchRes.value || "auto",
-                       preserve_features: el.fetchPreserve.checked } };
+                       preserve_features: el.fetchPreserve.checked,
+                       roads: { source: el.fetchRoadsSrc.value,
+                                tiger_counties: el.fetchRoadsCounties.value,
+                                tiger_year: el.fetchRoadsYear.value },
+                       osm: { source: el.fetchOsmSrc.value } } };
     } else {
       if (tiles.some(t => t.up)) {
         logLine("… still uploading tiles, try again in a moment"); return;
