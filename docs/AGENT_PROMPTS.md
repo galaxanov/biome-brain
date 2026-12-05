@@ -72,6 +72,25 @@ Fetch mode needs **nothing** — it pulls global elevation, land cover and OSM f
 you. You only go hunting for data when you want **higher quality than global**:
 real lidar, species-level vegetation, or local bathymetry for a coastline.
 
+### What "1 m" or "30 m" means
+
+It is the **ground resolution** of the data: how much real ground one pixel (one
+cell) covers. One pixel of a "1 m" DEM is a 1 × 1 m patch of earth; one pixel of
+a "30 m" DEM is 30 × 30 m.
+
+- **Smaller number = finer detail.** 1 m lidar resolves a single road cut, a
+  stream gully, a field edge. 30 m SRTM only shows broad hills and valleys —
+  everything smaller is averaged away.
+- **Detail you don't have, you can't invent.** You pick the map's cell size
+  separately (2 m is the sensible default), but a 2 m map built from 30 m source
+  data is just smooth interpolation. A 2 m map from 1 m lidar is genuinely sharp.
+  That is the whole difference between Auto (SRTM, ~30 m) and Manual (lidar, 1 m).
+- **Finer data is much bigger.** Same area, 1 m has ~900× the pixels of 30 m, so
+  downloads and build time grow fast. Match the resolution to the map you need.
+
+The same idea applies to land cover: ESA WorldCover is "10 m" (one pixel = a
+10 × 10 m patch), coarse next to species polygons but global and free.
+
 **What the tool already fetches, and from where:**
 
 | Layer | Source it auto-uses | Command |
