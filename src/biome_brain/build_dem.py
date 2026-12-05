@@ -25,6 +25,46 @@ from . import rio
 from .area import TerrainArea
 
 
+def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0.0,
+                         cache_dir: str, log=print) -> str:
+    """Drop a coarse GEBCO sea floor under a coastal land DEM that has no bathy
+    tile, so the coast gets a real (coarse) seabed instead of a flat near-zero
+    shelf. Fills the ocean mask (nodata plus, when sea_level_m>0, border-connected
+    cells at/below it) from terrain-tiles (which carry GEBCO), clamped to <= 0 so
+    no ocean cell sits above the surface. Land is untouched.
+
+    No-op (returns dem_path, no network) when the DEM has no edge-connected ocean,
+    so a fully inland map stays offline."""
+    import rasterio                                    # noqa: F401 (GDAL)
+    from rasterio.warp import transform as warp_transform
+    from .terrain import ocean_land_masks
+    from . import fetch_world as fw
+
+    area, arr, nodata = rio.read_dem(dem_path)
+    ocean, _land, _nd = ocean_land_masks(arr, nodata, area.cell_m,
+                                         sea_level_m=sea_level_m)
+    if not ocean.any():
+        return dem_path                                # inland: nothing to fill
+
+    left, bottom, right, top = area.bounds
+    cx, cy = (left + right) / 2.0, (bottom + top) / 2.0
+    lons, lats = warp_transform(area.crs, "EPSG:4326", [cx], [cy])
+    size_m = max(right - left, top - bottom) * 1.1     # pad past the edges
+    gebco_tif = os.path.join(cache_dir, "gebco_autofill.tif")
+    log(f"  seafloor: no bathy tile; filling {int(ocean.sum())} ocean cells "
+        f"from GEBCO")
+    os.makedirs(cache_dir, exist_ok=True)
+    fw.fetch_dem(lats[0], lons[0], size_m, max(area.cell_m, 30.0), gebco_tif,
+                 cache_dir=cache_dir, log=log)
+    gv, gvalid = warp_to_grid(gebco_tif, area, resampling="bilinear")
+
+    out = arr.astype("float32").copy()
+    fillable = ocean & gvalid
+    out[fillable] = np.minimum(gv[fillable], 0.0).astype("float32")
+    rio.write_gtiff(out_path, out, area, nodata=nodata, dtype="float32")
+    return out_path
+
+
 def warp_to_grid(src_path: str, area: TerrainArea, resampling: str = "bilinear"):
     """Reproject/resample a raster onto the target grid. Returns (values f32, valid mask)."""
     import rasterio

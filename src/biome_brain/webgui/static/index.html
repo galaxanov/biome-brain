@@ -466,6 +466,10 @@
         <div class="chips" id="chipsTiles"></div>
         <div class="hint" id="demHint"></div>
         <input type="file" id="fileTiles" accept=".tif,.tiff,.vrt" multiple hidden>
+        <label class="lbl" for="autoBathy" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px">
+          <input type="checkbox" id="autoBathy" checked style="width:auto;margin:0">
+          Auto sea floor when no bathy tile<span class="info" tabindex="0" role="button" aria-label="About auto sea floor">i<span class="tip">If your land DEM reaches the coast but you drop no ocean-floor tile, pull a coarse GEBCO sea floor and drop it under the waterline, so the shore has a real seabed instead of a flat near-zero shelf. Needs network. Does nothing, and stays offline, when the DEM is fully inland. Ignored if you drop a bathy tile.</span></span>
+        </label>
       </div>
 
       <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
@@ -688,7 +692,7 @@
    "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "outPath","outPathVal","outPathCopy","outFiles",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
-   "fullCellBox","fullCell","fullCellHint","preserveFeat",
+   "fullCellBox","fullCell","fullCellHint","preserveFeat","autoBathy",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchPreserve","fetchInfo",
    "fetchRoadsSrc","fetchRoadsTiger","fetchRoadsCounties","fetchRoadsYear","fetchOsmSrc",
@@ -1233,6 +1237,7 @@
                 : (el.aoiMode.value === "full" && el.fullCell.value
                    ? parseFloat(el.fullCell.value) : null),
         preserve_features: el.preserveFeat.checked,
+        auto_bathy: el.autoBathy.checked,
         topo: tilePaths("topo"), bathy: tilePaths("bathy"),
         merge: { blend: 0, min_depth: null, smooth_below: null },
         sources: {
