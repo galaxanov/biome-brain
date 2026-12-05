@@ -338,7 +338,8 @@ def _run_fetch(job: dict, out_root: str) -> int:
                         use_osm=bool(job.get("use_osm", True)),
                         run_objects=bool(job.get("objects")),
                         objects_source=job.get("objects_source", "auto"),
-                        run_features=bool(job.get("features")))
+                        run_features=bool(job.get("features")),
+                        dem_source=dem_info.get("source", "fetch"))
 
 
 def cmd_run(job_path: str) -> int:
@@ -417,7 +418,8 @@ def cmd_run(job_path: str) -> int:
                         debug=True, use_osm=bool(job.get("use_osm", True)),
                         run_objects=bool(job.get("objects")),
                         objects_source=job.get("objects_source", "auto"),
-                        run_features=bool(job.get("features")))
+                        run_features=bool(job.get("features")),
+                        dem_source=f"supplied:{os.path.basename(dem)}")
 
 
 def main(argv: list[str] | None = None) -> int:
