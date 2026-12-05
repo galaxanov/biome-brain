@@ -74,3 +74,58 @@ def test_first_lidar_hit_short_circuits(monkeypatch):
     info = _run("auto")
     assert calls == [("3dep", 1)]
     assert info["source"] == "3dep-1m"
+
+
+# --- ocean fill (3DEP land + SRTM/GEBCO bathy underneath) --------------------
+
+def test_fill_ocean_from_merges_land_and_bathy(tmp_path):
+    import numpy as np
+    import rasterio
+    from rasterio.transform import Affine
+
+    NOD = -999999.0
+    tf = Affine.translation(0, 32) * Affine.scale(1, -1)
+
+    def _w(arr, name):
+        p = str(tmp_path / name)
+        with rasterio.open(p, "w", driver="GTiff", height=32, width=32, count=1,
+                           dtype="float32", crs="EPSG:32610", transform=tf,
+                           nodata=NOD) as d:
+            d.write(arr.astype("float32"), 1)
+        return p
+
+    # topo: 3DEP. Left half = land (10 m), right half = ocean (nodata).
+    topo = np.full((32, 32), 10.0, dtype="float32")
+    topo[:, 16:] = NOD
+    # base: SRTM/GEBCO. Right half = sea floor (-40 m); left half land (9 m).
+    base = np.full((32, 32), 9.0, dtype="float32")
+    base[:, 16:] = -40.0
+
+    out = fw.fill_ocean_from(_w(topo, "topo.tif"), _w(base, "base.tif"),
+                             str(tmp_path / "merged.tif"))
+    with rasterio.open(out) as s:
+        m = s.read(1)
+    # Land kept from 3DEP (10, not base's 9); ocean filled from base (-40).
+    assert np.allclose(m[:, :16], 10.0)
+    assert np.allclose(m[:, 16:], -40.0)
+    assert not (m == NOD).any()            # no holes left
+
+
+def test_fill_ocean_from_grid_mismatch_is_safe(tmp_path):
+    import numpy as np
+    import rasterio
+    from rasterio.transform import Affine
+
+    def _w(h, w, name):
+        p = str(tmp_path / name)
+        tf = Affine.translation(0, h) * Affine.scale(1, -1)
+        with rasterio.open(p, "w", driver="GTiff", height=h, width=w, count=1,
+                           dtype="float32", crs="EPSG:32610", transform=tf,
+                           nodata=-999999.0) as d:
+            d.write(np.zeros((h, w), "float32"), 1)
+        return p
+
+    topo = _w(32, 32, "t.tif")
+    base = _w(16, 16, "b.tif")             # different shape
+    out = fw.fill_ocean_from(topo, base, str(tmp_path / "o.tif"))
+    assert out == topo                     # returns topo unchanged, no crash
