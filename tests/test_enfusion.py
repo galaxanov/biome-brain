@@ -53,6 +53,36 @@ def test_forest_type_and_surface_maps(tmp_path):
     assert E.surface_for(by["annual_grassland"]) == "grass"
 
 
+# Regression: non-Big-Sur profiles (the worldwide Fetch profile and the ca-*
+# presets) emit vegetation splines too. Before the kind-based fallback, their
+# biomes were unmapped and every Fetch map came out with zero forest polygons.
+_PROF_GENERIC = """
+species: {}
+terrain: {}
+geometry: {sieve_m2: 4}
+sources: {}
+biomes:
+  conifer_forest:   {kind: forest, weight: 1.0, when: null}
+  broadleaf_forest: {kind: forest, weight: 0.9, when: null}
+  subalpine_forest: {kind: forest, weight: 0.8, when: null}
+  shrubland:        {kind: scrub,  weight: 0.7, when: null}
+  vineyard:         {kind: scrub,  weight: 0.6, when: null}
+  grassland:        {kind: grass,  weight: 0.0, when: null}
+fallback: {biome: grassland}
+"""
+
+
+def test_forest_type_fallback_by_kind(tmp_path):
+    p = tmp_path / "g.yaml"; p.write_text(_PROF_GENERIC)
+    by = {b.key: b for b in load_profile(str(p)).biomes}
+    assert E.forest_type_for(by["conifer_forest"]) == "coniferous"
+    assert E.forest_type_for(by["broadleaf_forest"]) == "deciduous"
+    assert E.forest_type_for(by["subalpine_forest"]) == "mixed"   # woody, unclassified
+    assert E.forest_type_for(by["shrubland"]) == "scrub"
+    assert E.forest_type_for(by["vineyard"]) is None              # scrub-kind, no trees
+    assert E.forest_type_for(by["grassland"]) is None
+
+
 def test_vegetation_features_woody_only(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
