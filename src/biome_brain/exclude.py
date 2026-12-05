@@ -47,7 +47,8 @@ def _road_halfwidth(highway: str, road_m: dict) -> float:
 def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
                   cache_dir: str | None = None, ttl_days: float = 30,
                   report: bool = False,
-                  features: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
+                  features: dict | None = None,
+                  collect: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Return (hard_clear, understory_clear) boolean grids.
 
     `cfg` is the profile `exclude` block; missing keys fall back to defaults.
@@ -126,9 +127,12 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
     # --- buildings (polygons) -> understory setback -------------------------
     bld = _feat("building", {"building": True}, "polygon")
     if len(bld):
+        foot = rio.rasterize_mask(list(bld.geometry), area, buffer_m=0.0)  # footprint itself
         under |= rio.rasterize_mask(list(bld.geometry), area, buffer_m=buildings_m)
-        hard |= rio.rasterize_mask(list(bld.geometry), area, buffer_m=0.0)   # building footprint itself
+        hard |= foot
         counts["building"] = len(bld)
+        if collect is not None:
+            collect["building"] = foot
 
     # trails also contribute their setback to understory only; hard stays canopy-cut.
     under |= hard    # anything hard-cleared is also understory-cleared, by definition

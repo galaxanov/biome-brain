@@ -130,7 +130,11 @@ def _hillshade(dem, land, cell_m, azimuth_deg=315.0, altitude_deg=45.0):
     return (hs * 255).astype("uint8")
 
 
-def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5):
+BUILDING_RGB = (196, 86, 58)   # terracotta: building footprints on the preview
+
+
+def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5,
+                      buildings=None):
     gray = _hillshade(dem, land, cell_m)
     rgb = np.repeat(gray[..., None], 3, axis=2).astype("float32")
     for code, (r, g, b, _a) in colormap.items():
@@ -141,6 +145,9 @@ def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5):
     # biome 0: ocean/nodata is blue; excluded/non-biome LAND (urban, water,
     # barren CALVEG) stays hillshade grey, not sea.
     rgb[(biome_id == 0) & ~land] = np.array(OCEAN_RGB, "float32")
+    # building footprints last, as a solid overlay so they read on any biome.
+    if buildings is not None and getattr(buildings, "any", lambda: False)():
+        rgb[buildings] = np.array(BUILDING_RGB, "float32")
     write_png(path, rgb)
 
 
@@ -176,7 +183,8 @@ def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root,
         class_grid=density_class)
 
     write_preview_png(reg["dem"], reg["land"], biome_id, colormap, area.cell_m,
-                      os.path.join(out_dir, "preview.png"))
+                      os.path.join(out_dir, "preview.png"),
+                      buildings=reg.get("buildings"))
 
     write_registry(os.path.join(out_dir, "rasters"), reg, area)
 

@@ -161,10 +161,14 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
                 print(f"  WARNING: geofabrik '{name}' load FAILED ({type(e).__name__}: {e}).")
                 feats[name] = empty
         # else overpass: leave absent so build_exclude fetches it live
+    carve = {}
     hard, under = exclude.build_exclude(area, exc, cache_dir=cache_dir,
-                                        ttl_days=ttl_days, report=debug, features=feats)
+                                        ttl_days=ttl_days, report=debug, features=feats,
+                                        collect=carve)
     reg["hard_clear"] = hard
     reg["understory_clear"] = under
+    if "building" in carve:
+        reg["buildings"] = carve["building"]      # footprint mask, for the preview
     return has_veg
 
 
