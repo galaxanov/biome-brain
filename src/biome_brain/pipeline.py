@@ -97,6 +97,26 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
         print(f"  WARNING: roads load FAILED ({type(e).__name__}: {e}); no road carve.")
         feats["highway"] = empty
     osm_src = osm_cfg.get("source", "overpass")
+
+    # Overpass auto-fallback. Live OSM (overpass) throttles and can return
+    # nothing. If the overpass roads query came back empty, treat Overpass as
+    # unavailable for this run and switch roads + the water/building carve to
+    # Geofabrik (reliable; downloads the region extract once, then reads offline).
+    if (use_osm and (srcs.get("roads") or {}).get("source") == "overpass"
+            and len(feats["highway"]) == 0):
+        print("  fallback: Overpass returned no roads; switching to Geofabrik",
+              flush=True)
+        srcs.setdefault("roads", {})["source"] = "geofabrik"
+        try:
+            feats["highway"] = roads_mod.load_roads(profile, area, cache_dir=cache_dir,
+                                                    ttl_days=ttl_days, use_osm=use_osm,
+                                                    debug=debug)
+            if debug:
+                print(f"    roads: {len(feats['highway'])} lines (source=geofabrik)")
+        except Exception as e:
+            print(f"  WARNING: Geofabrik roads FAILED ({type(e).__name__}: {e}).")
+        if osm_src == "overpass":
+            osm_src = "geofabrik"            # carve water/buildings from Geofabrik too
     fcfg = osm_cfg.get("file") or {}
     gf_dir = None                                     # resolved Geofabrik extract
     if osm_src == "geofabrik":
@@ -263,6 +283,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         print(f"    {key:16} {b['area_pct_land']:5.1f}% land  {b['splines']:4d} splines")
     print(f"  timings: " + "  ".join(f"{k}={v:.1f}s" for k, v in t.items())
           + f"  TOTAL={sum(t.values()):.1f}s")
-    print(f"  out    : {out_root}/{profile.name}/ "
+    out_abs = os.path.abspath(os.path.join(out_root, profile.name))
+    print(f"  out    : {out_abs}/ "
           "(biome_id.tif, zone.tif, splines/biomes.geojson, preview.png, rasters/, report.json)")
     return 0
