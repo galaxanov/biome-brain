@@ -122,7 +122,9 @@ biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
 ```
 
 Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
-run, export objects, check results — all machine-readable).
+run, export objects, check results — all machine-readable). Want your own agent
+to drive it for you? **`docs/AGENT_PROMPTS.md`** has copy-paste prompts (build a
+map anywhere, compare auto vs manual, export objects, author a new region).
 
 There are also a dozen **California ecoregion presets** (`profiles/ca-*.yaml`) —
 redwood coast, Sierra conifer and subalpine, Central Valley, oak-woodland
