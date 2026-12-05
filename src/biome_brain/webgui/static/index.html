@@ -258,6 +258,16 @@
   .result { opacity:0; transform: scale(.985) translateY(6px); pointer-events:none;
             transition: opacity .4s ease, transform .4s cubic-bezier(.2,.8,.2,1); }
   .result.show { opacity:1; transform:none; pointer-events:auto; }
+  .outpath { background:var(--surface); border:1px solid var(--line); border-radius:13px;
+             padding:12px 14px; margin-bottom:16px; }
+  .outpath-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .outpath .lbl { font-size:.7rem; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.05em; }
+  .outpath code { display:block; margin-top:7px; font-size:.82rem; line-height:1.4; word-break:break-all;
+                  user-select:all; color:var(--ink); }
+  .outpath .copy { all:unset; cursor:pointer; font-size:.72rem; color:var(--accent);
+                   border:1px solid var(--line); border-radius:8px; padding:3px 9px; }
+  .outpath .copy:hover { background:var(--surface-solid); }
+  .outpath .outfiles { margin-top:9px; font-size:.76rem; color:var(--ink-dim); line-height:1.5; }
   .preview-wrap { border-radius:var(--radius); overflow:hidden; border:1px solid var(--line);
                   box-shadow:var(--shadow); background:var(--surface-solid); }
   .preview-wrap img { display:block; width:100%; height:auto; filter: blur(14px); transform: scale(1.03);
@@ -606,6 +616,14 @@
     <section class="result" id="result" aria-label="Result">
       <div class="card">
         <h2>Result</h2>
+        <div class="outpath" id="outPath" hidden>
+          <div class="outpath-head">
+            <span class="lbl">Files saved to</span>
+            <button type="button" class="copy" id="outPathCopy" title="Copy path">Copy path</button>
+          </div>
+          <code id="outPathVal"></code>
+          <div class="outfiles" id="outFiles"></div>
+        </div>
         <div class="preview-wrap"><img id="preview" alt="Biome preview"></div>
         <div class="stats" id="stats"></div>
         <div class="biomes" id="biomes"></div>
@@ -668,6 +686,7 @@
    "dropWater","fileWater","chipsWater","hintWater",
    "dropBuild","fileBuild","chipsBuild","hintBuild",
    "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
+   "outPath","outPathVal","outPathCopy","outFiles",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "fullCellBox","fullCell","fullCellHint","preserveFeat",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
@@ -677,7 +696,7 @@
    "tourLinks","tourDots","tourBack","tourNext"]
    .forEach(id => el[id] = $("#" + id));
 
-  let tiles = [], running = false, es = null, curProfileName = "";
+  let tiles = [], running = false, es = null, curProfileName = "", curOut = "";
   let origin = "supplied";
   // Fetch state: a square centred on (lat, lon), built at cell = size/2048.
   const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null };
@@ -1239,7 +1258,7 @@
       const j = await (await fetch("/api/run", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(job) })).json();
       if (j.error) { logLine("!! " + j.error); return finish(1); }
-      rid = j.run_id;
+      rid = j.run_id; curOut = j.out_dir || "";
     } catch (e) { logLine("!! " + e); return finish(1); }
 
     setStatus("live", "Running");
@@ -1258,6 +1277,20 @@
   }
 
   async function showResult(rid, hasReport) {
+    if (curOut) {
+      el.outPathVal.textContent = curOut;
+      const files = ["preview.png", "biome_id.tif", "zone.tif",
+                     "splines/biomes.geojson", "rasters/", "report.json", "handoff/"];
+      if (el.objects.checked) files.push("objects/");
+      el.outFiles.textContent = "Contains: " + files.join(" · ");
+      el.outPathCopy.onclick = () => {
+        navigator.clipboard?.writeText(curOut).then(() => {
+          el.outPathCopy.textContent = "Copied";
+          setTimeout(() => el.outPathCopy.textContent = "Copy path", 1400);
+        });
+      };
+      el.outPath.hidden = false;
+    } else { el.outPath.hidden = true; }
     el.preview.classList.remove("loaded");
     el.preview.onload = () => requestAnimationFrame(() => el.preview.classList.add("loaded"));
     el.preview.src = `/api/runs/${rid}/preview.png?t=` + Date.now();
