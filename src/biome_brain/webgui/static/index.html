@@ -340,10 +340,10 @@
           <button data-origin="fetch">Fetch (NASA + OSM)</button>
         </div>
         <div class="warn-banner hidden" id="fetchWarn">
-          <strong>Lower detail.</strong> Fetch mode pulls global NASA elevation (~30 m) and
-          OpenStreetMap / ESA WorldCover land cover for the chosen area. It skips your local
-          lidar DEM and species-level vegetation (e.g. CALVEG), so forests and terrain are
-          coarser. Supply your own data for a detailed map.
+          <strong>Elevation: USGS 3DEP lidar (1 m) in the US, SRTM (~30 m) elsewhere.</strong>
+          Fetch mode pulls elevation plus OpenStreetMap vectors and ESA WorldCover land cover
+          for the chosen area. Land cover is biome-level, not species, so it skips species
+          data (e.g. CALVEG) and forests are less detailed. Supply CALVEG for named species.
         </div>
       </div>
 
@@ -358,6 +358,15 @@
         <div style="margin-top:10px">
           <label class="lbl" for="fetchSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). In Fetch mode this sets how much ground is downloaded and the resolution it is built at.</span></span></label>
           <select id="fetchSize"></select>
+        </div>
+        <div style="margin-top:10px">
+          <label class="lbl" for="fetchRes">Elevation source<span class="info" tabindex="0" role="button" aria-label="About elevation source">i<span class="tip">Where the DEM comes from. Auto picks USGS 3DEP lidar in the US (1 m, sharp), then falls back to global SRTM (~30 m) elsewhere. 1 m and 10 m force USGS 3DEP lidar (US only; if a spot has no lidar, it falls back). 30 m forces global SRTM, which is coarse but works anywhere and is the fastest to fetch.</span></span></label>
+          <select id="fetchRes">
+            <option value="auto">Auto: USGS 3DEP lidar in US, else SRTM (recommended)</option>
+            <option value="1">1 m: USGS 3DEP lidar (US only)</option>
+            <option value="10">10 m: USGS 3DEP (US only)</option>
+            <option value="30">30 m: global SRTM (fastest, works anywhere)</option>
+          </select>
         </div>
         <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
       </div>
@@ -629,7 +638,7 @@
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "fullCellBox","fullCell","fullCellHint",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
-   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo",
+   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchInfo",
    "guideBtn","tourRing","tourCard","tourStep","tourSkip","tourTitle","tourDesc",
    "tourLinks","tourDots","tourBack","tourNext"]
    .forEach(id => el[id] = $("#" + id));
@@ -1148,7 +1157,8 @@
       if (fetchSel.lat == null) { logLine("Click the map to choose a centre first."); return; }
       job = { origin: "fetch", profile_name: "worldwide", use_osm: true,
               fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
-                       size_m: fetchSel.size_m, cell_m: fetchSel.cell_m } };
+                       size_m: fetchSel.size_m, cell_m: fetchSel.cell_m,
+                       dem_res: el.fetchRes.value || "auto" } };
     } else {
       if (tiles.some(t => t.up)) {
         logLine("… still uploading tiles, try again in a moment"); return;

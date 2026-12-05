@@ -280,8 +280,10 @@ def _run_fetch(job: dict, out_root: str) -> int:
     cache = os.path.join(tmp, "cache")
     print(f"biome-brain fetch: lat {lat:.5f}, lon {lon:.5f}  "
           f"{int(size_m)} m @ {cell_m:g} m", flush=True)
-    dem_info = fw.fetch_dem(lat, lon, size_m, cell_m,
-                            os.path.join(tmp, "dem.tif"), cache_dir=cache)
+    dem_res = f.get("dem_res", "auto")
+    dem_info = fw.fetch_dem_auto(lat, lon, size_m, cell_m,
+                                 os.path.join(tmp, "dem.tif"), cache_dir=cache,
+                                 res=dem_res)
     wc = fw.fetch_worldcover(lat, lon, size_m, os.path.join(tmp, "worldcover.tif"),
                              cache_dir=cache)
     if wc:
