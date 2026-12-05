@@ -69,6 +69,11 @@ def main(argv: list[str] | None = None) -> int:
                        help="also export water bodies, rivers, and named "
                             "locations from OSM (water.geojson, rivers.geojson, "
                             "locations.geojson/.csv in out/<profile>/objects/)")
+    p_run.add_argument("--roads", action="store_true",
+                       help="also export roads + trails as an Enfusion World "
+                            "Editor layer (roads.layer + roads_reference.csv); "
+                            "uses sources.roads, so set it to geofabrik for "
+                            "full OSM trail coverage")
     p_run.add_argument("--debug", action="store_true")
 
     p_full = sub.add_parser("run-full",
@@ -155,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
                             use_osm=not args.no_osm,
                             run_objects=args.objects,
                             objects_source=args.objects_source,
-                            run_features=args.features)
+                            run_features=args.features,
+                            run_roads=args.roads)
 
     if args.cmd == "run-full":
         from .tiling import run_full

@@ -67,6 +67,17 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `natural=tree`/`tree_row`, plus satellite-found field trees when the
    imagery refine is on.
 
+   **Roads + trails export** (optional). Add `--roads` to write
+   `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road
+   and trail, in local metres (SW corner = 0,0, +X east, +Z north),
+   terrain-following (Y sampled from the DEM). Each entity names its Arma
+   Reforger road prefab (`RG_Road_*` / `RG_Trail*`) and the paste-ready
+   `{GUID}path.et` form in a `//` comment; `objects/roads_reference.csv`
+   repeats it per road. In Workbench you drag a `RoadGeneratorEntity` onto
+   each spline per surface group — a nested generator cannot be written to the
+   file (it hangs the editor at 4% on load). Uses `sources.roads`, so set that
+   to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
+
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
    optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
