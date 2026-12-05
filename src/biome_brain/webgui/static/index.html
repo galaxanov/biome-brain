@@ -268,6 +268,10 @@
                    border:1px solid var(--line); border-radius:8px; padding:3px 9px; }
   .outpath .copy:hover { background:var(--surface-solid); }
   .outpath .outfiles { margin-top:9px; font-size:.76rem; color:var(--ink-dim); line-height:1.5; }
+  .preview-head { display:flex; justify-content:flex-end; margin-bottom:10px; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .seg button { all:unset; cursor:pointer; font-size:.76rem; padding:5px 13px; color:var(--ink-dim); }
+  .seg button.on { background:var(--accent); color:#06281c; }
   .preview-wrap { border-radius:var(--radius); overflow:hidden; border:1px solid var(--line);
                   box-shadow:var(--shadow); background:var(--surface-solid); }
   .preview-wrap img { display:block; width:100%; height:auto; filter: blur(14px); transform: scale(1.03);
@@ -628,7 +632,13 @@
           <code id="outPathVal"></code>
           <div class="outfiles" id="outFiles"></div>
         </div>
-        <div class="preview-wrap"><img id="preview" alt="Biome preview"></div>
+        <div class="preview-head">
+          <div class="seg" id="previewSeg" role="tablist">
+            <button type="button" data-img="preview" class="on">Biome</button>
+            <button type="button" data-img="satellite" id="segSat" hidden>Satellite</button>
+          </div>
+        </div>
+        <div class="preview-wrap"><img id="preview" alt="Map preview"></div>
         <div class="stats" id="stats"></div>
         <div class="biomes" id="biomes"></div>
       </div>
@@ -690,7 +700,7 @@
    "dropWater","fileWater","chipsWater","hintWater",
    "dropBuild","fileBuild","chipsBuild","hintBuild",
    "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
-   "outPath","outPathVal","outPathCopy","outFiles",
+   "outPath","outPathVal","outPathCopy","outFiles","previewSeg","segSat",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "fullCellBox","fullCell","fullCellHint","preserveFeat","autoBathy",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
@@ -1287,6 +1297,7 @@
       const files = ["heightmap.asc", "manifest.json", "preview.png", "biome_id.tif",
                      "zone.tif", "splines/biomes.geojson", "rasters/", "report.json",
                      "handoff/"];
+      if (el.imagery.checked) files.push("satellite_map.png");
       if (el.objects.checked) files.push("objects/");
       el.outFiles.textContent = "Contains: " + files.join(" · ");
       el.outPathCopy.onclick = () => {
@@ -1297,9 +1308,24 @@
       };
       el.outPath.hidden = false;
     } else { el.outPath.hidden = true; }
-    el.preview.classList.remove("loaded");
+    const t = Date.now();
+    const urls = { preview: `/api/runs/${rid}/preview.png?t=${t}`,
+                   satellite: `/api/runs/${rid}/satellite.png?t=${t}` };
+    const showImg = which => {
+      el.preview.classList.remove("loaded");
+      el.preview.src = urls[which];
+      [...el.previewSeg.children].forEach(b =>
+        b.classList.toggle("on", b.dataset.img === which));
+    };
     el.preview.onload = () => requestAnimationFrame(() => el.preview.classList.add("loaded"));
-    el.preview.src = `/api/runs/${rid}/preview.png?t=` + Date.now();
+    [...el.previewSeg.children].forEach(b => b.onclick = () => showImg(b.dataset.img));
+    showImg("preview");
+    // Offer the Satellite tab only if a satellite_map.png was produced this run.
+    el.segSat.hidden = true;
+    const probe = new Image();
+    probe.onload = () => { el.segSat.hidden = false; };
+    probe.onerror = () => { el.segSat.hidden = true; };
+    probe.src = urls.satellite;
     el.stats.innerHTML = ""; el.biomes.innerHTML = "";
     if (hasReport) {
       try { const { report } = await (await fetch(`/api/runs/${rid}/report`)).json();

@@ -54,6 +54,11 @@ def _layers(report: dict) -> tuple[list, dict]:
     layers.append({"layer": "surface_masks", "file": "handoff/surface_*.png",
                    "count": len(masks), "source": "biome surface classes",
                    "files": masks})
+    if report.get("satellite_map"):
+        layers.append({"layer": "satellite_map", "file": "satellite_map.png",
+                       "count": 1, "source": "NAIP true colour",
+                       "import": "World Editor > Terrain Tool > Manage > "
+                       "Import satellite map"})
 
     obj = report.get("objects") or {}
     if obj:
