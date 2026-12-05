@@ -109,3 +109,28 @@ def test_file_backend_reprojects(tmp_path):
     g = roads.load_roads(prof, area)
     assert len(g) == 1
     assert g.crs.to_epsg() == 26910
+
+
+def test_file_backend_multilayer_gpkg_layer(tmp_path):
+    """A multi-layer GeoPackage needs the layer named, or read_file returns the
+    first (wrong) layer. Mirrors a Geofabrik extract: a decoy points layer sits
+    before the roads layer."""
+    from shapely.geometry import Point
+    p = tmp_path / "extract.gpkg"
+    # decoy layer first (points, not roads) — would be read by default
+    gpd.GeoDataFrame({"fclass": ["parking"], "geometry": [Point(50, 50)]},
+                     geometry="geometry", crs="EPSG:26910").to_file(
+        p, layer="gis_osm_traffic_free", driver="GPKG")
+    # the real roads layer, added second
+    gpd.GeoDataFrame(
+        {"fclass": ["secondary", "track"],
+         "geometry": [LineString([(10, 10), (90, 90)]),
+                      LineString([(20, 80), (80, 20)])]},
+        geometry="geometry", crs="EPSG:26910").to_file(
+        p, layer="gis_osm_roads_free", driver="GPKG")
+    prof = _Prof({"roads": {"source": "file",
+                            "file": {"path": str(p),
+                                     "layer": "gis_osm_roads_free"}}})
+    g = roads.load_roads(prof, _area())
+    assert len(g) == 2                      # 0 without the layer key (reads points)
+    assert set(g["highway"]) == {"secondary", "track"}

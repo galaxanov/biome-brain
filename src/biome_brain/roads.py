@@ -154,7 +154,10 @@ def _load_file(area, cfg):
     path = os.path.expanduser(path)
     if not os.path.exists(path):
         raise FileNotFoundError(f"roads.file.path not found: {path}")
-    g = gpd.read_file(path)
+    # A multi-layer GeoPackage (e.g. a Geofabrik extract) needs the layer named,
+    # or read_file returns the first layer (often points), never the roads.
+    layer = cfg.get("layer")
+    g = gpd.read_file(path, layer=layer) if layer else gpd.read_file(path)
     cf = cfg.get("class_field", "fclass")
     cmap = cfg.get("class_map")
     if cf in g.columns:
