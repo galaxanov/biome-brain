@@ -65,3 +65,21 @@ def test_writes_geotiff_copy(tmp_path):
     with rasterio.open(str(tif)) as d:
         assert d.width == 3 and d.height == 3
         assert np.allclose(d.read(1), 12.5)
+
+
+def test_asc_from_tif_streaming_matches(tmp_path):
+    """run-full path: stream a heightmap GeoTIFF to .asc, small block size so the
+    multi-strip loop is exercised; result matches a one-shot write_heightmap."""
+    from biome_brain.rio import write_asc_from_tif, write_gtiff
+    area = _area(5, 4)
+    dem = np.arange(20, dtype="float32").reshape(5, 4)
+    dem[2, 1] = area.nodata                      # a nodata cell -> sentinel
+    tif = tmp_path / "heightmap.tif"
+    write_gtiff(str(tif), dem, area, nodata=area.nodata, dtype="float32")
+    asc = tmp_path / "heightmap.asc"
+    write_asc_from_tif(str(tif), str(asc), block_rows=2)
+    hdr, data = _read_header(str(asc))
+    assert hdr["ncols"] == "4" and hdr["nrows"] == "5"
+    assert float(hdr["cellsize"]) == 2.0
+    assert data[0, 0] == 0.0 and data[4, 3] == 19.0
+    assert data[2, 1] == -9999.0                 # nodata -> sentinel

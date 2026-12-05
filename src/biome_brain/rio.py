@@ -97,6 +97,37 @@ def write_heightmap(dem: np.ndarray, area: TerrainArea, asc_path: str, *,
                     nodata=area.nodata, dtype="float32")
 
 
+def write_asc_from_tif(tif_path: str, asc_path: str, *, nodata: float = -9999.0,
+                       fmt: str = "%.2f", block_rows: int = 256) -> None:
+    """Stream a heightmap GeoTIFF to an Esri ASCII grid, a strip of rows at a
+    time, so a large run-full DEM converts without loading the whole array.
+    The tif's own nodata and any NaN are written as `nodata`."""
+    import rasterio
+    from rasterio.windows import Window
+
+    with rasterio.open(tif_path) as ds:
+        src_nd = ds.nodata
+        cell = abs(ds.transform.a)
+        nd = int(nodata) if float(nodata).is_integer() else nodata
+        header = (f"ncols        {ds.width}\n"
+                  f"nrows        {ds.height}\n"
+                  f"xllcorner    {ds.bounds.left:.4f}\n"
+                  f"yllcorner    {ds.bounds.bottom:.4f}\n"
+                  f"cellsize     {cell:.6f}\n"
+                  f"NODATA_value {nd}\n")
+        os.makedirs(os.path.dirname(os.path.abspath(asc_path)), exist_ok=True)
+        with open(asc_path, "w") as f:
+            f.write(header)
+            for r0 in range(0, ds.height, block_rows):
+                h = min(block_rows, ds.height - r0)
+                block = ds.read(1, window=Window(0, r0, ds.width, h)).astype("float64")
+                bad = ~np.isfinite(block)
+                if src_nd is not None:
+                    bad |= (block == src_nd)
+                block[bad] = nodata
+                np.savetxt(f, block, fmt=fmt)
+
+
 def read_vector(src, area: TerrainArea, layer: str | None = None,
                 bbox_pad_m: float = 0.0):
     """Read a vector source, clip to the grid bbox, reproject to the grid CRS,

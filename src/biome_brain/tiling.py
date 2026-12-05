@@ -404,6 +404,10 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
                               **rio.base_profile(area, "uint8", nodata=0)),
         "density": rasterio.open(os.path.join(out_dir, "density.tif"), "w",
                                  **rio.base_profile(area, "float32", nodata=-1.0)),
+        # The terrain DEM at output resolution, streamed per tile. Converted to
+        # heightmap.asc (Enfusion import) in Pass S, after all cores are written.
+        "heightmap": rasterio.open(os.path.join(out_dir, "heightmap.tif"), "w",
+                                   **rio.base_profile(area, "float32", nodata=area.nodata)),
     }
 
     specs = list(tile_specs(area, core_px, margin_px))
@@ -426,7 +430,7 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
             dem_raw = read_window(sources, ta, area.nodata)
             if not np.isfinite(dem_raw).any() or (dem_raw == area.nodata).all():
                 # all-ocean tile: write zeros for the core, skip the heavy work.
-                _write_cores(writers, sp, None, None, None, None, cell)
+                _write_cores(writers, sp, None, None, None, None, cell, dem=dem_raw)
                 if debug:
                     print(f"    tile {i+1}/{len(specs)}: all ocean, skipped")
                 continue
@@ -453,7 +457,7 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
                 veg_ndvi_min=img.get("veg_ndvi_min", 0.15),
                 gap_factor=img.get("gap_factor", 0.0))
 
-            _write_cores(writers, sp, biome_id, dclass, zone, density, cell)
+            _write_cores(writers, sp, biome_id, dclass, zone, density, cell, dem=dem_raw)
             # Vectorize this core RAW (no min-area / no simplify) so a forest that
             # crosses a seam is not dropped as two sub-threshold slivers before
             # the dissolve can weld it. min_area + simplify are applied ONCE in
@@ -479,22 +483,27 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
     _stitch_forests(forest_parts, forest_path, profile, min_area_m2, simplify_m)
     _write_preview(os.path.join(out_dir, "biome_id.tif"),
                    os.path.join(out_dir, "preview.png"), profile)
-    print(f"  stitch  : forests + preview ({time.time()-t0:.1f}s)")
+    # Enfusion heightmap: stream the stitched DEM GeoTIFF to an Esri ASCII grid.
+    rio.write_asc_from_tif(os.path.join(out_dir, "heightmap.tif"),
+                           os.path.join(out_dir, "heightmap.asc"))
+    print(f"  stitch  : forests + preview + heightmap.asc ({time.time()-t0:.1f}s)")
     print(f"  TOTAL   : {time.time()-t_all:.0f}s -> {out_dir}/")
     return 0
 
 
-def _write_cores(writers, sp, biome_id, dclass, zone, density, cell):
+def _write_cores(writers, sp, biome_id, dclass, zone, density, cell, dem=None):
     from rasterio.windows import Window
     win = Window(sp.c0, sp.r0, sp.c1 - sp.c0, sp.r1 - sp.r0)
     h, w = sp.r1 - sp.r0, sp.c1 - sp.c0
+    cs = sp.core_slice
+    if dem is not None and "heightmap" in writers:
+        writers["heightmap"].write(dem[cs].astype("float32"), 1, window=win)
     if biome_id is None:                     # all-ocean core -> zeros / nodata
         writers["biome_id"].write(np.zeros((h, w), "uint8"), 1, window=win)
         writers["density_class"].write(np.zeros((h, w), "uint8"), 1, window=win)
         writers["zone"].write(np.zeros((h, w), "uint8"), 1, window=win)
         writers["density"].write(np.full((h, w), -1.0, "float32"), 1, window=win)
         return
-    cs = sp.core_slice
     bid = biome_id[cs]
     dc = dclass[cs]
     dens = density[cs].astype("float32").copy()
