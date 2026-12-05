@@ -55,7 +55,7 @@
   .guide-btn:hover { background:color-mix(in srgb,var(--accent) 18%,var(--surface-solid)); }
   .guide-btn:active { transform:scale(.97); }
 
-  /* Guided walkthrough — centered pop-up text + a spotlight ring on each item */
+  /* Guided walkthrough: centered pop-up text, with a spotlight ring on each item */
   #tourRing { position:fixed; z-index:310; pointer-events:none; border-radius:13px;
     box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(10,13,18,0.55);
     transition: top .28s cubic-bezier(.2,.8,.2,1), left .28s cubic-bezier(.2,.8,.2,1),
@@ -93,7 +93,7 @@
   #tourCard .tour-btn.ghost { background:transparent; color:var(--ink-dim);
     border:1px solid var(--line); }
   #tourCard .tour-btn.ghost:hover { color:var(--ink); }
-  /* Retro Windows-95 "Setup Wizard" banner — beveled teal panel + pixel logo */
+  /* Retro Windows-95 "Setup Wizard" banner: beveled teal panel, pixel logo */
   #tourCard .tour-retro { display:flex; align-items:center; gap:11px; margin:0 0 16px;
     padding:9px 12px; border-radius:6px; color:#fff;
     background:linear-gradient(135deg,#048a8a 0%,#0a6cc0 100%);
@@ -334,7 +334,7 @@
     <div class="form-grid">
 
       <div class="field span2">
-        <label class="lbl">Data origin<span class="info" tabindex="0" role="button" aria-label="About data origin">i<span class="tip">Where the map's data comes from. My data builds from GeoTIFF files you supply — your own lidar DEM, optional sea-floor tiles, and local vector layers. Fetch (NASA + OSM) builds anywhere on Earth with no local data: SRTM elevation, ESA WorldCover land cover and live OpenStreetMap. Fetch is quicker to start but lower detail than your own lidar.</span></span></label>
+        <label class="lbl">Data origin<span class="info" tabindex="0" role="button" aria-label="About data origin">i<span class="tip">Where the map's data comes from. My data builds from GeoTIFF files you supply: your own lidar DEM, optional sea-floor tiles, and local vector layers. Fetch (NASA + OSM) builds anywhere on Earth with no local data: SRTM elevation, ESA WorldCover land cover and live OpenStreetMap. Fetch is quicker to start but lower detail than your own lidar.</span></span></label>
         <div class="seg" id="originSeg">
           <button data-origin="supplied" class="on">My data</button>
           <button data-origin="fetch">Fetch (NASA + OSM)</button>
@@ -349,7 +349,7 @@
 
       <!-- Fetch mode: pan/zoom an OSM map, click to place the square -->
       <div class="field fetch-only hidden span2" id="fetchPanel">
-        <label class="lbl">Location — pan the map, click to place the square<span class="info" tabindex="0" role="button" aria-label="About location">i<span class="tip">Choose where on Earth to build. Search a place name or type "lat, lon", then click the map to drop the centre of the terrain square. BB fetches elevation, land cover and OSM vectors for that exact area — anywhere in the world.</span></span></label>
+        <label class="lbl">Location: pan the map, click to place the square<span class="info" tabindex="0" role="button" aria-label="About location">i<span class="tip">Choose where on Earth to build. Search a place name or type "lat, lon", then click the map to drop the centre of the terrain square. BB fetches elevation, land cover and OSM vectors for that exact area, anywhere in the world.</span></span></label>
         <div class="search-row">
           <input class="txt" id="fetchSearch" placeholder="place name, or 'lat, lon'">
           <button id="fetchGo">Go</button>
@@ -363,14 +363,14 @@
       </div>
 
       <div class="field supplied-only">
-        <label class="lbl" for="profile">Profile<span class="info" tabindex="0" role="button" aria-label="About profile">i<span class="tip">The map's recipe: which species and biomes exist, and the rules that place them by elevation, slope, aspect, moisture and distance to water — plus default data sources. Big Sur is the flagship (CALVEG species data). The ca-* presets cover California's ecoregions and need no CALVEG. Swap the profile to paint a different landscape.</span></span></label>
+        <label class="lbl" for="profile">Profile<span class="info" tabindex="0" role="button" aria-label="About profile">i<span class="tip">The map's recipe: which species and biomes exist, and the rules that place them by elevation, slope, aspect, moisture and distance to water. It also sets default data sources. Big Sur is the flagship (CALVEG species data). The ca-* presets cover California's ecoregions and need no CALVEG. Swap the profile to paint a different landscape.</span></span></label>
         <select id="profile"></select>
       </div>
 
       <div class="field supplied-only">
         <div class="toggle">
           <div>
-            <label class="lbl" for="osm" style="margin:0">Water / building carve<span class="info r" tabindex="0" role="button" aria-label="About water and building carve">i<span class="tip">Clears vegetation where it should not grow: open water, river channels and building footprints, plus a margin around roads. Off = terrain and vegetation only, with no OSM lookups — faster and fully offline. On = BB reads the water and building layers you chose under Data sources and carves them out.</span></span></label>
+            <label class="lbl" for="osm" style="margin:0">Water / building carve<span class="info r" tabindex="0" role="button" aria-label="About water and building carve">i<span class="tip">Clears vegetation where it should not grow: open water, river channels and building footprints, plus a margin around roads. Off = terrain and vegetation only, with no OSM lookups. This is faster and fully offline. On = BB reads the water and building layers you chose under Data sources and carves them out.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span>
         </div>
@@ -385,7 +385,7 @@
           <span class="switch"><input type="checkbox" id="objects"><span class="slider"></span></span>
         </div>
         <select id="objectsSource" class="hidden" style="margin-top:8px">
-          <option value="auto">Auto — Overture if available, else OSM</option>
+          <option value="auto">Auto: Overture if available, else OSM</option>
           <option value="overture">Overture (OSM + Google + Microsoft)</option>
           <option value="osm">OpenStreetMap only</option>
         </select>
@@ -395,7 +395,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes helper layers under objects/: water.geojson (lakes, reservoirs), rivers.geojson (waterway lines), locations.geojson/.csv (named places with world coordinates), and trees.csv — lone trees standing in open ground. These feed map markers, river splines and single-tree placement, not the density masks.</span></span></label>
+            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes helper layers under objects/: water.geojson (lakes, reservoirs), rivers.geojson (waterway lines), locations.geojson/.csv (named places with world coordinates), and trees.csv (lone trees standing in open ground). These feed map markers, river splines and single-tree placement, not the density masks.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="features"><span class="slider"></span></span>
         </div>
@@ -405,7 +405,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)<span class="info" tabindex="0" role="button" aria-label="About satellite refine">i<span class="tip">Pulls NAIP aerial imagery (NDVI) as an upstream refiner, US only. It sharpens canopy density, carves clearings the land cover missed, and finds isolated trees in open fields for trees.csv. It never changes which species a biome is — only how much grows, and where the odd field tree stands. Optional; off = terrain and land cover alone.</span></span></label>
+            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)<span class="info" tabindex="0" role="button" aria-label="About satellite refine">i<span class="tip">Pulls NAIP aerial imagery (NDVI) as an upstream refiner, US only. It sharpens canopy density, carves clearings the land cover missed, and finds isolated trees in open fields for trees.csv. It never changes which species a biome is. It changes only how much grows, and where the odd field tree stands. Optional; off = terrain and land cover alone.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="imagery"><span class="slider"></span></span>
         </div>
@@ -414,7 +414,7 @@
 
       <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
       <div class="field supplied-only span2">
-        <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here<span class="info" tabindex="0" role="button" aria-label="About terrain tiles">i<span class="tip">Your elevation data: GeoTIFF heightmap tiles. Terrain (land) tiles mosaic into one DEM; ocean-floor (bathymetry) tiles merge underneath to shape the coast. Each dropped tile asks which it is — click its pill to flip. US lidar (USGS 3DEP, 1 m) is best. Leave empty to use the profile’s own DEM.</span></span></label>
+        <label class="lbl">Terrain tiles: drag land and sea-floor GeoTIFFs here<span class="info" tabindex="0" role="button" aria-label="About terrain tiles">i<span class="tip">Your elevation data: GeoTIFF heightmap tiles. Terrain (land) tiles mosaic into one DEM; ocean-floor (bathymetry) tiles merge underneath to shape the coast. Each dropped tile asks which it is. Click its pill to flip. US lidar (USGS 3DEP, 1 m) is best. Leave empty to use the profile’s own DEM.</span></span></label>
         <div class="drop" id="dropTiles" tabindex="0" role="button">
           <div class="big">Drop GeoTIFF tiles</div>
         </div>
@@ -425,16 +425,16 @@
 
       <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
       <div class="field supplied-only span2">
-        <label class="lbl" for="aoiMode">Build area<span class="info" tabindex="0" role="button" aria-label="About build area">i<span class="tip">Whole DEM builds the entire elevation file you supplied — use it to process everything at once, and set Output cell size to coarsen it. Pick a square places a Reforger-sized tile (faces × cell) on a map, so the output matches a legal Enfusion terrain size — use it for a game-ready map.</span></span></label>
+        <label class="lbl" for="aoiMode">Build area<span class="info" tabindex="0" role="button" aria-label="About build area">i<span class="tip">Whole DEM builds the entire elevation file you supplied. Use it to process everything at once, and set Output cell size to coarsen it. Pick a square places a Reforger-sized tile (faces × cell) on a map, so the output matches a legal Enfusion terrain size. Use it for a game-ready map.</span></span></label>
         <select id="aoiMode">
           <option value="full">Whole DEM</option>
           <option value="pick">Pick a square (Enfusion size)</option>
         </select>
 
         <div id="fullCellBox" style="margin-top:9px">
-          <label class="lbl" for="fullCell">Output cell size<span class="info" tabindex="0" role="button" aria-label="About output cell size">i<span class="tip">Metres between heightmap vertices in the exported map. Native keeps the source DEM’s own resolution. Pick a coarser value — e.g. 2 m from a 1 m lidar DEM — to resample the whole DEM down. Bohemia recommends 2 m: it is a quarter of the data of 1 m and plenty for most terrain. Finer than the source only interpolates.</span></span></label>
+          <label class="lbl" for="fullCell">Output cell size<span class="info" tabindex="0" role="button" aria-label="About output cell size">i<span class="tip">Metres between heightmap vertices in the exported map. Native keeps the source DEM’s own resolution. Pick a coarser value (for example 2 m from a 1 m lidar DEM) to resample the whole DEM down. Bohemia recommends 2 m: it is a quarter of the data of 1 m and plenty for most terrain. Finer than the source only interpolates.</span></span></label>
           <select id="fullCell">
-            <option value="">Native — keep the DEM’s own resolution</option>
+            <option value="">Native: keep the DEM’s own resolution</option>
             <option value="1">1 m</option>
             <option value="1.5">1.5 m</option>
             <option value="2">2 m (recommended)</option>
@@ -454,7 +454,7 @@
           <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
 
           <div style="margin-top:9px">
-            <label class="lbl" for="aoiAnchor">Position by<span class="info" tabindex="0" role="button" aria-label="About position by">i<span class="tip">How the easting / northing boxes below place the square: by its Center coordinate, or by its SW (south-west) corner. The map and the boxes stay in sync — click the map, or type exact coordinates in the DEM's own CRS.</span></span></label>
+            <label class="lbl" for="aoiAnchor">Position by<span class="info" tabindex="0" role="button" aria-label="About position by">i<span class="tip">How the easting / northing boxes below place the square: by its Center coordinate, or by its SW (south-west) corner. The map and the boxes stay in sync. Click the map, or type exact coordinates in the DEM's own CRS.</span></span></label>
             <select id="aoiAnchor">
               <option value="center">Center coordinate</option>
               <option value="sw">SW corner coordinate</option>
@@ -474,7 +474,7 @@
         <div class="form-grid">
 
           <div class="field">
-            <label class="lbl">Vegetation — species polygons (CALVEG)<span class="info" tabindex="0" role="button" aria-label="About CALVEG vegetation">i<span class="tip">Species-level vegetation polygons from the US Forest Service (CALVEG / Existing Vegetation). This is the best “what grows here” source for California: it names the actual species, so forests come out as redwood, oak or chaparral instead of one generic green. Drop the .gdb folder or a .shp set. Optional — without it, the profile falls back to terrain bands plus land cover.</span></span></label>
+            <label class="lbl">Vegetation: species polygons (CALVEG)<span class="info" tabindex="0" role="button" aria-label="About CALVEG vegetation">i<span class="tip">Species-level vegetation polygons from the US Forest Service (CALVEG / Existing Vegetation). This is the best “what grows here” source for California: it names the actual species, so forests come out as redwood, oak or chaparral instead of one generic green. Drop the .gdb folder or a .shp set. Optional. Without it, the profile falls back to terrain bands plus land cover.</span></span></label>
             <div class="drop mini" id="dropCalveg" tabindex="0" role="button">
               <div class="big">Drop CALVEG data</div>
             </div>
@@ -486,9 +486,9 @@
           </div>
 
           <div class="field">
-            <label class="lbl" for="lcSrc">Global land cover (outside California)<span class="info r" tabindex="0" role="button" aria-label="About global land cover">i<span class="tip">ESA WorldCover is a free global land-cover raster at 10 m — forest, grassland, cropland, water, built-up and so on. Use it outside California, where CALVEG does not reach, to tell broad cover types apart. It labels cover, not species, so it is lower detail than CALVEG. Drop the GeoTIFF.</span></span></label>
+            <label class="lbl" for="lcSrc">Global land cover (outside California)<span class="info r" tabindex="0" role="button" aria-label="About global land cover">i<span class="tip">ESA WorldCover is a free global land-cover raster at 10 m: forest, grassland, cropland, water, built-up and so on. Use it outside California, where CALVEG does not reach, to tell broad cover types apart. It labels cover, not species, so it is lower detail than CALVEG. Drop the GeoTIFF.</span></span></label>
             <select id="lcSrc">
-              <option value="none">None — use CALVEG + terrain only</option>
+              <option value="none">None: use CALVEG + terrain only</option>
               <option value="worldcover">ESA WorldCover (10 m, global)</option>
             </select>
             <div id="lcFile" style="margin-top:9px" hidden>
@@ -502,12 +502,12 @@
           </div>
 
           <div class="field">
-            <label class="lbl" for="roadsSrc">Roads<span class="info" tabindex="0" role="button" aria-label="About roads">i<span class="tip">Where road centre-lines come from. TIGER/Line pulls free US Census road data per county — enter the county FIPS code (e.g. 06053 = Monterey). Geofabrik auto-downloads the OSM region extract for your area (no manual download). File reads a local shapefile or GeoJSON you drop. Overpass queries live OpenStreetMap. Roads flatten the terrain under them and can drive surface changes.</span></span></label>
+            <label class="lbl" for="roadsSrc">Roads<span class="info" tabindex="0" role="button" aria-label="About roads">i<span class="tip">Where road centre-lines come from. TIGER/Line pulls free US Census road data per county. Enter the county FIPS code (for example 06053 = Monterey). Geofabrik auto-downloads the OSM region extract for your area (no manual download). File reads a local shapefile or GeoJSON you drop. Overpass queries live OpenStreetMap. Roads flatten the terrain under them and can drive surface changes.</span></span></label>
             <select id="roadsSrc">
-              <option value="tiger">TIGER / Line — US Census (per county)</option>
-              <option value="geofabrik">Geofabrik — auto-download the region (OSM)</option>
-              <option value="file">File — drop a shapefile / GeoJSON</option>
-              <option value="overpass">Overpass — live OpenStreetMap</option>
+              <option value="tiger">TIGER / Line: US Census (per county)</option>
+              <option value="geofabrik">Geofabrik: auto-download the region (OSM)</option>
+              <option value="file">File: drop a shapefile / GeoJSON</option>
+              <option value="overpass">Overpass: live OpenStreetMap</option>
             </select>
             <div id="roadsTiger" class="row2" style="margin-top:9px">
               <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
@@ -524,11 +524,11 @@
           </div>
 
           <div class="field">
-            <label class="lbl" for="osmSrc">Water + buildings<span class="info r" tabindex="0" role="button" aria-label="About water and buildings">i<span class="tip">Lakes, rivers and building footprints. Geofabrik auto-downloads the OpenStreetMap region extract for your area, caches it, then reads it offline — no manual download. File reads a Geofabrik extract (.gpkg / .shp) you already have. Overpass queries live OpenStreetMap instead (best for small areas). Water carves shorelines and riverbanks; buildings feed the object export (World Editor CSVs).</span></span></label>
+            <label class="lbl" for="osmSrc">Water + buildings<span class="info r" tabindex="0" role="button" aria-label="About water and buildings">i<span class="tip">Lakes, rivers and building footprints. Geofabrik auto-downloads the OpenStreetMap region extract for your area, caches it, then reads it offline, with no manual download. File reads a Geofabrik extract (.gpkg / .shp) you already have. Overpass queries live OpenStreetMap instead (best for small areas). Water carves shorelines and riverbanks; buildings feed the object export (World Editor CSVs).</span></span></label>
             <select id="osmSrc">
-              <option value="geofabrik">Geofabrik — auto-download the region (OSM)</option>
-              <option value="file">File — drop a Geofabrik extract (.gpkg / .shp)</option>
-              <option value="overpass">Overpass — live OpenStreetMap</option>
+              <option value="geofabrik">Geofabrik: auto-download the region (OSM)</option>
+              <option value="file">File: drop a Geofabrik extract (.gpkg / .shp)</option>
+              <option value="overpass">Overpass: live OpenStreetMap</option>
             </select>
             <div id="osmFile" style="margin-top:9px">
               <label class="lbl" style="font-size:.78rem">Water layer</label>
@@ -833,7 +833,7 @@
     el.chipsTiles.innerHTML = tiles.map((t, i) => {
       const sz = t.bytes ? " · " + (t.bytes / 1e6).toFixed(1) + " MB" : "";
       const rm = `<button class="rm" data-i="${i}" title="remove">✕</button>`;
-      if (t.kind == null) {           // not classified yet — ask
+      if (t.kind == null) {           // not classified yet, ask
         const icon = t.up ? "⏳" : (t.err ? "⚠️" : "📄");
         return `<span class="chip ask">${icon} ${t.name}${sz}` +
           `<button class="pick" data-t="${i}" title="use as terrain">⛰️ terrain</button>` +
@@ -972,7 +972,7 @@
   // The DEM is projected (e.g. UTM); the map is lat/lon. We keep the AOI centre
   // in DEM metres (aoi.cx/cy, the single source of truth, so the coordinate
   // inputs stay exact) and map to/from lat/lon by linear interpolation across
-  // the DEM footprint — the same rectangle the hillshade overlay occupies, so
+  // the DEM footprint, the same rectangle the hillshade overlay occupies, so
   // what you see on the map is what the build uses.
   const worldW = () => aoi.bounds[2] - aoi.bounds[0];
   const worldH = () => aoi.bounds[3] - aoi.bounds[1];
@@ -994,7 +994,7 @@
     return aoi.bounds[0] + (lon - o.west) / (o.east - o.west) * worldW(); };
 
   // One option per Reforger size preset. Mark the sizes larger than the loaded
-  // DEM — the build pads them, but the detail stops at the DEM edge.
+  // DEM. The build pads them, but the detail stops at the DEM edge.
   function fillSizes() {
     const dmax = demMaxM();
     el.aoiSize.innerHTML = PRESETS.map((p, i) =>
@@ -1105,7 +1105,7 @@
     if (!c) { el.fullCellHint.textContent =
       src ? "native ≈ " + src + " m (source resolution)" : ""; return; }
     if (src && c < src - 1e-6)
-      el.fullCellHint.textContent = `finer than the ~${src} m source — detail interpolated`;
+      el.fullCellHint.textContent = `finer than the ~${src} m source, detail interpolated`;
     else if (src && c > src + 1e-6)
       el.fullCellHint.textContent = `resampling ${src} m → ${c} m (coarser, lighter)`;
     else el.fullCellHint.textContent = `${c} m cell`;
@@ -1221,7 +1221,7 @@
   function renderReport(rep) {
     const land = rep.land_cells || 0, biomes = Object.entries(rep.biomes || {});
     const splines = biomes.reduce((a, [, b]) => a + (b.splines || 0), 0);
-    el.stats.innerHTML = stat("Profile", rep.profile || "—") +
+    el.stats.innerHTML = stat("Profile", rep.profile || "n/a") +
       stat("Land cells", land.toLocaleString()) + stat("Biomes", biomes.length) +
       stat("Splines", splines.toLocaleString());
     biomes.sort((a, b) => (b[1].area_pct_land || 0) - (a[1].area_pct_land || 0));
@@ -1244,7 +1244,7 @@
   const WIZARD = {
     supplied: [
       {t:"Choose a profile", sel:"profile", done:()=>!!el.profile.value,
-       d:"The profile is the map's recipe — which species and biomes exist and the rules that place them. Big Sur is the flagship (California coastal species); the ca-* presets cover the state's ecoregions."},
+       d:"The profile is the map's recipe: which species and biomes exist, and the rules that place them. Big Sur is the flagship, with California coastal species. The ca-* presets cover the state's ecoregions."},
       {t:"Get an elevation DEM", sel:"dropTiles", done:()=>tiles.some(t=>t.kind==="topo"),
        d:"Drop a GeoTIFF heightmap of your area into the tile box and mark it 'terrain'. US lidar is best. Leave it empty to use the profile's own DEM.",
        links:[["USGS 3DEP (National Map)","https://apps.nationalmap.gov/downloader/"],
@@ -1254,7 +1254,7 @@
        links:[["NOAA bathymetry","https://www.ncei.noaa.gov/maps/bathymetry/"]]},
       {t:"Pick the build area and size", sel:"aoiMode",
        done:()=>el.aoiMode.value==="full" || (el.aoiMode.value==="pick" && aoi.ready),
-       d:"Build the whole DEM (and optionally coarsen it with Output cell size — e.g. 2 m from a 1 m source), or pick a square at a legal Reforger size (faces × cell) for a game-ready map."},
+       d:"Build the whole DEM (and optionally coarsen it with Output cell size, for example 2 m from a 1 m source), or pick a square at a legal Reforger size (faces × cell) for a game-ready map."},
       {t:"Set the data sources", sel:"dropCalveg", done:()=>true,
        d:"In California, drop CALVEG species polygons here. Elsewhere, keep the WorldCover / OSM defaults. Water, buildings and roads can auto-download from Geofabrik, or come from Overpass or files you drop.",
        links:[["CALVEG (USFS)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
@@ -1270,9 +1270,9 @@
     ],
     fetch: [
       {t:"Find your place", sel:"fetchSearch", done:()=>fetchSel.lat!=null,
-       d:"Search a place name or type 'lat, lon', then click the map to drop the centre. Elevation, land cover and roads are fetched for that exact spot — anywhere on Earth."},
+       d:"Search a place name or type 'lat, lon', then click the map to drop the centre. Elevation, land cover and roads are fetched for that exact spot, anywhere on Earth."},
       {t:"Set the terrain size", sel:"fetchSize", done:()=>!!el.fetchSize.value,
-       d:"Pick faces × cell — the map size, from about 2 km up to ~51 km. This also sets how much ground is downloaded and the resolution it is built at."},
+       d:"Pick faces × cell, the map size, from about 2 km up to ~51 km. This also sets how much ground is downloaded and the resolution it is built at."},
       {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
        d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and place lone trees standing in open ground."},
       {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
@@ -1295,7 +1295,7 @@
     return node;
   }
   function ringBox(node){
-    // A checkbox toggle is tiny — ring its whole row instead.
+    // A checkbox toggle is tiny, so ring its whole row instead.
     return node.matches && node.matches('input[type=checkbox]')
       ? (node.closest('.toggle') || node) : node;
   }

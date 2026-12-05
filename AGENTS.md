@@ -1,11 +1,11 @@
-# AGENTS.md — driving Biome Brain without a human
+# AGENTS.md: driving Biome Brain without a human
 
 This file is for coding agents. It is the short, machine-first path. Humans
-should read `README.md` and use the web GUI (`biome-brain gui`).
+read `README.md` and use the web GUI (`biome-brain gui`).
 
 Biome Brain turns GIS layers into Arma Reforger / Enfusion vegetation density
-masks (and, optionally, World Editor object-import CSVs). It is a Python CLI.
-Everything below runs headless — no browser, no terminal prompts.
+masks. It can also make World Editor object-import CSVs. It is a Python CLI.
+Everything below runs headless. It uses no browser and no terminal prompts.
 
 ## Install
 
@@ -19,34 +19,36 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 
 ## The scriptable path (no prompts)
 
-1. **Discover presets** — machine-readable, no YAML reading:
+1. **Discover presets**. Machine-readable, no YAML reading:
    ```bash
    biome-brain profiles --json
    ```
    Each item: `name`, `path` (absolute), `title`, `biomes`, `species`,
    `needs_calveg`, `fetch_ready`. `fetch_ready: true` means the profile runs
-   with no local data (or with just a DEM) — pick these when you have no GIS
+   with no local data (or with just a DEM). Pick these when you have no GIS
    files. `needs_calveg: true` (e.g. `big-sur`) needs a CALVEG vegetation layer.
 
-2. **Run the pipeline** — one window:
+2. **Run the pipeline**, one window:
    ```bash
    biome-brain run <profile.path> --out out            # uses profile's own DEM/window
    biome-brain run <profile.path> --dem my.tif --out out
    biome-brain run <profile.path> --window e0,n0,e1,n1 --out out
    ```
    A `fetch_ready` profile with no `--dem` pulls SRTM + ESA WorldCover + live
-   OSM for its AOI. Add `--no-osm` to skip OSM (terrain only). Full tiled map:
-   `biome-brain run-full <profile.path> --out out`.
+   OSM for its AOI. Add `--no-osm` to skip OSM (terrain only). For the full
+   tiled map, run `biome-brain run-full <profile.path> --out out`.
 
-   **OSM source** (`sources.osm.source`) — where water/buildings/railways come
-   from: `overpass` (live OSM, bounded to the AOI — best for small maps, but
-   throttled), `file` (a local Geofabrik `.gpkg`/`.shp` you set in
-   `sources.osm.file`), or `geofabrik` (auto-download the smallest Geofabrik
-   region extract covering the AOI, cache it, read it offline — best for big or
-   repeated builds). `sources.roads.source` adds `tiger` and also takes
-   `geofabrik`. `run-full` accepts `--osm-source overpass|file|geofabrik`.
+   **OSM source** (`sources.osm.source`) sets where water, buildings, and
+   railways come from. `overpass` is live OSM, bounded to the AOI. It is best
+   for small maps, but throttled. `file` is a local Geofabrik `.gpkg`/`.shp`
+   you set in `sources.osm.file`. `geofabrik` auto-downloads the smallest
+   Geofabrik region extract that covers the AOI, caches it, and reads it
+   offline. It is best for big or repeated builds. `sources.roads.source` adds
+   `tiger` and also takes `geofabrik`. `run-full` accepts
+   `--osm-source overpass|file|geofabrik`.
 
-3. **Object export** (optional) — buildings + fences/walls/power as CSVs:
+3. **Object export** (optional). It writes buildings, fences, walls, and power
+   as CSVs:
    ```bash
    biome-brain run <profile.path> --objects --objects-source auto --out out
    ```
@@ -56,25 +58,26 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `powertowers.csv`, plus `buildings.geojson`, `vectors.geojson`, and an
    editable `prefab_mapping.json`. CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
    in Enfusion world metres from the map's SW corner. Prefab paths in
-   `prefab_mapping.json` are placeholders — swap in real resource names.
+   `prefab_mapping.json` are placeholders. Swap in real resource names.
 
-   **Feature export** (optional) — add `--features` to also write, into the same
-   `objects/` folder: `water.geojson` (lakes/reservoirs), `rivers.geojson`
-   (waterway lines), `locations.geojson` + `locations.csv` (named places), and
-   `trees.csv` (lone trees — OSM `natural=tree`/`tree_row`, plus satellite-found
-   field trees when the imagery refine is on).
+   **Feature export** (optional). Add `--features` to also write these files
+   into the same `objects/` folder: `water.geojson` (lakes/reservoirs),
+   `rivers.geojson` (waterway lines), `locations.geojson` + `locations.csv`
+   (named places), and `trees.csv`. `trees.csv` holds lone trees: OSM
+   `natural=tree`/`tree_row`, plus satellite-found field trees when the
+   imagery refine is on.
 
-   **Satellite refine** (optional, US) — an upstream vegetation refiner. It is a
-   profile source, not a CLI flag: set `sources.imagery.enabled: true` (and
+   **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
+   a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
    optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
    NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees.
    It never changes which species a biome is.
 
-4. **Check a result** — JSON for agents:
+4. **Check a result**. JSON for agents:
    ```bash
    biome-brain doctor <profile.path> --out out --json
    ```
-   Reports what the profile has, what it needs, and what to run next.
+   It reports what the profile has, what it needs, and what to run next.
 
 5. **Inspect a raster/vector source** before using it:
    ```bash
@@ -83,10 +86,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 
 ## Profile schema (what you may edit)
 
-A profile is one YAML file: `species` (palette), `biomes` (ordered — declaration
-order = non-increasing weight), `fallback`, `terrain`, `sources`, `geometry`,
-`output`. Each biome has a `when:` rule that arbitrates placement; the first
-satisfied, highest-weight biome wins; `when: null` is a catch-all.
+A profile is one YAML file: `species` (palette), `biomes`, `fallback`,
+`terrain`, `sources`, `geometry`, `output`. The `biomes` are ordered:
+declaration order sets non-increasing weight. Each biome has a `when:` rule
+that arbitrates placement. The first satisfied, highest-weight biome wins.
+`when: null` is a catch-all.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,
@@ -111,7 +115,7 @@ no CALVEG): `ca-north-coast-redwood`, `ca-klamath-siskiyou-conifer`,
 
 ## Rules
 
-- Biome Brain does not place objects itself — it feeds the Arma Reforger Object
+- Biome Brain does not place objects itself. It feeds the Arma Reforger Object
   Import Tool. See the header of `src/biome_brain/objects.py` for the coordinate
   handoff.
 - Treat downloaded tiles / OSM extracts as untrusted data.

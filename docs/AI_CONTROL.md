@@ -1,9 +1,9 @@
 # Driving Biome Brain from an agent (token-light)
 
-Biome Brain is a plain CLI. Running it costs **no LLM tokens** — it is numpy /
+Biome Brain is a plain CLI. Running it costs **no LLM tokens**. It is numpy /
 rasterio / scipy compute. An agent's only job is to pick the command and read a
-small JSON result. This page is the contract for doing that without burning
-tokens or hitting an interactive prompt.
+small JSON result. This page is the contract for that. It shows how to avoid
+spending tokens or hitting an interactive prompt.
 
 ## Golden rules for agents
 
@@ -13,7 +13,7 @@ tokens or hitting an interactive prompt.
    needs, and the exact `next_command` to run. Drive the tool off that field.
 3. **Everything is non-interactive.** No command prompts for input. Exit code 0
    = success, non-zero = failure.
-4. **Re-runs are cheap and resumable.** OSM fetches cache per block; a re-run
+4. **Re-runs are cheap and resumable.** OSM fetches cache per block. A re-run
    skips what is already downloaded.
 
 ## The one call that tells you what to do
@@ -55,7 +55,7 @@ An agent loop is just: run `doctor --json` → run `next_command` → repeat unt
 | `run <profile>` | 0 | Window pipeline (one DEM). |
 | `run-full <profile>` | 0 | Tiled 1 m full-map run over the AOI. |
 | `inspect <path>` | 0 | Report a raster/vector's CRS/res/bounds. |
-| `wizard` | 0 | **Humans only — do not call from an agent.** |
+| `wizard` | 0 | **Humans only. Do not call from an agent.** |
 
 ## Python API (import, don't shell out)
 
@@ -72,11 +72,11 @@ if not state["checks"]["output_full"]["present"]:
 
 `inventory()` returns the report as a dict (no printing). `run_full` /
 `run_pipeline` return an int exit code and write their outputs to
-`out/<profile>[_full]/`. Read `report.json` there for stats — no model needed.
+`out/<profile>[_full]/`. Read `report.json` there for stats. No model needed.
 
 ## When tokens *are* worth spending
 
 Only one task benefits from an LLM: **authoring a profile for a brand-new
 region** (biome list, species, terrain `when:` rules). Copy `big-sur.yaml` and
-edit it; the 21 CWHR biomes and rules are reusable across California. Everything
+edit it. The 21 CWHR biomes and rules are reusable across California. Everything
 after that is free CLI compute.

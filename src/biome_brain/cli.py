@@ -2,8 +2,8 @@
 
     biome-brain inspect <path>     # Phase 0: report CRS/res/bounds/bands/histogram
     biome-brain fetch <profile>    # resolve + download DEM/bathy tiles for the AOI
-    biome-brain run <profile>      # (Phase 1+) run the pipeline — not implemented yet
-    biome-brain diff <a> <b>       # (Phase 4+) compare two runs — not implemented yet
+    biome-brain run <profile>      # (Phase 1+) run the pipeline, not implemented yet
+    biome-brain diff <a> <b>       # (Phase 4+) compare two runs, not implemented yet
 
 See docs/PYTHON_PLAN.md for the full command surface and build order.
 """

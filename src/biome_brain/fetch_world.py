@@ -109,7 +109,7 @@ def fetch_dem(lat: float, lon: float, size_m: float, cell_m: float,
             z = zz
             break
     tiles = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
-    log(f"  fetch  : SRTM elevation — {len(tiles)} tiles @ z{z} "
+    log(f"  fetch  : SRTM elevation, {len(tiles)} tiles @ z{z} "
         f"(UTM {epsg}, {int(size_m)} m @ {cell_m:g} m)")
 
     paths = []
@@ -182,7 +182,7 @@ def fetch_worldcover(lat: float, lon: float, size_m: float, out_path: str, *,
                         continue
                 paths.append(dest)
         if not paths:
-            log("  fetch  : WorldCover — no land tiles for this area")
+            log("  fetch  : WorldCover: no land tiles for this area")
             return None
         import rasterio
         arr, tf, crs, nod = _mosaic_tiles(paths)

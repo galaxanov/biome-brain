@@ -1,14 +1,14 @@
-# Biome Brain — Python implementation plan
+# Biome Brain: Python implementation plan
 
 *GRM-based, Python, Reforger output. Based on GameRealisticMap / ArmaRealMap by
 Julien Etelain (jetelain). We port its design and algorithms; we copy no source
 text. See §M for licensing and §N for provenance.*
 
-Status date: 2026-12-02. This plan was produced by reading GRM's full source,
-synthesized on Claude Fable 5.2, cross-checked against an Opus run, and corrected
-for the 13 findings of an adversarial critique. Where the two model runs agreed
-independently (CALVEG > OSM > NLCD → DEM bands → NAIP density → builders catalog
-→ drop Arma 3 output), confidence is high.
+Status date: 2026-12-02. We produced this plan from GRM's full source. We
+synthesized it on Claude Fable 5.2, cross-checked it against an Opus run, and
+corrected it for the 13 findings of an adversarial critique. The two model runs
+agreed independently (CALVEG > OSM > NLCD → DEM bands → NAIP density → builders
+catalog → drop Arma 3 output). Confidence is high.
 
 ---
 
@@ -23,18 +23,18 @@ independently (CALVEG > OSM > NLCD → DEM bands → NAIP density → builders c
    expression. No separate `bands` block, no YAML min/max ranges.
 4. **CALVEG is authoritative for species.** A definite CALVEG cell (`claims`) is
    never renamed by DEM, imagery, or a halo.
-5. **CRS comes from the generator, then the DEM** — never assumed. USGS 1 m DEM
-   and NAIP for California are usually EPSG:26910; confirm with `inspect`.
-6. **Output is hole-free Polygons, not LineStrings** — verified against the
-   Reforger generator, which makes one spline per polygon exterior ring and drops
+5. **CRS comes from the generator, then the DEM.** Never assume it. USGS 1 m DEM
+   and NAIP for California are usually EPSG:26910. Confirm with `inspect`.
+6. **Output is hole-free Polygons, not LineStrings.** We verified this against the
+   Reforger generator. It makes one spline per polygon exterior ring and drops
    interior rings (§I).
 7. **The engine stays small.** Target < 2,500 lines, flat package, no DI. If
-   `pipeline.py` passes 150 lines it is turning into GRM — stop and simplify.
+   `pipeline.py` passes 150 lines, it is turning into GRM. Stop and simplify.
 
 ### Inputs on hand (correction to the source run)
-The Point Sur DEM tiles **exist** — 4 USGS 1 m tiles on the NAS at
+The Point Sur DEM tiles **exist**. They are 4 USGS 1 m tiles on the NAS at
 `/Volumes/Harrison/Claude Projects/arma-bigsur-map/gis/source_raw/usgs_1m/`
-(CA_AZ_FEMA_R9_Lidar_2017, EPSG:26910). Phase 0 copies/points at these, not a
+(CA_AZ_FEMA_R9_Lidar_2017, EPSG:26910). Phase 0 copies or points at these, not a
 fresh download. CALVEG and NAIP still need fetching.
 
 ---
@@ -71,8 +71,8 @@ NOTICE
 
 ## B. Pipeline stages (in order)
 
-Each stage is `@stage("name") def f(ctx)`. It pulls inputs with `ctx.get(...)`,
-results are memoized. CLI: `--from <stage>`, `--only <stage>`, `--force`, `--debug`.
+Each stage is `@stage("name") def f(ctx)`. It pulls inputs with `ctx.get(...)`.
+Results are memoized. CLI: `--from <stage>`, `--only <stage>`, `--force`, `--debug`.
 
 | # | Stage | Output | Owner note |
 |---|---|---|---|
@@ -88,11 +88,11 @@ results are memoized. CLI: `--from <stage>`, `--only <stage>`, `--force`, `--deb
 | 10 | `density_<species>`, `density_class` | float32; uint8 class | |
 | 11 | `splines`, `masks`, `handoff`, `preview`, `report` | files in `out/<area>/` | |
 
-Sequential. numpy/scipy/rasterio already run native code; no threads.
+Sequential. numpy/scipy/rasterio already run native code. No threads.
 
 ---
 
-## C. Land-cover + arbitration (`landcover.py`) — the one `biome_id` owner
+## C. Land-cover + arbitration (`landcover.py`): the one `biome_id` owner
 
 **Precedence.** `biome_id` starts at 0. For each source in `[calveg, osm, nlcd]`,
 fill only cells still 0. `lc_source` records who decided each cell
@@ -109,7 +109,7 @@ properties and the preview.
 - **NLCD** (deferred past v1): nearest-resample onto the grid; coarse → `candidates`.
 - **Residual** (GRM `DefaultAreasBuilder`): `biome_id == 0 & land`.
 
-**Tie / residual arbitration — one mechanism.** For each tie or residual cell:
+**Tie / residual arbitration: one mechanism.** For each tie or residual cell:
 candidate set = biomes whose `candidates` hold the cell's class (residual = all).
 Resolve by **biome declaration order + a true `when:`**; highest `weight` breaks
 remaining ties; else `fallback`. Clean *only arbitration-decided* cells with
@@ -130,7 +130,7 @@ a CALVEG×OSM×NLCD confusion table to `report.json`.
 
 A builder reads rasters + a finished `biome_id` and writes the `zone` raster. It
 **does not** decide species. Order below is GRM's verified precedence
-(Forest > Scrub > Rocks > Scree); any deviation is marked "ours".
+(Forest > Scrub > Rocks > Scree). We mark any deviation "ours".
 
 | Zone op | GRM source | What it does |
 |---|---|---|
@@ -144,8 +144,8 @@ phase-6 optional point/line outputs.
 
 **Corrected GRM facts** (do not mis-attribute): watercourses do **not** cut
 forest in GRM (`BasicBuilderBase.GetPriority` = buildings, non-trail roads,
-railways, lakes only); only `path` and `pedestrian` (unpaved) are trails —
-`footway` is a 3 m clear that *does* cut forest, `bridleway`/`steps`/`cycleway`
+railways, lakes only); only `path` and `pedestrian` (unpaved) are trails.
+`footway` is a 3 m clear that *does* cut forest. `bridleway`/`steps`/`cycleway`
 are not roads. Road widths and any waterway/power-line canopy cut are **ours**,
 labelled as such in the profile.
 
@@ -259,14 +259,14 @@ output:
 ```
 
 CWHR codes (`RDW`, `COW`, `BOW`, `MHW`, `MHC`, `DFR`, `MCH`, `CRC`, `CPC`, …) and
-the CALVEG field names are from memory — **verify both with `biome-brain inspect`
+the CALVEG field names are from memory. **Verify both with `biome-brain inspect`
 on the real file before relying on them.**
 
 **Load-time validation** (`profile.py`): unknown key → error; mix weights not
 ~1 → normalize + warn; a CALVEG code in two `claims` → error. **Packing lint**
 (GRM `DensityHelper.GetMaxDensity`) on `mix`, **`edge`, and `halo`**:
 `cap_per_ha = 0.8 / Σ(w·π·r²) · 10⁴`; warn above the real jam limit
-`0.55/Σ(...)·10⁴`. (redwood_canyon: Σ=20.5 m² → jam 268/ha; profile max 260 — ok.)
+`0.55/Σ(...)·10⁴`. (redwood_canyon: Σ=20.5 m² → jam 268/ha; profile max 260, ok.)
 
 ---
 
@@ -293,7 +293,7 @@ float32 on the grid; read DEM with `margin_m`, compute, crop. Use the raw DEM.
 
 ---
 
-## G. Imagery (`imagery.py`) — new; GRM has none
+## G. Imagery (`imagery.py`): new, GRM has none
 
 1. Read NAIP red+NIR; resample to grid (`Resampling.average`).
 2. `ndvi = (nir−red)/(nir+red+1e-6)`; exclude no-data first.
@@ -314,7 +314,7 @@ CALVEG forest cell that shows no canopy as burn-scar/stale (Dolan 2020, Basin
 
 ## H. Density & patches (`density.py`, `patches.py`)
 
-The Enfusion Forest Generator does the per-tree scatter; Biome Brain emits a
+The Enfusion Forest Generator does the per-tree scatter. Biome Brain emits a
 per-area field, not a dart engine.
 
 1. **Per-area density:** `per_ha = lerp(min,max, clip((canopy−lo)/(hi−lo),0,1))`.
@@ -329,8 +329,8 @@ per-area field, not a dart engine.
    seed (continuous across patches). Replaces FastNoiseLite.
 6. **Per-species raster:** `density_<species> = per_ha where species_id matches`,
    stored as **per_ha** (not a ratio). Zero in gaps and `hard_clear`.
-7. **Density classes:** quantize on `(per_ha−min)/(max−min)` (NOT per_ha/cap —
-   that collapses everything to "medium"), sieve, polygonize.
+7. **Density classes:** quantize on `(per_ha−min)/(max−min)` (NOT per_ha/cap,
+   which collapses everything to "medium"), sieve, polygonize.
 8. **Seeds:** `SeedSequence([seed, zlib.crc32(key)])`. No `X+Y` seeds, no shared RNG.
 
 ---
@@ -366,16 +366,16 @@ a contract test).
 Feature props: `id, name, biome, forest_type (<biome>_<zone>_<class>), zone,
 density_class, density_per_ha, prefab, source, area_m2`.
 
-**Default output unit = one spline per biome stand type** (species mix lives
-inside the FG prefab — confirm in Workbench that one prefab takes weighted tree
-entries). Per-species Voronoi splines are opt-in. Cap total at `max_splines` and
+**Default output unit = one spline per biome stand type.** The species mix lives
+inside the FG prefab. Confirm in Workbench that one prefab takes weighted tree
+entries. Per-species Voronoi splines are opt-in. Cap total at `max_splines` and
 report the count per `forest_type` (90 types × 10 species × classes would explode).
 
-**Grid-alignment contract (Phase 1, not Phase 5):** derive `area` from the
-generator's map definition (SW origin, N cells, 2 m, CRS), not just the DEM; add a
-4-control-point test that lands on the same local X/Z in both tools within 1 cell;
-state the pixel rule once (heightmap vertices = pixel-is-point, masks =
-pixel-is-area, half-cell offset); build `land` from the game sea level too, or
+**Grid-alignment contract (Phase 1, not Phase 5):** Derive `area` from the
+generator's map definition (SW origin, N cells, 2 m, CRS), not just the DEM. Add a
+4-control-point test that lands on the same local X/Z in both tools within 1 cell.
+State the pixel rule once (heightmap vertices = pixel-is-point, masks =
+pixel-is-area, half-cell offset). Build `land` from the game sea level too, or
 trees stand in game water.
 
 **Generator fork patch (~30 lines, Phase 5):**
@@ -404,19 +404,19 @@ integer scaling, `KeepOrientation`, parallel merge); elevation/satellite loaders
 the OSM ring-assembly interpreter; Studio GUI; `.grma3a`/`Library/*.json` asset
 libraries; urban layers (buildings, fences, lamps, airports); weather/ice; and
 GRM's known defects (`GetRandom` fallback loop, `X+Y` seeds, cached Overpass
-errors) — reimplemented correctly.
+errors). We reimplement those defects correctly.
 
 ---
 
 ## K. Phased build order
 
-**Phase 0 — setup & inspect.** Deps: `osmnx, pyproj, pyogrio, pillow` (+ existing
+**Phase 0: setup & inspect.** Deps: `osmnx, pyproj, pyogrio, pillow` (+ existing
 numpy/rasterio/geopandas/shapely/scipy/pyyaml). Write `cli.py inspect <path>`
 (CRS, resolution, bounds, bands, NAIP date, vector fields+samples, **coast
 histogram**). Copy the 4 Point Sur DEM tiles from the NAS; run `inspect`; set
 `area.crs`/`bbox_wgs84`. Use a 2–3 km window at 1 m for tests.
 
-**Phase 1 — FIRST RUNNABLE MILESTONE: DEM-only banding.** `area, pipeline, rio,
+**Phase 1: FIRST RUNNABLE MILESTONE: DEM-only banding.** `area, pipeline, rio,
 terrain, conditions, profile(min), landcover(arbitration-only), zones(basic),
 export(basic), cli run`. DEM + profile only; drainage from `tpi_canyon`, stream
 term weight 0. Out: §F rasters, `biome_id.tif`, one spline per biome, hillshade
@@ -424,22 +424,22 @@ preview. **Accept:** runs a 2 km window < 2 min; aspect test passes; ocean empty
 canyons→redwood, sea-facing shoulders→chaparral on the preview; splines open in
 QGIS over the DEM; 4-control-point alignment test within 1 cell.
 
-**Phase 2 — land-cover.** `osm, landcover(CALVEG/OSM), exclude`. CALVEG>OSM with
+**Phase 2: land-cover.** `osm, landcover(CALVEG/OSM), exclude`. CALVEG>OSM with
 `lc_source`/`disagree`. **Accept:** a `claims` cell keeps its CALVEG biome under
 any `when:`; roads cut canopy, trails don't; confusion table in `report.json`.
 
-**Phase 3 — imagery.** `imagery, density`. **Accept:** density follows NAIP
+**Phase 3: imagery.** `imagery, density`. **Accept:** density follows NAIP
 canopy; gaps become clearings; `species_id` identical with/without NAIP.
 
-**Phase 4 — zones, patches, spline hygiene.** `zones, patches, export(full)`.
+**Phase 4: zones, patches, spline hygiene.** `zones, patches, export(full)`.
 **Accept:** no output polygon has a hole; no ring > 120 pts; zones never overlap;
 two runs, one seed → identical files; spline count ≤ `max_splines`.
 
-**Phase 5 — Reforger handoff.** `reforger` + the fork patch. Read
+**Phase 5: Reforger handoff.** `reforger` + the fork patch. Read
 `surface_mask_generator.py` first. **Accept:** the generator's own tests pass;
 `vegetation.layer` has one spline group per `forest_type`.
 
-**Phase 6 — full Big Sur & tuning.** `cell_m: 2`; Geofabrik extract if Overpass is
+**Phase 6: full Big Sur & tuning.** `cell_m: 2`; Geofabrik extract if Overpass is
 slow; NLCD; `trees`/`tree_rows`; Poisson preview; tune against hillshade+NAIP.
 
 ---
@@ -448,9 +448,9 @@ slow; NLCD; `trees`/`tree_rows`; Poisson preview; tune against hillshade+NAIP.
 
 Add `biome-brain diff runA runB`: changed-cell count per biome, area per
 biome/source/zone, spline counts. Cache **only slow inputs** (DEM read, OSM fetch,
-CALVEG clip, NAIP resample) with a sidecar hash of path+mtime+area; recompute the
-rest in memory (a blind per-stage cache returns stale rasters after a profile edit
-— the main work loop).
+CALVEG clip, NAIP resample) with a sidecar hash of path+mtime+area. Recompute the
+rest in memory. A blind per-stage cache returns stale rasters after a profile
+edit, which is the main work loop.
 
 ---
 
@@ -492,7 +492,7 @@ CALVEG (USDA FS), NLCD (USGS), NAIP (USDA) public domain; tubalainen generator M
 - Synthesized on Claude Fable 5.2 (which additionally read the Reforger generator
   source and the license files directly), cross-checked against a Claude Opus run.
 - Both runs independently converged on the spine (CALVEG>OSM>NLCD → DEM bands →
-  NAIP density → builders catalog → drop Arma 3 output) — high confidence.
+  NAIP density → builders catalog → drop Arma 3 output). Confidence is high.
 - Corrected for a 13-point adversarial critique: single `biome_id` owner; halo
   never over CALVEG; polygon output + hole-splitting; grid-alignment contract in
   Phase 1; no-data/disagreement table; one arbitration mechanism; density-class
@@ -501,10 +501,10 @@ CALVEG (USDA FS), NLCD (USGS), NAIP (USDA) public domain; tubalainen generator M
 
 ## O. Open items (need a decision or a real file)
 
-1. GRM root `LICENSE` file (§M) — user sends Julien one issue.
-2. CALVEG field names / CWHR codes — verify with `inspect`.
-3. Does one FG prefab accept a weighted multi-species mix? — confirm in Workbench
+1. GRM root `LICENSE` file (§M). User sends Julien one issue.
+2. CALVEG field names / CWHR codes. Verify with `inspect`.
+3. Does one FG prefab accept a weighted multi-species mix? Confirm in Workbench
    (decides §I output unit).
-4. Generator surface-mask value convention (`surface_mask_generator.py`) — read in Phase 5.
-5. Fork patch vs upstream PR to the generator — user's call.
-6. California FG prefabs don't exist — output is spline-only until Workbench (~2027).
+4. Generator surface-mask value convention (`surface_mask_generator.py`). Read in Phase 5.
+5. Fork patch vs upstream PR to the generator. User's call.
+6. California FG prefabs don't exist. Output is spline-only until Workbench (~2027).
