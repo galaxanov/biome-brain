@@ -248,9 +248,3 @@ Issues and PRs welcome.
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
----
-
-![Biome Brain, Terrain Builder, retro desktop wallpaper](brand/wallpaper.png)
-
-*A retro desktop wallpaper ships in `brand/`, with a matching icon.*
