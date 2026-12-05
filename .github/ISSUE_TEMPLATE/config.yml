@@ -1,1 +1,5 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Email the maintainer
+    url: mailto:galaxanov@proton.me
+    about: Prefer email, or have a question that is not a bug? Reach out directly.
