@@ -32,12 +32,26 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 
 *The control panel runs in your browser. A guided walkthrough explains each step.*
 
+**macOS / Linux:**
+
 ```bash
 ./install.sh               # one command: venv + install (uv or pip), then smoke-tests it
 #   ./install.sh --objects # also install the Overture building export (duckdb)
 source .venv/bin/activate
 biome-brain gui            # opens a control panel at http://localhost:8713
 ```
+
+**Windows (PowerShell):**
+
+```powershell
+.\install.ps1              # venv + install, then smoke-tests it
+#   .\install.ps1 -Objects # also install the Overture building export (duckdb)
+.\.venv\Scripts\biome-brain.exe gui
+```
+
+Both installers offer a desktop shortcut (a `.app` with the Biome Brain icon on
+macOS, a `.desktop` launcher on Linux, a `.lnk` on Windows). Add `--shortcut` /
+`-Shortcut` to skip the question.
 
 Or do it by hand:
 
