@@ -98,6 +98,12 @@ Microsoft + Esri, merged and de-duplicated), which fills the rural gaps bare OSM
 misses, falling back to OSM; fences/walls/power come from OSM. Overture needs the
 optional `duckdb` package (`pip install -e '.[objects]'`).
 
+![Building footprints over downtown Monterey, on the hillshade](docs/img/building-placement-monterey.png)
+
+*A 2 km tile over downtown Monterey: 2,578 Overture building footprints, placed
+on the Enfusion grid over the terrain hillshade. Each exports as one prefab, yaw
+aligned to its longest wall.*
+
 > Biome Brain does not place buildings itself. It feeds a tool that does. Read
 > the header of `src/biome_brain/objects.py` for the coordinate handoff: object
 > X/Z are Enfusion world metres from the map's south-west corner, Y is a
@@ -115,6 +121,11 @@ same `objects/` folder:
   any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
   lines. With *Satellite refine* on, it also places trees found from the imagery
   (isolated canopy blobs the map never recorded).
+
+![The full object and feature handoff for Monterey](docs/img/object-export-monterey.png)
+
+*The full World Editor handoff for the same Monterey tile: building footprints,
+road centre-lines, waterways, lone trees, and named places as map markers.*
 
 **Satellite refine (optional, US).** Turn on *Satellite refine* in the vegetation
 section to pull NAIP imagery (NDVI) as an upstream refiner: it sharpens canopy
