@@ -287,9 +287,25 @@ def _run_fetch(job: dict, out_root: str) -> int:
     print(f"biome-brain fetch: lat {lat:.5f}, lon {lon:.5f}  "
           f"{int(size_m)} m @ {cell_m:g} m", flush=True)
     dem_res = f.get("dem_res", "auto")
-    dem_info = fw.fetch_dem_auto(lat, lon, size_m, cell_m,
-                                 os.path.join(tmp, "dem.tif"), cache_dir=cache,
-                                 res=dem_res)
+    preserve = bool(f.get("preserve_features", True))
+    dem_out = os.path.join(tmp, "dem.tif")
+    dem_info = None
+    # Feature-preserving fetch: when 1 m lidar is available and we build a
+    # coarser cell (e.g. 2 m), fetch at 1 m then downsample keeping cliffs,
+    # ridges, channels and cuts sharp. Only the 1 m source is finer than a 2 m
+    # cell; SRTM (~30 m) and 3DEP 10 m are not, so skip the fine path for those.
+    if preserve and str(dem_res) in ("1", "auto") and cell_m > 1.25:
+        fine = fw.fetch_dem_3dep(lat, lon, size_m, 1.0,
+                                 os.path.join(tmp, "dem_1m.tif"), cache_dir=cache, res=1)
+        if fine:
+            from ..resample import feature_preserving_downsample
+            feature_preserving_downsample(fine["path"], fine["bounds"], cell_m, dem_out)
+            dem_info = {"path": dem_out, "source": "3dep-1m+feature"}
+            print(f"  grid   : 3DEP 1 m -> {cell_m:g} m, cliffs and ridges preserved",
+                  flush=True)
+    if dem_info is None:
+        dem_info = fw.fetch_dem_auto(lat, lon, size_m, cell_m, dem_out,
+                                     cache_dir=cache, res=dem_res)
     wc = fw.fetch_worldcover(lat, lon, size_m, os.path.join(tmp, "worldcover.tif"),
                              cache_dir=cache)
     if wc:

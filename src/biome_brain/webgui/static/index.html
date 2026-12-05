@@ -368,6 +368,12 @@
             <option value="30">30 m: global SRTM (fastest, works anywhere)</option>
           </select>
         </div>
+        <div style="margin-top:9px">
+          <label class="lbl" for="fetchPreserve" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="fetchPreserve" checked style="width:auto;margin:0">
+            Keep cliffs and ridges sharp<span class="info" tabindex="0" role="button" aria-label="About keeping features sharp">i<span class="tip">When 1 m lidar is available (US) and you build a coarser cell such as 2 m, fetch at 1 m and keep cliffs, ridges, river channels and road cuts sharp. Flat ground is unchanged, so the file size is the same as plain 2 m. This suits multiplayer. No effect where only coarse elevation (SRTM) is available.</span></span>
+          </label>
+        </div>
         <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
       </div>
 
@@ -645,7 +651,7 @@
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "fullCellBox","fullCell","fullCellHint","preserveFeat",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
-   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchInfo",
+   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchPreserve","fetchInfo",
    "guideBtn","tourRing","tourCard","tourStep","tourSkip","tourTitle","tourDesc",
    "tourLinks","tourDots","tourBack","tourNext"]
    .forEach(id => el[id] = $("#" + id));
@@ -1165,7 +1171,8 @@
       job = { origin: "fetch", profile_name: "worldwide", use_osm: true,
               fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
                        size_m: fetchSel.size_m, cell_m: fetchSel.cell_m,
-                       dem_res: el.fetchRes.value || "auto" } };
+                       dem_res: el.fetchRes.value || "auto",
+                       preserve_features: el.fetchPreserve.checked } };
     } else {
       if (tiles.some(t => t.up)) {
         logLine("… still uploading tiles, try again in a moment"); return;
