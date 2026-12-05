@@ -19,16 +19,7 @@
     --console-bg: #0f1412; --console-ink: #cfe8d8;
     font: 100%/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0e1013; --bg2: #15181d;
-      --surface: rgba(32,34,40,0.66); --surface-solid: #1c1f25;
-      --ink: #f2f3f5; --ink-dim: #9aa0aa; --line: rgba(255,255,255,0.10);
-      --accent: #5bbd8c; --accent-ink: #0a140e;
-      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5);
-      --console-bg: #0a0d0b;
-    }
-  }
+  /* Light theme only (dark mode intentionally not followed). */
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body {
@@ -49,21 +40,74 @@
   .logo-dot { display:inline-block; width:.62em; height:.62em; border-radius:50%;
               background: var(--accent); margin-right:.5em; vertical-align:.04em; }
 
-  main { max-width: 1620px; margin: 0 auto; padding: 26px 28px 64px;
-         display: grid; grid-template-columns: 248px minmax(520px, 620px) 1fr;
+  main { max-width: 1400px; margin: 0 auto; padding: 26px 28px 64px;
+         display: grid; grid-template-columns: minmax(520px, 640px) 1fr;
          gap: 22px; align-items: start; }
-  @media (max-width: 1300px) { main { grid-template-columns: 248px 1fr; } }
   @media (max-width: 900px)  { main { grid-template-columns: 1fr; } }
 
-  /* Get-started checklist (left rail) */
-  .wizard { position: sticky; top: 20px; align-self: start; }
-  .wizard .whead { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  .wizard h2 { margin:0; }
-  .wizard .wtoggle { all:unset; cursor:pointer; font-size:.74rem; color:var(--ink-dim);
-    padding:3px 8px; border-radius:999px; background:color-mix(in srgb,var(--ink-dim) 16%,transparent); }
-  .wizard .wtoggle:hover { color:var(--ink); }
-  .wizard .mode-note { font-size:.75rem; color:var(--ink-dim); margin:8px 0 14px; line-height:1.4; }
-  .wizard.collapsed .mode-note, .wizard.collapsed ol { display:none; }
+  /* Header "Walkthrough" launcher */
+  .head-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .guide-btn { all:unset; cursor:pointer; font-size:.84rem; font-weight:560;
+    color:var(--accent); padding:8px 15px; border-radius:999px;
+    border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));
+    background:color-mix(in srgb,var(--accent) 10%,var(--surface-solid));
+    transition:background .14s ease, transform .1s ease; white-space:nowrap; }
+  .guide-btn:hover { background:color-mix(in srgb,var(--accent) 18%,var(--surface-solid)); }
+  .guide-btn:active { transform:scale(.97); }
+
+  /* Guided walkthrough — centered pop-up text + a spotlight ring on each item */
+  #tourRing { position:fixed; z-index:310; pointer-events:none; border-radius:13px;
+    box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(10,13,18,0.55);
+    transition: top .28s cubic-bezier(.2,.8,.2,1), left .28s cubic-bezier(.2,.8,.2,1),
+      width .28s cubic-bezier(.2,.8,.2,1), height .28s cubic-bezier(.2,.8,.2,1); }
+  #tourCard { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
+    z-index:320; width:min(440px,92vw); background:var(--surface-solid); color:var(--ink);
+    border:1px solid var(--line); border-radius:18px; padding:22px 24px 20px;
+    box-shadow:0 8px 24px rgba(0,0,0,.18), 0 28px 60px rgba(0,0,0,.28); }
+  #tourCard .tour-top { display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:12px; }
+  #tourCard .tour-step { font-size:.72rem; font-weight:700; letter-spacing:.06em;
+    text-transform:uppercase; color:var(--accent); }
+  #tourCard .tour-skip { all:unset; cursor:pointer; font-size:.76rem; color:var(--ink-dim); }
+  #tourCard .tour-skip:hover { color:var(--ink); }
+  #tourCard .tour-title { margin:0 0 7px; font-size:1.12rem; font-weight:660;
+    letter-spacing:-.01em; line-height:1.15; }
+  #tourCard .tour-opt { font-size:.6rem; font-weight:700; text-transform:uppercase;
+    letter-spacing:.05em; color:var(--ink-dim); border:1px solid var(--line);
+    border-radius:999px; padding:2px 7px; margin-left:8px; vertical-align:middle; }
+  #tourCard .tour-desc { margin:0; font-size:.9rem; line-height:1.5; color:var(--ink); }
+  #tourCard .tour-links { margin-top:11px; display:flex; flex-wrap:wrap; gap:4px 14px; }
+  #tourCard .tour-links a { font-size:.8rem; color:var(--accent); text-decoration:none; }
+  #tourCard .tour-links a:hover { text-decoration:underline; }
+  #tourCard .tour-dots { display:flex; gap:6px; margin:16px 0 14px; flex-wrap:wrap; }
+  #tourCard .tour-dots i { width:7px; height:7px; border-radius:50%;
+    background:color-mix(in srgb,var(--ink-dim) 40%,transparent); cursor:pointer;
+    transition:background .14s ease, transform .14s ease; }
+  #tourCard .tour-dots i.on { background:var(--accent); transform:scale(1.25); }
+  #tourCard .tour-dots i.done { background:color-mix(in srgb,var(--accent) 55%,transparent); }
+  #tourCard .tour-nav { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  #tourCard .tour-btn { all:unset; cursor:pointer; font-size:.88rem; font-weight:600;
+    padding:10px 18px; border-radius:11px; background:var(--accent); color:var(--accent-ink);
+    text-align:center; transition:transform .1s ease, opacity .14s ease; }
+  #tourCard .tour-btn:active { transform:scale(.97); }
+  #tourCard .tour-btn.ghost { background:transparent; color:var(--ink-dim);
+    border:1px solid var(--line); }
+  #tourCard .tour-btn.ghost:hover { color:var(--ink); }
+  /* Retro Windows-95 "Setup Wizard" banner — beveled teal panel + pixel logo */
+  #tourCard .tour-retro { display:flex; align-items:center; gap:11px; margin:0 0 16px;
+    padding:9px 12px; border-radius:6px; color:#fff;
+    background:linear-gradient(135deg,#048a8a 0%,#0a6cc0 100%);
+    border-top:2px solid #eafafa; border-left:2px solid #eafafa;
+    border-right:2px solid #073a58; border-bottom:2px solid #073a58; }
+  #tourCard .tour-retro .pix-logo { image-rendering:pixelated; flex:0 0 auto;
+    filter:drop-shadow(1.5px 1.5px 0 rgba(0,0,0,.4)); }
+  #tourCard .tour-retro .retro-wm {
+    font:700 .92rem/1.05 Tahoma,"MS Sans Serif",system-ui,sans-serif;
+    letter-spacing:.01em; text-shadow:1px 1px 0 rgba(0,0,0,.4); }
+  #tourCard .tour-retro .retro-wm small { display:block; font-weight:400; font-size:.66rem;
+    letter-spacing:0; opacity:.9; margin-top:3px; text-shadow:1px 1px 0 rgba(0,0,0,.3); }
+  #tourCard[hidden], #tourRing[hidden] { display:none; }
+  @media (prefers-reduced-motion: reduce) { #tourRing { transition:none; } }
   .wizard ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:13px; }
   .wizard li { display:grid; grid-template-columns:24px 1fr; gap:10px; }
   .wizard li .num { width:22px; height:22px; border-radius:50%; display:grid; place-items:center;
@@ -119,6 +163,31 @@
   .drop.has { border-style: solid; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
   .drop .big { font-size: .92rem; font-weight: 560; }
   .drop .sub { font-size: .76rem; color: var(--ink-dim); margin-top: 3px; }
+  .drop.mini { padding: 11px 13px; border-radius: 11px; }
+  .drop.mini .big { font-size: .82rem; font-weight: 540; }
+  .drop.mini .sub { font-size: .72rem; margin-top: 2px; }
+  .src-folder { all:unset; cursor:pointer; font-size:.72rem; color:var(--accent);
+    margin-top:6px; display:inline-block; }
+  .src-folder:hover { text-decoration:underline; }
+  /* Info button + hover/focus paragraph popover next to each data source. */
+  .info { position:relative; display:inline-flex; align-items:center; justify-content:center;
+    width:16px; height:16px; margin-left:6px; border-radius:50%; cursor:help;
+    font:600 .68rem/1 system-ui, sans-serif; font-style:normal; color:var(--ink-dim);
+    border:1px solid var(--line); background:var(--surface-solid); vertical-align:middle;
+    user-select:none; -webkit-user-select:none; transition:color .12s ease, border-color .12s ease; }
+  .info:hover, .info:focus-visible { color:var(--accent); border-color:var(--accent); outline:none; }
+  .info .tip { display:none; position:absolute; top:calc(100% + 9px); left:50%;
+    transform:translateX(-50%); width:252px; max-width:72vw; z-index:60;
+    background:var(--surface-solid); color:var(--ink); border:1px solid var(--line);
+    border-radius:11px; padding:11px 13px; box-shadow:var(--shadow);
+    font:400 .76rem/1.46 -apple-system, system-ui, sans-serif; letter-spacing:0;
+    text-align:left; white-space:normal; cursor:default; }
+  .info .tip::before { content:""; position:absolute; bottom:100%; left:50%;
+    transform:translateX(-50%); border:6px solid transparent; border-bottom-color:var(--surface-solid); }
+  .info:hover .tip, .info:focus .tip, .info:focus-within .tip { display:block; }
+  .info.r .tip { left:auto; right:-8px; transform:none; }
+  .info.r .tip::before { left:auto; right:12px; transform:none; }
+  @media (prefers-reduced-transparency: reduce) { .info .tip { background:var(--surface-solid); } }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
   .chip { display:inline-flex; align-items:center; gap:7px; font-size:.76rem;
           padding:4px 8px 4px 10px; border-radius:999px;
@@ -249,21 +318,15 @@
 </head>
 <body>
 <header>
-  <h1><span class="logo-dot"></span>Biome Brain</h1>
-  <p>Arma 4 map building</p>
+  <div class="head-row">
+    <div>
+      <h1><span class="logo-dot"></span>Biome Brain</h1>
+    </div>
+    <button class="guide-btn" id="guideBtn" type="button">Walk me through it</button>
+  </div>
 </header>
 
 <main>
-  <!-- Get-started checklist -->
-  <section class="card wizard" id="wizard" aria-label="Get started">
-    <div class="whead">
-      <h2>Get started</h2>
-      <button class="wtoggle" id="wToggle" type="button">hide</button>
-    </div>
-    <div class="mode-note" id="wNote"></div>
-    <ol id="wSteps"></ol>
-  </section>
-
   <!-- Controls -->
   <section class="card" aria-label="Build controls">
     <h2>Build</h2>
@@ -271,7 +334,7 @@
     <div class="form-grid">
 
       <div class="field span2">
-        <label class="lbl">Data origin</label>
+        <label class="lbl">Data origin<span class="info" tabindex="0" role="button" aria-label="About data origin">i<span class="tip">Where the map's data comes from. My data builds from GeoTIFF files you supply — your own lidar DEM, optional sea-floor tiles, and local vector layers. Fetch (NASA + OSM) builds anywhere on Earth with no local data: SRTM elevation, ESA WorldCover land cover and live OpenStreetMap. Fetch is quicker to start but lower detail than your own lidar.</span></span></label>
         <div class="seg" id="originSeg">
           <button data-origin="supplied" class="on">My data</button>
           <button data-origin="fetch">Fetch (NASA + OSM)</button>
@@ -286,29 +349,28 @@
 
       <!-- Fetch mode: pan/zoom an OSM map, click to place the square -->
       <div class="field fetch-only hidden span2" id="fetchPanel">
-        <label class="lbl">Location — pan the map, click to place the square</label>
+        <label class="lbl">Location — pan the map, click to place the square<span class="info" tabindex="0" role="button" aria-label="About location">i<span class="tip">Choose where on Earth to build. Search a place name or type "lat, lon", then click the map to drop the centre of the terrain square. BB fetches elevation, land cover and OSM vectors for that exact area — anywhere in the world.</span></span></label>
         <div class="search-row">
           <input class="txt" id="fetchSearch" placeholder="place name, or 'lat, lon'">
           <button id="fetchGo">Go</button>
         </div>
         <div id="fetchMap"></div>
         <div style="margin-top:10px">
-          <label class="lbl" for="fetchSize">Terrain size</label>
+          <label class="lbl" for="fetchSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). In Fetch mode this sets how much ground is downloaded and the resolution it is built at.</span></span></label>
           <select id="fetchSize"></select>
         </div>
         <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
       </div>
 
       <div class="field supplied-only">
-        <label class="lbl" for="profile">Profile</label>
+        <label class="lbl" for="profile">Profile<span class="info" tabindex="0" role="button" aria-label="About profile">i<span class="tip">The map's recipe: which species and biomes exist, and the rules that place them by elevation, slope, aspect, moisture and distance to water — plus default data sources. Big Sur is the flagship (CALVEG species data). The ca-* presets cover California's ecoregions and need no CALVEG. Swap the profile to paint a different landscape.</span></span></label>
         <select id="profile"></select>
       </div>
 
       <div class="field supplied-only">
         <div class="toggle">
           <div>
-            <label class="lbl" for="osm" style="margin:0">Water / building carve</label>
-            <div class="desc">Off = terrain + vegetation only (offline, faster).</div>
+            <label class="lbl" for="osm" style="margin:0">Water / building carve<span class="info r" tabindex="0" role="button" aria-label="About water and building carve">i<span class="tip">Clears vegetation where it should not grow: open water, river channels and building footprints, plus a margin around roads. Off = terrain and vegetation only, with no OSM lookups — faster and fully offline. On = BB reads the water and building layers you chose under Data sources and carves them out.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span>
         </div>
@@ -318,8 +380,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="objects" style="margin:0">Export objects</label>
-            <div class="desc">Buildings + fences/walls/power → World Editor CSVs (objects/).</div>
+            <label class="lbl" for="objects" style="margin:0">Export objects<span class="info" tabindex="0" role="button" aria-label="About export objects">i<span class="tip">Also writes per-class CSVs under objects/ for the Arma Reforger Object Import Tool: one building prefab per footprint (yaw aligned to the longest wall), plus fences, walls, power lines and towers. Buildings come from Overture (OSM + Google + Microsoft + Esri, de-duplicated), with an OSM fallback. Prefab paths are placeholders you swap for real resources.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="objects"><span class="slider"></span></span>
         </div>
@@ -334,8 +395,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="features" style="margin:0">Export features</label>
-            <div class="desc">Water + rivers + named places + lone trees (OSM) → objects/.</div>
+            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes helper layers under objects/: water.geojson (lakes, reservoirs), rivers.geojson (waterway lines), locations.geojson/.csv (named places with world coordinates), and trees.csv — lone trees standing in open ground. These feed map markers, river splines and single-tree placement, not the density masks.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="features"><span class="slider"></span></span>
         </div>
@@ -345,9 +405,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)</label>
-            <div class="desc">NAIP NDVI sharpens canopy density, carves clearings, and
-              finds lone trees in open ground. Optional; US only.</div>
+            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)<span class="info" tabindex="0" role="button" aria-label="About satellite refine">i<span class="tip">Pulls NAIP aerial imagery (NDVI) as an upstream refiner, US only. It sharpens canopy density, carves clearings the land cover missed, and finds isolated trees in open fields for trees.csv. It never changes which species a biome is — only how much grows, and where the odd field tree stands. Optional; off = terrain and land cover alone.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="imagery"><span class="slider"></span></span>
         </div>
@@ -356,11 +414,9 @@
 
       <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
       <div class="field supplied-only span2">
-        <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here</label>
+        <label class="lbl">Terrain tiles — drag land and sea-floor GeoTIFFs here<span class="info" tabindex="0" role="button" aria-label="About terrain tiles">i<span class="tip">Your elevation data: GeoTIFF heightmap tiles. Terrain (land) tiles mosaic into one DEM; ocean-floor (bathymetry) tiles merge underneath to shape the coast. Each dropped tile asks which it is — click its pill to flip. US lidar (USGS 3DEP, 1 m) is best. Leave empty to use the profile’s own DEM.</span></span></label>
         <div class="drop" id="dropTiles" tabindex="0" role="button">
           <div class="big">Drop GeoTIFF tiles</div>
-          <div class="sub">each tile asks: terrain or ocean floor · terrain tiles combine into
-            one DEM · ocean-floor tiles merge under it · empty = profile default</div>
         </div>
         <div class="chips" id="chipsTiles"></div>
         <div class="hint" id="demHint"></div>
@@ -369,15 +425,28 @@
 
       <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
       <div class="field supplied-only span2">
-        <label class="lbl" for="aoiMode">Build area</label>
+        <label class="lbl" for="aoiMode">Build area<span class="info" tabindex="0" role="button" aria-label="About build area">i<span class="tip">Whole DEM builds the entire elevation file you supplied — use it to process everything at once, and set Output cell size to coarsen it. Pick a square places a Reforger-sized tile (faces × cell) on a map, so the output matches a legal Enfusion terrain size — use it for a game-ready map.</span></span></label>
         <select id="aoiMode">
           <option value="full">Whole DEM</option>
           <option value="pick">Pick a square (Enfusion size)</option>
         </select>
 
+        <div id="fullCellBox" style="margin-top:9px">
+          <label class="lbl" for="fullCell">Output cell size<span class="info" tabindex="0" role="button" aria-label="About output cell size">i<span class="tip">Metres between heightmap vertices in the exported map. Native keeps the source DEM’s own resolution. Pick a coarser value — e.g. 2 m from a 1 m lidar DEM — to resample the whole DEM down. Bohemia recommends 2 m: it is a quarter of the data of 1 m and plenty for most terrain. Finer than the source only interpolates.</span></span></label>
+          <select id="fullCell">
+            <option value="">Native — keep the DEM’s own resolution</option>
+            <option value="1">1 m</option>
+            <option value="1.5">1.5 m</option>
+            <option value="2">2 m (recommended)</option>
+            <option value="2.5">2.5 m</option>
+            <option value="3">3 m</option>
+          </select>
+          <div class="hint" id="fullCellHint"></div>
+        </div>
+
         <div id="aoiPanel" class="hidden">
           <div style="margin-top:9px">
-            <label class="lbl" for="aoiSize">Terrain size</label>
+            <label class="lbl" for="aoiSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). Sizes larger than your DEM are padded past its edge. The build resamples your DEM to the faces and cell you pick.</span></span></label>
             <select id="aoiSize"></select>
           </div>
 
@@ -385,7 +454,7 @@
           <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
 
           <div style="margin-top:9px">
-            <label class="lbl" for="aoiAnchor">Position by</label>
+            <label class="lbl" for="aoiAnchor">Position by<span class="info" tabindex="0" role="button" aria-label="About position by">i<span class="tip">How the easting / northing boxes below place the square: by its Center coordinate, or by its SW (south-west) corner. The map and the boxes stay in sync — click the map, or type exact coordinates in the DEM's own CRS.</span></span></label>
             <select id="aoiAnchor">
               <option value="center">Center coordinate</option>
               <option value="sw">SW corner coordinate</option>
@@ -405,45 +474,77 @@
         <div class="form-grid">
 
           <div class="field">
-            <label class="lbl" for="calveg">Vegetation — species polygons (CALVEG)</label>
-            <input class="txt" id="calveg" placeholder="path to CALVEG .gdb / .shp (optional)">
+            <label class="lbl">Vegetation — species polygons (CALVEG)<span class="info" tabindex="0" role="button" aria-label="About CALVEG vegetation">i<span class="tip">Species-level vegetation polygons from the US Forest Service (CALVEG / Existing Vegetation). This is the best “what grows here” source for California: it names the actual species, so forests come out as redwood, oak or chaparral instead of one generic green. Drop the .gdb folder or a .shp set. Optional — without it, the profile falls back to terrain bands plus land cover.</span></span></label>
+            <div class="drop mini" id="dropCalveg" tabindex="0" role="button">
+              <div class="big">Drop CALVEG data</div>
+            </div>
+            <button class="src-folder" id="folderCalveg" type="button">or choose a .gdb folder…</button>
+            <div class="chips" id="chipsCalveg"></div>
+            <div class="hint" id="hintCalveg"></div>
+            <input type="file" id="fileCalveg" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+            <input type="file" id="folderCalvegInput" webkitdirectory directory multiple hidden>
           </div>
 
           <div class="field">
-            <label class="lbl" for="lcSrc">Global land cover (outside California)</label>
+            <label class="lbl" for="lcSrc">Global land cover (outside California)<span class="info r" tabindex="0" role="button" aria-label="About global land cover">i<span class="tip">ESA WorldCover is a free global land-cover raster at 10 m — forest, grassland, cropland, water, built-up and so on. Use it outside California, where CALVEG does not reach, to tell broad cover types apart. It labels cover, not species, so it is lower detail than CALVEG. Drop the GeoTIFF.</span></span></label>
             <select id="lcSrc">
               <option value="none">None — use CALVEG + terrain only</option>
               <option value="worldcover">ESA WorldCover (10 m, global)</option>
             </select>
-            <input class="txt" id="lcPath" placeholder="path to WorldCover GeoTIFF"
-                   style="margin-top:9px" hidden>
+            <div id="lcFile" style="margin-top:9px" hidden>
+              <div class="drop mini" id="dropLc" tabindex="0" role="button">
+                <div class="big">Drop WorldCover GeoTIFF</div>
+              </div>
+              <div class="chips" id="chipsLc"></div>
+              <div class="hint" id="hintLc"></div>
+              <input type="file" id="fileLc" accept=".tif,.tiff,.vrt" multiple hidden>
+            </div>
           </div>
 
           <div class="field">
-            <label class="lbl" for="roadsSrc">Roads</label>
+            <label class="lbl" for="roadsSrc">Roads<span class="info" tabindex="0" role="button" aria-label="About roads">i<span class="tip">Where road centre-lines come from. TIGER/Line pulls free US Census road data per county — enter the county FIPS code (e.g. 06053 = Monterey). Geofabrik auto-downloads the OSM region extract for your area (no manual download). File reads a local shapefile or GeoJSON you drop. Overpass queries live OpenStreetMap. Roads flatten the terrain under them and can drive surface changes.</span></span></label>
             <select id="roadsSrc">
               <option value="tiger">TIGER / Line — US Census (per county)</option>
-              <option value="file">File — local shapefile / GeoJSON</option>
+              <option value="geofabrik">Geofabrik — auto-download the region (OSM)</option>
+              <option value="file">File — drop a shapefile / GeoJSON</option>
               <option value="overpass">Overpass — live OpenStreetMap</option>
             </select>
             <div id="roadsTiger" class="row2" style="margin-top:9px">
               <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
               <input class="txt" id="roadsYear" placeholder="year">
             </div>
-            <input class="txt" id="roadsFile" placeholder="path to roads shapefile / GeoJSON"
-                   style="margin-top:9px">
+            <div id="roadsFileBox" style="margin-top:9px">
+              <div class="drop mini" id="dropRoads" tabindex="0" role="button">
+                <div class="big">Drop roads data</div>
+              </div>
+              <div class="chips" id="chipsRoads"></div>
+              <div class="hint" id="hintRoads"></div>
+              <input type="file" id="fileRoads" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+            </div>
           </div>
 
           <div class="field">
-            <label class="lbl" for="osmSrc">Water + buildings</label>
+            <label class="lbl" for="osmSrc">Water + buildings<span class="info r" tabindex="0" role="button" aria-label="About water and buildings">i<span class="tip">Lakes, rivers and building footprints. Geofabrik auto-downloads the OpenStreetMap region extract for your area, caches it, then reads it offline — no manual download. File reads a Geofabrik extract (.gpkg / .shp) you already have. Overpass queries live OpenStreetMap instead (best for small areas). Water carves shorelines and riverbanks; buildings feed the object export (World Editor CSVs).</span></span></label>
             <select id="osmSrc">
-              <option value="file">File — Geofabrik extract (.gpkg / .shp)</option>
+              <option value="geofabrik">Geofabrik — auto-download the region (OSM)</option>
+              <option value="file">File — drop a Geofabrik extract (.gpkg / .shp)</option>
               <option value="overpass">Overpass — live OpenStreetMap</option>
             </select>
             <div id="osmFile" style="margin-top:9px">
-              <input class="txt" id="osmWater" placeholder="water layer path"
-                     style="margin-bottom:9px">
-              <input class="txt" id="osmBuilding" placeholder="buildings layer path">
+              <label class="lbl" style="font-size:.78rem">Water layer</label>
+              <div class="drop mini" id="dropWater" tabindex="0" role="button">
+                <div class="big">Drop water layer</div>
+              </div>
+              <div class="chips" id="chipsWater"></div>
+              <div class="hint" id="hintWater"></div>
+              <input type="file" id="fileWater" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+              <label class="lbl" style="font-size:.78rem; margin-top:11px">Buildings layer</label>
+              <div class="drop mini" id="dropBuild" tabindex="0" role="button">
+                <div class="big">Drop buildings layer</div>
+              </div>
+              <div class="chips" id="chipsBuild"></div>
+              <div class="hint" id="hintBuild"></div>
+              <input type="file" id="fileBuild" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
             </div>
           </div>
 
@@ -471,18 +572,66 @@
   </div>
 </main>
 
+<!-- Guided walkthrough overlay: a spotlight ring + a centered pop-up card -->
+<div id="tourRing" hidden></div>
+<section id="tourCard" hidden role="dialog" aria-modal="true" aria-label="Walkthrough">
+  <div class="tour-retro">
+    <svg class="pix-logo" width="36" height="36" viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+      <!-- magic wand -->
+      <rect x="4"  y="22" width="4" height="4" fill="#2b2b63"/>
+      <rect x="7"  y="19" width="4" height="4" fill="#2b2b63"/>
+      <rect x="10" y="16" width="4" height="4" fill="#3a3a86"/>
+      <rect x="13" y="13" width="4" height="4" fill="#3a3a86"/>
+      <rect x="4"  y="22" width="2" height="2" fill="#6a6ac4"/>
+      <!-- big 4-point sparkle at the tip -->
+      <rect x="18" y="8"  width="8" height="8" fill="#ffd23f"/>
+      <rect x="20" y="3"  width="4" height="5" fill="#ffd23f"/>
+      <rect x="20" y="16" width="4" height="5" fill="#ffd23f"/>
+      <rect x="13" y="10" width="5" height="4" fill="#ffd23f"/>
+      <rect x="26" y="10" width="5" height="4" fill="#ffd23f"/>
+      <rect x="18" y="8"  width="3" height="3" fill="#ffe98a"/>
+      <rect x="20" y="10" width="2" height="2" fill="#ffffff"/>
+      <!-- small sparkles -->
+      <rect x="8"  y="4"  width="1" height="7" fill="#ffd23f"/>
+      <rect x="5"  y="7"  width="7" height="1" fill="#ffd23f"/>
+      <rect x="26" y="21" width="1" height="7" fill="#ffd23f"/>
+      <rect x="23" y="24" width="7" height="1" fill="#ffd23f"/>
+    </svg>
+    <span class="retro-wm">Biome Brain Wizard</span>
+  </div>
+  <div class="tour-top">
+    <span class="tour-step" id="tourStep"></span>
+    <button class="tour-skip" id="tourSkip" type="button">Skip tour ✕</button>
+  </div>
+  <h3 class="tour-title" id="tourTitle"></h3>
+  <p class="tour-desc" id="tourDesc"></p>
+  <div class="tour-links" id="tourLinks"></div>
+  <div class="tour-dots" id="tourDots"></div>
+  <div class="tour-nav">
+    <button class="tour-btn ghost" id="tourBack" type="button">Back</button>
+    <button class="tour-btn" id="tourNext" type="button">Next</button>
+  </div>
+</section>
+
 <script>
 (() => {
   const $ = s => document.querySelector(s);
   const el = {};
   ["profile","dropTiles","fileTiles","chipsTiles","demHint",
-   "calveg","roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFile",
-   "osmSrc","osmFile","osmWater","osmBuilding","lcSrc","lcPath",
+   "roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFileBox",
+   "osmSrc","osmFile","lcSrc","lcFile",
+   "dropCalveg","fileCalveg","folderCalveg","folderCalvegInput","chipsCalveg","hintCalveg",
+   "dropLc","fileLc","chipsLc","hintLc",
+   "dropRoads","fileRoads","chipsRoads","hintRoads",
+   "dropWater","fileWater","chipsWater","hintWater",
+   "dropBuild","fileBuild","chipsBuild","hintBuild",
    "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
+   "fullCellBox","fullCell","fullCellHint",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchInfo",
-   "wizard","wToggle","wNote","wSteps"]
+   "guideBtn","tourRing","tourCard","tourStep","tourSkip","tourTitle","tourDesc",
+   "tourLinks","tourDots","tourBack","tourNext"]
    .forEach(id => el[id] = $("#" + id));
 
   let tiles = [], running = false, es = null, curProfileName = "";
@@ -520,16 +669,18 @@
     catch (_) { return; }
     if (!d || d.error) { el.demHint.textContent = d?.error || ""; return; }
     el.demHint.textContent = d.dem ? "default DEM: " + d.dem : "";
-    el.calveg.value = d.calveg || "";
+    // Profile-supplied paths are the fallback when the user drops nothing.
+    srcDefault.calveg = d.calveg || "";
+    srcDefault.roads = d.roads?.file_path || "";
+    srcDefault.osmWater = d.osm?.water_path || "";
+    srcDefault.osmBuild = d.osm?.building_path || "";
+    srcDefault.lc = d.landcover?.path || "";
+    for (const k of Object.keys(SRC)) { srcState[k] = []; renderSrc(k); }
     el.roadsSrc.value = d.roads?.source || "tiger";
     el.roadsCounties.value = d.roads?.tiger_counties || "";
     el.roadsYear.value = d.roads?.tiger_year || "";
-    el.roadsFile.value = d.roads?.file_path || "";
     el.osmSrc.value = d.osm?.source || "file";
-    el.osmWater.value = d.osm?.water_path || "";
-    el.osmBuilding.value = d.osm?.building_path || "";
     el.lcSrc.value = d.landcover?.source || "none";
-    el.lcPath.value = d.landcover?.path || "";
     syncConditionals();
     aoi.ready = false; if (aoi.rect) { aoi.rect.remove(); aoi.rect = null; }
     if (el.aoiMode.value === "pick") loadPreview();
@@ -538,9 +689,9 @@
   // ---- Conditional source fields -----------------------------------
   function syncConditionals() {
     el.roadsTiger.classList.toggle("hidden", el.roadsSrc.value !== "tiger");
-    el.roadsFile.classList.toggle("hidden", el.roadsSrc.value !== "file");
+    el.roadsFileBox.classList.toggle("hidden", el.roadsSrc.value !== "file");
     el.osmFile.classList.toggle("hidden", el.osmSrc.value !== "file");
-    el.lcPath.hidden = el.lcSrc.value !== "worldcover";
+    el.lcFile.hidden = el.lcSrc.value !== "worldcover";
   }
   el.roadsSrc.addEventListener("change", syncConditionals);
   el.osmSrc.addEventListener("change", syncConditionals);
@@ -549,6 +700,106 @@
   el.imagery.addEventListener("change", () =>
     el.imageryYear.classList.toggle("hidden", !el.imagery.checked));
   el.lcSrc.addEventListener("change", syncConditionals);
+
+  // ---- Data-source drop boxes --------------------------------------
+  // Each supplied-data layer is a drop box, not a path field. Multi-file
+  // formats work: drop a .shp with its sidecars, or choose a .gdb folder.
+  // The uploaded main file's server path flows into the same job payload.
+  // A dropdown still picks non-file options (TIGER / Overpass / WorldCover).
+  const SRC = {
+    calveg:   { box:"dropCalveg", input:"fileCalveg", chips:"chipsCalveg", hint:"hintCalveg" },
+    lc:       { box:"dropLc",     input:"fileLc",     chips:"chipsLc",     hint:"hintLc" },
+    roads:    { box:"dropRoads",  input:"fileRoads",  chips:"chipsRoads",  hint:"hintRoads" },
+    osmWater: { box:"dropWater",  input:"fileWater",  chips:"chipsWater",  hint:"hintWater" },
+    osmBuild: { box:"dropBuild",  input:"fileBuild",  chips:"chipsBuild",  hint:"hintBuild" },
+  };
+  const srcState = {};                // key -> [{name, rel, path, bytes, up, err}]
+  const srcDefault = {};              // key -> profile default path (fallback)
+  // Priority order for which uploaded file is the layer to open.
+  const MAIN_EXT = [".gpkg", ".geojson", ".json", ".shp", ".tif", ".tiff", ".vrt"];
+
+  function mainPath(key) {
+    const fs = (srcState[key] || []).filter(f => f.path && !f.err);
+    if (!fs.length) return (srcDefault[key] || "").trim();
+    for (const f of fs) {                                   // a .gdb folder drop
+      const i = f.path.toLowerCase().indexOf(".gdb");
+      if (i >= 0) return f.path.slice(0, i + 4);
+    }
+    for (const ext of MAIN_EXT) {
+      const hit = fs.find(f => f.name.toLowerCase().endsWith(ext));
+      if (hit) return hit.path;
+    }
+    return fs[0].path;
+  }
+
+  function renderSrc(key) {
+    const cfg = SRC[key]; if (!cfg) return;
+    const st = srcState[key] || [];
+    el[cfg.box].classList.toggle("has", st.length > 0);
+    // A .gdb folder collapses to one chip; otherwise one chip per file.
+    const gdb = st.find(f => /\.gdb(\/|$)/i.test(f.rel || f.name));
+    let html = "";
+    if (gdb) {
+      const name = (gdb.rel || gdb.name).replace(/(\.gdb)(\/.*)?$/i, "$1");
+      const up = st.some(f => f.up), err = st.some(f => f.err);
+      html = `<span class="chip">${up ? "⏳" : (err ? "⚠️" : "🗂️")} ${name}` +
+        ` · ${st.length} files<button class="rm" data-k="${key}" data-all="1" title="remove">✕</button></span>`;
+    } else {
+      html = st.map((f, i) => {
+        const sz = f.bytes ? " · " + (f.bytes / 1e6).toFixed(1) + " MB" : "";
+        const icon = f.up ? "⏳" : (f.err ? "⚠️" : "📄");
+        return `<span class="chip">${icon} ${f.name}${sz}` +
+          `<button class="rm" data-k="${key}" data-i="${i}" title="remove">✕</button></span>`;
+      }).join("");
+    }
+    el[cfg.chips].innerHTML = html;
+    el[cfg.chips].querySelectorAll("button.rm").forEach(b => b.onclick = () => {
+      if (b.dataset.all) srcState[key] = [];
+      else srcState[key].splice(+b.dataset.i, 1);
+      renderSrc(key);
+    });
+    const def = (srcDefault[key] || "").trim();
+    el[cfg.hint].textContent = st.length ? "" : (def ? "profile default: " + def : "");
+  }
+
+  async function uploadSrc(key, file, rel) {
+    const st = srcState[key] || (srcState[key] = []);
+    const rec = { name: file.name, rel: rel || file.name, bytes: file.size,
+                  path: null, up: true, err: false };
+    st.push(rec); renderSrc(key);
+    try {
+      const r = await fetch("/api/upload", { method: "POST",
+        headers: { "X-Filename": rec.rel }, body: file });
+      const j = await r.json(); rec.path = j.path; rec.bytes = j.bytes; rec.up = false;
+    } catch (_) { rec.up = false; rec.err = true; }
+    renderSrc(key);
+  }
+
+  function wireSrc(key) {
+    const cfg = SRC[key], box = el[cfg.box], input = el[cfg.input];
+    box.addEventListener("click", () => input.click());
+    box.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+    ["dragenter", "dragover"].forEach(ev => box.addEventListener(ev,
+      e => { e.preventDefault(); box.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => box.addEventListener(ev,
+      e => { e.preventDefault(); box.classList.remove("over"); }));
+    box.addEventListener("drop", e =>
+      [...e.dataTransfer.files].forEach(f => uploadSrc(key, f)));
+    input.addEventListener("change", () => {
+      [...input.files].forEach(f => uploadSrc(key, f));
+      input.value = "";
+    });
+  }
+  Object.keys(SRC).forEach(wireSrc);
+  // CALVEG only: a folder picker for the .gdb directory (keeps subpaths).
+  el.folderCalveg.addEventListener("click", () => el.folderCalvegInput.click());
+  el.folderCalvegInput.addEventListener("change", () => {
+    srcState.calveg = [];
+    [...el.folderCalvegInput.files].forEach(f =>
+      uploadSrc("calveg", f, f.webkitRelativePath || f.name));
+    el.folderCalvegInput.value = "";
+  });
 
   // ---- One drop box for every tile; the user says what each tile is ----
   // A new tile waits for a choice: terrain (topo) or ocean floor (bathy).
@@ -843,9 +1094,23 @@
   el.aoiMode.addEventListener("change", () => {
     const pick = el.aoiMode.value === "pick";
     el.aoiPanel.classList.toggle("hidden", !pick);
+    el.fullCellBox.classList.toggle("hidden", pick);   // output cell: whole-DEM only
     if (pick && !aoi.ready) loadPreview();
     else if (pick && aoi.map) setTimeout(() => aoi.map.invalidateSize(), 60);
   });
+  // Whole-DEM output cell size: note when it coarsens (or over-samples) the source.
+  function fullCellNote() {
+    const c = parseFloat(el.fullCell.value);
+    const src = aoi.demRes;
+    if (!c) { el.fullCellHint.textContent =
+      src ? "native ≈ " + src + " m (source resolution)" : ""; return; }
+    if (src && c < src - 1e-6)
+      el.fullCellHint.textContent = `finer than the ~${src} m source — detail interpolated`;
+    else if (src && c > src + 1e-6)
+      el.fullCellHint.textContent = `resampling ${src} m → ${c} m (coarser, lighter)`;
+    else el.fullCellHint.textContent = `${c} m cell`;
+  }
+  el.fullCell.addEventListener("change", fullCellNote);
   el.aoiSize.addEventListener("change", () => {
     const p = PRESETS[+el.aoiSize.value];
     aoi.sizeM = p.m; aoi.cell_m = p.cell; drawBox();
@@ -894,16 +1159,18 @@
       job = {
         profile_path: el.profile.value, profile_name: curProfileName,
         origin: "supplied", use_osm: el.osm.checked, window: aoiWindow(),
-        cell_m: (el.aoiMode.value === "pick" && aoi.ready) ? aoi.cell_m : null,
+        cell_m: (el.aoiMode.value === "pick" && aoi.ready) ? aoi.cell_m
+                : (el.aoiMode.value === "full" && el.fullCell.value
+                   ? parseFloat(el.fullCell.value) : null),
         topo: tilePaths("topo"), bathy: tilePaths("bathy"),
         merge: { blend: 0, min_depth: null, smooth_below: null },
         sources: {
-          calveg_path: el.calveg.value.trim(),
+          calveg_path: mainPath("calveg"),
           roads: { source: el.roadsSrc.value, tiger_year: el.roadsYear.value.trim(),
-                   tiger_counties: el.roadsCounties.value.trim(), file_path: el.roadsFile.value.trim() },
-          osm: { source: el.osmSrc.value, water_path: el.osmWater.value.trim(),
-                 building_path: el.osmBuilding.value.trim() },
-          landcover: { source: el.lcSrc.value, path: el.lcPath.value.trim() },
+                   tiger_counties: el.roadsCounties.value.trim(), file_path: mainPath("roads") },
+          osm: { source: el.osmSrc.value, water_path: mainPath("osmWater"),
+                 building_path: mainPath("osmBuild") },
+          landcover: { source: el.lcSrc.value, path: mainPath("lc") },
         },
       };
     }
@@ -973,76 +1240,135 @@
   }
 
   // ---- Get-started checklist --------------------------------------
+  // Each step points at a control (sel = element id) that the ring highlights.
   const WIZARD = {
     supplied: [
-      {t:"Choose a profile", done:()=>!!el.profile.value,
-       d:"Sets the species palette and defaults. Big Sur is the flagship — California coastal species."},
-      {t:"Get an elevation DEM", done:()=>tiles.some(t=>t.kind==="topo"),
-       d:"A GeoTIFF heightmap of your area (US lidar is best). Drop it in the tile box and mark it 'terrain'.",
+      {t:"Choose a profile", sel:"profile", done:()=>!!el.profile.value,
+       d:"The profile is the map's recipe — which species and biomes exist and the rules that place them. Big Sur is the flagship (California coastal species); the ca-* presets cover the state's ecoregions."},
+      {t:"Get an elevation DEM", sel:"dropTiles", done:()=>tiles.some(t=>t.kind==="topo"),
+       d:"Drop a GeoTIFF heightmap of your area into the tile box and mark it 'terrain'. US lidar is best. Leave it empty to use the profile's own DEM.",
        links:[["USGS 3DEP (National Map)","https://apps.nationalmap.gov/downloader/"],
               ["OpenTopography","https://portal.opentopography.org/"]]},
-      {t:"Add bathymetry", opt:true, done:()=>tiles.some(t=>t.kind==="bathy"),
-       d:"Sea-floor GeoTIFF for a coastline. Drop it and mark it 'ocean floor'. Skip for an inland map.",
+      {t:"Add bathymetry", sel:"dropTiles", opt:true, done:()=>tiles.some(t=>t.kind==="bathy"),
+       d:"For a coastline, drop a sea-floor GeoTIFF into the same box and mark it 'ocean floor'. It merges under the land DEM. Skip this for an inland map.",
        links:[["NOAA bathymetry","https://www.ncei.noaa.gov/maps/bathymetry/"]]},
-      {t:"Pick the build area and size",
+      {t:"Pick the build area and size", sel:"aoiMode",
        done:()=>el.aoiMode.value==="full" || (el.aoiMode.value==="pick" && aoi.ready),
-       d:"Keep the whole DEM, or place a square on the map at a Reforger size (faces × cell)."},
-      {t:"Set vegetation sources", done:()=>true,
-       d:"California: point CALVEG at species polygons under Data sources. Elsewhere: keep the OSM / WorldCover defaults. Optional: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and find lone trees in open ground (US only).",
+       d:"Build the whole DEM (and optionally coarsen it with Output cell size — e.g. 2 m from a 1 m source), or pick a square at a legal Reforger size (faces × cell) for a game-ready map."},
+      {t:"Set the data sources", sel:"dropCalveg", done:()=>true,
+       d:"In California, drop CALVEG species polygons here. Elsewhere, keep the WorldCover / OSM defaults. Water, buildings and roads can auto-download from Geofabrik, or come from Overpass or files you drop.",
        links:[["CALVEG (USFS)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
               ["ESA WorldCover","https://viewer.esa-worldcover.org/worldcover/"]]},
-      {t:"Export objects", opt:true, done:()=>el.objects.checked,
-       d:"Also write buildings + fences/power as World Editor import CSVs."},
-      {t:"Export features", opt:true, done:()=>el.features.checked,
-       d:"Also write water, rivers, named places, and lone trees from OSM."},
-      {t:"Build the map", action:true, done:()=>false,
-       d:"Press Build map and watch the log on the right."},
+      {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
+       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density, carve clearings, and place lone trees standing in open ground."},
+      {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
+       d:"Optional: also write buildings plus fences, walls and power lines as World Editor import CSVs."},
+      {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
+       d:"Optional: also write water, rivers, named places and lone trees from OSM as helper layers."},
+      {t:"Build the map", sel:"run", action:true, done:()=>false,
+       d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
     ],
     fetch: [
-      {t:"Find your place", done:()=>fetchSel.lat!=null,
-       d:"Search a place name or click the map to drop a centre. Elevation, land cover and roads are fetched for you."},
-      {t:"Set the terrain size", done:()=>!!el.fetchSize.value,
-       d:"Pick faces × cell — the map size, 2 km up to ~51 km."},
-      {t:"Refine vegetation", opt:true, done:()=>el.imagery.checked,
-       d:"Optional: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and place lone trees standing in open ground (US only)."},
-      {t:"Export objects", opt:true, done:()=>el.objects.checked,
-       d:"Also write buildings + fences/power as World Editor import CSVs."},
-      {t:"Export features", opt:true, done:()=>el.features.checked,
-       d:"Also write water, rivers, named places, and lone trees from OSM."},
-      {t:"Build the map", action:true, done:()=>false,
-       d:"Press Build map and watch the log on the right."},
+      {t:"Find your place", sel:"fetchSearch", done:()=>fetchSel.lat!=null,
+       d:"Search a place name or type 'lat, lon', then click the map to drop the centre. Elevation, land cover and roads are fetched for that exact spot — anywhere on Earth."},
+      {t:"Set the terrain size", sel:"fetchSize", done:()=>!!el.fetchSize.value,
+       d:"Pick faces × cell — the map size, from about 2 km up to ~51 km. This also sets how much ground is downloaded and the resolution it is built at."},
+      {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
+       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and place lone trees standing in open ground."},
+      {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
+       d:"Optional: also write buildings plus fences, walls and power lines as World Editor import CSVs."},
+      {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
+       d:"Optional: also write water, rivers, named places and lone trees from OSM as helper layers."},
+      {t:"Build the map", sel:"run", action:true, done:()=>false,
+       d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
     ],
   };
-  function updateWizard(){
-    const mode = origin==="fetch" ? "fetch" : "supplied";
-    el.wNote.innerHTML = mode==="fetch"
-      ? "You're in <b>Fetch</b> mode — no local data needed. Switch with the Data origin buttons."
-      : "You're in <b>My data</b> mode — bring your own files. Switch with the Data origin buttons.";
-    el.wSteps.innerHTML = WIZARD[mode].map((s,i)=>{
-      let done=false; try { done=!!s.done(); } catch(_) {}
-      const num = s.action ? "▶" : (done ? "✓" : (i+1));
-      const links = (s.links||[]).map(([t,u]) =>
-        `<a href="${u}" target="_blank" rel="noopener noreferrer">${t} ↗</a>`).join("");
-      return `<li class="${done?"done ":""}${s.action?"action":""}">`+
-        `<span class="num">${num}</span>`+
-        `<div><div class="stitle">${s.t}${s.opt?'<span class="opt">optional</span>':''}</div>`+
-        `<div class="sdesc">${s.d}</div>`+
-        (links?`<div class="slinks">${links}</div>`:"")+
-      `</div></li>`;
-    }).join("");
+
+  // ---- Guided walkthrough: centered pop-up card + a spotlight ring --------
+  const tour = { open:false, i:0 };
+  const tourSteps = () => WIZARD[origin==="fetch" ? "fetch" : "supplied"];
+
+  function tourTarget(step){
+    if(!step || !step.sel) return null;
+    const node = el[step.sel] || document.getElementById(step.sel);
+    if(!node || node.offsetParent===null) return null;      // missing or hidden
+    return node;
   }
-  el.wToggle.onclick = () => {
-    const c = el.wizard.classList.toggle("collapsed");
-    el.wToggle.textContent = c ? "show" : "hide";
-    try { localStorage.setItem("bbWizCollapsed", c?"1":""); } catch(_) {}
-  };
-  try { if (localStorage.getItem("bbWizCollapsed")==="1") {
-    el.wizard.classList.add("collapsed"); el.wToggle.textContent="show"; } } catch(_) {}
+  function ringBox(node){
+    // A checkbox toggle is tiny — ring its whole row instead.
+    return node.matches && node.matches('input[type=checkbox]')
+      ? (node.closest('.toggle') || node) : node;
+  }
+  function positionRing(node){
+    if(!node){ el.tourRing.hidden = true; return; }
+    const r = ringBox(node).getBoundingClientRect();
+    if(r.width===0 && r.height===0){ el.tourRing.hidden = true; return; }
+    const pad = 7;
+    el.tourRing.hidden = false;
+    el.tourRing.style.top    = (r.top - pad) + "px";
+    el.tourRing.style.left   = (r.left - pad) + "px";
+    el.tourRing.style.width  = (r.width + pad*2) + "px";
+    el.tourRing.style.height = (r.height + pad*2) + "px";
+  }
+  function renderTour(){
+    const steps = tourSteps(), n = steps.length;
+    tour.i = Math.max(0, Math.min(tour.i, n-1));
+    const s = steps[tour.i];
+    el.tourStep.textContent = `Step ${tour.i+1} of ${n}`;
+    el.tourTitle.innerHTML = s.t + (s.opt ? '<span class="tour-opt">optional</span>' : '');
+    el.tourDesc.textContent = s.d;
+    el.tourLinks.innerHTML = (s.links||[]).map(([t,u]) =>
+      `<a href="${u}" target="_blank" rel="noopener noreferrer">${t} ↗</a>`).join("");
+    el.tourDots.innerHTML = steps.map((st,idx) => {
+      let done=false; try { done=!!st.done(); } catch(_) {}
+      return `<i class="${idx===tour.i?'on':(done?'done':'')}" data-i="${idx}"></i>`;
+    }).join("");
+    el.tourDots.querySelectorAll("i").forEach(d =>
+      d.onclick = () => { tour.i = +d.dataset.i; renderTour(); });
+    el.tourBack.style.visibility = tour.i===0 ? "hidden" : "visible";
+    el.tourNext.textContent = tour.i===n-1 ? "Done" : "Next";
+    const node = tourTarget(s);
+    if(node){ node.scrollIntoView({block:"center", behavior:"smooth"});
+      positionRing(node); setTimeout(() => { if(tour.open) positionRing(node); }, 300); }
+    else positionRing(null);
+  }
+  function openTour(){ tour.open = true; tour.i = 0;
+    el.tourCard.hidden = false; renderTour();
+    try { localStorage.setItem("bbTourSeen","1"); } catch(_) {} }
+  function closeTour(){ tour.open = false;
+    el.tourCard.hidden = true; el.tourRing.hidden = true; }
+
+  el.guideBtn.onclick = () => tour.open ? closeTour() : openTour();
+  el.tourSkip.onclick = closeTour;
+  el.tourBack.onclick = () => { if(tour.i>0){ tour.i--; renderTour(); } };
+  el.tourNext.onclick = () => { const n = tourSteps().length;
+    if(tour.i < n-1){ tour.i++; renderTour(); } else closeTour(); };
+  document.addEventListener("keydown", e => { if(!tour.open) return;
+    if(e.key==="Escape") closeTour();
+    else if(e.key==="ArrowRight") el.tourNext.click();
+    else if(e.key==="ArrowLeft") el.tourBack.click(); });
+  window.addEventListener("resize", () => { if(tour.open)
+    positionRing(tourTarget(tourSteps()[tour.i])); });
+  window.addEventListener("scroll", () => { if(tour.open)
+    positionRing(tourTarget(tourSteps()[tour.i])); }, true);
+
+  // Kept name: async handlers call this to refresh progress while the tour is open.
+  function updateWizard(){
+    if(!tour.open) return;
+    const steps = tourSteps();
+    if(el.tourDots.children.length !== steps.length){ renderTour(); return; }  // mode changed
+    [...el.tourDots.children].forEach((d,idx) => {
+      let done=false; try { done=!!steps[idx].done(); } catch(_) {}
+      d.className = idx===tour.i ? "on" : (done ? "done" : "");
+    });
+    positionRing(tourTarget(steps[tour.i]));
+  }
   const main = document.querySelector("main");
   main.addEventListener("change", updateWizard);
   main.addEventListener("click", () => setTimeout(updateWizard, 0));
-  window.updateWizard = updateWizard;   // let async handlers refresh ticks
-  updateWizard();
+  window.updateWizard = updateWizard;
+  // First visit: open the walkthrough automatically.
+  try { if(!localStorage.getItem("bbTourSeen")) setTimeout(openTour, 500); } catch(_) {}
 
   loadProfiles();
 })();

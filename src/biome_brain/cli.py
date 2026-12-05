@@ -80,9 +80,11 @@ def main(argv: list[str] | None = None) -> int:
     p_full.add_argument("--no-osm", action="store_true",
                         help="skip all OSM fetches (CALVEG + terrain only; roads/buildings "
                              "will not carve). Add OSM later with a cached re-run.")
-    p_full.add_argument("--osm-source", choices=["overpass", "file"], default=None,
+    p_full.add_argument("--osm-source", choices=["overpass", "file", "geofabrik"],
+                        default=None,
                         help="override sources.osm.source (overpass=live/throttled, "
-                             "file=local Geofabrik extract). Default: profile setting.")
+                             "file=local Geofabrik extract, geofabrik=auto-download "
+                             "the region extract). Default: profile setting.")
     p_full.add_argument("--debug", action="store_true")
 
     p_doc = sub.add_parser("doctor",

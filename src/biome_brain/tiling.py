@@ -278,6 +278,21 @@ def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float
                 print(f"  WARNING: osm.file '{name}' load FAILED ({type(e).__name__}: "
                       f"{e}); continuing WITHOUT it.")
                 return _empty()
+        if osm_src == "geofabrik":
+            from . import geofabrik
+            try:
+                shp_dir = geofabrik.ensure_extract(area, cache_dir=cache_dir,
+                                                   ttl_days=ttl_days, debug=debug)
+                shp = geofabrik.layer_path(shp_dir, name)
+            except Exception as e:
+                print(f"  WARNING: geofabrik '{name}' FAILED ({type(e).__name__}: {e}); "
+                      f"continuing WITHOUT it.")
+                return _empty()
+            if not shp:
+                return _empty()                       # layer absent in this region
+            g = osm.load_features_file(area, shp, keep_geom=keep)
+            print(f"    {name}: {len(g)} features (geofabrik)")
+            return g
         return _try(name, tags, keep)
 
     if "landcover" in layers and "osm" in srcs:

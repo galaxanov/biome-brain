@@ -38,6 +38,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    OSM for its AOI. Add `--no-osm` to skip OSM (terrain only). Full tiled map:
    `biome-brain run-full <profile.path> --out out`.
 
+   **OSM source** (`sources.osm.source`) — where water/buildings/railways come
+   from: `overpass` (live OSM, bounded to the AOI — best for small maps, but
+   throttled), `file` (a local Geofabrik `.gpkg`/`.shp` you set in
+   `sources.osm.file`), or `geofabrik` (auto-download the smallest Geofabrik
+   region extract covering the AOI, cache it, read it offline — best for big or
+   repeated builds). `sources.roads.source` adds `tiger` and also takes
+   `geofabrik`. `run-full` accepts `--osm-source overpass|file|geofabrik`.
+
 3. **Object export** (optional) — buildings + fences/walls/power as CSVs:
    ```bash
    biome-brain run <profile.path> --objects --objects-source auto --out out

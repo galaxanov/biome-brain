@@ -323,10 +323,16 @@ def make_handler(app: App):
             return self._json(app.dem_preview(prof, req.get("topo") or []))
 
         def _upload(self):
-            name = os.path.basename(self.headers.get("X-Filename", "upload.tif"))
+            # X-Filename may carry a relative subpath (e.g. "veg.gdb/a.gdbtable"
+            # from a folder drop, or a shapefile's sidecars). Keep the subpath so
+            # multi-file formats reconstruct, but never let it escape upload_dir.
+            raw = self.headers.get("X-Filename", "upload.tif").replace("\\", "/")
+            parts = [p for p in raw.split("/")
+                     if p and p not in (".", "..")]
+            rel = os.path.join(*parts) if parts else "upload.tif"
             data = self._read_body()
-            os.makedirs(app.upload_dir, exist_ok=True)
-            dest = os.path.join(app.upload_dir, name)
+            dest = os.path.join(app.upload_dir, rel)
+            os.makedirs(os.path.dirname(dest) or app.upload_dir, exist_ok=True)
             with open(dest, "wb") as f:
                 f.write(data)
             return self._json({"path": dest, "bytes": len(data)})

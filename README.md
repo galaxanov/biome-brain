@@ -47,7 +47,15 @@ terrain square, or type a centre coordinate.
 **Terrain size.** A Reforger terrain is *grid size (faces) × grid cell size (m)*,
 so the size menu offers that matrix — 2 km up to ~51 km (Everon scale), e.g.
 `8192² faces @ 1.5 m = 12.3 km`. The engine resamples the DEM to the faces/cell
-you choose before the build.
+you choose before the build. In *Whole DEM* mode an **Output cell size** control
+coarsens the whole map — e.g. export a 2 m map from a 1 m lidar DEM (Bohemia
+recommends 2 m: a quarter of the data, plenty for most terrain).
+
+**Where water, buildings and roads come from.** Each has a source dropdown:
+*Overpass* (live OSM, bounded to the area — best for a small map), *File* (drop a
+Geofabrik `.gpkg`/`.shp` you already have), or **Geofabrik — auto-download**,
+which fetches the smallest Geofabrik region extract covering your area, caches
+it, then reads it offline. Roads add *TIGER/Line* (US Census, per county).
 
 **Object export (optional).** Turn on *Export objects* to also write per-class
 CSVs under `objects/` for the Arma Reforger **Object Import Tool** (or *Import

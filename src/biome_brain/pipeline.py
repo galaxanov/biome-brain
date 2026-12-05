@@ -98,6 +98,16 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
         feats["highway"] = empty
     osm_src = osm_cfg.get("source", "overpass")
     fcfg = osm_cfg.get("file") or {}
+    gf_dir = None                                     # resolved Geofabrik extract
+    if osm_src == "geofabrik":
+        from . import geofabrik
+        try:
+            gf_dir = geofabrik.ensure_extract(area, cache_dir=cache_dir,
+                                              ttl_days=ttl_days, debug=debug)
+        except Exception as e:
+            print(f"  WARNING: Geofabrik extract FAILED ({type(e).__name__}: {e}); "
+                  "no OSM carve.")
+    _GF_KEEP = {"water": "polygon", "building": "polygon", "railway": "line"}
     for name in ("railway", "cutline", "water", "building"):
         if name not in layers:
             feats[name] = empty                       # not wanted -> carve nothing
@@ -115,6 +125,20 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
                     print(f"    {name}: {len(feats[name])} features (file)")
             except Exception as e:
                 print(f"  WARNING: osm.file '{name}' load FAILED ({type(e).__name__}: {e}).")
+                feats[name] = empty
+        elif osm_src == "geofabrik":
+            from . import geofabrik
+            shp = geofabrik.layer_path(gf_dir, name) if gf_dir else None
+            if not shp:
+                feats[name] = empty                   # layer absent in this region
+                continue
+            try:
+                feats[name] = osm.load_features_file(area, shp,
+                                                     keep_geom=_GF_KEEP.get(name))
+                if debug:
+                    print(f"    {name}: {len(feats[name])} features (geofabrik)")
+            except Exception as e:
+                print(f"  WARNING: geofabrik '{name}' load FAILED ({type(e).__name__}: {e}).")
                 feats[name] = empty
         # else overpass: leave absent so build_exclude fetches it live
     hard, under = exclude.build_exclude(area, exc, cache_dir=cache_dir,
