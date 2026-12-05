@@ -154,9 +154,15 @@ def cmd_preview(job_path: str) -> int:
     return 0
 
 
-def _resample_window(dem: str, bounds, cell_m: float, out_path: str):
+def _resample_window(dem: str, bounds, cell_m: float, out_path: str,
+                     method: str = "bilinear"):
     """Crop `dem` to `bounds` (its own CRS) and resample to `cell_m`, so the
-    output grid is the chosen Enfusion faces × cell size. Returns out_path."""
+    output grid is the chosen Enfusion faces × cell size. `method="feature"`
+    preserves cliffs/ridges/channels on the coarser grid (see resample.py);
+    anything else uses plain bilinear. Returns out_path."""
+    if method == "feature":
+        from ..resample import feature_preserving_downsample
+        return feature_preserving_downsample(dem, bounds, cell_m, out_path)
     import numpy as np
     import rasterio
     from rasterio.transform import Affine
@@ -366,9 +372,11 @@ def cmd_run(job_path: str) -> int:
         else:
             bounds = window
         resampled = os.path.join(tmp, "resampled.tif")
-        dem = _resample_window(dem, bounds, float(cell_m), resampled)
+        method = "feature" if job.get("preserve_features") else "bilinear"
+        dem = _resample_window(dem, bounds, float(cell_m), resampled, method=method)
         window = None  # already cropped
-        print(f"  grid   : resampled to {cell_m:g} m cell", flush=True)
+        tag = " (feature-preserving)" if method == "feature" else ""
+        print(f"  grid   : resampled to {cell_m:g} m cell{tag}", flush=True)
 
     _apply_imagery(prof, job)
     print(f"biome-brain run: {prof.name}  (dem={dem})", flush=True)
