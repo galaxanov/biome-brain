@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a problem with Biome Brain (pre-alpha)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Biome Brain is pre-alpha, so rough edges are
+        expected. Fill the fields below so the bug is easy to reproduce.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the problem. Say what you expected instead.
+      placeholder: The build stopped with an error. I expected a preview.png.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact commands you ran, in order.
+      placeholder: |
+        1. biome-brain gui
+        2. Chose My data, profile big-sur
+        3. Dropped my DEM, clicked Build
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: data-source
+    attributes:
+      label: Data source
+      description: Which mode were you in?
+      options:
+        - Auto (Fetch)
+        - My data (local files)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: profile
+    attributes:
+      label: Profile
+      description: Which profile did you use?
+      placeholder: big-sur
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: Your OS and version.
+      placeholder: Windows 11 / macOS 15 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Output of `python --version`.
+      placeholder: Python 3.11.9
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: Paste the full error text. Attach a screenshot if it helps.
+      render: shell
+    validations:
+      required: false

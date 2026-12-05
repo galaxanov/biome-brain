@@ -5,4 +5,4 @@ in roadmap order: terrain derivatives, land-cover slot, imagery slot, scoring,
 mask export. See docs/ARCHITECTURE.md.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0a1"

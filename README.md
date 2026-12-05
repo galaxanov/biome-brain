@@ -1,5 +1,9 @@
 # Biome Brain
 
+> **Pre-alpha.** This is an early release. Commands, profiles, and data formats
+> can change before 1.0. Expect rough edges. Found a bug? Please
+> [open an issue](https://github.com/galaxanov/biome-brain/issues/new/choose).
+
 A data-driven vegetation tool for **Arma Reforger / Arma 4** (Enfusion) terrains.
 
 ![Big Sur, California. The full 40 km map at 1 m, coloured by biome](preview.png)
