@@ -1,0 +1,94 @@
+# High Sierra — subalpine to alpine (California). Above ~2400 m.
+#
+# Terrain-driven: ESA WorldCover refined by elevation; treeline gives way to
+# alpine fell-field and meadow. OSM carved in. Fetch or your own DEM. Biome-level.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: ca-sierra-subalpine
+version: 2
+credit: "Elevation: NASA SRTM / your DEM. Land cover: ESA WorldCover. Vectors: OpenStreetMap (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326
+  cell_m: 10.0
+
+sources:
+  roads: {source: overpass, cache_days: 30}
+  osm:   {source: overpass, layers: [water, building], cache_days: 30}
+  landcover: {source: worldcover, worldcover: {path: ""}}
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 1200, fade_m: 400, reach_m: 3000}
+  moisture: {fog: 0.1, canyon: 0.5, shade: 0.3, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  whitebark_pine:   {label: Whitebark pine, layer: tree, spacing_radius_m: 3.0}
+  lodgepole_pine:   {label: Lodgepole pine, layer: tree, spacing_radius_m: 2.5}
+  red_fir:          {label: Red fir, layer: tree, spacing_radius_m: 3.0}
+  mountain_hemlock: {label: Mountain hemlock, layer: tree, spacing_radius_m: 3.0}
+  western_white_pine: {label: Western white pine, layer: tree, spacing_radius_m: 3.0}
+  foxtail_pine:     {label: Foxtail pine, layer: tree, spacing_radius_m: 3.0}
+  pinemat_manzanita: {label: Pinemat manzanita, layer: shrub, spacing_radius_m: 0.6}
+  alpine_willow:    {label: Alpine willow, layer: shrub, spacing_radius_m: 0.6}
+  mountain_sedge:   {label: Mountain sedge, layer: grass, spacing_radius_m: 0.3}
+  alpine_fescue:    {label: Alpine fescue, layer: grass, spacing_radius_m: 0.3}
+  alpine_cushion:   {label: Alpine cushion plant, layer: grass, spacing_radius_m: 0.3}
+
+biomes:
+  subalpine_forest:
+    kind: forest
+    weight: 1.0
+    color: [48, 78, 62]
+    candidates: {osm: [forest]}
+    when: "elev < 3300"
+    mix: [{species: lodgepole_pine, weight: 0.35}, {species: whitebark_pine, weight: 0.25}, {species: red_fir, weight: 0.18}, {species: mountain_hemlock, weight: 0.12}, {species: western_white_pine, weight: 0.1}]
+
+  krummholz:
+    kind: scrub
+    weight: 0.9
+    color: [110, 130, 95]
+    candidates: {osm: [scrub, heath, forest]}
+    when: "elev >= 3300"
+    mix: [{species: whitebark_pine, weight: 0.4}, {species: foxtail_pine, weight: 0.3}, {species: pinemat_manzanita, weight: 0.3}]
+
+  subalpine_meadow:
+    kind: water_edge
+    weight: 0.8
+    color: [100, 160, 135]
+    candidates: {osm: [wetland]}
+    when: null
+    mix: [{species: mountain_sedge, weight: 0.5}, {species: alpine_willow, weight: 0.3}, {species: alpine_fescue, weight: 0.2}]
+
+  alpine_fellfield:
+    kind: grass
+    weight: 0.0
+    color: [175, 180, 150]
+    candidates: {osm: [grassland, bare, heath]}
+    when: "slope_deg < 45"
+    mix: [{species: alpine_cushion, weight: 0.5}, {species: alpine_fescue, weight: 0.3}, {species: pinemat_manzanita, weight: 0.2}]
+
+fallback: {biome: alpine_fellfield}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

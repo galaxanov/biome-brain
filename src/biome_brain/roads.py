@@ -70,6 +70,14 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
         gdf = _load_tiger(area, cfg.get("tiger") or {}, cache_dir, debug)
     elif src == "file":
         gdf = _load_file(area, cfg.get("file") or {})
+    elif src == "geofabrik":
+        from . import geofabrik
+        shp_dir = geofabrik.ensure_extract(area, cache_dir=cache_dir,
+                                           ttl_days=ttl_days, debug=debug)
+        shp = geofabrik.layer_path(shp_dir, "roads")
+        if not shp:
+            return _empty(area)
+        gdf = _load_file(area, {"path": shp})         # Geofabrik fclass == OSM vocab
     elif src == "overpass":
         if not use_osm:
             return _empty(area)
@@ -78,7 +86,7 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
                                  cache_dir=cache_dir, ttl_days=ttl_days,
                                  keep_geom="line")
     else:
-        raise ValueError(f"unknown roads.source {src!r} (use tiger|file|overpass)")
+        raise ValueError(f"unknown roads.source {src!r} (use tiger|file|geofabrik|overpass)")
     return _finish(gdf, area)
 
 
@@ -146,7 +154,10 @@ def _load_file(area, cfg):
     path = os.path.expanduser(path)
     if not os.path.exists(path):
         raise FileNotFoundError(f"roads.file.path not found: {path}")
-    g = gpd.read_file(path)
+    # A multi-layer GeoPackage (e.g. a Geofabrik extract) needs the layer named,
+    # or read_file returns the first layer (often points), never the roads.
+    layer = cfg.get("layer")
+    g = gpd.read_file(path, layer=layer) if layer else gpd.read_file(path)
     cf = cfg.get("class_field", "fclass")
     cmap = cfg.get("class_map")
     if cf in g.columns:

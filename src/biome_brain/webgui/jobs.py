@@ -230,6 +230,22 @@ def _apply_overrides(prof, src: dict) -> None:
         srcs.pop("landcover", None)
 
 
+def _apply_imagery(prof, job: dict) -> None:
+    """Turn on the optional NAIP/NDVI satellite refine if the job asked for it."""
+    if not job.get("imagery"):
+        return
+    img = dict(prof.sources.get("imagery") or {})
+    img["enabled"] = True
+    yr = job.get("imagery_year")
+    if yr:
+        try:
+            img["year"] = int(yr)
+        except (TypeError, ValueError):
+            pass
+    prof.sources["imagery"] = img
+    print("  imagery: NAIP NDVI refine on (density + lone-tree detection)", flush=True)
+
+
 def _run_fetch(job: dict, out_root: str) -> int:
     """Fetch an SRTM DEM + WorldCover for the AOI, then run the worldwide
     profile with OSM (Overpass) vectors."""
@@ -275,11 +291,13 @@ def _run_fetch(job: dict, out_root: str) -> int:
         prof.sources.pop("landcover", None)
     print("  vectors: roads + water + buildings via OpenStreetMap (Overpass)",
           flush=True)
+    _apply_imagery(prof, job)
     return run_pipeline(prof, dem_path=dem_info["path"], window=None,
                         out_root=out_root, debug=True,
                         use_osm=bool(job.get("use_osm", True)),
                         run_objects=bool(job.get("objects")),
-                        objects_source=job.get("objects_source", "auto"))
+                        objects_source=job.get("objects_source", "auto"),
+                        run_features=bool(job.get("features")))
 
 
 def cmd_run(job_path: str) -> int:
@@ -350,11 +368,13 @@ def cmd_run(job_path: str) -> int:
         window = None  # already cropped
         print(f"  grid   : resampled to {cell_m:g} m cell", flush=True)
 
+    _apply_imagery(prof, job)
     print(f"biome-brain run: {prof.name}  (dem={dem})", flush=True)
     return run_pipeline(prof, dem_path=dem, window=window, out_root=out_root,
                         debug=True, use_osm=bool(job.get("use_osm", True)),
                         run_objects=bool(job.get("objects")),
-                        objects_source=job.get("objects_source", "auto"))
+                        objects_source=job.get("objects_source", "auto"),
+                        run_features=bool(job.get("features")))
 
 
 def main(argv: list[str] | None = None) -> int:

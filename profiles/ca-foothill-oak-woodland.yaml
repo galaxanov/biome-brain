@@ -1,0 +1,109 @@
+# Foothill oak woodland & grassland (California) — Sierra & Coast Range foothills.
+#
+# Terrain-driven: ESA WorldCover refined by elevation / aspect / moisture — blue
+# oak–gray pine on dry slopes, chaparral on hot south faces, annual grassland on
+# open ground, riparian in the draws. OSM carved in. Fetch or your own DEM.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: ca-foothill-oak-woodland
+version: 2
+credit: "Elevation: NASA SRTM / your DEM. Land cover: ESA WorldCover. Vectors: OpenStreetMap (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326
+  cell_m: 10.0
+
+sources:
+  roads: {source: overpass, cache_days: 30}
+  osm:   {source: overpass, layers: [water, building], cache_days: 30}
+  landcover: {source: worldcover, worldcover: {path: ""}}
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 400, fade_m: 150, reach_m: 8000}
+  moisture: {fog: 0.1, canyon: 0.5, shade: 0.3, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  blue_oak:         {label: Blue oak, layer: tree, spacing_radius_m: 3.0}
+  gray_pine:        {label: Gray pine, layer: tree, spacing_radius_m: 3.0}
+  interior_live_oak: {label: Interior live oak, layer: tree, spacing_radius_m: 3.0}
+  coast_live_oak:   {label: Coast live oak, layer: tree, spacing_radius_m: 3.0}
+  valley_oak:       {label: Valley oak, layer: tree, spacing_radius_m: 3.5}
+  california_buckeye: {label: California buckeye, layer: tree, spacing_radius_m: 3.0}
+  fremont_cottonwood: {label: Fremont cottonwood, layer: tree, spacing_radius_m: 3.0}
+  western_sycamore: {label: Western sycamore, layer: tree, spacing_radius_m: 3.0}
+  arroyo_willow:    {label: Arroyo willow, layer: tree, spacing_radius_m: 3.0}
+  chamise:          {label: Chamise, layer: shrub, spacing_radius_m: 1.0}
+  buckbrush_ceanothus: {label: Buckbrush, layer: shrub, spacing_radius_m: 1.0}
+  bigberry_manzanita: {label: Bigberry manzanita, layer: shrub, spacing_radius_m: 1.0}
+  toyon:            {label: Toyon, layer: shrub, spacing_radius_m: 1.0}
+  purple_needlegrass: {label: Purple needlegrass, layer: grass, spacing_radius_m: 0.3}
+  wild_oats:        {label: Wild oat, layer: grass, spacing_radius_m: 0.3}
+  soft_chess:       {label: Soft chess, layer: grass, spacing_radius_m: 0.3}
+  california_poppy: {label: California poppy, layer: grass, spacing_radius_m: 0.3}
+
+biomes:
+  blue_oak_woodland:
+    kind: forest
+    weight: 1.0
+    color: [155, 165, 115]
+    candidates: {osm: [forest]}
+    when: "elev > 60 and moisture < 0.5"
+    mix: [{species: blue_oak, weight: 0.6}, {species: gray_pine, weight: 0.2}, {species: interior_live_oak, weight: 0.12}, {species: toyon, weight: 0.08}]
+
+  live_oak_woodland:
+    kind: forest
+    weight: 0.9
+    color: [110, 125, 60]
+    candidates: {osm: [forest]}
+    when: null
+    mix: [{species: coast_live_oak, weight: 0.45}, {species: interior_live_oak, weight: 0.25}, {species: valley_oak, weight: 0.18}, {species: california_buckeye, weight: 0.12}]
+
+  foothill_riparian:
+    kind: water_edge
+    weight: 0.85
+    color: [85, 150, 130]
+    candidates: {osm: [wetland]}
+    when: "tpi_canyon < -2"
+    mix: [{species: western_sycamore, weight: 0.35}, {species: fremont_cottonwood, weight: 0.3}, {species: arroyo_willow, weight: 0.25}, {species: valley_oak, weight: 0.1}]
+
+  chamise_chaparral:
+    kind: scrub
+    weight: 0.75
+    color: [200, 150, 95]
+    candidates: {osm: [scrub, heath]}
+    when: "insolation > 0.5 or northness < -0.2"
+    mix: [{species: chamise, weight: 0.5}, {species: buckbrush_ceanothus, weight: 0.2}, {species: bigberry_manzanita, weight: 0.18}, {species: interior_live_oak, weight: 0.12}]
+
+  annual_grassland:
+    kind: grass
+    weight: 0.0
+    color: [201, 183, 118]
+    candidates: {osm: [grassland, farmland, bare]}
+    when: "slope_deg < 30"
+    mix: [{species: wild_oats, weight: 0.32}, {species: soft_chess, weight: 0.26}, {species: purple_needlegrass, weight: 0.24}, {species: california_poppy, weight: 0.18}]
+
+fallback: {biome: annual_grassland}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

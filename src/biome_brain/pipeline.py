@@ -98,6 +98,16 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
         feats["highway"] = empty
     osm_src = osm_cfg.get("source", "overpass")
     fcfg = osm_cfg.get("file") or {}
+    gf_dir = None                                     # resolved Geofabrik extract
+    if osm_src == "geofabrik":
+        from . import geofabrik
+        try:
+            gf_dir = geofabrik.ensure_extract(area, cache_dir=cache_dir,
+                                              ttl_days=ttl_days, debug=debug)
+        except Exception as e:
+            print(f"  WARNING: Geofabrik extract FAILED ({type(e).__name__}: {e}); "
+                  "no OSM carve.")
+    _GF_KEEP = {"water": "polygon", "building": "polygon", "railway": "line"}
     for name in ("railway", "cutline", "water", "building"):
         if name not in layers:
             feats[name] = empty                       # not wanted -> carve nothing
@@ -116,6 +126,20 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
             except Exception as e:
                 print(f"  WARNING: osm.file '{name}' load FAILED ({type(e).__name__}: {e}).")
                 feats[name] = empty
+        elif osm_src == "geofabrik":
+            from . import geofabrik
+            shp = geofabrik.layer_path(gf_dir, name) if gf_dir else None
+            if not shp:
+                feats[name] = empty                   # layer absent in this region
+                continue
+            try:
+                feats[name] = osm.load_features_file(area, shp,
+                                                     keep_geom=_GF_KEEP.get(name))
+                if debug:
+                    print(f"    {name}: {len(feats[name])} features (geofabrik)")
+            except Exception as e:
+                print(f"  WARNING: geofabrik '{name}' load FAILED ({type(e).__name__}: {e}).")
+                feats[name] = empty
         # else overpass: leave absent so build_exclude fetches it live
     hard, under = exclude.build_exclude(area, exc, cache_dir=cache_dir,
                                         ttl_days=ttl_days, report=debug, features=feats)
@@ -128,7 +152,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                  window: tuple[float, float, float, float] | None = None,
                  out_root: str = "out", debug: bool = False,
                  use_osm: bool = True, run_objects: bool = False,
-                 objects_source: str = "auto") -> int:
+                 objects_source: str = "auto", run_features: bool = False) -> int:
     t = {}
     dem_path = dem_path or profile.dem_path
     if not dem_path:
@@ -218,6 +242,17 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                               source=objects_source, cache_dir=cache_dir,
                               debug=debug)
         report["objects"] = orep
+
+    # Optional: water bodies, rivers, and named locations (OSM) into the same
+    # handoff folder. Off by default; enable with output.features or run_features.
+    if run_features or (profile.output or {}).get("features"):
+        from .features import export_features
+        cache_dir = _osm_cache_dir(profile, dem_path)
+        frep = export_features(reg, area, profile,
+                               os.path.join(out_root, profile.name, "objects"),
+                               cache_dir=cache_dir, debug=debug,
+                               ndvi=ndvi, biome_id=biome_id)
+        report["features"] = frep
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

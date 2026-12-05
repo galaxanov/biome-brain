@@ -1,0 +1,279 @@
+"""Water bodies, rivers, and named locations for a Reforger terrain.
+
+Three more map inputs beyond vegetation and objects, all from OpenStreetMap,
+all written in the same handoff folder as the object CSVs:
+
+  * ``water.geojson``   — lake / reservoir / river-bank polygons (WGS84). Feed
+    them to the map generator's water-surface step, or trace them in the World
+    Editor. Each feature keeps ``name`` and ``kind``.
+  * ``rivers.geojson``  — waterway centre-lines (river / stream / canal). Use
+    them as river splines; ``kind`` tells the width class.
+  * ``locations.geojson`` + ``locations.csv`` — named places and landmarks
+    (town / hamlet / peak / bay / beach …) as points, with world X/Z/Y metres
+    from the map's south-west corner, for map markers and location entities.
+
+Biome Brain does not place water or markers itself — it feeds the tools that do.
+World coordinates match objects.py: X=east, Z=north, origin at the SW corner,
+Y a best-effort DEM sample.
+
+Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+from . import osm
+from .objects import _dem_height, _load_osm_lines, _load_osm_points, \
+    linear_instances, point_instances, write_object_csv
+
+# Individual (non-forest) trees: a tree standing in a field, a row of trees.
+TREE_POINT_TAGS = {"natural": "tree"}
+TREE_ROW_TAGS = {"natural": "tree_row"}
+DEFAULT_TREE_PREFAB = "PLACEHOLDER_TREE"
+TREE_ROW_SPACING_M = 8.0
+
+# Water-body polygons: lakes, reservoirs, river-banks.
+WATER_POLY_TAGS = {"natural": "water", "water": True,
+                   "landuse": ["reservoir", "basin"], "waterway": "riverbank"}
+# Waterway centre-lines, finest-to-coarsest.
+WATERWAY_TAGS = {"waterway": ["river", "stream", "canal", "ditch", "drain"]}
+# Named places + natural landmarks worth a map marker.
+PLACE_TAGS = {
+    "place": ["city", "town", "village", "hamlet", "suburb", "locality",
+              "isolated_dwelling", "neighbourhood"],
+    "natural": ["peak", "bay", "cape", "beach", "spring", "hill", "ridge"],
+}
+
+
+def _clean(v):
+    """None for missing/NaN/blank; a trimmed string otherwise.
+
+    geopandas fills absent OSM tags with float NaN, which is truthy — so every
+    `if name` test must pass through here, or unnamed rows leak in as "nan"."""
+    if v is None:
+        return None
+    try:
+        import math
+        if isinstance(v, float) and math.isnan(v):
+            return None
+    except Exception:
+        pass
+    s = str(v).strip()
+    return s or None
+
+
+def _col(gdf, col):
+    """A column as a plain list (NaN/blank -> None), or Nones if it's absent."""
+    if col in getattr(gdf, "columns", []):
+        return [_clean(v) for v in gdf[col]]
+    return [None] * len(gdf)
+
+
+def _write_geojson(gdf, cols, path):
+    """Write selected attribute columns + geometry as WGS84 GeoJSON."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    import geopandas as gpd  # noqa: F401
+    if gdf is None or len(gdf) == 0:
+        with open(path, "w") as f:
+            json.dump({"type": "FeatureCollection", "features": []}, f)
+        return path
+    g = gdf.to_crs("EPSG:4326").copy()
+    keep = ["geometry"] + [c for c in cols if c in g.columns]
+    g[keep].to_file(path, driver="GeoJSON")
+    return path
+
+
+def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False):
+    """Write water.geojson (polygons) + rivers.geojson (lines). Report dict."""
+    rep = {"counts": {}, "files": {}}
+
+    polys = osm.fetch_features(area, WATER_POLY_TAGS, name="water_poly",
+                               cache_dir=cache_dir, ttl_days=ttl_days,
+                               keep_geom="polygon")
+    if polys is not None and len(polys):
+        # a single 'kind' column from whichever water tag is set
+        nat, wat, lu = _col(polys, "natural"), _col(polys, "water"), _col(polys, "landuse")
+        polys = polys.copy()
+        polys["kind"] = [
+            ("reservoir" if (lu[i] in ("reservoir", "basin")) else
+             (wat[i] if isinstance(wat[i], str) and wat[i] not in ("yes", "True") else
+              (nat[i] if nat[i] else "water")))
+            for i in range(len(polys))
+        ]
+    rep["counts"]["water_polygons"] = 0 if polys is None else len(polys)
+    rep["files"]["water_geojson"] = _write_geojson(
+        polys, ["name", "kind"], os.path.join(out_dir, "water.geojson"))
+
+    lines = osm.fetch_features(area, WATERWAY_TAGS, name="waterways",
+                               cache_dir=cache_dir, ttl_days=ttl_days,
+                               keep_geom="line")
+    if lines is not None and len(lines):
+        lines = lines.copy()
+        lines["kind"] = _col(lines, "waterway")
+    rep["counts"]["waterways"] = 0 if lines is None else len(lines)
+    rep["files"]["rivers_geojson"] = _write_geojson(
+        lines, ["name", "kind"], os.path.join(out_dir, "rivers.geojson"))
+    return rep
+
+
+def export_locations(reg, area, out_dir, *, cache_dir=None, ttl_days=30.0,
+                     debug=False):
+    """Write locations.geojson + locations.csv (named places / landmarks)."""
+    rep = {"counts": {}, "files": {}}
+    gdf = osm.fetch_features(area, PLACE_TAGS, name="places",
+                             cache_dir=cache_dir, ttl_days=ttl_days, keep_geom=None)
+
+    rows = []            # (name, kind, world_x, world_z, world_y, point_wgs)
+    if gdf is not None and len(gdf):
+        names = _col(gdf, "name")
+        place, nat = _col(gdf, "place"), _col(gdf, "natural")
+        left, bottom, _r, _t = area.bounds
+        geoms = list(gdf.geometry)
+        for i, geom in enumerate(geoms):
+            nm = names[i]
+            if not nm or geom is None or geom.is_empty:
+                continue            # a marker with no name is not useful
+            kind = place[i] or nat[i] or "place"
+            pt = geom if geom.geom_type == "Point" else geom.centroid
+            x, z = pt.x - left, pt.y - bottom
+            y = _dem_height(reg, area, pt.x, pt.y)
+            rows.append((str(nm), str(kind), x, z, y, pt))
+
+    rep["counts"]["locations"] = len(rows)
+
+    # CSV: name,type,world_x,world_z,world_y
+    csv_path = os.path.join(out_dir, "locations.csv")
+    os.makedirs(out_dir, exist_ok=True)
+    with open(csv_path, "w") as f:
+        f.write("name,type,world_x,world_z,world_y\n")
+        for nm, kind, x, z, y, _pt in rows:
+            safe = nm.replace('"', "'")
+            f.write(f'"{safe}",{kind},{x:.2f},{z:.2f},{y:.2f}\n')
+    rep["files"]["locations_csv"] = csv_path
+
+    # GeoJSON points in WGS84
+    gj_path = os.path.join(out_dir, "locations.geojson")
+    if rows:
+        import geopandas as gpd
+        pts = gpd.GeoDataFrame(
+            {"name": [r[0] for r in rows], "kind": [r[1] for r in rows],
+             "world_x": [round(r[2], 2) for r in rows],
+             "world_z": [round(r[3], 2) for r in rows]},
+            geometry=[r[5] for r in rows], crs=area.crs).to_crs("EPSG:4326")
+        pts.to_file(gj_path, driver="GeoJSON")
+    else:
+        with open(gj_path, "w") as f:
+            json.dump({"type": "FeatureCollection", "features": []}, f)
+    rep["files"]["locations_geojson"] = gj_path
+    return rep
+
+
+# --------------------------------------------------------------------------- #
+# Lone trees — a tree standing in a field, not part of a forest polygon.
+# --------------------------------------------------------------------------- #
+def _woody_codes(biomes) -> set:
+    """Biome codes that are forest/scrub (already covered by the density mask)."""
+    from .enfusion import forest_type_for
+    return {b.code for b in biomes if forest_type_for(b) is not None}
+
+
+def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
+                        prefab=DEFAULT_TREE_PREFAB, ndvi_min=0.45,
+                        max_blob_m2=600.0):
+    """Find isolated green canopy blobs OUTSIDE mapped woodland and drop one tree
+    at each. A small high-NDVI patch in open ground (a field, a yard) is a lone
+    tree the density mask never covers. Big green blobs are real forest -> skip.
+
+    Needs an NDVI grid (satellite). Returns a list of placeable instances."""
+    import numpy as np
+    import rasterio.features
+    import shapely
+    from shapely.geometry import shape
+
+    land = reg.get("land")
+    if ndvi is None or biome_id is None:
+        return []
+    hot = np.isfinite(ndvi) & (ndvi >= ndvi_min)
+    if land is not None:
+        hot &= land
+    woody = np.isin(biome_id, list(woody_codes)) if woody_codes else np.zeros_like(hot)
+    open_hot = hot & ~woody
+    if not open_hot.any():
+        return []
+
+    left, bottom, _r, _t = area.bounds
+    out = []
+    for geom, _ in rasterio.features.shapes(open_hot.astype("uint8"), mask=open_hot,
+                                            transform=area.transform, connectivity=8):
+        g = shapely.make_valid(shape(geom))
+        if g.area > max_blob_m2:
+            continue                       # a real stand of trees, not a lone one
+        c = g.centroid
+        out.append({
+            "prefab": prefab, "kind": "tree",
+            "x": c.x - left, "z": c.y - bottom,
+            "y": _dem_height(reg, area, c.x, c.y),
+            "yaw": 0.0, "scale": 1.0,
+        })
+    return out
+
+
+def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
+                 ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False):
+    """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
+
+    OSM `natural=tree` points and `natural=tree_row` lines are always used. When
+    an NDVI grid is supplied, isolated canopy blobs in open ground are added too
+    (a tree in the middle of a field that nobody mapped)."""
+    rep = {"counts": {}, "files": {}, "sources": {}}
+    inst = []
+
+    pts = _load_osm_points(area, TREE_POINT_TAGS, "trees", cache_dir=cache_dir,
+                           ttl_days=ttl_days)
+    osm_pt = point_instances(pts, area, reg, kind="tree", prefab=prefab)
+    inst += osm_pt
+    rep["sources"]["osm_points"] = len(osm_pt)
+
+    rows = _load_osm_lines(area, TREE_ROW_TAGS, "tree_rows", cache_dir=cache_dir,
+                           ttl_days=ttl_days)
+    osm_row = linear_instances(rows, area, reg, kind="tree", prefab=prefab,
+                               spacing=TREE_ROW_SPACING_M)
+    inst += osm_row
+    rep["sources"]["osm_rows"] = len(osm_row)
+
+    canopy = []
+    if ndvi is not None and biome_id is not None:
+        woody = _woody_codes(profile.biomes) if profile is not None else set()
+        canopy = detect_canopy_trees(ndvi, biome_id, area, reg, woody, prefab=prefab)
+        inst += canopy
+    rep["sources"]["satellite_canopy"] = len(canopy)
+
+    rep["counts"]["trees"] = len(inst)
+    rep["files"]["trees_csv"] = write_object_csv(
+        inst, os.path.join(out_dir, "trees.csv"))
+    return rep
+
+
+def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
+                    ndvi=None, biome_id=None):
+    """Water + rivers + named locations + lone trees into out_dir.
+
+    Returns a combined report. `ndvi`/`biome_id` (optional) turn on the
+    satellite lone-tree detector on top of OSM trees."""
+    os.makedirs(out_dir, exist_ok=True)
+    water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug)
+    locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug)
+    trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
+                         ndvi=ndvi, biome_id=biome_id, debug=debug)
+    report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"]},
+              "files": {**water["files"], **locs["files"], **trees["files"]},
+              "tree_sources": trees["sources"]}
+    c = report["counts"]
+    ts = trees["sources"]
+    print(f"  features: {c['water_polygons']} water + {c['waterways']} waterway "
+          f"+ {c['locations']} named locations + {c['trees']} lone trees "
+          f"(osm {ts['osm_points'] + ts['osm_rows']}, sat {ts['satellite_canopy']}) "
+          f"-> {out_dir}")
+    return report

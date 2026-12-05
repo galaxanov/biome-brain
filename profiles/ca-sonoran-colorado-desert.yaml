@@ -1,0 +1,89 @@
+# Colorado (Sonoran) Desert (SE California) — low desert, below ~600 m.
+#
+# Terrain-driven: ESA WorldCover (sparse shrub / bare) — creosote–bursage flats,
+# ocotillo on rocky slopes, palo verde / ironwood / smoke-tree in the washes,
+# dune and desert pavement on the bare ground. Very sparse. OSM carved in.
+# Fetch or your own DEM. Biome-level; mixes are a first pass.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: ca-sonoran-colorado-desert
+version: 2
+credit: "Elevation: NASA SRTM / your DEM. Land cover: ESA WorldCover. Vectors: OpenStreetMap (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326
+  cell_m: 10.0
+
+sources:
+  roads: {source: overpass, cache_days: 30}
+  osm:   {source: overpass, layers: [water, building], cache_days: 30}
+  landcover: {source: worldcover, worldcover: {path: ""}}
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 300, fade_m: 100, reach_m: 1000}
+  moisture: {fog: 0.0, canyon: 0.5, shade: 0.2, stream: 0.3}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  blue_palo_verde:  {label: Blue palo verde, layer: tree, spacing_radius_m: 2.5}
+  desert_ironwood:  {label: Desert ironwood, layer: tree, spacing_radius_m: 2.5}
+  smoke_tree:       {label: Smoke tree, layer: tree, spacing_radius_m: 2.5}
+  desert_willow:    {label: Desert willow, layer: tree, spacing_radius_m: 2.5}
+  mesquite:         {label: Honey mesquite, layer: tree, spacing_radius_m: 2.5}
+  creosote_bush:    {label: Creosote bush, layer: shrub, spacing_radius_m: 1.5}
+  white_bursage:    {label: White bursage, layer: shrub, spacing_radius_m: 1.0}
+  ocotillo:         {label: Ocotillo, layer: shrub, spacing_radius_m: 1.5}
+  brittlebush:      {label: Brittlebush, layer: shrub, spacing_radius_m: 1.0}
+  cholla:           {label: Cholla cactus, layer: shrub, spacing_radius_m: 1.0}
+  catclaw_acacia:   {label: Catclaw acacia, layer: shrub, spacing_radius_m: 1.5}
+  big_galleta:      {label: Big galleta grass, layer: grass, spacing_radius_m: 0.3}
+
+biomes:
+  desert_wash_woodland:
+    kind: water_edge
+    weight: 1.0
+    color: [150, 165, 115]
+    candidates: {osm: [wetland, scrub]}
+    when: "tpi_canyon < -3"
+    mix: [{species: blue_palo_verde, weight: 0.3}, {species: desert_ironwood, weight: 0.25}, {species: smoke_tree, weight: 0.2}, {species: mesquite, weight: 0.15}, {species: desert_willow, weight: 0.1}]
+
+  ocotillo_slope:
+    kind: scrub
+    weight: 0.9
+    color: [175, 150, 110]
+    candidates: {osm: [scrub, heath]}
+    when: "slope_deg >= 10"
+    mix: [{species: ocotillo, weight: 0.35}, {species: brittlebush, weight: 0.3}, {species: creosote_bush, weight: 0.2}, {species: cholla, weight: 0.15}]
+
+  creosote_bursage_flat:
+    kind: scrub
+    weight: 0.0
+    color: [196, 180, 138]
+    candidates: {osm: [scrub, heath, bare, grassland]}
+    when: "slope_deg < 10"
+    mix: [{species: creosote_bush, weight: 0.5}, {species: white_bursage, weight: 0.3}, {species: big_galleta, weight: 0.1}, {species: catclaw_acacia, weight: 0.1}]
+
+fallback: {biome: creosote_bursage_flat}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

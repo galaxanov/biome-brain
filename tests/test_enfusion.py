@@ -116,6 +116,30 @@ def test_rock_fully_covers_drops_ground_mask(tmp_path):
     assert "pine_floor" not in masks               # fully ceded -> dropped, no all-zero PNG
 
 
+def test_surface_layers_paint_order_and_empty_prefabs():
+    masks = {"rock": 1, "grass": 1, "forest_floor": 1, "sand": 1}
+    stack = E.build_surface_layers(masks)
+    order = [lyr["surface"] for lyr in stack["layers"]]
+    # ground first, hard surfaces (sand/rock) on top; base is order 0
+    assert order == ["grass", "forest_floor", "sand", "rock"]
+    assert stack["layers"][0]["order"] == 0
+    assert all(lyr["material_prefab"] == "" for lyr in stack["layers"])
+    assert all(lyr["mask"] == f"surface_{lyr['surface']}.png" for lyr in stack["layers"])
+
+
+def test_export_enfusion_writes_surface_layers(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8); bid[50:, :] = 3    # pine_floor + grass
+    dclass = np.full((100, 100), 2, np.uint8)
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32")}
+    out = tmp_path / "handoff"
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out))
+    assert (out / "surface_layers.json").exists()
+    stack = json.loads((out / "surface_layers.json").read_text())
+    assert [lyr["order"] for lyr in stack["layers"]] == list(range(len(stack["layers"])))
+
+
 def test_export_enfusion_writes_all(tmp_path):
     prof = _prof(tmp_path)
     area = _area()

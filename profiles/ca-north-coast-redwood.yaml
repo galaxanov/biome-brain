@@ -1,0 +1,109 @@
+# North Coast redwood belt (California) — Del Norte / Humboldt / Mendocino.
+#
+# Terrain-driven: ESA WorldCover land cover refined by the coastal fog band and
+# elevation, OSM water/buildings/roads carved in. Runs in Fetch mode or with your
+# own DEM. Biome-level; species mixes are a first pass and tunable.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: ca-north-coast-redwood
+version: 2
+credit: "Elevation: NASA SRTM / your DEM. Land cover: ESA WorldCover. Vectors: OpenStreetMap (ODbL)."
+seed: 1337
+
+area:
+  crs: EPSG:4326
+  cell_m: 10.0
+
+sources:
+  roads: {source: overpass, cache_days: 30}
+  osm:   {source: overpass, layers: [water, building], cache_days: 30}
+  landcover: {source: worldcover, worldcover: {path: ""}}
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 40000, sea_level_m: 0.5}
+  fog: {top_m: 500, fade_m: 200, reach_m: 12000}
+  moisture: {fog: 0.5, canyon: 0.3, shade: 0.1, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 400
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  redwood:          {label: Coast redwood, layer: tree, spacing_radius_m: 3.5}
+  douglas_fir:      {label: Douglas-fir, layer: tree, spacing_radius_m: 3.0}
+  grand_fir:        {label: Grand fir, layer: tree, spacing_radius_m: 3.0}
+  tanoak:           {label: Tanoak, layer: tree, spacing_radius_m: 3.0}
+  madrone:          {label: Pacific madrone, layer: tree, spacing_radius_m: 3.0}
+  california_bay:   {label: California bay laurel, layer: tree, spacing_radius_m: 3.0}
+  bigleaf_maple:    {label: Bigleaf maple, layer: tree, spacing_radius_m: 3.0}
+  red_alder:        {label: Red alder, layer: tree, spacing_radius_m: 3.0}
+  arroyo_willow:    {label: Arroyo willow, layer: tree, spacing_radius_m: 3.0}
+  coast_live_oak:   {label: Coast live oak, layer: tree, spacing_radius_m: 3.0}
+  salal:            {label: Salal, layer: shrub, spacing_radius_m: 1.0}
+  california_huckleberry: {label: California huckleberry, layer: shrub, spacing_radius_m: 1.0}
+  coyote_brush:     {label: Coyote brush, layer: shrub, spacing_radius_m: 1.0}
+  sword_fern:       {label: Western sword fern, layer: grass, spacing_radius_m: 0.3}
+  california_oatgrass: {label: California oatgrass, layer: grass, spacing_radius_m: 0.3}
+  tufted_hairgrass: {label: Tufted hairgrass, layer: grass, spacing_radius_m: 0.3}
+  sedge:            {label: Sedge, layer: grass, spacing_radius_m: 0.3}
+
+biomes:
+  redwood_forest:
+    kind: forest
+    weight: 1.0
+    color: [30, 55, 40]
+    candidates: {osm: [forest]}
+    when: "fog > 0.45 and elev < 600 and dist_coast_m < 20000"
+    mix: [{species: redwood, weight: 0.55}, {species: douglas_fir, weight: 0.18}, {species: tanoak, weight: 0.15}, {species: sword_fern, weight: 0.07}, {species: california_bay, weight: 0.05}]
+
+  douglas_fir_hardwood:
+    kind: forest
+    weight: 0.9
+    color: [60, 90, 55]
+    candidates: {osm: [forest]}
+    when: null
+    mix: [{species: douglas_fir, weight: 0.35}, {species: tanoak, weight: 0.25}, {species: madrone, weight: 0.18}, {species: grand_fir, weight: 0.12}, {species: coast_live_oak, weight: 0.1}]
+
+  riparian_alder:
+    kind: water_edge
+    weight: 0.8
+    color: [85, 150, 120]
+    candidates: {osm: [wetland]}
+    when: null
+    mix: [{species: red_alder, weight: 0.45}, {species: bigleaf_maple, weight: 0.25}, {species: arroyo_willow, weight: 0.2}, {species: sedge, weight: 0.1}]
+
+  north_coastal_scrub:
+    kind: scrub
+    weight: 0.7
+    color: [150, 160, 120]
+    candidates: {osm: [scrub, heath]}
+    when: null
+    mix: [{species: coyote_brush, weight: 0.4}, {species: salal, weight: 0.3}, {species: california_huckleberry, weight: 0.3}]
+
+  coastal_prairie:
+    kind: grass
+    weight: 0.0
+    color: [168, 180, 110]
+    candidates: {osm: [grassland, farmland, bare]}
+    when: "slope_deg < 35"
+    mix: [{species: california_oatgrass, weight: 0.45}, {species: tufted_hairgrass, weight: 0.35}, {species: coyote_brush, weight: 0.2}]
+
+fallback: {biome: coastal_prairie}
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true

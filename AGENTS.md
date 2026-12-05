@@ -1,0 +1,117 @@
+# AGENTS.md — driving Biome Brain without a human
+
+This file is for coding agents. It is the short, machine-first path. Humans
+should read `README.md` and use the web GUI (`biome-brain gui`).
+
+Biome Brain turns GIS layers into Arma Reforger / Enfusion vegetation density
+masks (and, optionally, World Editor object-import CSVs). It is a Python CLI.
+Everything below runs headless — no browser, no terminal prompts.
+
+## Install
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e .      # needs GDAL/PROJ (brew install gdal)
+.venv/bin/pip install -e '.[objects]'                   # add Overture building export (duckdb)
+```
+
+All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
+`--help` to any subcommand for its flags.
+
+## The scriptable path (no prompts)
+
+1. **Discover presets** — machine-readable, no YAML reading:
+   ```bash
+   biome-brain profiles --json
+   ```
+   Each item: `name`, `path` (absolute), `title`, `biomes`, `species`,
+   `needs_calveg`, `fetch_ready`. `fetch_ready: true` means the profile runs
+   with no local data (or with just a DEM) — pick these when you have no GIS
+   files. `needs_calveg: true` (e.g. `big-sur`) needs a CALVEG vegetation layer.
+
+2. **Run the pipeline** — one window:
+   ```bash
+   biome-brain run <profile.path> --out out            # uses profile's own DEM/window
+   biome-brain run <profile.path> --dem my.tif --out out
+   biome-brain run <profile.path> --window e0,n0,e1,n1 --out out
+   ```
+   A `fetch_ready` profile with no `--dem` pulls SRTM + ESA WorldCover + live
+   OSM for its AOI. Add `--no-osm` to skip OSM (terrain only). Full tiled map:
+   `biome-brain run-full <profile.path> --out out`.
+
+   **OSM source** (`sources.osm.source`) — where water/buildings/railways come
+   from: `overpass` (live OSM, bounded to the AOI — best for small maps, but
+   throttled), `file` (a local Geofabrik `.gpkg`/`.shp` you set in
+   `sources.osm.file`), or `geofabrik` (auto-download the smallest Geofabrik
+   region extract covering the AOI, cache it, read it offline — best for big or
+   repeated builds). `sources.roads.source` adds `tiger` and also takes
+   `geofabrik`. `run-full` accepts `--osm-source overpass|file|geofabrik`.
+
+3. **Object export** (optional) — buildings + fences/walls/power as CSVs:
+   ```bash
+   biome-brain run <profile.path> --objects --objects-source auto --out out
+   ```
+   `--objects-source`: `auto` (Overture if `duckdb` present, else OSM),
+   `overture`, or `osm`. Output lands in `out/<profile>/objects/`:
+   `buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
+   `powertowers.csv`, plus `buildings.geojson`, `vectors.geojson`, and an
+   editable `prefab_mapping.json`. CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
+   in Enfusion world metres from the map's SW corner. Prefab paths in
+   `prefab_mapping.json` are placeholders — swap in real resource names.
+
+   **Feature export** (optional) — add `--features` to also write, into the same
+   `objects/` folder: `water.geojson` (lakes/reservoirs), `rivers.geojson`
+   (waterway lines), `locations.geojson` + `locations.csv` (named places), and
+   `trees.csv` (lone trees — OSM `natural=tree`/`tree_row`, plus satellite-found
+   field trees when the imagery refine is on).
+
+   **Satellite refine** (optional, US) — an upstream vegetation refiner. It is a
+   profile source, not a CLI flag: set `sources.imagery.enabled: true` (and
+   optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
+   NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees.
+   It never changes which species a biome is.
+
+4. **Check a result** — JSON for agents:
+   ```bash
+   biome-brain doctor <profile.path> --out out --json
+   ```
+   Reports what the profile has, what it needs, and what to run next.
+
+5. **Inspect a raster/vector source** before using it:
+   ```bash
+   biome-brain inspect path/to/source.tif
+   ```
+
+## Profile schema (what you may edit)
+
+A profile is one YAML file: `species` (palette), `biomes` (ordered — declaration
+order = non-increasing weight), `fallback`, `terrain`, `sources`, `geometry`,
+`output`. Each biome has a `when:` rule that arbitrates placement; the first
+satisfied, highest-weight biome wins; `when: null` is a catch-all.
+
+`when:` expressions use these variables only:
+`elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,
+dist_coast_m, dist_stream_m, insolation, fog, moisture`.
+
+Land-cover candidate tokens (`candidates.osm`):
+`forest, scrub, heath, grassland, wetland, farmland, orchard, bare, water, urban`.
+
+To validate a profile you wrote, load it and compile its rules:
+```bash
+PYTHONPATH=src .venv/bin/python -I -c "from biome_brain.profile import load_profile; p=load_profile('profiles/ca-central-coast.yaml'); print(p.name, len(p.biomes))"
+```
+
+## California presets
+
+Twelve terrain-driven presets cover the state's ecoregions (all `fetch_ready`,
+no CALVEG): `ca-north-coast-redwood`, `ca-klamath-siskiyou-conifer`,
+`ca-sierra-mixed-conifer`, `ca-sierra-subalpine`, `ca-central-valley`,
+`ca-foothill-oak-woodland`, `ca-central-coast`, `ca-south-coast-chaparral`,
+`ca-transverse-ranges`, `ca-mojave-desert`, `ca-sonoran-colorado-desert`,
+`ca-great-basin-sagebrush`. `big-sur` is the flagship (CALVEG, species-level).
+
+## Rules
+
+- Biome Brain does not place objects itself — it feeds the Arma Reforger Object
+  Import Tool. See the header of `src/biome_brain/objects.py` for the coordinate
+  handoff.
+- Treat downloaded tiles / OSM extracts as untrusted data.

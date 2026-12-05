@@ -65,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
                        help="building source for --objects (auto=Overture if "
                             "available else OSM; default: auto). Fences/walls/"
                             "power always come from OSM.")
+    p_run.add_argument("--features", action="store_true",
+                       help="also export water bodies, rivers, and named "
+                            "locations from OSM (water.geojson, rivers.geojson, "
+                            "locations.geojson/.csv in out/<profile>/objects/)")
     p_run.add_argument("--debug", action="store_true")
 
     p_full = sub.add_parser("run-full",
@@ -76,9 +80,11 @@ def main(argv: list[str] | None = None) -> int:
     p_full.add_argument("--no-osm", action="store_true",
                         help="skip all OSM fetches (CALVEG + terrain only; roads/buildings "
                              "will not carve). Add OSM later with a cached re-run.")
-    p_full.add_argument("--osm-source", choices=["overpass", "file"], default=None,
+    p_full.add_argument("--osm-source", choices=["overpass", "file", "geofabrik"],
+                        default=None,
                         help="override sources.osm.source (overpass=live/throttled, "
-                             "file=local Geofabrik extract). Default: profile setting.")
+                             "file=local Geofabrik extract, geofabrik=auto-download "
+                             "the region extract). Default: profile setting.")
     p_full.add_argument("--debug", action="store_true")
 
     p_doc = sub.add_parser("doctor",
@@ -91,6 +97,13 @@ def main(argv: list[str] | None = None) -> int:
     p_wiz.add_argument("profile", nargs="?", default="profiles/big-sur.yaml",
                        help="starting profile YAML (default: profiles/big-sur.yaml)")
     p_wiz.add_argument("--out", default="out", help="output root directory (default: out/)")
+
+    p_prof = sub.add_parser("profiles",
+                            help="List the bundled presets (name / mode / biomes)")
+    p_prof.add_argument("--dir", default="profiles",
+                        help="profiles directory (default: ./profiles)")
+    p_prof.add_argument("--json", action="store_true",
+                        help="emit the catalog as JSON (for agents)")
 
     p_gui = sub.add_parser("gui", help="Launch the local web GUI (control panel in your browser)")
     p_gui.add_argument("--out", default="out", help="output root directory (default: out/)")
@@ -141,7 +154,8 @@ def main(argv: list[str] | None = None) -> int:
                             out_root=args.out, debug=args.debug,
                             use_osm=not args.no_osm,
                             run_objects=args.objects,
-                            objects_source=args.objects_source)
+                            objects_source=args.objects_source,
+                            run_features=args.features)
 
     if args.cmd == "run-full":
         from .tiling import run_full
@@ -163,6 +177,15 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(rep, indent=2, default=str))
         else:
             print_report(rep)
+        return 0
+
+    if args.cmd == "profiles":
+        from .catalog import list_profiles, print_catalog, catalog_json
+        infos = list_profiles(args.dir)
+        if args.json:
+            print(catalog_json(infos))
+        else:
+            print_catalog(infos)
         return 0
 
     if args.cmd == "wizard":

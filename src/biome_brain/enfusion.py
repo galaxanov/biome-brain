@@ -228,6 +228,38 @@ def build_mapping(biomes) -> dict:
     }
 
 
+# Paint order for the terrain material stack: bottom (base) first, each later
+# layer painted over it where its mask is set. Ground before cover before hard
+# surfaces, so rock/sand/asphalt read on top of grass/forest floor.
+SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "forest_floor", "pine_floor",
+                       "water_edge", "gravel", "asphalt", "sand", "rock"]
+
+
+def build_surface_layers(masks: dict) -> dict:
+    """An ordered, importable terrain-material layer stack for the masks present.
+
+    One entry per surface class, bottom-to-top paint order. `material_prefab` is
+    left EMPTY for the user to fill with a real Enfusion terrain-material path."""
+    present = [n for n in SURFACE_PAINT_ORDER if n in masks]
+    present += [n for n in masks if n not in SURFACE_PAINT_ORDER]  # any extras last
+    layers = []
+    for i, name in enumerate(present):
+        layers.append({
+            "order": i,                       # 0 = base, painted first
+            "surface": name,
+            "mask": f"surface_{name}.png",
+            "gray": SURFACE_GRAY.get(name, 120),
+            "material_prefab": "",            # fill from your Reforger install
+        })
+    return {
+        "note": "Paint order is bottom-to-top: layer 0 is the base, each later "
+                "layer paints over it where surface_<name>.png is white (255). "
+                "Fill material_prefab with a terrain-material path from YOUR "
+                "Reforger install. Masks must be N x N on the square terrain.",
+        "layers": layers,
+    }
+
+
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
                     out_dir: str) -> dict:
     """Write the full Enfusion handoff into out_dir. Returns a small report."""
@@ -245,9 +277,15 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     with open(os.path.join(out_dir, "enfusion_mapping.json"), "w") as f:
         json.dump(mapping, f, indent=2)
 
+    # An ordered, importable layer stack over those masks.
+    layers = build_surface_layers(masks)
+    with open(os.path.join(out_dir, "surface_layers.json"), "w") as f:
+        json.dump(layers, f, indent=2)
+
     report = {
         "vegetation_polygons": int(len(veg)),
         "surface_masks": sorted(os.path.basename(p) for p in written),
+        "surface_layers": [lyr["surface"] for lyr in layers["layers"]],
         "forest_types": sorted(mapping["forest_types"].keys()),
         "square_terrain_note": "surface_*.png must be N x N on the square export "
                                "terrain; window masks are a format demo.",
