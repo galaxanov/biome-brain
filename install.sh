@@ -1,22 +1,34 @@
 #!/usr/bin/env bash
 # Biome Brain installer. One command to a working `biome-brain gui`.
 #
-#   ./install.sh            # core install
-#   ./install.sh --objects  # also install the Overture building export (duckdb)
+#   ./install.sh                 # core install
+#   ./install.sh --objects       # also install the Overture building export (duckdb)
+#   ./install.sh --shortcut      # also add a desktop shortcut, no prompt
+#   ./install.sh --no-shortcut   # never add a desktop shortcut, no prompt
 #
-# Safe to re-run. It never installs system packages for you — if GDAL is
-# missing it tells you the one brew command to run, then stops.
+# With neither shortcut flag, it asks (when run in a terminal) whether to add a
+# desktop shortcut that launches the GUI. Safe to re-run. It never installs
+# system packages for you — if GDAL is missing it tells you the one brew
+# command to run, then stops.
 set -euo pipefail
+
+say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!!\033[0m  %s\n' "$*"; }
+die()  { printf '\033[1;31mxx\033[0m  %s\n' "$*" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 VENV="$HERE/.venv"
 WITH_OBJECTS=0
-[ "${1:-}" = "--objects" ] && WITH_OBJECTS=1
-
-say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m!!\033[0m  %s\n' "$*"; }
-die()  { printf '\033[1;31mxx\033[0m  %s\n' "$*" >&2; exit 1; }
+SHORTCUT=ask                     # ask | yes | no
+for arg in "$@"; do
+  case "$arg" in
+    --objects)     WITH_OBJECTS=1 ;;
+    --shortcut)    SHORTCUT=yes ;;
+    --no-shortcut) SHORTCUT=no ;;
+    *) die "Unknown option: $arg (use --objects, --shortcut, --no-shortcut)" ;;
+  esac
+done
 
 # 1) Python 3.11+ — search common names, pick the first that qualifies.
 PYBIN=""
@@ -71,6 +83,56 @@ if "$VENV/bin/biome-brain" profiles >/dev/null 2>&1; then
 else
   warn "Installed, but 'biome-brain profiles' did not run cleanly. Check the output above."
 fi
+
+# 6) Optional desktop shortcut that launches the GUI.
+make_shortcut() {
+  local desktop=""
+  command -v xdg-user-dir >/dev/null 2>&1 && desktop="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+  [ -n "$desktop" ] && [ -d "$desktop" ] || desktop="$HOME/Desktop"
+  if [ ! -d "$desktop" ]; then
+    warn "No Desktop folder found ($desktop); skipping the shortcut."
+    return 0
+  fi
+  if [[ "$(uname)" == "Darwin" ]]; then
+    local f="$desktop/Biome Brain.command"
+    cat > "$f" <<SH
+#!/bin/bash
+# Launch the Biome Brain control panel, then open it in the browser.
+cd "$HERE" || exit 1
+source .venv/bin/activate
+( sleep 2; open http://localhost:8713 ) >/dev/null 2>&1 &
+exec biome-brain gui
+SH
+    chmod +x "$f"
+    say "Desktop shortcut added: $f"
+  else
+    local f="$desktop/biome-brain.desktop"
+    cat > "$f" <<SH
+[Desktop Entry]
+Type=Application
+Name=Biome Brain
+Comment=Build Arma Reforger vegetation terrain
+Exec=sh -c 'cd "$HERE"; (sleep 2; xdg-open http://localhost:8713) >/dev/null 2>&1 & exec "$VENV/bin/biome-brain" gui'
+Path=$HERE
+Terminal=true
+Categories=Graphics;Science;
+SH
+    chmod +x "$f"
+    say "Desktop shortcut added: $f"
+  fi
+}
+
+case "$SHORTCUT" in
+  yes) make_shortcut ;;
+  no)  : ;;
+  ask)
+    if [ -t 0 ]; then
+      printf '\033[1;36m==>\033[0m Add a desktop shortcut to launch the GUI? [Y/n] '
+      read -r reply || reply=""
+      case "$reply" in [Nn]*) : ;; *) make_shortcut ;; esac
+    fi
+    ;;
+esac
 
 cat <<EOF
 
