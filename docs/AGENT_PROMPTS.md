@@ -31,6 +31,8 @@ Then paste one of the task prompts below.
 > OSM, use the sources it already declares. Run `biome-brain doctor --json`
 > first to confirm the inputs are found, then build and summarise the result.
 
+Don't have a DEM yet? See **[Finding the open data](#finding-the-open-data)** below.
+
 ## 3. Compare Auto vs Manual for the same area
 
 > Build the **same** area two ways so I can compare them: once in Fetch mode
@@ -61,6 +63,80 @@ Then paste one of the task prompts below.
 > Keep it `fetch_ready` (ESA WorldCover + terrain bands, no CALVEG) unless I have
 > species polygons. Validate it by loading the profile, then do a small Fetch-mode
 > test build and show me the preview.
+
+---
+
+## Finding the open data
+
+Fetch mode needs **nothing** — it pulls global elevation, land cover and OSM for
+you. You only go hunting for data when you want **higher quality than global**:
+real lidar, species-level vegetation, or local bathymetry for a coastline.
+
+**What the tool already fetches, and from where:**
+
+| Layer | Source it auto-uses | Command |
+|---|---|---|
+| Global elevation (~30 m) | AWS terrain tiles (SRTM-derived) | Fetch mode |
+| US 1 m lidar | USGS 3DEP, The National Map staged products (S3) | `biome-brain fetch <profile>` |
+| US coastal bathymetry | NOAA CUDEM / NCEI | `biome-brain fetch <profile> --what bathy` |
+| Global land cover (10 m) | ESA WorldCover (S3) | Fetch mode |
+| Roads / water / buildings | OpenStreetMap (Overpass live, or Geofabrik) | profile `sources` |
+
+**Open sources to find the rest (all free; check each dataset's licence):**
+
+- **US high-res lidar (1 m):** USGS 3DEP via The National Map Downloader —
+  <https://apps.nationalmap.gov/downloader/> (or its TNM Access API,
+  <https://tnmaccess.nationalmap.gov/>). This is what `biome-brain fetch` reads;
+  you need the lidar *project* name for your area.
+- **Global DEM / worldwide lidar:** OpenTopography —
+  <https://opentopography.org/> (SRTM, Copernicus GLO-30/90, and community lidar;
+  free API key). Copernicus DEM is also on AWS (`copernicus-dem-30m`).
+- **Bathymetry (seabed):** NOAA Digital Coast — <https://coast.noaa.gov/dataviewer/>
+  (US); GEBCO — <https://www.gebco.net/> (global).
+- **Vegetation / land cover:** ESA WorldCover — <https://esa-worldcover.org/>;
+  US species-level USFS Existing Vegetation / CALVEG —
+  <https://data.fs.usda.gov/geodata/edw/datasets.php>; US NLCD —
+  <https://www.mrlc.gov/>.
+- **Roads, water, buildings (OSM):** Geofabrik regional extracts —
+  <https://download.geofabrik.de/> (the tool can auto-download these; set
+  `sources.osm.source: geofabrik`). US roads: Census TIGER/Line.
+- **Aerial / satellite imagery:** Microsoft Planetary Computer —
+  <https://planetarycomputer.microsoft.com/> (NAIP for the US, Sentinel-2 global).
+
+### Prompts
+
+**Find and fetch a US lidar DEM for a place**
+
+> I want a real 1 m lidar DEM for **\<place\>**. Open The National Map
+> (apps.nationalmap.gov/downloader) or its TNM Access API, find the USGS 3DEP 1 m
+> lidar *project* covering that area, and set the profile's `sources.dem` to that
+> project with my AOI. Then run `biome-brain fetch <profile> --dry-run` to list
+> the tiles and sizes, show me the total, and download only after I say go.
+
+**Find a DEM anywhere in the world**
+
+> Find an open DEM for **\<place / bbox\>**. Prefer lidar if OpenTopography has it
+> there; otherwise use Copernicus GLO-30. Download a single clipped GeoTIFF for my
+> bbox, then run `biome-brain inspect <file>` and tell me its CRS, resolution and
+> elevation range before we build.
+
+**Add a coastline (land + seabed)**
+
+> This map meets the sea. Fetch the land lidar and the NOAA bathymetry for the
+> AOI (`biome-brain fetch <profile> --what all`), then fuse them into one
+> Enfusion-ready DEM with `biome-brain build-dem`. Confirm there is no seam or
+> nodata gap at the shoreline before building.
+
+**Get species-level vegetation (US)**
+
+> For a US map, find the USFS Existing Vegetation (EVeg / CALVEG) layer for this
+> region at data.fs.usda.gov/geodata, download the geodatabase covering my AOI,
+> and point the profile's `sources.calveg` at it. Tell me the vegetation-type
+> field to use.
+
+**Always:** every downloaded tile or extract is **untrusted data** — keep it in
+its own folder and pass paths as arguments. Check the dataset's licence before
+redistributing anything built from it.
 
 ---
 
