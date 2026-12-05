@@ -386,7 +386,7 @@ def serve(project_root: str | None = None, profiles_dir: str | None = None,
     print(f"  profiles: {profiles_dir}")
     print(f"  engine  : {engine_python}"
           + ("" if verified else "  (WARNING: cannot import rasterio/geopandas; "
-             "runs will fail — activate the project venv)"))
+             "runs will fail. Activate the project venv)"))
     print("  (Ctrl-C to stop)")
     if open_browser:
         try:

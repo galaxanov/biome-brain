@@ -41,7 +41,7 @@ def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "
               "  biome-brain run-full <profile>          # non-interactive run")
         return 2
 
-    print("Biome Brain — setup wizard\n" + "-" * 34)
+    print("Biome Brain setup wizard\n" + "-" * 34)
 
     # 1) pick a profile
     profiles = sorted(glob.glob("profiles/*.yaml"))
@@ -66,15 +66,15 @@ def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "
         if _yn("CALVEG (USFS EVeg) is the primary species source. Do you have it?", default=False):
             p = _ask("Path to the CALVEG .gdb / .shp")
             if p and os.path.exists(os.path.expanduser(p)):
-                print(f"  ok — add this to the profile:\n    sources.calveg.path: {p}")
+                print(f"  ok. Add this to the profile:\n    sources.calveg.path: {p}")
             else:
                 print("  ! not found; leaving CALVEG unset.")
         else:
-            print("  ok — without CALVEG the map uses OSM + terrain rules only (coarser).")
+            print("  ok. Without CALVEG the map uses OSM + terrain rules only (coarser).")
 
     if not C["imagery"]["enabled"]:
         if _yn("Enable NAIP satellite (presence + density refine)? Needs internet.", default=False):
-            print("  ok — set sources.imagery.enabled: true in the profile.")
+            print("  ok. Set sources.imagery.enabled: true in the profile.")
 
     # OSM: roads/water/buildings carve vegetation. On = more realistic, slower
     # first run (Overpass fetch); off = CALVEG + terrain only, fast.

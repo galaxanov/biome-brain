@@ -324,7 +324,7 @@ def cmd_run(job_path: str) -> int:
     else:
         dem = prof.dem_path
         if not dem:
-            print("error: no DEM — drop a topo tile or set the profile DEM path")
+            print("error: no DEM. Drop a topo tile or set the profile DEM path")
             return 1
 
     # 2) Merge bathymetry tiles under the land DEM if any were dropped.

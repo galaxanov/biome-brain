@@ -168,7 +168,7 @@ BATHY_RECIPES = {
             "NCSS clip (proven; var z, EPSG:4326, metres, negative = sea floor):\n"
             "    https://www.ngdc.noaa.gov/thredds/ncss/grid/crm/crm_vol6.nc?var=z"
             "&north=36.60&south=36.00&east=-121.55&west=-122.25&horizStride=1&accept=netcdf\n"
-            "    GDAL mis-sets the geotransform from this NetCDF — rebuild it from the\n"
+            "    GDAL mis-sets the geotransform from this NetCDF. Rebuild it from the\n"
             "    NC_GLOBAL geospatial_lon_min / lat_max / lat_resolution attributes."
         ),
     },
@@ -225,15 +225,15 @@ def fetch(prof: dict, dest_root: str, what: str = "all", dry: bool = False) -> N
         dem = prof.get("dem") or {}
         project = dem.get("project")
         if project and dem.get("source", "usgs_1m") == "usgs_1m":
-            print(f"DEM — USGS 1 m, project {project}")
+            print(f"DEM: USGS 1 m, project {project}")
             items = [usgs_1m_url(project, x, y) for x, y in usgs_1m_tiles(*aoi.bounds)]
             _pull(items, os.path.join(dest_root, "usgs_1m"), dry, "DEM")
         else:
-            print("DEM — no usgs_1m project in profile; skipping.")
+            print("DEM: no usgs_1m project in profile; skipping.")
         print()
 
     if what in ("all", "bathy"):
-        print("Bathymetry — CUDEM ninth-arc-second (auto-tiled)")
+        print("Bathymetry: CUDEM ninth-arc-second (auto-tiled)")
         items = []
         for ne, we in cudem9_tiles(lon0, lat0, lon1, lat1):
             # resolve the vintage per tile

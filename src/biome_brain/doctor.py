@@ -41,7 +41,7 @@ def inventory(profile, out_root: str = "out") -> dict:
     C["dem_tiles"] = {
         "present": n_tiles > 0, "glob": tiles_glob, "count": n_tiles,
         "hint": f"{n_tiles} lidar tile(s) for the tiled full run (`run-full`)." if n_tiles
-                else "No lidar tiles for the full run — set aoi.dem_tiles or run `fetch`.",
+                else "No lidar tiles for the full run. Set aoi.dem_tiles or run `fetch`.",
     }
 
     # --- AOI geometry + Enfusion legality ----------------------------------
@@ -67,7 +67,7 @@ def inventory(profile, out_root: str = "out") -> dict:
         "present": _exists(cal.get("path")), "path": cal.get("path"),
         "type_field": cal.get("type_field", "CWHR_TYPE"),
         "hint": "CALVEG polygons found (primary species source)." if _exists(cal.get("path"))
-                else "No CALVEG — the map will fall back to OSM + terrain rules only.",
+                else "No CALVEG. The map will fall back to OSM + terrain rules only.",
     }
     if cal.get("path") and not _exists(cal.get("path")):
         rep["warnings"].append(f"CALVEG path set but missing: {cal.get('path')}")
@@ -87,7 +87,7 @@ def inventory(profile, out_root: str = "out") -> dict:
     C["imagery"] = {
         "enabled": bool(img.get("enabled")), "year": img.get("year"),
         "hint": "NAIP NDVI on (presence + density refine)." if img.get("enabled")
-                else "NAIP off — density from CALVEG canopy only. Enable for the tertiary tier.",
+                else "NAIP off. Density from CALVEG canopy only. Enable for the tertiary tier.",
     }
 
     # --- outputs -----------------------------------------------------------
@@ -100,7 +100,7 @@ def inventory(profile, out_root: str = "out") -> dict:
     prof_arg = f"profiles/{profile.name}.yaml"
     if not C["dem_window"]["present"] and not C["dem_tiles"]["present"]:
         rep["next_command"] = f"biome-brain fetch {prof_arg} --dest data/source"
-        rep["next_reason"] = "No DEM or lidar tiles yet — download source data first."
+        rep["next_reason"] = "No DEM or lidar tiles yet. Download source data first."
     elif C["dem_tiles"]["present"] and C["aoi"]["present"] and not C["output_full"]["present"]:
         rep["next_command"] = f"biome-brain run-full {prof_arg}"
         rep["next_reason"] = "Lidar + AOI ready; the full 1 m map has not been built."
@@ -130,4 +130,4 @@ def print_report(rep: dict) -> None:
     if rep.get("next_command"):
         print(f"\n  next: {rep['next_command']}\n        ({rep['next_reason']})")
     else:
-        print(f"\n  next: nothing required — {rep['next_reason']}")
+        print(f"\n  next: nothing required. {rep['next_reason']}")
