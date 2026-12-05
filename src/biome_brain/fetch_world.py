@@ -3,16 +3,20 @@
 GameRealisticMap / ArmaRealMap build terrain from **NASA SRTM** elevation refined
 with **OpenStreetMap** vectors (and Sentinel-2 for imagery). We mirror that here:
 
-- Elevation: SRTM-derived global DEM, pulled **keyless** from the AWS "terrain
-  tiles" open dataset (the same SRTM data NASA ships, mirrored without an
-  Earthdata login). Mosaiced and reprojected to a local UTM grid.
+- Elevation, US: USGS 3DEP lidar (1 m or 1/3 arc-second ~10 m), pulled keyless
+  from The National Map and read window-by-window over HTTP. This matches the
+  flagship lidar maps, with no manual download. See fetch_dem_3dep.
+- Elevation, global fallback: SRTM-derived DEM, pulled keyless from the AWS
+  "terrain tiles" open dataset (the same SRTM data NASA ships, mirrored without
+  an Earthdata login). Mosaiced and reprojected to a local UTM grid. See
+  fetch_dem. fetch_dem_auto picks 3DEP first (US), then SRTM.
 - Vectors (roads / water / buildings): OpenStreetMap via Overpass — handled by
   the existing engine sources (set source=overpass), not here.
 - Land cover ("what grows here"): ESA WorldCover (10 m, global, keyless), fetched
   here and fed to the existing WorldCover slot.
 
-This is coarser than supplying your own lidar DEM and species data — SRTM is
-~30 m and WorldCover is biome-level, not species. The GUI warns about that.
+Land cover is still biome-level, not species: supply CALVEG for species detail.
+Outside the US, elevation falls back to SRTM (~30 m). The GUI notes this.
 
 Downloads use a generic "biome-brain" User-Agent (no personal data) and land in
 a cache dir; rasters are only read with rasterio, never executed.
@@ -29,6 +33,13 @@ UA = "biome-brain"
 TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/geotiff/{z}/{x}/{y}.tif"
 WORLDCOVER = ("https://esa-worldcover.s3.eu-central-1.amazonaws.com/"
               "v200/2021/map/ESA_WorldCover_10m_2021_v200_{tile}_Map.tif")
+# USGS 3DEP lidar via The National Map Access API (keyless). Maps a source
+# resolution in metres to its TNM dataset name.
+TNM_API = "https://tnmaccess.nationalmap.gov/api/v1/products"
+TNM_DATASETS = {
+    1: "Digital Elevation Model (DEM) 1 meter",
+    10: "National Elevation Dataset (NED) 1/3 arc-second",
+}
 NODATA = -999999.0
 
 
@@ -145,7 +156,130 @@ def fetch_dem(lat: float, lon: float, size_m: float, cell_m: float,
         d.write(dst, 1)
     log(f"  fetch  : DEM -> {width}x{height} @ {cell_m:g} m")
     return {"path": out_path, "bounds": list(ub), "crs": f"EPSG:{epsg}",
-            "width": width, "height": height}
+            "width": width, "height": height, "source": "srtm-30m"}
+
+
+def _tnm_dem_urls(geo_bbox, res: int, *, log=print, timeout: int = 30) -> list[str]:
+    """Query The National Map for 3DEP GeoTIFF tiles covering `geo_bbox`
+    (w, s, e, n in lon/lat) at the given source resolution. Returns a list of
+    `.tif` download URLs (empty outside US coverage or on any error)."""
+    import json as _json
+    from urllib.parse import urlencode
+    ds = TNM_DATASETS.get(res)
+    if not ds:
+        return []
+    w, s, e, n = geo_bbox
+    q = urlencode({"datasets": ds,
+                   "bbox": f"{w:.6f},{s:.6f},{e:.6f},{n:.6f}",
+                   "prodFormats": "GeoTIFF", "outputFormat": "JSON", "max": 50})
+    try:
+        req = urllib.request.Request(f"{TNM_API}?{q}", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = _json.loads(r.read().decode("utf-8", "replace"))
+    except Exception as ex:
+        log(f"  fetch  : TNM query failed ({type(ex).__name__}: {ex})")
+        return []
+    urls = []
+    for it in (data.get("items") or []):
+        u = (it.get("downloadURL") or "").strip()
+        if u.lower().endswith(".tif"):
+            urls.append(u)
+    return urls
+
+
+def fetch_dem_3dep(lat: float, lon: float, size_m: float, cell_m: float,
+                   out_path: str, *, cache_dir: str, res: int = 1,
+                   log=print) -> dict | None:
+    """Fetch a USGS 3DEP lidar DEM (res = 1 or 10 m) for a `size_m` square
+    centred on (lat, lon), reprojected to the local UTM grid at `cell_m`. US
+    coverage only. Reads each source tile window-by-window over HTTP (COG), so
+    no whole-tile download. Returns the same dict as fetch_dem, or None when
+    3DEP has no usable tiles for the area (caller falls back to SRTM)."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import Affine
+    from rasterio.warp import Resampling, reproject, transform_bounds
+    from rasterio.windows import from_bounds as win_from_bounds
+
+    epsg = utm_epsg(lon, lat)
+    ub, geo = _geographic_bbox(lon, lat, size_m, epsg)
+    urls = _tnm_dem_urls(geo, res, log=log)
+    if not urls:
+        return None
+    MAXT = 24
+    if len(urls) > MAXT:
+        log(f"  fetch  : 3DEP {res} m: {len(urls)} tiles cover the AOI; using first {MAXT}")
+        urls = urls[:MAXT]
+    log(f"  fetch  : USGS 3DEP {res} m lidar, {len(urls)} tile(s) "
+        f"(UTM {epsg}, {int(size_m)} m @ {cell_m:g} m)")
+
+    width = height = max(1, round(size_m / cell_m))
+    dst_tf = Affine.translation(ub[0], ub[3]) * Affine.scale(cell_m, -cell_m)
+    dst = np.full((height, width), NODATA, dtype="float32")
+    os.makedirs(cache_dir, exist_ok=True)
+
+    env = rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                       CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif", VSI_CACHE="TRUE")
+    used = 0
+    with env:
+        for u in urls:
+            try:
+                with rasterio.open("/vsicurl/" + u) as src:
+                    src_nd = src.nodata if src.nodata is not None else NODATA
+                    sb = transform_bounds(f"EPSG:{epsg}", src.crs, *ub, densify_pts=21)
+                    win = win_from_bounds(sb[0], sb[1], sb[2], sb[3], src.transform)
+                    win = win.round_offsets().round_lengths()
+                    if win.width <= 0 or win.height <= 0:
+                        continue
+                    arr = src.read(1, window=win, boundless=True,
+                                   fill_value=src_nd).astype("float32")
+                    tmp = np.full((height, width), NODATA, dtype="float32")
+                    reproject(source=arr, destination=tmp,
+                              src_transform=src.window_transform(win), src_crs=src.crs,
+                              dst_transform=dst_tf, dst_crs=f"EPSG:{epsg}",
+                              src_nodata=src_nd, dst_nodata=NODATA,
+                              resampling=Resampling.bilinear)
+            except Exception as ex:
+                log(f"  fetch  : 3DEP tile skipped ({type(ex).__name__})")
+                continue
+            valid = tmp != NODATA
+            dst[valid] = tmp[valid]
+            used += 1
+    if used == 0 or not bool(np.any(dst != NODATA)):
+        log("  fetch  : 3DEP returned no usable pixels; falling back")
+        return None
+
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    meta = dict(driver="GTiff", height=height, width=width, count=1, dtype="float32",
+                crs=f"EPSG:{epsg}", transform=dst_tf, nodata=NODATA,
+                compress="deflate", tiled=True)
+    with rasterio.open(out_path, "w", **meta) as d:
+        d.write(dst, 1)
+    log(f"  fetch  : DEM (3DEP {res} m) -> {width}x{height} @ {cell_m:g} m")
+    return {"path": out_path, "bounds": list(ub), "crs": f"EPSG:{epsg}",
+            "width": width, "height": height, "source": f"3dep-{res}m"}
+
+
+def fetch_dem_auto(lat: float, lon: float, size_m: float, cell_m: float,
+                   out_path: str, *, cache_dir: str, res="auto", log=print) -> dict:
+    """Pick the best elevation source and return a DEM dict (always succeeds via
+    the SRTM fallback). `res`: 1 or 10 forces USGS 3DEP lidar (US); 30 forces
+    SRTM; "auto" (default) tries 1 m, then 10 m, then SRTM."""
+    try:
+        r = int(res)
+    except (TypeError, ValueError):
+        r = None                     # "auto" or anything unrecognised
+    order = {1: [1], 10: [10], 30: []}.get(r, [1, 10])
+    for rr in order:
+        try:
+            info = fetch_dem_3dep(lat, lon, size_m, cell_m, out_path,
+                                  cache_dir=cache_dir, res=rr, log=log)
+        except Exception as ex:
+            log(f"  fetch  : 3DEP {rr} m failed ({type(ex).__name__}: {ex})")
+            info = None
+        if info:
+            return info
+    return fetch_dem(lat, lon, size_m, cell_m, out_path, cache_dir=cache_dir, log=log)
 
 
 def _wc_tile_name(lat_sw: int, lon_sw: int) -> str:
