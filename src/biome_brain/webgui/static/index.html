@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Biome Brain</title>
+<link rel="icon" type="image/png" href="icon.png">
 <!-- Leaflet (Fetch mode only; Fetch is online by nature) -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -37,8 +38,8 @@
   header h1 { margin: 0; font-size: clamp(1.4rem, 2.4vw, 1.9rem); line-height: 1.04;
               letter-spacing: -0.021em; font-weight: 640; }
   header p { margin: 3px 0 0; color: var(--ink-dim); font-size: .92rem; letter-spacing: 0; }
-  .logo-dot { display:inline-block; width:.62em; height:.62em; border-radius:50%;
-              background: var(--accent); margin-right:.5em; vertical-align:.04em; }
+  .logo-dot { display:inline-block; width:1.15em; height:1.15em; object-fit:contain;
+              margin-right:.42em; vertical-align:-.18em; }
 
   main { max-width: 1400px; margin: 0 auto; padding: 26px 28px 64px;
          display: grid; grid-template-columns: minmax(520px, 640px) 1fr;
@@ -320,7 +321,7 @@
 <header>
   <div class="head-row">
     <div>
-      <h1><span class="logo-dot"></span>Biome Brain</h1>
+      <h1><img class="logo-dot" src="icon.png" alt="">Biome Brain</h1>
     </div>
     <button class="guide-btn" id="guideBtn" type="button">Walk me through it</button>
   </div>

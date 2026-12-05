@@ -236,6 +236,8 @@ def make_handler(app: App):
             if path in ("/", "/index.html"):
                 return self._file(os.path.join(STATIC, "index.html"),
                                   "text/html; charset=utf-8")
+            if path in ("/icon.png", "/favicon.ico"):
+                return self._file(os.path.join(STATIC, "icon.png"), "image/png")
             if path == "/api/profiles":
                 return self._json({"profiles": app.list_profiles()})
             if path == "/api/profile":
