@@ -249,6 +249,18 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                            density=density, density_class=density_class)
     if has_veg:
         report["confusion"] = confusion_table(reg, profile)
+    # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
+    # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
+    if img.get("enabled"):
+        from .imagery import satellite_rgb
+        icache = img.get("cache_dir") or os.path.join(
+            os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
+        rgb = satellite_rgb(area, cache_dir=icache, year=img.get("year"))
+        if rgb is not None:
+            rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
+            report["satellite_map"] = "satellite_map.png"
+            if debug:
+                print("    satellite_map: NAIP true colour written")
     # Phase 5: Enfusion / Reforger handoff (forests GeoJSON + surface masks +
     # prefab mapping). On by default; set output.enfusion: false to skip.
     if (profile.output or {}).get("enfusion", True):

@@ -260,6 +260,8 @@ def make_handler(app: App):
                                        "report": run.report})
                 if tail == "preview.png":
                     return self._preview(run)
+                if tail == "satellite.png":
+                    return self._img(run, "satellite_map.png")
             return self._send(404, b"not found", "text/plain")
 
         def _file(self, fp: str, ctype: str):
@@ -269,9 +271,12 @@ def make_handler(app: App):
                 self._send(200, f.read(), ctype)
 
         def _preview(self, run: Run):
-            fp = os.path.join(run.out_dir, "preview.png")
+            self._img(run, "preview.png")
+
+        def _img(self, run: Run, name: str):
+            fp = os.path.join(run.out_dir, name)
             if not os.path.exists(fp):
-                return self._send(404, b"no preview", "text/plain")
+                return self._send(404, b"no image", "text/plain")
             with open(fp, "rb") as f:
                 self._send(200, f.read(), "image/png",
                            {"Cache-Control": "no-store"})

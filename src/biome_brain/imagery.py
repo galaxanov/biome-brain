@@ -97,11 +97,81 @@ def sign_href(href: str, *, cache_dir: str | None = None) -> str | None:
 # --------------------------------------------------------------------------- #
 # NDVI grid (windowed COG reads, mosaicked + resampled to the grid)
 # --------------------------------------------------------------------------- #
-def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
+def _grid_hash(area: TerrainArea) -> str:
     key = json.dumps({"bounds": [round(b, 1) for b in area.bounds],
                       "shape": area.shape, "cell": area.cell_m}, sort_keys=True)
-    h = hashlib.sha1(key.encode()).hexdigest()[:12]
-    return os.path.join(cache_dir, f"ndvi_{h}.tif")
+    return hashlib.sha1(key.encode()).hexdigest()[:12]
+
+
+def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
+    return os.path.join(cache_dir, f"ndvi_{_grid_hash(area)}.tif")
+
+
+def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
+                  year: int | None = None, max_tiles: int = 24):
+    """True-colour NAIP mosaic (R,G,B) resampled to the grid as HxWx3 uint8, or
+    None if no NAIP could be read. Same source and read path as ndvi_grid, but
+    bands 1-3 instead of red+NIR. Written to satellite_map.png for Enfusion's
+    'Import satellite map'. Cached as a 3-band GeoTIFF."""
+    import rasterio
+    from rasterio.warp import reproject, Resampling
+    from . import rio as _rio  # noqa: F401
+
+    if cache_dir:
+        cpath = os.path.join(cache_dir, f"sat_{_grid_hash(area)}.tif")
+        if os.path.exists(cpath):
+            try:
+                with rasterio.open(cpath) as ds:
+                    return np.moveaxis(ds.read(), 0, -1).astype("uint8")
+            except Exception:
+                pass
+
+    hrefs = stac_search_naip(area.wgs84_bbox(), limit=max_tiles, year=year)
+    if not hrefs:
+        return None
+    bands = [np.full(area.shape, np.nan, "float32") for _ in range(3)]
+    env = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+               CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
+               GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1")
+    read_any = False
+    with rasterio.Env(**env):
+        for href in hrefs:
+            if not any(np.isnan(b).any() for b in bands):      # all three covered
+                break
+            signed = sign_href(href, cache_dir=cache_dir)
+            if not signed:
+                continue
+            try:
+                with rasterio.open("/vsicurl/" + signed) as src:
+                    if src.count < 3:
+                        continue
+                    for bi, dst in enumerate(bands, start=1):
+                        tmp = np.full(area.shape, np.nan, "float32")
+                        reproject(source=rasterio.band(src, bi), destination=tmp,
+                                  src_transform=src.transform, src_crs=src.crs,
+                                  dst_transform=area.transform, dst_crs=area.crs,
+                                  resampling=Resampling.bilinear,
+                                  src_nodata=0, dst_nodata=np.nan)
+                        fill = np.isnan(dst) & ~np.isnan(tmp)
+                        dst[fill] = tmp[fill]
+                    read_any = True
+            except Exception:
+                continue
+    if not read_any:
+        return None
+    rgb = np.dstack([np.nan_to_num(b, nan=0.0) for b in bands])
+    rgb = np.clip(rgb, 0, 255).astype("uint8")
+    if cache_dir:
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            prof = _rio.base_profile(area, "uint8", nodata=None, count=3)
+            with rasterio.open(os.path.join(cache_dir, f"sat_{_grid_hash(area)}.tif"),
+                               "w", **prof) as ds:
+                for bi in range(3):
+                    ds.write(rgb[:, :, bi], bi + 1)
+        except Exception:
+            pass
+    return rgb
 
 
 def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
