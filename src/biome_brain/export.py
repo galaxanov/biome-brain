@@ -130,7 +130,7 @@ def _hillshade(dem, land, cell_m, azimuth_deg=315.0, altitude_deg=45.0):
     return (hs * 255).astype("uint8")
 
 
-BUILDING_RGB = (196, 86, 58)   # terracotta: building footprints on the preview
+BUILDING_RGB = (214, 0, 255)   # vivid purple: building footprints, never a natural tone
 
 
 def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5,
