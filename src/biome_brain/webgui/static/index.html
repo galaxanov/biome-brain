@@ -453,6 +453,13 @@
           <div class="hint" id="fullCellHint"></div>
         </div>
 
+        <div style="margin-top:9px">
+          <label class="lbl" for="preserveFeat" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="preserveFeat" checked style="width:auto;margin:0">
+            Keep cliffs and ridges sharp when downsampling<span class="info" tabindex="0" role="button" aria-label="About keeping features sharp">i<span class="tip">On: when the DEM is resampled to a coarser cell (for example 1 m lidar to 2 m), keep cliffs, ridges, river channels and road cuts sharp. Flat ground is unchanged, so the file size is the same as plain 2 m. This suits multiplayer: a 2 m map is lighter for a server to simulate, but the terrain that matters for play stays crisp. Off: plain averaging, which rounds sharp breaks off. Only affects downsampling, not a native-resolution build.</span></span>
+          </label>
+        </div>
+
         <div id="aoiPanel" class="hidden">
           <div style="margin-top:9px">
             <label class="lbl" for="aoiSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). Sizes larger than your DEM are padded past its edge. The build resamples your DEM to the faces and cell you pick.</span></span></label>
@@ -636,7 +643,7 @@
    "dropBuild","fileBuild","chipsBuild","hintBuild",
    "osm","objects","objectsSource","features","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
-   "fullCellBox","fullCell","fullCellHint",
+   "fullCellBox","fullCell","fullCellHint","preserveFeat",
    "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
    "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchInfo",
    "guideBtn","tourRing","tourCard","tourStep","tourSkip","tourTitle","tourDesc",
@@ -1172,6 +1179,7 @@
         cell_m: (el.aoiMode.value === "pick" && aoi.ready) ? aoi.cell_m
                 : (el.aoiMode.value === "full" && el.fullCell.value
                    ? parseFloat(el.fullCell.value) : null),
+        preserve_features: el.preserveFeat.checked,
         topo: tilePaths("topo"), bathy: tilePaths("bathy"),
         merge: { blend: 0, min_depth: null, smooth_below: null },
         sources: {
