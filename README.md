@@ -210,8 +210,7 @@ tools above do that already.
 
 ## Contributing
 
-Issues and PRs welcome. This is a small two-person project to start — see the
-open issues for where help is most useful.
+Issues and PRs welcome.
 
 ## License
 
