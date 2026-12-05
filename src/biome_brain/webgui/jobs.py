@@ -381,6 +381,19 @@ def cmd_run(job_path: str) -> int:
                         blend_m=m.get("blend", 0.0) or 0.0,
                         smooth_below_m=m.get("smooth_below"))
         dem = merged
+    elif job.get("auto_bathy", True):
+        # No bathy tile dropped. If the land DEM has coast, drop a coarse GEBCO
+        # sea floor under the waterline so the shore has a real seabed. No-op and
+        # fully offline when the DEM is inland (no edge-connected ocean).
+        from ..build_dem import autofill_ocean_gebco
+        ocean_cfg = (prof.raw.get("terrain", {}) or {}).get("ocean", {}) or {}
+        try:
+            dem = autofill_ocean_gebco(dem, os.path.join(tmp, "topobathy_auto.tif"),
+                                       sea_level_m=float(ocean_cfg.get("sea_level_m", 0.0)),
+                                       cache_dir=os.path.join(tmp, "cache"))
+        except Exception as e:
+            print(f"  WARNING: auto sea-floor fill FAILED ({type(e).__name__}: {e}); "
+                  "using the land DEM as-is.")
 
     # 3) Optional AOI window (square, Enfusion-sized), in the DEM CRS.
     window = job.get("window")
