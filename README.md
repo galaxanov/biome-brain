@@ -26,6 +26,10 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 > engine is required to produce masks. Only the final in-engine import needs
 > Workbench.
 
+> **New here?** [docs/ZERO_TO_MAP.md](docs/ZERO_TO_MAP.md) is the full
+> end-to-end walk-through: install, build a map bundle from GIS data, and import
+> every product into the Enfusion World Editor, starting from zero.
+
 ## Quick start: the web GUI
 
 ![The Biome Brain web GUI, with the guided walkthrough open on step 1](docs/img/gui-wizard.png)
