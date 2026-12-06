@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import time
 
+import numpy as np
+
 from . import rio
 from .export import export_phase1
 from .landcover import build_biome_id, build_landcover, confusion_table
@@ -178,7 +180,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                  use_osm: bool = True, run_objects: bool = False,
                  objects_source: str = "auto", run_features: bool = False,
                  run_roads: bool = False,
-                 dem_source: str | None = None) -> int:
+                 dem_source: str | None = None,
+                 seabed: bool = True) -> int:
     t = {}
     dem_path = dem_path or profile.dem_path
     if not dem_path:
@@ -245,9 +248,40 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         gap_factor=img.get("gap_factor", 0.0))
     t["density"] = time.time() - t0
 
+    # Seabed for the exported heightmap. The terrain build fills ocean with a
+    # flat nearest-land smear (fine for the biome logic, which masks ocean out),
+    # but the Enfusion heightmap needs a real sea floor. Build one from the
+    # pipeline's own ocean mask: CUDEM where surveyed, GEBCO + a procedural shelf
+    # elsewhere. Default on; set output.seabed: false (or seabed=False) to skip.
+    # Only runs when the map has ocean, so inland maps stay offline.
+    heightmap_dem = None
+    want_seabed = seabed and (profile.output or {}).get("seabed", True)
+    if want_seabed and reg["ocean"].any():
+        t0 = time.time()
+        try:
+            from .build_dem import seabed_from_dem
+            from .terrain import fill_nodata
+            sb_cache = os.path.join(
+                os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data",
+                "seabed_cache")
+            sb, filled = seabed_from_dem(
+                area, reg["dem"], area.nodata, ocean=reg["ocean"],
+                cache_dir=sb_cache, log=(print if debug else (lambda *a: None)))
+            if filled.any():
+                hole = ~np.isfinite(sb) | (sb == area.nodata)
+                if hole.any():
+                    sb = fill_nodata(sb, hole)
+                heightmap_dem = sb
+                print(f"  seabed : real sea floor on {int(filled.sum())} "
+                      f"ocean cells (deepest {float(np.nanmin(sb)):.0f} m)")
+        except Exception as e:                         # network/data failure: fall back
+            print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
+        t["seabed"] = time.time() - t0
+
     t0 = time.time()
     report = export_phase1(reg, biome_id, zone, area, profile, out_root,
-                           density=density, density_class=density_class)
+                           density=density, density_class=density_class,
+                           heightmap_dem=heightmap_dem)
     if has_veg:
         report["confusion"] = confusion_table(reg, profile)
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite

@@ -179,6 +179,45 @@ def test_cudem_then_gebco_for_gaps(tmp_path, monkeypatch):
     assert calls["n"] == 1                              # GEBCO was needed
 
 
+def test_seabed_from_dem_explicit_ocean_grades(tmp_path, monkeypatch):
+    # The `run` pipeline hands seabed_from_dem a DEM that is already FINITE
+    # everywhere (ocean is a flat nearest-land smear, not nodata) plus its own
+    # ocean mask. seabed_from_dem must still replace that flat ocean with a
+    # graded shelf below sea level, and leave land alone.
+    arr = np.full((100, 100), 5.0, "float32")
+    arr[:, :60] = 0.6                       # flat ocean fill, finite (not NOD)
+    area = _write_dem(str(tmp_path / "d.tif"), arr)
+    ocean = np.zeros((100, 100), bool)
+    ocean[:, :60] = True
+    _no_cudem(monkeypatch)
+    _mock_gebco(monkeypatch, str(tmp_path / "d.tif"), value=-20.0)
+
+    out, filled = build_dem.seabed_from_dem(
+        area, arr, NOD, ocean=ocean, cache_dir=str(tmp_path / "c"),
+        log=lambda *a: None)
+    assert filled[:, :60].all()                  # every ocean cell got a seabed
+    assert np.allclose(out[:, 60:], 5.0)         # land untouched
+    assert np.all(out[ocean] <= 0.0)             # ocean never above the surface
+    near = out[:, 55:60].mean()                  # just offshore of the coast
+    far = out[:, :5].mean()                      # farthest from shore
+    assert near > far                            # deepens with distance
+    assert out[ocean].std() > 1.0                # graded, not a flat plateau
+
+
+def test_seabed_from_dem_inland_is_offline_noop(tmp_path, monkeypatch):
+    # No ocean -> no fetch, empty filled mask (inland maps stay offline).
+    arr = np.full((40, 40), 5.0, "float32")
+    area = _write_dem(str(tmp_path / "d.tif"), arr)
+    calls = _mock_gebco(monkeypatch, str(tmp_path / "d.tif"))
+    _no_cudem(monkeypatch)
+    out, filled = build_dem.seabed_from_dem(
+        area, arr, NOD, ocean=np.zeros((40, 40), bool),
+        cache_dir=str(tmp_path / "c"), log=lambda *a: None)
+    assert not filled.any()
+    assert calls["n"] == 0
+    assert np.allclose(out, 5.0)
+
+
 def test_naturalize_makes_a_gradual_shelf(tmp_path, monkeypatch):
     # Land = right 40 cols; ocean = left 60 cols, filled flat by GEBCO (-20).
     # Naturalize must turn the flat plateau into a shelf that deepens with

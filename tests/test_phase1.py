@@ -92,7 +92,10 @@ def test_full_run_acceptance(tmp_path):
 
     prof = load_profile(PROFILE)
     t0 = time.time()
-    rc = run_pipeline(prof, dem_path=WINDOW, out_root=str(tmp_path))
+    # seabed=False: this window has ocean, and the seabed step would fetch
+    # GEBCO/CUDEM. Keep the acceptance run offline; the seabed path has its own
+    # mocked test (test_seabed_pipeline.py).
+    rc = run_pipeline(prof, dem_path=WINDOW, out_root=str(tmp_path), seabed=False)
     dt = time.time() - t0
     assert rc == 0
     assert dt < 120.0, f"pipeline took {dt:.1f}s (>120s)"
