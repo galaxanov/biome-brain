@@ -24,17 +24,86 @@ import numpy as np
 from . import rio
 from .area import TerrainArea
 
+# NOAA NCEI CUDEM 1/9 arc-second (~3.4 m) bathymetric-topographic mosaic for
+# CONUS, a seamless land+seabed surface referenced to NAVD88 (EPSG:5498 =
+# NAD83 + NAVD88 height), the same vertical datum as USGS 3DEP lidar. Read
+# windowed over /vsicurl; the VRT points at per-tile COGs on S3, so GDAL fetches
+# only the tiles overlapping the AOI. Coverage is survey-driven, so some remote
+# coasts (e.g. Big Sur) have no tile here; callers fall back to GEBCO there.
+CUDEM_NINTH_VRT = (
+    "/vsicurl/https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/"
+    "NCEI_ninth_Topobathy_2014_8483/NCEI_ninth_Topobathy_2014_m8483_EPSG-4269.vrt"
+)
+_CUDEM_ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                  CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.vrt",
+                  GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1",
+                  VSI_CACHE="TRUE")
+
+
+def _grid_key(area: TerrainArea) -> str:
+    import hashlib
+    import json
+    k = json.dumps({"b": [round(x, 1) for x in area.bounds],
+                    "s": area.shape, "c": round(area.cell_m, 3)}, sort_keys=True)
+    return hashlib.sha1(k.encode()).hexdigest()[:12]
+
+
+def fetch_cudem_grid(area: TerrainArea, *, cache_dir: str, vrt: str = CUDEM_NINTH_VRT,
+                     log=print):
+    """CUDEM 1/9 arc-sec topobathy (NAVD88 metres) warped to the area grid.
+
+    Returns (values float32, valid mask), or (None, None) when CUDEM has no
+    coverage over this AOI or the remote read fails — so a caller can fall back
+    to GEBCO and an offline run degrades gracefully. Cached as cudem_<key>.tif.
+    """
+    import rasterio
+    from rasterio.warp import Resampling, reproject
+
+    cpath = os.path.join(cache_dir, f"cudem_{_grid_key(area)}.tif")
+    if os.path.exists(cpath):
+        with rasterio.open(cpath) as ds:
+            a = ds.read(1).astype("float32")
+            valid = np.isfinite(a) & (a != ds.nodata)
+        return (a, valid) if valid.any() else (None, None)
+
+    dst = np.full(area.shape, np.nan, dtype="float32")
+    try:
+        with rasterio.Env(**_CUDEM_ENV):
+            with rasterio.open(vrt) as src:
+                reproject(source=rasterio.band(src, 1), destination=dst,
+                          src_transform=src.transform, src_crs=src.crs,
+                          dst_transform=area.transform, dst_crs=area.crs,
+                          src_nodata=src.nodata, dst_nodata=np.nan,
+                          resampling=Resampling.bilinear)
+    except Exception as e:                              # network / GDAL failure
+        log(f"  cudem  : read failed ({type(e).__name__}); using GEBCO instead")
+        return None, None
+    valid = np.isfinite(dst)
+    if not valid.any():
+        return None, None                              # no CUDEM tile over AOI
+    os.makedirs(cache_dir, exist_ok=True)
+    out = np.where(valid, dst, -99999.0).astype("float32")
+    rio.write_gtiff(cpath, out, area, nodata=-99999.0, dtype="float32")
+    return dst.astype("float32"), valid
+
 
 def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0.0,
-                         cache_dir: str, log=print) -> str:
-    """Drop a coarse GEBCO sea floor under a coastal land DEM that has no bathy
-    tile, so the coast gets a real (coarse) seabed instead of a flat near-zero
-    shelf. Fills the ocean mask (nodata plus, when sea_level_m>0, border-connected
-    cells at/below it) from terrain-tiles (which carry GEBCO), clamped to <= 0 so
-    no ocean cell sits above the surface. Land is untouched.
+                         cache_dir: str, log=print,
+                         gebco_fallback: bool = True) -> str:
+    """Drop a real sea floor under a coastal land DEM that has no bathy tile.
 
-    No-op (returns dem_path, no network) when the DEM has no edge-connected ocean,
-    so a fully inland map stays offline."""
+    CUDEM first: NOAA 1/9 arc-sec topobathy (~3.4 m, NAVD88) where it is
+    surveyed. It gives an accurate shoreline and a graded nearshore seabed, so
+    where CUDEM is valid the ocean mask is re-derived from CUDEM (cell is ocean
+    if CUDEM depth < sea level), sharpening the coarse coastline. GEBCO (~450 m,
+    via terrain-tiles) fills any ocean cell CUDEM does not cover, so every ocean
+    cell still gets a depth. All ocean cells are clamped to <= 0. Land untouched.
+
+    Set gebco_fallback=False to overlay CUDEM only (for a DEM that already
+    carries bathymetry, e.g. the fetch path's SRTM/GEBCO merge).
+
+    No-op (returns dem_path, no network) when the DEM has no edge-connected
+    ocean, so a fully inland map stays offline."""
     import rasterio                                    # noqa: F401 (GDAL)
     from rasterio.warp import transform as warp_transform
     from .terrain import ocean_land_masks
@@ -46,21 +115,45 @@ def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0
     if not ocean.any():
         return dem_path                                # inland: nothing to fill
 
-    left, bottom, right, top = area.bounds
-    cx, cy = (left + right) / 2.0, (bottom + top) / 2.0
-    lons, lats = warp_transform(area.crs, "EPSG:4326", [cx], [cy])
-    size_m = max(right - left, top - bottom) * 1.1     # pad past the edges
-    gebco_tif = os.path.join(cache_dir, "gebco_autofill.tif")
-    log(f"  seafloor: no bathy tile; filling {int(ocean.sum())} ocean cells "
-        f"from GEBCO")
     os.makedirs(cache_dir, exist_ok=True)
-    fw.fetch_dem(lats[0], lons[0], size_m, max(area.cell_m, 30.0), gebco_tif,
-                 cache_dir=cache_dir, log=log)
-    gv, gvalid = warp_to_grid(gebco_tif, area, resampling="bilinear")
-
     out = arr.astype("float32").copy()
-    fillable = ocean & gvalid
-    out[fillable] = np.minimum(gv[fillable], 0.0).astype("float32")
+    filled = np.zeros(area.shape, dtype=bool)
+    nodata_mask = ~np.isfinite(arr) | (arr == nodata)
+
+    # 1) CUDEM where surveyed. Re-derive the shoreline from CUDEM so the coast
+    #    is crisp, not the coarse land/ocean mask's rounded edge.
+    cv, cvalid = fetch_cudem_grid(area, cache_dir=cache_dir, log=log)
+    if cv is not None:
+        ocean = np.where(cvalid, cv < sea_level_m, ocean)
+        use = ocean & cvalid
+        out[use] = np.minimum(cv[use], 0.0).astype("float32")
+        filled |= use
+        # Fill any coastal nodata that CUDEM calls land with CUDEM's land value,
+        # so re-drawing the shoreline leaves no hole where the land DEM was void.
+        land_hole = nodata_mask & ~ocean & cvalid
+        out[land_hole] = cv[land_hole].astype("float32")
+        filled |= land_hole
+        log(f"  seafloor: CUDEM filled {int(use.sum())} ocean cells (~3 m)")
+
+    # 2) GEBCO for any ocean cell CUDEM did not cover.
+    remaining = ocean & ~filled
+    if gebco_fallback and remaining.any():
+        left, bottom, right, top = area.bounds
+        cx, cy = (left + right) / 2.0, (bottom + top) / 2.0
+        lons, lats = warp_transform(area.crs, "EPSG:4326", [cx], [cy])
+        size_m = max(right - left, top - bottom) * 1.1
+        gebco_tif = os.path.join(cache_dir, "gebco_autofill.tif")
+        log(f"  seafloor: GEBCO filling {int(remaining.sum())} remaining ocean "
+            f"cells (coarse)")
+        fw.fetch_dem(lats[0], lons[0], size_m, max(area.cell_m, 30.0), gebco_tif,
+                     cache_dir=cache_dir, log=log)
+        gv, gvalid = warp_to_grid(gebco_tif, area, resampling="bilinear")
+        gfill = remaining & gvalid
+        out[gfill] = np.minimum(gv[gfill], 0.0).astype("float32")
+        filled |= gfill
+
+    if not filled.any():
+        return dem_path                                # nothing fillable found
     rio.write_gtiff(out_path, out, area, nodata=nodata, dtype="float32")
     return out_path
 
