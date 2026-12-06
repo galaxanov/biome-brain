@@ -152,7 +152,17 @@ Under `out/mymap/<profile>/`:
 | `objects/buildings.csv`, `fences.csv`, ... | object placements | feed to the Object Import Tool |
 | `objects/prefab_mapping.json` | prefab path placeholders | swap in real resource names |
 | `splines/biomes.geojson` | one spline set per biome | Forest Generator input |
+| `ENFUSION_IMPORT.md` | the exact terrain grid size + import checklist for this bundle | read this first |
 | `biome_id.tif`, `report.json`, `manifest.json` | biome index + run report + counts | reference |
+
+`ENFUSION_IMPORT.md` is auto-written at the end of every run. It reads
+`heightmap.asc` and states the exact numbers to type into "Create new terrain"
+(grid points, cell size, world size, tile count), so you never have to guess the
+grid size. Print it for any existing bundle with:
+
+```bash
+biome-brain enfusion out/mymap/<profile>        # add --write to (re)write the file
+```
 
 Prefab and material paths are **placeholders**. Biome Brain does not ship Reforger
 assets; you point each one at a resource in your own Reforger install.
@@ -161,7 +171,11 @@ assets; you point each one at a resource in your own Reforger install.
 
 ## 6. Import into the Enfusion World Editor
 
-Assumes the Arma Reforger Tools are installed and Workbench is open.
+Assumes the Arma Reforger Tools are installed and Workbench is open. The summary
+below gets you from an empty world to a loaded map; for the detailed,
+wiki-grounded walk-through of every tool (New Terrain fields, height-map import
+options, surface mask import, roads, diagnostics, troubleshooting) see
+[WORLD_EDITOR_IMPORT.md](WORLD_EDITOR_IMPORT.md).
 
 ### A. Create the addon (project) to hold the map
 

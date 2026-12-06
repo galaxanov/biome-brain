@@ -11,6 +11,7 @@ See docs/PYTHON_PLAN.md for the full command surface and build order.
 from __future__ import annotations
 
 import argparse
+import os
 
 from . import __version__
 
@@ -114,6 +115,14 @@ def main(argv: list[str] | None = None) -> int:
     p_prof.add_argument("--json", action="store_true",
                         help="emit the catalog as JSON (for agents)")
 
+    p_enf = sub.add_parser("enfusion",
+                           help="Print the Enfusion import sheet for a built bundle "
+                                "(exact terrain grid size + import checklist)")
+    p_enf.add_argument("bundle",
+                       help="path to a built bundle dir (the one holding heightmap.asc)")
+    p_enf.add_argument("--write", action="store_true",
+                       help="also (re)write ENFUSION_IMPORT.md into the bundle")
+
     p_gui = sub.add_parser("gui", help="Launch the local web GUI (control panel in your browser)")
     p_gui.add_argument("--out", default="out", help="output root directory (default: out/)")
     p_gui.add_argument("--profiles", default=None, help="profiles directory (default: ./profiles)")
@@ -125,6 +134,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "inspect":
         from .inspect import inspect_path
         inspect_path(args.path, max_size=args.max_size)
+        return 0
+
+    if args.cmd == "enfusion":
+        from .enfusion_import import build_sheet, write_sheet
+        if not os.path.exists(os.path.join(args.bundle, "heightmap.asc")):
+            print(f"error: no heightmap.asc in {args.bundle} "
+                  "(point at a built bundle directory)")
+            return 1
+        print(build_sheet(args.bundle))
+        if args.write:
+            out = write_sheet(args.bundle)
+            print(f"\n(wrote {out})")
         return 0
 
     if args.cmd == "fetch":

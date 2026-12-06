@@ -364,8 +364,13 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         print(f"    {key:16} {b['area_pct_land']:5.1f}% land  {b['splines']:4d} splines")
     print(f"  timings: " + "  ".join(f"{k}={v:.1f}s" for k, v in t.items())
           + f"  TOTAL={sum(t.values()):.1f}s")
+    # Enfusion import sheet: the exact terrain-creation numbers + a checklist of
+    # the products this bundle holds, read from heightmap.asc (always correct).
+    from .enfusion_import import write_sheet
+    write_sheet(os.path.join(out_root, profile.name))
+
     out_abs = os.path.abspath(os.path.join(out_root, profile.name))
     print(f"  out    : {out_abs}/ "
-          "(heightmap.asc, manifest.json, biome_id.tif, zone.tif, "
-          "splines/biomes.geojson, preview.png, rasters/, report.json)")
+          "(heightmap.asc, ENFUSION_IMPORT.md, manifest.json, biome_id.tif, "
+          "zone.tif, splines/biomes.geojson, preview.png, rasters/, report.json)")
     return 0
