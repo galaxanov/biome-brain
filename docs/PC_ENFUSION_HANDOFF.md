@@ -1,10 +1,15 @@
 # PC handoff: the Enfusion / Workbench side
 
 This brief is for a Claude running on the **Windows PC**, where Arma Reforger
-Tools and the Enfusion World Editor are installed. The GIS **build** pipeline
-stays on the Mac (GDAL/PROJ, lidar, CALVEG, bathymetry caches). This machine
-owns everything **downstream of a built bundle**: importing it into the editor,
-testing it, and automating that import.
+Tools and the Enfusion World Editor are installed. This machine owns everything
+**downstream of a built bundle**: importing it into the editor, testing it, and
+automating that import.
+
+Note: Biome Brain is a cross-platform Python + GDAL CLI and **can run on
+Windows**. The GIS build pipeline stays on the Mac only because that is where
+GDAL and the input data (lidar, CALVEG, bathymetry caches) are already set up,
+not because Windows cannot build. Running the full stack on the PC is viable if
+we later choose to; the cost is a Windows GDAL install and moving the data.
 
 ## Split of work
 
@@ -14,6 +19,24 @@ testing it, and automating that import.
   and builds the import automation.
 - **Handoff path:** Mac -> GitHub + NAS -> PC. No shared live state; the repo,
   the NAS, and these docs are the contract.
+
+## Syncing between Mac and PC (the shared NAS remote)
+
+Both machines keep their **own local clone** and sync through the **NAS git
+remote**. Do NOT edit the NAS working folder directly from two machines; git over
+a network share with two writers corrupts the tree. Work locally, push/pull.
+
+- The NAS repo (`<NAS>/Claude Projects/biome-brain`) has
+  `receive.denyCurrentBranch=updateInstead`, so a push updates its working tree
+  automatically, as long as that tree is clean.
+- **Mac** pushes with `git push nas master`.
+- **PC:** point your `nas` remote at the Windows mount path, not the Mac path.
+  After cloning/copying, run e.g.
+  `git remote set-url nas "Z:/Claude Projects/biome-brain"` (or
+  `//NAS/Harrison/Claude Projects/biome-brain`). Then `git pull nas master` to
+  get Mac changes, `git push nas master` to send yours.
+- GitHub is intentionally not in the loop yet (Harrison: no PC Enfusion stuff on
+  GitHub). The NAS is the sync point for now.
 
 ## Get set up
 
