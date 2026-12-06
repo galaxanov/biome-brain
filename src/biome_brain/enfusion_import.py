@@ -160,7 +160,9 @@ def build_sheet(bundle_dir: str) -> str:
     L.append("## Import order")
     L.append("")
     L.append("1. Create the terrain with the values above (save the world first).")
-    L.append("2. **Manage -> Height Map -> Import height map** -> `heightmap.asc`. "
+    L.append("2. In the **Terrain Tool** panel (select the terrain, enter terrain "
+             "editing mode), **Manage -> Height Map -> Import height map** -> "
+             "`heightmap.asc`. "
              "Leave **Resampling heights OFF** (that is only for relative PNG; the "
              "`.asc` is absolute metres). Tick **Invert X / Z** only if the terrain "
              "comes in mirrored. Then **Generate Normal Map** (OK on defaults). "

@@ -55,10 +55,26 @@ picks up at the terrain itself.
 
 ---
 
+## Where the Terrain Tool tabs are
+
+Steps 2 to 4 use tabs called **Manage**, **Paint**, etc. These are **not** the
+World Editor's main tabs - they live inside the **Terrain Tool** panel, which only
+appears while you are editing the terrain:
+
+1. Select your `GenericTerrainEntity` (the one you created the terrain on).
+2. Switch to the **Terrain Tool / terrain editing mode**. Depending on your
+   Reforger version this is a button in the top toolbar, an entry in the
+   Tools/Window menu, or a left-side mode toggle. A **Terrain Tools panel** then
+   docks open.
+3. That panel has the tabs **Manage | Sculpt | Paint | Holes | Info & Diags**.
+   **Manage** holds Height Map, Satellite Map, Surface Map, Options, and Tile Map;
+   **Paint** holds the surface layers. The exact way to open the Terrain Tool is
+   version-specific; see the BI wiki Terrain Creation Tool page.
+
 ## Step 2 - Import the height map
 
-**Manage** tab -> **Height Map** -> **Import height map** -> pick
-`heightmap.asc`.
+In the **Terrain Tool** panel, **Manage** tab -> **Height Map** -> **Import height
+map** -> pick `heightmap.asc`.
 
 - **Resampling heights: leave OFF.** That option overrides the altitude range by
   linear interpolation and is only needed for **PNG** (PNG stores *relative*
