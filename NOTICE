@@ -27,8 +27,11 @@ Terrain / bathymetry
 --------------------
 
 - USGS 3DEP 1 m lidar    U.S. Geological Survey. Public domain.
-- NOAA CUDEM / CRM       NOAA National Centers for Environmental Information.
-                         Public domain.
+- NOAA NCEI CUDEM        Continuously Updated Digital Elevation Model, 1/9
+                         arc-second bathymetric-topographic tiles. CIRES at the
+                         University of Colorado Boulder / NOAA NCEI. Public
+                         domain. doi:10.25921/ds9v-ky35. Read windowed from the
+                         public AWS bucket noaa-nos-coastal-lidar-pds.
 
 Reforger / Enfusion
 -------------------

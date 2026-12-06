@@ -322,6 +322,23 @@ def _run_fetch(job: dict, out_root: str) -> int:
         merged = fw.fill_ocean_from(dem_info["path"], srtm["path"],
                                     os.path.join(tmp, "dem_topobathy.tif"))
         dem_info = {"path": merged, "source": dem_info["source"] + "+srtm-bathy"}
+    # Sharpen the coast with NOAA CUDEM where it is surveyed (US): an accurate
+    # ~3 m shoreline and nearshore seabed. The DEM already carries a coarse
+    # seabed (SRTM/GEBCO), so overlay CUDEM only (no GEBCO re-fetch). No-op and
+    # offline-safe where CUDEM has no coverage or the DEM is inland.
+    if job.get("cudem", True):
+        from ..build_dem import autofill_ocean_gebco
+        sea = float((prof.raw.get("terrain", {}) or {}).get("ocean", {})
+                    .get("sea_level_m", 0.0))
+        try:
+            cud = autofill_ocean_gebco(dem_info["path"],
+                                       os.path.join(tmp, "dem_cudem.tif"),
+                                       sea_level_m=sea, cache_dir=cache,
+                                       gebco_fallback=False)
+            if cud != dem_info["path"]:
+                dem_info = {"path": cud, "source": dem_info["source"] + "+cudem"}
+        except Exception as e:
+            print(f"  WARNING: CUDEM overlay failed ({type(e).__name__}: {e})")
     wc = fw.fetch_worldcover(lat, lon, size_m, os.path.join(tmp, "worldcover.tif"),
                              cache_dir=cache)
     if wc:
