@@ -1,0 +1,117 @@
+# PC handoff: the Enfusion / Workbench side
+
+This brief is for a Claude running on the **Windows PC**, where Arma Reforger
+Tools and the Enfusion World Editor are installed. The GIS **build** pipeline
+stays on the Mac (GDAL/PROJ, lidar, CALVEG, bathymetry caches). This machine
+owns everything **downstream of a built bundle**: importing it into the editor,
+testing it, and automating that import.
+
+## Split of work
+
+- **Mac:** runs `biome-brain run` / `run-full`, produces the map bundle, pushes
+  to GitHub and the NAS.
+- **PC (you):** pulls the bundle, imports it into the World Editor, play-tests,
+  and builds the import automation.
+- **Handoff path:** Mac -> GitHub + NAS -> PC. No shared live state; the repo,
+  the NAS, and these docs are the contract.
+
+## Get set up
+
+1. Clone the public repo: `git clone https://github.com/galaxanov/biome-brain`.
+   You do **not** need the Python GIS stack here unless you want to rebuild a
+   bundle; the Mac does that. You need the repo for the docs and the EnforceScript
+   you will write.
+2. Read, in order: `docs/ZERO_TO_MAP.md` (end to end), then
+   `docs/WORLD_EDITOR_IMPORT.md` (step by step, wiki-grounded), then the
+   `ENFUSION_IMPORT.md` inside whatever bundle you are importing (its exact grid
+   numbers and product checklist, auto-generated from `heightmap.asc`).
+
+## The current test bundle
+
+`map-coastal-full` (Point Sur, Big Sur). Built 2026-12-06 with the real seabed.
+
+- **On the NAS:** `Harrison/Claude Projects/arma-bigsur-map/biome-brain-test-maps/map-coastal-full/`
+- **On this PC (as of handoff):** `C:/Users/baile/Downloads/map-coastal-full/`
+- Contents: `heightmap.asc` (land + graded seabed), `satellite_map.png` (NAIP),
+  `roads.layer` (27 splines), `objects/*.csv` (36 buildings, 1277 fences,
+  162 trees), `handoff/` (3 biome surfaces + masks), `ENFUSION_IMPORT.md`.
+
+**Grid facts for this bundle** (New Terrain dialog):
+
+| Field | Value |
+|---|---|
+| Grid points | 2048 x 2048 |
+| Grid cell size | 1 m |
+| World size | 2048 x 2048 m (16 x 16 tiles of 128) |
+| Blocks per tile | 4 |
+| Height scale | 0.03125 (-> 2048 m vertical range) |
+| Zero height to entity coord | ~10 % |
+
+**Heightmap is verified correct:** seabed ramps smoothly from about -0.04 m at
+the shore to -32.68 m, 74 % of the map is graded sea floor, no flat plateau.
+Land tops out at +109 m. If the seabed imports flat, it is an import setting, not
+the data.
+
+## Gotchas learned on 2026-12-06 (bake these into any wizard/plugin)
+
+- **Create the terrain first.** A placed `GenericTerrainEntity` is an empty
+  holder. Right-click it -> **Create new terrain** -> set grid -> Create. Until
+  then the Terrain Tool has nothing to edit and shows nothing. (Editor was
+  version 1.9.0.42.)
+- **Save the world before creating terrain** (`Ctrl+S`); terrain creation wants a
+  saved world.
+- **The Terrain Tool is a toolbar button**, the **mountains (two-peaks) icon**,
+  not a Window-menu entry. After clicking it, select the Terrain Tool tab to get
+  Manage / Sculpt / Paint / Info & Diags.
+- **Resample heights: OFF** for `.asc`. The `.asc` is absolute metres; resampling
+  overrides the range and can flatten the seabed. (Resample ON is only for
+  relative PNG.)
+- **Invert in Z** flips north-south only; it does nothing for flat seabed. Tick
+  Invert X / Z only if the terrain imports mirrored.
+- **The water surface is always flat** (ocean plane at y = 0). It hides the
+  sloped sea floor beneath. To verify the seabed, hide the ocean or fly below the
+  surface, then look at the ground.
+- **Double-click in the Hierarchy frames the camera** on the entity. On a large
+  flat terrain this snaps the camera edge-on or below the plane, so the terrain
+  looks like it vanished. It is a camera move, not deletion.
+- **Files must live inside the addon** for the Resource Browser to see them
+  (satmap, surface masks, `roads.layer`, object CSVs). The height-map picker can
+  read from anywhere, but the rest cannot. Copy the bundle into
+  `<addon>/source/<map>/`.
+- **Roads:** load `roads.layer`, then drag a `RoadGeneratorEntity` onto each
+  spline as a **direct child**. Do **not** nest the generator in the `.layer`
+  file; it hangs the editor at 4 % on world load. After roads edit terrain,
+  `Manage -> Rebuild Height Map` (or Bake Selection).
+- **Prefab/material paths in the bundle are placeholders.** Swap them for real
+  resource paths from this Reforger install (`objects/prefab_mapping.json`,
+  `handoff/surface_layers.json`).
+
+## Open tasks
+
+1. **Finish and verify the manual import** of `map-coastal-full`: confirm the
+   seabed slopes under the water (hide the ocean), then surfaces, roads, objects.
+   Report anything the Mac-side docs got wrong so we fix them.
+2. **Investigate headless / scripted import.** Two kinds of headless exist:
+   - Official CLI headless (`ArmaReforgerWorkbench*.exe`) for **compile / pack /
+     build-data** only. Not editor import.
+   - **WorkbenchPlugin (EnforceScript)** running inside Workbench, driven over a
+     local NET API (default `127.0.0.1:5775`). This is the path for automating
+     terrain/satmap/surface import. **First confirm the terrain editor ops are
+     exposed to the WorkbenchPlugin API** against Bohemia's official docs before
+     promising an auto-importer.
+   - Prior art (third-party, not official): community "enfusion-workbench-mcp"
+     projects install EnforceScript handlers under
+     `Scripts/WorkbenchGame/EnfusionMCP/` and control Workbench over that NET API.
+     Read them for the mechanism, do not trust them as a spec.
+3. **Build the import automation.** If terrain import is scriptable: generate an
+   EnforceScript WorkbenchPlugin that imports a bundle (height map -> satmap ->
+   surfaces -> roads) using the numbers from `ENFUSION_IMPORT.md`. If it is not:
+   build the interactive terminal walkthrough instead (bundle-aware, one step at
+   a time, branches into the gotchas above). The Mac side was mid-decision on
+   wizard-vs-plugin; this machine can actually test the plugin, so prefer it if
+   feasible.
+
+## Coordinate convention (shared by every bundle)
+
+SW corner = `(0, 0)`, +X east, +Z north, Y up, heights in metres. That is why the
+object CSVs and `roads.layer` line up on the imported terrain with no offset.
