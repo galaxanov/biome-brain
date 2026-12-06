@@ -87,9 +87,46 @@ def fetch_cudem_grid(area: TerrainArea, *, cache_dir: str, vrt: str = CUDEM_NINT
     return dst.astype("float32"), valid
 
 
+def _shelf_from_shore(out, ocean, treat, cell_m, *, slope=None, log=print):
+    """Rebuild a coarse/flat seabed as a gradual shelf that deepens with distance
+    from the shore, so there is no flat plateau and no sudden step.
+
+    `ocean` is the full ocean mask (drives the distance-from-shore field and the
+    deep-floor scale); `treat` is the subset of cells to rewrite (the coarse,
+    non-CUDEM ocean). Depth at a cell = -slope * (distance from land), clamped to
+    the real deepest value, then lightly smoothed inside the ocean. `slope` is
+    adaptive by default, so the ramp reaches the true deepest point exactly at
+    the farthest-offshore cell (fills the depth range without running away)."""
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
+    dist = distance_transform_edt(ocean) * float(cell_m)      # metres from shore
+    od = out[ocean]
+    deep = float(np.percentile(od, 1)) if od.size else -20.0
+    deep = min(deep, -1.0)                                     # at least 1 m deep
+    max_dist = float(dist[ocean].max()) if ocean.any() else 0.0
+    if slope is None:
+        slope = (abs(deep) / max_dist) if max_dist > 0 else 0.03
+    slope = float(np.clip(slope, 0.005, 0.25))
+    ramp = np.clip(-slope * dist, deep, 0.0).astype("float32")
+    res = out.copy()
+    res[treat] = ramp[treat]
+    # Light masked smoothing (ocean only) rounds the clip knee and the facets of
+    # the distance transform, without bleeding land values into the seabed.
+    sigma = max(1.0, 8.0 / float(cell_m))
+    oc = ocean.astype("float32")
+    num = gaussian_filter(np.where(ocean, res, 0.0).astype("float32"), sigma, mode="nearest")
+    den = gaussian_filter(oc, sigma, mode="nearest")
+    sm = np.where(den > 1e-6, num / np.clip(den, 1e-6, None), res).astype("float32")
+    res[treat] = np.minimum(sm[treat], 0.0).astype("float32")
+    log(f"  seafloor: smoothed {int(treat.sum())} coarse ocean cells into a "
+        f"gradual shelf (slope {slope:.3f}, to {deep:.1f} m)")
+    return res
+
+
 def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0.0,
                          cache_dir: str, log=print,
-                         gebco_fallback: bool = True) -> str:
+                         gebco_fallback: bool = True,
+                         naturalize: bool = True,
+                         shelf_slope: float | None = None) -> str:
     """Drop a real sea floor under a coastal land DEM that has no bathy tile.
 
     CUDEM first: NOAA 1/9 arc-sec topobathy (~3.4 m, NAVD88) where it is
@@ -118,6 +155,7 @@ def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0
     os.makedirs(cache_dir, exist_ok=True)
     out = arr.astype("float32").copy()
     filled = np.zeros(area.shape, dtype=bool)
+    cudem_covered = np.zeros(area.shape, dtype=bool)
     nodata_mask = ~np.isfinite(arr) | (arr == nodata)
 
     # 1) CUDEM where surveyed. Re-derive the shoreline from CUDEM so the coast
@@ -128,6 +166,7 @@ def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0
         use = ocean & cvalid
         out[use] = np.minimum(cv[use], 0.0).astype("float32")
         filled |= use
+        cudem_covered = use
         # Fill any coastal nodata that CUDEM calls land with CUDEM's land value,
         # so re-drawing the shoreline leaves no hole where the land DEM was void.
         land_hole = nodata_mask & ~ocean & cvalid
@@ -151,6 +190,15 @@ def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0
         gfill = remaining & gvalid
         out[gfill] = np.minimum(gv[gfill], 0.0).astype("float32")
         filled |= gfill
+
+    # 3) Naturalize the coarse (non-CUDEM) seabed into a gradual shelf, so the
+    #    flat GEBCO/SRTM plateau and its sudden dropoff become a believable slope
+    #    from the shore. CUDEM-covered cells already have a real shelf; skip them.
+    treat = ocean & ~cudem_covered
+    if naturalize and treat.any():
+        out = _shelf_from_shore(out, ocean, treat, area.cell_m,
+                                slope=shelf_slope, log=log)
+        filled |= treat
 
     if not filled.any():
         return dem_path                                # nothing fillable found

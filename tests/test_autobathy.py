@@ -59,7 +59,7 @@ def test_fills_ocean_from_gebco(tmp_path, monkeypatch):
     _no_cudem(monkeypatch)
 
     out = build_dem.autofill_ocean_gebco(dem, str(tmp_path / "out.tif"),
-                                         sea_level_m=0.0,
+                                         sea_level_m=0.0, naturalize=False,
                                          cache_dir=str(tmp_path / "cache"),
                                          log=lambda *a: None)
     assert calls["n"] == 1
@@ -169,7 +169,7 @@ def test_cudem_then_gebco_for_gaps(tmp_path, monkeypatch):
     monkeypatch.setattr(build_dem, "fetch_cudem_grid",
                         lambda a, **k: (cud, valid))
     out = build_dem.autofill_ocean_gebco(dem, str(tmp_path / "out.tif"),
-                                         sea_level_m=0.0,
+                                         sea_level_m=0.0, naturalize=False,
                                          cache_dir=str(tmp_path / "cache"),
                                          log=lambda *a: None)
     with rasterio.open(out) as d:
@@ -177,3 +177,29 @@ def test_cudem_then_gebco_for_gaps(tmp_path, monkeypatch):
     assert np.allclose(v[:, :30], -6.0)                 # CUDEM where surveyed
     assert np.allclose(v[:, 30:60], -10.0)              # GEBCO filled the gap
     assert calls["n"] == 1                              # GEBCO was needed
+
+
+def test_naturalize_makes_a_gradual_shelf(tmp_path, monkeypatch):
+    # Land = right 40 cols; ocean = left 60 cols, filled flat by GEBCO (-20).
+    # Naturalize must turn the flat plateau into a shelf that deepens with
+    # distance from the shore (col 60): shallow near shore, deeper far out, and
+    # no single flat value.
+    arr = np.full((100, 100), 5.0, "float32")
+    arr[:, :60] = NOD
+    dem = str(tmp_path / "land.tif")
+    _write_dem(dem, arr)
+    _mock_gebco(monkeypatch, dem, value=-20.0)
+    _no_cudem(monkeypatch)
+    out = build_dem.autofill_ocean_gebco(dem, str(tmp_path / "out.tif"),
+                                         sea_level_m=0.0, naturalize=True,
+                                         cache_dir=str(tmp_path / "cache"),
+                                         log=lambda *a: None)
+    with rasterio.open(out) as d:
+        v = d.read(1)
+    near = v[:, 55:60].mean()        # just offshore of the coast at col 60
+    far = v[:, :5].mean()            # farthest from shore
+    assert near > far                # deepens with distance (near is shallower)
+    assert near > -5.0               # a gentle nearshore shelf, not a cliff
+    assert v[:, :60].std() > 1.0     # graded, not a flat plateau
+    assert np.all(v[:, :60] <= 0.0)  # never above the surface
+    assert np.allclose(v[:, 60:], 5.0)  # land untouched
