@@ -86,30 +86,70 @@ the data.
   resource paths from this Reforger install (`objects/prefab_mapping.json`,
   `handoff/surface_layers.json`).
 
-## Open tasks
+## The north star: a one-click import plugin
 
-1. **Finish and verify the manual import** of `map-coastal-full`: confirm the
-   seabed slopes under the water (hide the ocean), then surfaces, roads, objects.
-   Report anything the Mac-side docs got wrong so we fix them.
-2. **Investigate headless / scripted import.** Two kinds of headless exist:
-   - Official CLI headless (`ArmaReforgerWorkbench*.exe`) for **compile / pack /
-     build-data** only. Not editor import.
-   - **WorkbenchPlugin (EnforceScript)** running inside Workbench, driven over a
-     local NET API (default `127.0.0.1:5775`). This is the path for automating
-     terrain/satmap/surface import. **First confirm the terrain editor ops are
-     exposed to the WorkbenchPlugin API** against Bohemia's official docs before
-     promising an auto-importer.
-   - Prior art (third-party, not official): community "enfusion-workbench-mcp"
-     projects install EnforceScript handlers under
-     `Scripts/WorkbenchGame/EnfusionMCP/` and control Workbench over that NET API.
-     Read them for the mechanism, do not trust them as a spec.
-3. **Build the import automation.** If terrain import is scriptable: generate an
-   EnforceScript WorkbenchPlugin that imports a bundle (height map -> satmap ->
-   surfaces -> roads) using the numbers from `ENFUSION_IMPORT.md`. If it is not:
-   build the interactive terminal walkthrough instead (bundle-aware, one step at
-   a time, branches into the gotchas above). The Mac side was mid-decision on
-   wizard-vs-plugin; this machine can actually test the plugin, so prefer it if
-   feasible.
+The chosen direction (Harrison, 2026-12-06) is a **WorkbenchPlugin that ships
+with Biome Brain**, so any user installs it once and gets an **"Import Biome
+Brain bundle"** action inside the Workbench. No Claude, no API budget, no MCP
+setup for the end user. That is what "easy for users" means.
+
+Claude's role here is to **build and test that plugin** against a live
+Workbench on this PC. Claude-controlling-the-editor (the NET-API / MCP route) is
+a developer and power-user path, not the thing shipped to users.
+
+### Open task 1 (gating): is terrain import scriptable?
+
+Everything depends on one answer: **does the Enfusion `WorkbenchPlugin` /
+EnforceScript API expose the terrain editor operations** (create terrain, import
+height map, import satellite map, import a surface mask)? Confirm this against
+Bohemia's official docs and the live editor **before** promising a one-click
+plugin.
+
+- Check the `WorkbenchPlugin` class and the World Editor / Terrain Tool module
+  API on the Bohemia Community Wiki (community.bistudio.com; Cloudflare-blocked,
+  use the Wayback Machine as the Mac side did).
+- Prior art, third-party, NOT a spec: community "enfusion-workbench-mcp"
+  projects install EnforceScript handlers under
+  `Scripts/WorkbenchGame/EnfusionMCP/` and drive Workbench over a local NET API
+  (default `127.0.0.1:5775`). Read them for the mechanism; trust the official
+  docs for the API surface.
+- Note the other, unrelated headless mode: `ArmaReforgerWorkbench*.exe` runs
+  headless for **compile / pack / build-data** only, not editor import.
+
+### Open task 2: build the plugin (or the fallback)
+
+- If terrain import **is** scriptable: build the EnforceScript WorkbenchPlugin.
+  Intended shape below.
+- If it is **not**: build a hybrid. The plugin does what it can (satmap,
+  surfaces, objects via the Object Import Tool); the height map stays a short
+  manual step backed by a tight, bundle-aware terminal wizard. Still far easier
+  than today.
+
+### Plugin design sketch (target to build toward)
+
+- **Install:** ships in the repo; the user drops it in their addon's
+  `Scripts/WorkbenchGame/` (or installs via a small README step). Appears as a
+  Workbench menu / toolbar action.
+- **Input:** point it at a bundle folder. It reads `ENFUSION_IMPORT.md` (or a
+  small machine-readable `manifest.json` the Mac side can add if the `.md` is
+  awkward to parse in EnforceScript) for the grid numbers and product list.
+- **Does, in order:** create terrain (grid 2048, cell 1 m, 4 blocks/tile,
+  height scale 0.03125, zero height ~10 %) -> import `heightmap.asc` with
+  **Resample OFF** -> import `satellite_map.png` -> import each
+  `handoff/surface_*.png` as a priority mask -> load `roads.layer`. Objects stay
+  on the Object Import Tool unless that is scriptable too.
+- **Must bake in the 2026-12-06 gotchas** above (create terrain first, resample
+  off, invert only if mirrored, files inside the addon).
+- **Report:** log each step and what it imported, so a failed step is obvious.
+- **If the Mac side should emit a machine-readable manifest** for the plugin to
+  read, say so; that change is cheap to make on the Mac.
+
+### Open task 3: verify the current manual import
+
+In parallel, finish and verify the manual import of `map-coastal-full`: confirm
+the seabed slopes under the water (hide the ocean), then surfaces, roads,
+objects. Report anything the Mac-side docs got wrong so we fix them. This also
+validates the exact click-path the plugin must reproduce.
 
 ## Findings from the PC (2026-12-06, Workbench 1.9.0.42)
 
