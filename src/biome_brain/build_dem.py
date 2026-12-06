@@ -122,40 +122,29 @@ def _shelf_from_shore(out, ocean, treat, cell_m, *, slope=None, log=print):
     return res
 
 
-def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0.0,
-                         cache_dir: str, log=print,
-                         gebco_fallback: bool = True,
-                         naturalize: bool = True,
-                         shelf_slope: float | None = None) -> str:
-    """Drop a real sea floor under a coastal land DEM that has no bathy tile.
+def seabed_from_dem(area: TerrainArea, arr, nodata, *, ocean, cache_dir: str,
+                    sea_level_m: float = 0.0, log=print,
+                    gebco_fallback: bool = True, naturalize: bool = True,
+                    shelf_slope: float | None = None):
+    """Array-level sea floor: fill `ocean` cells of `arr` with a real seabed.
 
-    CUDEM first: NOAA 1/9 arc-sec topobathy (~3.4 m, NAVD88) where it is
-    surveyed. It gives an accurate shoreline and a graded nearshore seabed, so
-    where CUDEM is valid the ocean mask is re-derived from CUDEM (cell is ocean
-    if CUDEM depth < sea level), sharpening the coarse coastline. GEBCO (~450 m,
-    via terrain-tiles) fills any ocean cell CUDEM does not cover, so every ocean
-    cell still gets a depth. All ocean cells are clamped to <= 0. Land untouched.
-
-    Set gebco_fallback=False to overlay CUDEM only (for a DEM that already
-    carries bathymetry, e.g. the fetch path's SRTM/GEBCO merge).
-
-    No-op (returns dem_path, no network) when the DEM has no edge-connected
-    ocean, so a fully inland map stays offline."""
-    import rasterio                                    # noqa: F401 (GDAL)
+    This is the shared core of the file-based ``autofill_ocean_gebco`` and the
+    ``run`` pipeline's heightmap export. ``ocean`` is the ocean mask to fill
+    (the caller's authoritative mask: nodata-derived for the fetch path, the
+    pipeline's land/ocean split for ``run``). CUDEM first (real survey where it
+    exists), GEBCO for the rest, then a procedural shelf over the coarse cells.
+    Returns ``(out float32, filled bool mask)``; caller writes/consumes `out`.
+    No network when `ocean` is empty."""
     from rasterio.warp import transform as warp_transform
-    from .terrain import ocean_land_masks
     from . import fetch_world as fw
 
-    area, arr, nodata = rio.read_dem(dem_path)
-    ocean, _land, _nd = ocean_land_masks(arr, nodata, area.cell_m,
-                                         sea_level_m=sea_level_m)
-    if not ocean.any():
-        return dem_path                                # inland: nothing to fill
-
-    os.makedirs(cache_dir, exist_ok=True)
-    out = arr.astype("float32").copy()
+    out = np.asarray(arr, dtype="float32").copy()
     filled = np.zeros(area.shape, dtype=bool)
     cudem_covered = np.zeros(area.shape, dtype=bool)
+    ocean = np.asarray(ocean, dtype=bool).copy()
+    if not ocean.any():
+        return out, filled
+    os.makedirs(cache_dir, exist_ok=True)
     nodata_mask = ~np.isfinite(arr) | (arr == nodata)
 
     # 1) CUDEM where surveyed. Re-derive the shoreline from CUDEM so the coast
@@ -199,7 +188,41 @@ def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0
         out = _shelf_from_shore(out, ocean, treat, area.cell_m,
                                 slope=shelf_slope, log=log)
         filled |= treat
+    return out, filled
 
+
+def autofill_ocean_gebco(dem_path: str, out_path: str, *, sea_level_m: float = 0.0,
+                         cache_dir: str, log=print,
+                         gebco_fallback: bool = True,
+                         naturalize: bool = True,
+                         shelf_slope: float | None = None) -> str:
+    """Drop a real sea floor under a coastal land DEM that has no bathy tile.
+
+    CUDEM first: NOAA 1/9 arc-sec topobathy (~3.4 m, NAVD88) where it is
+    surveyed. It gives an accurate shoreline and a graded nearshore seabed, so
+    where CUDEM is valid the ocean mask is re-derived from CUDEM (cell is ocean
+    if CUDEM depth < sea level), sharpening the coarse coastline. GEBCO (~450 m,
+    via terrain-tiles) fills any ocean cell CUDEM does not cover, so every ocean
+    cell still gets a depth. All ocean cells are clamped to <= 0. Land untouched.
+
+    Set gebco_fallback=False to overlay CUDEM only (for a DEM that already
+    carries bathymetry, e.g. the fetch path's SRTM/GEBCO merge).
+
+    No-op (returns dem_path, no network) when the DEM has no edge-connected
+    ocean, so a fully inland map stays offline."""
+    import rasterio                                    # noqa: F401 (GDAL)
+    from .terrain import ocean_land_masks
+
+    area, arr, nodata = rio.read_dem(dem_path)
+    ocean, _land, _nd = ocean_land_masks(arr, nodata, area.cell_m,
+                                         sea_level_m=sea_level_m)
+    if not ocean.any():
+        return dem_path                                # inland: nothing to fill
+
+    out, filled = seabed_from_dem(area, arr, nodata, ocean=ocean,
+                                  cache_dir=cache_dir, sea_level_m=sea_level_m,
+                                  log=log, gebco_fallback=gebco_fallback,
+                                  naturalize=naturalize, shelf_slope=shelf_slope)
     if not filled.any():
         return dem_path                                # nothing fillable found
     rio.write_gtiff(out_path, out, area, nodata=nodata, dtype="float32")

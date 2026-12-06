@@ -74,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
                             "Editor layer (roads.layer + roads_reference.csv); "
                             "uses sources.roads, so set it to geofabrik for "
                             "full OSM trail coverage")
+    p_run.add_argument("--no-seabed", action="store_true",
+                       help="skip the real sea floor on the exported heightmap "
+                            "(ocean keeps the flat fill). The seabed step fetches "
+                            "CUDEM/GEBCO and runs only when the map has ocean.")
     p_run.add_argument("--debug", action="store_true")
 
     p_full = sub.add_parser("run-full",
@@ -161,7 +165,8 @@ def main(argv: list[str] | None = None) -> int:
                             run_objects=args.objects,
                             objects_source=args.objects_source,
                             run_features=args.features,
-                            run_roads=args.roads)
+                            run_roads=args.roads,
+                            seabed=not args.no_seabed)
 
     if args.cmd == "run-full":
         from .tiling import run_full

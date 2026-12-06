@@ -152,7 +152,11 @@ def write_preview_png(dem, land, biome_id, colormap, cell_m, path, tint=0.5,
 
 
 def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root,
-                  density=None, density_class=None) -> dict:
+                  density=None, density_class=None, heightmap_dem=None) -> dict:
+    """Write the Phase-1 bundle. `heightmap_dem`, when given, is written as the
+    Enfusion heightmap instead of ``reg["dem"]`` — the `run` pipeline passes the
+    seabed-filled DEM here so the exported heightmap has a real sea floor, while
+    the in-memory ``reg["dem"]`` keeps its flat ocean fill for the biome logic."""
     out_dir = os.path.join(out_root, profile.name)
     os.makedirs(out_dir, exist_ok=True)
     colormap = build_colormap(profile.biomes)
@@ -188,7 +192,9 @@ def export_phase1(reg, biome_id, zone, area: TerrainArea, profile, out_root,
 
     # Enfusion heightmap: the terrain DEM as an Esri ASCII grid (World Editor
     # import), plus a GeoTIFF copy for GIS. One uniform grid, north-first rows.
-    write_heightmap(reg["dem"], area, os.path.join(out_dir, "heightmap.asc"),
+    # Prefer the seabed-filled DEM (real sea floor) when the pipeline supplies it.
+    hm_dem = reg["dem"] if heightmap_dem is None else heightmap_dem
+    write_heightmap(hm_dem, area, os.path.join(out_dir, "heightmap.asc"),
                     tif_path=os.path.join(out_dir, "heightmap.tif"))
 
     write_registry(os.path.join(out_dir, "rasters"), reg, area)
