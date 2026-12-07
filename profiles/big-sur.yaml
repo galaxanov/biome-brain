@@ -34,7 +34,8 @@ aoi:
   cell_m: 1.0
   # Source DEM for the full run: the 20 USGS 1 m lidar tiles, mosaicked per
   # window on the fly (no 4 GB merge; seabed is a separate heightmap job).
-  dem_tiles: "/Volumes/Harrison/Claude Projects/arma-bigsur-map/gis/source_raw/usgs_1m/*.tif"
+  # Paths are relative to the repo root, under the git-ignored data/ folder.
+  dem_tiles: "data/point-sur/dem/*.tif"
 
 tiling:
   core_px: 4096          # core block size; 32000/4096 -> 8x8 = 64 tiles
@@ -45,7 +46,7 @@ tiling:
 sources:
   dem: {path: data/point-sur/window/pointsur_8x4km.tif, nodata: -999999}
   calveg:
-    path: "/Volumes/Harrison/Claude Projects/arma-bigsur-map/gis/source_raw/calveg/S_USA.EVMid_R05_CentralCoast.gdb"
+    path: data/calveg/S_USA.EVMid_R05_CentralCoast.gdb
     layer: EVMid_R05_CentralCoast
     type_field: CWHR_TYPE
     cover_field: TOTAL_TREE_CFA
@@ -67,18 +68,18 @@ sources:
     # tiger: {year: 2024, counties: ["06053"]}       # US public roads, no trails
     # file: {path: roads.shp, class_field: fclass}   # Geofabrik fclass == OSM highway
   # OSM infrastructure to carve (water + buildings). Roads come from sources.roads
-  # above, so OSM supplies only water + buildings here. Two delivery sources:
-  #   source: file     -> a local Geofabrik extract. Fast, no throttle, offline,
-  #                       reproducible. Same OSM data as Overpass. DEFAULT.
-  #   source: overpass -> live OSM query. Current to the minute, but throttled and
-  #                       mirror-flaky. Use via `--osm-source overpass`.
-  # The Geofabrik GPKG (norcal, covers Monterey) is read bbox-filtered, so the 2 GB
-  # file never loads in full. Get an extract for your region at download.geofabrik.de.
+  # above, so OSM supplies only water + buildings here. Delivery sources:
+  #   source: geofabrik -> downloads the smallest Geofabrik extract covering the
+  #                        AOI (norcal) once into cache_dir, then reads it
+  #                        offline. DEFAULT.
+  #   source: file      -> a local extract you supply (the `file:` paths below).
+  #   source: overpass  -> live OSM query. Current to the minute, but throttled
+  #                        and mirror-flaky. Use via `--osm-source overpass`.
   osm:
-    source: file
+    source: geofabrik
     layers: [water, building]
     cache_days: 30
-    cache_dir: data/point-sur/osm_cache        # used by the overpass path
+    cache_dir: data/point-sur/osm_cache        # Geofabrik extract + Overpass cache
     file:
       water:    {path: data/geofabrik/norcal/norcal.gpkg, layer: gis_osm_water_a_free,     keep: polygon}
       building: {path: data/geofabrik/norcal/norcal.gpkg, layer: gis_osm_buildings_a_free, keep: polygon}

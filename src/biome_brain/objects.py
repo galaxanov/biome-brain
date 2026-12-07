@@ -65,6 +65,10 @@ DEFAULT_MAPPING = {
     # Point class: one prefab per OSM power tower/pole node.
     "powertower": {"prefab": "PLACEHOLDER_POWER_TOWER",
                    "yaw_offset": 0.0, "scale": 1.0},
+    # Scrub bushes (objects/scrub.csv): three looks, mixed by features.SCRUB_BUSHES.
+    "bush_a": {"prefab": "PLACEHOLDER_BUSH_A", "yaw_offset": 0.0, "scale": 1.0},
+    "bush_b": {"prefab": "PLACEHOLDER_BUSH_B", "yaw_offset": 0.0, "scale": 1.0},
+    "bush_c": {"prefab": "PLACEHOLDER_BUSH_C", "yaw_offset": 0.0, "scale": 1.0},
 }
 
 # Default Overture release. Update when a newer release ships; the loader prints
@@ -125,6 +129,14 @@ def _dem_height(reg, area, easting: float, northing: float) -> float:
 # ---------------------------------------------------------------------------
 # Sources
 # ---------------------------------------------------------------------------
+def _on_map(area, easting: float, northing: float) -> bool:
+    """True if a point lies on the map. OSM features are fetched by a lat/lon
+    box that is larger than the UTM map square, and an object past the edge has
+    no terrain under it: Workbench drops it to a bogus height."""
+    left, bottom, right, top = area.bounds
+    return left <= easting <= right and bottom <= northing <= top
+
+
 def _load_osm_buildings(area, *, cache_dir=None, ttl_days=30.0):
     """OSM building polygons in the grid CRS (may be empty)."""
     from . import osm
@@ -240,6 +252,8 @@ def building_instances(gdf, area, reg, mapping=None):
                 continue
             c = poly.centroid
             easting, northing = c.x, c.y
+            if not _on_map(area, easting, northing):
+                continue
             area_m2 = float(poly.area)   # grid CRS is metric
             bucket = _bucket_for(area_m2)
             m = mapping.get(bucket, {})
@@ -292,6 +306,8 @@ def linear_instances(gdf, area, reg, *, kind, prefab, spacing,
         parts = list(geom.geoms) if geom.geom_type == "MultiLineString" else [geom]
         for ln in parts:
             for ex, ny, yaw in _sample_line_points(ln, spacing):
+                if not _on_map(area, ex, ny):
+                    continue
                 out.append({
                     "prefab": prefab, "kind": kind,
                     "x": ex - left, "z": ny - bottom,
@@ -309,6 +325,8 @@ def point_instances(gdf, area, reg, *, kind, prefab, yaw_offset=0.0, scale=1.0):
         return out
     for geom in gdf.geometry:
         if geom is None or geom.is_empty or geom.geom_type != "Point":
+            continue
+        if not _on_map(area, geom.x, geom.y):
             continue
         out.append({
             "prefab": prefab, "kind": kind,

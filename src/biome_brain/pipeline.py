@@ -286,6 +286,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         report["confusion"] = confusion_table(reg, profile)
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
+    rgb_grid = None          # the same colours on the terrain grid (tree finder)
     if img.get("enabled"):
         from .imagery import satellite_rgb, satmap_grid
         icache = img.get("cache_dir") or os.path.join(
@@ -296,6 +297,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"))
         if rgb is not None:
             rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
+            from PIL import Image
+            rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
+                (area.cols, area.rows), Image.BOX))
             report["satellite_map"] = {"file": "satellite_map.png",
                                        "px": [sat_area.cols, sat_area.rows],
                                        "cell_m": round(sat_area.cell_m, 3)}
@@ -307,7 +311,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
-                               os.path.join(out_root, profile.name, "handoff"))
+                               os.path.join(out_root, profile.name, "handoff"),
+                               ndvi=ndvi)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the
@@ -329,7 +334,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         frep = export_features(reg, area, profile,
                                os.path.join(out_root, profile.name, "objects"),
                                cache_dir=cache_dir, debug=debug,
-                               ndvi=ndvi, biome_id=biome_id)
+                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
+                               density_class=density_class)
         report["features"] = frep
 
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).

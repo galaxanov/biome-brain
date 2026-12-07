@@ -179,12 +179,99 @@ def _woody_codes(biomes) -> set:
     return {b.code for b in biomes if forest_type_for(b) is not None}
 
 
+def _tree_type_codes(biomes) -> set:
+    """Biome codes the forest generator fills with TREES (not scrub). Satellite
+    crowns inside these are left to the generator so trees are not doubled."""
+    from .enfusion import forest_type_for
+    return {b.code for b in biomes
+            if forest_type_for(b) in ("coniferous", "deciduous", "mixed")}
+
+
+def find_tree_crowns(ndvi, rgb, land, cell_m, *, exclude=None, ndvi_min=0.2,
+                     dark_max=None, min_crown_m2=6.0, spacing_m=6.0,
+                     contrast=10.0, context_m=12.0, core_margin=12.0):
+    """Tree crowns seen from above: green (NDVI) AND dark (a crown and its shadow
+    are darker than grass, scrub or pasture) AND darker than their own
+    surroundings by `contrast` (a crown stands out; a uniformly dark marsh or
+    wet hollow does not) AND on land (kills kelp and wet sand). NDVI alone
+    cannot tell a cypress from a green meadow; brightness can.
+
+    ndvi, land, exclude: HxW on one grid; rgb: HxWx3 uint8 on the same grid.
+    dark_max: brightness (0-255 mean of R,G,B) a crown must stay under; None =
+    the 10th percentile of vegetated land, clamped to 60..120 (Point Sur: 101).
+    Big patches get one crown per `spacing_m`, centred where the canopy is
+    deepest. Returns (rows, cols, radius_m) arrays."""
+    import numpy as np
+    from scipy import ndimage
+
+    lum = rgb[..., :3].astype("float32").mean(-1)
+    green = land & np.isfinite(ndvi) & (ndvi >= ndvi_min)
+    if not green.any():
+        return np.array([], int), np.array([], int), np.array([], "float32")
+    if dark_max is None:
+        dark_max = float(np.clip(np.percentile(lum[green], 10), 60.0, 120.0))
+    crown = green & (lum < dark_max)
+    if contrast > 0:
+        around = ndimage.gaussian_filter(lum, context_m / cell_m)
+        crown &= lum < around - contrast
+    if exclude is not None:
+        crown &= ~exclude
+    crown = ndimage.binary_opening(crown, np.ones((2, 2), bool))
+    lab, n = ndimage.label(crown, np.ones((3, 3), bool))
+    if n == 0:
+        return np.array([], int), np.array([], int), np.array([], "float32")
+    sizes = np.bincount(lab.ravel()) * cell_m * cell_m
+    keep = sizes >= min_crown_m2
+    # a crown has a deep core (dense foliage + its own shadow); a marsh or a wet
+    # hollow is evenly dark and never gets that dark (Point Sur: trees reach
+    # 78-86, marsh bottoms out at 90 with dark_max 101)
+    core = np.asarray(ndimage.minimum(lum, lab, np.arange(n + 1)))
+    keep &= core < dark_max - core_margin
+    keep[0] = False
+    crown = keep[lab]
+    depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(crown), 1.0)
+    win = max(3, int(round(spacing_m / cell_m)) | 1)
+    peaks = crown & (depth == ndimage.maximum_filter(depth, size=win)) & (depth >= 0.8)
+    # flat-topped maxima give a cluster of equal pixels: keep one per cluster
+    plab, pn = ndimage.label(peaks, np.ones((3, 3), bool))
+    if pn == 0:
+        return np.array([], int), np.array([], int), np.array([], "float32")
+    cent = ndimage.center_of_mass(peaks, plab, range(1, pn + 1))
+    rows = np.array([int(round(r)) for r, _ in cent])
+    cols = np.array([int(round(c)) for _, c in cent])
+    radius = (depth[rows, cols] * cell_m).astype("float32")
+    return rows, cols, radius
+
+
+def crown_instances(rows, cols, radius, area, ground, *, prefab=DEFAULT_TREE_PREFAB,
+                    seed=0):
+    """Tree instances (World Editor CSV rows) from crown pixels: random yaw,
+    scale from crown radius (a 3 m radius = 1.0)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    left, bottom, _r, _t = area.bounds
+    out = []
+    for r, c, rad in zip(rows, cols, radius):
+        x, y = area.transform * (c + 0.5, r + 0.5)
+        out.append({
+            "prefab": prefab, "kind": "tree",
+            "x": x - left, "z": y - bottom, "y": float(ground[r, c]),
+            "yaw": float(rng.uniform(0, 360)),
+            "scale": float(np.clip(rad / 3.0, 0.7, 1.4)),
+        })
+    return out
+
+
 def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
                         prefab=DEFAULT_TREE_PREFAB, ndvi_min=0.45,
-                        max_blob_m2=600.0):
-    """Find isolated green canopy blobs OUTSIDE mapped woodland and drop one tree
-    at each. A small high-NDVI patch in open ground (a field, a yard) is a lone
-    tree the density mask never covers. Big green blobs are real forest -> skip.
+                        max_blob_m2=600.0, rgb=None, tree_codes=None):
+    """Find trees in the satellite imagery and drop one tree per crown.
+
+    With true colour (`rgb`, HxWx3 on the area grid) it finds crowns everywhere
+    on land outside the biomes the forest generator fills with trees
+    (`tree_codes`), see find_tree_crowns. Without colour it falls back to small
+    high-NDVI blobs OUTSIDE mapped woodland (`woody_codes`), one tree each; big
+    blobs are real forest -> skip.
 
     Needs an NDVI grid (satellite). Returns a list of placeable instances."""
     import numpy as np
@@ -195,6 +282,14 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
     land = reg.get("land")
     if ndvi is None or biome_id is None:
         return []
+    if rgb is not None:
+        lm = land if land is not None else np.ones(ndvi.shape, bool)
+        excl = np.isin(biome_id, list(tree_codes)) if tree_codes else None
+        r, c, rad = find_tree_crowns(ndvi, rgb, lm, area.cell_m, exclude=excl)
+        ground = reg.get("dem")
+        if ground is None:
+            ground = np.zeros(ndvi.shape, "float32")
+        return crown_instances(r, c, rad, area, ground, prefab=prefab)
     hot = np.isfinite(ndvi) & (ndvi >= ndvi_min)
     if land is not None:
         hot &= land
@@ -220,8 +315,28 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
     return out
 
 
+TREE_MIN_GAP_M = 3.0      # a crown this close to a mapped tree is that tree
+
+
+def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
+    """`found` instances that are at least `min_gap_m` from every one in `keep`
+    (x/z in the same local metres). Stops an imagery crown doubling a tree that
+    is already mapped."""
+    import numpy as np
+    if not found or not keep:
+        return list(found)
+    pts = np.array([[t["x"], t["z"]] for t in keep], "float64")
+    out = []
+    for t in found:
+        d2 = ((pts[:, 0] - t["x"]) ** 2 + (pts[:, 1] - t["z"]) ** 2).min()
+        if d2 >= min_gap_m * min_gap_m:
+            out.append(t)
+    return out
+
+
 def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
-                 ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False):
+                 ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False,
+                 rgb=None):
     """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
@@ -246,34 +361,173 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
     canopy = []
     if ndvi is not None and biome_id is not None:
         woody = _woody_codes(profile.biomes) if profile is not None else set()
-        canopy = detect_canopy_trees(ndvi, biome_id, area, reg, woody, prefab=prefab)
-        inst += canopy
+        trees_only = _tree_type_codes(profile.biomes) if profile is not None else set()
+        canopy = detect_canopy_trees(ndvi, biome_id, area, reg, woody, prefab=prefab,
+                                     rgb=rgb, tree_codes=trees_only)
+        canopy = drop_near(canopy, inst)
     rep["sources"]["satellite_canopy"] = len(canopy)
 
+    # The mapped trees alone, so `biome-brain trees` can redo the imagery part
+    # later without mistaking these crowns for mapped trees.
+    rep["files"]["trees_osm_csv"] = write_object_csv(
+        inst, os.path.join(out_dir, "trees_osm.csv"))
+    inst = inst + canopy
     rep["counts"]["trees"] = len(inst)
     rep["files"]["trees_csv"] = write_object_csv(
         inst, os.path.join(out_dir, "trees.csv"))
     return rep
 
 
+# Scrub bushes: Reforger's brushland generators scatter a few clumps per
+# hectare, with pine and birch among them, so coastal scrub came out as bare
+# ground under young trees. These are placed one by one instead.
+# Spacing (metres between bushes) by density class 0..3.
+SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
+SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
+# Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
+# shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
+SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
+                ("PLACEHOLDER_BUSH_C", 0.20))
+# Open ground is not bare either: low shrubs dot the vegetated dunes, and the odd
+# coyote brush stands in coastal grassland. (spacing m, share of grid spots
+# kept, size range)
+DUNE_BUSHES = (7.0, 0.45, (0.5, 0.9))
+GRASSLAND_BUSHES = (16.0, 0.35, (0.7, 1.1))
+
+
+def _scrub_codes(biomes) -> set:
+    from .enfusion import forest_type_for
+    return {b.code for b in biomes if forest_type_for(b) == "scrub"}
+
+
+def _bush_ground(reg, mask):
+    """mask limited to land, off cliffs (SCRUB_MAX_SLOPE_DEG) and off roads,
+    buildings and water carved into hard_clear."""
+    import numpy as np
+    land = reg.get("land")
+    if land is not None:
+        mask = mask & land
+    slope = reg.get("slope_deg")
+    if slope is not None:
+        mask = mask & (np.nan_to_num(slope, nan=90.0) < SCRUB_MAX_SLOPE_DEG)
+    hard = reg.get("hard_clear")
+    if hard is not None and hard.shape == mask.shape:
+        mask = mask & ~hard.astype(bool)
+    return mask
+
+
+def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3)):
+    """Bushes on a jittered grid `spacing` m apart over the True cells of `mask`,
+    keeping that share of the grid spots. Random look (SCRUB_BUSHES share), yaw
+    and size. World Editor CSV rows, in local metres (SW corner = 0,0)."""
+    import numpy as np
+    if not mask.any():
+        return []
+    cell = float(area.cell_m)
+    h_m, w_m = area.rows * cell, area.cols * cell
+    rr, cc = np.nonzero(mask)
+    # local metres: x east from the west edge, z north from the south edge
+    x0, x1 = cc.min() * cell, (cc.max() + 1) * cell
+    z0, z1 = h_m - (rr.max() + 1) * cell, h_m - rr.min() * cell
+    gx, gz = np.meshgrid(np.arange(x0 + spacing / 2, x1, spacing),
+                         np.arange(z0 + spacing / 2, z1, spacing))
+    px = gx.ravel() + rng.uniform(-0.4, 0.4, gx.size) * spacing
+    pz = gz.ravel() + rng.uniform(-0.4, 0.4, gz.size) * spacing
+    ok = (px >= 0) & (px < w_m) & (pz >= 0) & (pz < h_m) & (rng.random(gx.size) < keep)
+    px, pz = px[ok], pz[ok]
+    col = (px / cell).astype(int).clip(0, area.cols - 1)
+    row = ((h_m - pz) / cell).astype(int).clip(0, area.rows - 1)
+    on = mask[row, col]
+    px, pz, row, col = px[on], pz[on], row[on], col[on]
+    keys = [k for k, _ in SCRUB_BUSHES]
+    share = np.array([w for _, w in SCRUB_BUSHES], "float64")
+    look = rng.choice(len(keys), size=px.size, p=share / share.sum())
+    yaw = rng.uniform(0, 360, px.size)
+    scale = rng.uniform(size[0], size[1], px.size)
+    ground = reg.get("dem")
+    y = ground[row, col] if ground is not None else np.zeros(px.size)
+    return [{"prefab": keys[look[i]], "kind": "scrub", "x": float(px[i]),
+             "z": float(pz[i]), "y": float(y[i]), "yaw": float(yaw[i]),
+             "scale": round(float(scale[i]), 2)} for i in range(px.size)]
+
+
+def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0):
+    """Bushes filling the scrub-biome cells, SCRUB_SPACING_M apart by density
+    class. Returns World Editor CSV rows."""
+    import numpy as np
+    if biome_id is None or not scrub_codes:
+        return []
+    rng = np.random.default_rng(seed)
+    mask = _bush_ground(reg, np.isin(biome_id, list(scrub_codes)))
+    if density_class is None:
+        return _scatter(mask, SCRUB_SPACING_M[2], area, reg, rng)
+    out = []
+    for cls, sp in SCRUB_SPACING_M.items():
+        out += _scatter(mask & (density_class == cls), sp, area, reg, rng)
+    return out
+
+
+def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1):
+    """A light scatter of low bushes on vegetated dunes (enfusion.dune_mask) and
+    of single bushes across grass-kind biomes. Returns (dune rows, grass rows)."""
+    import numpy as np
+    from .enfusion import dune_mask
+    if biome_id is None:
+        return [], []
+    rng = np.random.default_rng(seed)
+    sp, keep, size = DUNE_BUSHES
+    dunes = _scatter(_bush_ground(reg, dune_mask(biome_id, reg, ndvi)), sp, area, reg,
+                     rng, keep=keep, size=size)
+    grass_codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
+    sp, keep, size = GRASSLAND_BUSHES
+    grass = _scatter(_bush_ground(reg, np.isin(biome_id, grass_codes)), sp, area, reg,
+                     rng, keep=keep, size=size)
+    return dunes, grass
+
+
+def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
+                 avoid=None, ndvi=None) -> dict:
+    """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
+    the dune and grassland scatter (open_ground_instances), kept clear of the
+    trees in `avoid`."""
+    scrub, dunes, grass = [], [], []
+    if profile is not None and biome_id is not None:
+        scrub = scrub_instances(biome_id, density_class, area, reg,
+                                _scrub_codes(profile.biomes))
+        dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi)
+        scrub, dunes, grass = (drop_near(x, avoid or [], 2.5) for x in (scrub, dunes, grass))
+    path = write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub.csv"))
+    return {"counts": {"scrub_bushes": len(scrub), "dune_bushes": len(dunes),
+                       "grassland_bushes": len(grass)},
+            "files": {"scrub_csv": path}}
+
+
 def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
-                    ndvi=None, biome_id=None):
-    """Water + rivers + named locations + lone trees into out_dir.
+                    ndvi=None, biome_id=None, rgb=None, density_class=None):
+    """Water + rivers + named locations + lone trees + scrub bushes into out_dir.
 
     Returns a combined report. `ndvi`/`biome_id` (optional) turn on the
-    satellite lone-tree detector on top of OSM trees."""
+    satellite tree detector on top of OSM trees; `rgb` (true colour on the
+    same grid) lets it find every crown, not just small isolated blobs."""
     os.makedirs(out_dir, exist_ok=True)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug)
     locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
-                         ndvi=ndvi, biome_id=biome_id, debug=debug)
-    report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"]},
-              "files": {**water["files"], **locs["files"], **trees["files"]},
+                         ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
+    from .bundle_trees import _read_rows
+    scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
+                         density_class=density_class, ndvi=ndvi,
+                         avoid=_read_rows(trees["files"]["trees_csv"]))
+    report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"],
+                         **scrub["counts"]},
+              "files": {**water["files"], **locs["files"], **trees["files"],
+                        **scrub["files"]},
               "tree_sources": trees["sources"]}
     c = report["counts"]
     ts = trees["sources"]
     print(f"  features: {c['water_polygons']} water + {c['waterways']} waterway "
           f"+ {c['locations']} named locations + {c['trees']} lone trees "
           f"(osm {ts['osm_points'] + ts['osm_rows']}, sat {ts['satellite_canopy']}) "
-          f"-> {out_dir}")
+          f"+ {c['scrub_bushes']} scrub / {c['dune_bushes']} dune / "
+          f"{c['grassland_bushes']} grassland bushes -> {out_dir}")
     return report

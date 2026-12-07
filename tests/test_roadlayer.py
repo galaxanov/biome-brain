@@ -108,3 +108,52 @@ def test_write_multilinestring_and_empty(tmp_path):
     rep2 = roadlayer.write_roads_layer(empty, area, dem, str(out2))
     assert rep2["counts"]["splines"] == 0
     assert "No roads or trails" in out2.read_text()
+
+
+def _spline_points(text):
+    import re
+    m = re.search(r"coords ([-\d. ]+)\n Points \{(.*?)\n \}", text, re.S)
+    ox, oy, oz = map(float, m.group(1).split())
+    return [(ox + x, oy + y, oz + z) for x, y, z in
+            (map(float, p.split()) for p in re.findall(r"Position ([-\d. ]+)", m.group(2)))]
+
+
+def test_straight_road_follows_a_dip_between_its_nodes(tmp_path):
+    # OSM gives a straight road only its two end nodes; the ground between them
+    # dips 6 m. The spline must follow the dip, not bridge it (a bridged spline
+    # makes Workbench's road generator raise the ground under the road).
+    area = _area(rows=50, cols=100)
+    dem = np.full(area.shape, 20.0, "float32")
+    dem[:, 40:60] = 14.0                             # a gully across the road
+    road = LineString([(600010, 4019950), (600190, 4019950)])
+    gdf = gpd.GeoDataFrame({"highway": ["service"]}, geometry=[road], crs="EPSG:32610")
+    out = tmp_path / "roads.layer"
+    roadlayer.write_roads_layer(gdf, area, dem, str(out))
+    pts = _spline_points(out.read_text())
+    assert len(pts) > 2
+    assert min(y for _x, y, _z in pts) == pytest.approx(14.0)
+
+
+def test_road_is_clipped_to_the_map(tmp_path):
+    area = _area()                                   # 100 m square from x=600000
+    dem = np.full(area.shape, 12.0, "float32")
+    road = LineString([(600050, 4019950), (600300, 4019950)])   # runs 200 m off the east edge
+    gdf = gpd.GeoDataFrame({"highway": ["service"]}, geometry=[road], crs="EPSG:32610")
+    out = tmp_path / "roads.layer"
+    roadlayer.write_roads_layer(gdf, area, dem, str(out))
+    pts = _spline_points(out.read_text())
+    assert max(x for x, _y, _z in pts) <= 100.0 + 1e-6
+    assert all(y == pytest.approx(12.0) for _x, y, _z in pts)   # no height-0 points
+
+
+def test_long_road_keeps_its_height_tolerance():
+    # a 15 km road over rolling ground, read every 5 m: too many vertices for
+    # one spline, so it must be chunked, never simplified more loosely
+    x = np.arange(3000) * 5.0
+    y = 20 * np.sin(x / 300) + 3 * np.sin(x / 37)
+    pts = [{"x": float(a), "y": float(b), "z": 0.0} for a, b in zip(x, y)]
+    out = roadlayer._simplify(pts)
+    xs = np.array([p["x"] for p in out]); ys = np.array([p["y"] for p in out])
+    assert np.abs(np.interp(x, xs, ys) - y).max() <= roadlayer.V_TOL_M + 1e-6
+    chunks = roadlayer._chunk(out)
+    assert all(len(c) <= roadlayer.MAX_SPLINE_POINTS for c in chunks)

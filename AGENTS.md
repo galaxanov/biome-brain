@@ -63,9 +63,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),
    `rivers.geojson` (waterway lines), `locations.geojson` + `locations.csv`
-   (named places), and `trees.csv`. `trees.csv` holds lone trees: OSM
+   (named places), `trees.csv`, and `scrub.csv`. `trees.csv` holds lone trees: OSM
    `natural=tree`/`tree_row`, plus satellite-found field trees when the
-   imagery refine is on.
+   imagery refine is on. `scrub.csv` fills the scrub biomes with single bushes
+   (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
+   as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
+   `prefab_mapping.json`. It also holds a light scatter of low bushes on
+   vegetated dunes and single bushes across grass biomes. Objects, fences and
+   roads are clipped to the map square.
 
    **Roads + trails export** (optional). Add `--roads` to write
    `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road

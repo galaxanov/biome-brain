@@ -1,0 +1,418 @@
+<#
+.SYNOPSIS
+  Paint an Enfusion terrain's surface materials (grass, forest floor, sand,
+  rock, seabed) from a Biome Brain bundle, without the editor's Terrain Tool
+  Paint tab.
+
+.DESCRIPTION
+  Reads <Handoff>/surface_layers.json and its surface_<name>.png masks (paint
+  order bottom to top: layer 0 is the base, each later layer covers it where its
+  mask is white), adds SeaBed_01 wherever the ground is below sea level (0 m),
+  and writes:
+
+    <Name>.terr                MATS = uint16 8, then per material int32 length
+                               (with NUL) + "{GUID}path.emat\0". TEXS bytes 4-5 =
+                               uint16 layer pixels per tile (256).
+    .Data/<Name>_<N>.ttile     LRS2 = per block int32 global block index
+                               (bz * blocksX + bx), uint16 count, uint16 material
+                               indices (ascending). TMAT = per block a BMAT
+                               chunk: uint16 bx, bz, count, indices; when count > 1
+                               a 10-byte header (00 00 00 40 01 00 00 10 00 00)
+                               and the dominant material of each of the block's
+                               64x64 pixels, packed LSB first (1 bit for 2
+                               materials, 2 for 3-4, 3 for 5).
+    .Data/<Name>_<N>_layer.edds  DDS (no DX10 header) 256x256 32-bit, "ENF1",
+                               one COPY chunk. Per pixel, bytes 0-3 are the weights
+                               (0-255) of the block's materials 2..5; the block's
+                               first material takes what is left (255 - sum).
+                               Rows run south to north, like the heights.
+
+  The layout was read from Arland's painted terrain (tiles 100, 140, 180, 200):
+  every block whose first material is the base matched this model exactly.
+  A block holds at most 5 materials; the smallest extra ones are dropped.
+
+  Close the world in Workbench first (open another one): the editor keeps the
+  terrain in memory and would overwrite these on its next save.
+
+.EXAMPLE
+  ./Write-SurfaceLayers.ps1 -TerrainDir ".../addons/point sur/Terrain" -Handoff ".../source/map/handoff"
+#>
+param(
+    [Parameter(Mandatory)] [string] $TerrainDir,
+    [Parameter(Mandatory)] [string] $Handoff,
+    [int] $BlurPx = 3,              # soft edge between materials, in layer pixels
+    [double] $SeaLevel = 0.0,
+    [string] $Seabed = '{E9483C91F7CE3928}Terrains/Common/Surfaces/SeaBed_01.emat'
+)
+$ErrorActionPreference = 'Stop'
+
+# Bohemia surface for each Biome Brain surface name (used when the layer's
+# material_prefab is empty). All ship with Arma Reforger (Terrains/Common/Surfaces).
+$defaults = @{
+    grass        = '{5E80F5F438B08C00}Terrains/Common/Surfaces/Grass_01.emat'
+    pine_floor   = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
+    forest_floor = '{1D56AF99835B3D59}Terrains/Common/Surfaces/ForestDeciduous_01_Base.emat'
+    sand         = '{E9483C91F7CE3928}Terrains/Common/Surfaces/SeaBed_01.emat'
+    rock         = '{F606AF5AE35A6C4C}Terrains/Common/Surfaces/Rock_01.emat'
+    water_edge   = '{C46E7B12213D58DE}Terrains/Common/Surfaces/Grass_03_coastal.emat'
+    crop         = '{07FC277559849F54}Terrains/Common/Surfaces/Crop_Field_01.emat'
+    scrub        = '{5DB25651114863A5}Terrains/Common/Surfaces/Heather_01.emat'
+    dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
+    dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
+}
+
+$json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json
+$masks = New-Object System.Collections.Generic.List[string]
+$emats = New-Object System.Collections.Generic.List[string]
+foreach ($l in ($json.layers | Sort-Object order)) {
+    $emat = "$($l.material_prefab)"
+    if (-not $emat) { $emat = $defaults["$($l.surface)"] }
+    if (-not $emat) { Write-Warning "surface '$($l.surface)' has no material; using grass"; $emat = $defaults.grass }
+    $m = Join-Path $Handoff $l.mask
+    if (-not (Test-Path $m)) { Write-Warning "missing mask $m; skipped"; continue }
+    $masks.Add($m); $emats.Add($emat)
+}
+if ($masks.Count -eq 0) { throw "no surface masks in $Handoff" }
+
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class BBSurfaceWriter
+{
+    const int TexSize = 256;      // layer pixels per tile (Arland: 256)
+    const int MaxPerBlock = 5;    // base + 4 weight channels
+
+    static int BE32(byte[] b, int o) { return (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]; }
+    static void PutBE32(Stream s, int v) { s.WriteByte((byte)(v >> 24)); s.WriteByte((byte)(v >> 16)); s.WriteByte((byte)(v >> 8)); s.WriteByte((byte)v); }
+
+    // (tag, payload) list of an Enfusion FORM file
+    static List<KeyValuePair<string, byte[]>> ReadForm(byte[] b, out string kind)
+    {
+        kind = Encoding.ASCII.GetString(b, 8, 4);
+        var list = new List<KeyValuePair<string, byte[]>>();
+        int o = 12;
+        while (o + 8 <= b.Length)
+        {
+            string tag = Encoding.ASCII.GetString(b, o, 4);
+            int sz = BE32(b, o + 4);
+            byte[] p = new byte[sz];
+            Buffer.BlockCopy(b, o + 8, p, 0, sz);
+            list.Add(new KeyValuePair<string, byte[]>(tag, p));
+            o += 8 + sz;   // no padding: Arland has odd-sized chunks back to back
+        }
+        return list;
+    }
+
+    static byte[] WriteForm(string kind, List<KeyValuePair<string, byte[]>> chunks)
+    {
+        var body = new MemoryStream();
+        body.Write(Encoding.ASCII.GetBytes(kind), 0, 4);
+        foreach (var c in chunks)
+        {
+            body.Write(Encoding.ASCII.GetBytes(c.Key), 0, 4);
+            PutBE32(body, c.Value.Length);
+            body.Write(c.Value, 0, c.Value.Length);
+        }
+        var m = new MemoryStream();
+        m.Write(Encoding.ASCII.GetBytes("FORM"), 0, 4);
+        PutBE32(m, (int)body.Length);
+        body.WriteTo(m);
+        return m.ToArray();
+    }
+
+    static void Set(List<KeyValuePair<string, byte[]>> chunks, string tag, byte[] payload, string after)
+    {
+        for (int i = 0; i < chunks.Count; i++)
+            if (chunks[i].Key == tag) { chunks[i] = new KeyValuePair<string, byte[]>(tag, payload); return; }
+        int at = chunks.Count;
+        for (int i = 0; i < chunks.Count; i++) if (chunks[i].Key == after) at = i + 1;
+        chunks.Insert(at, new KeyValuePair<string, byte[]>(tag, payload));
+    }
+
+    static byte[] Get(List<KeyValuePair<string, byte[]>> chunks, string tag)
+    {
+        foreach (var c in chunks) if (c.Key == tag) return c.Value;
+        return null;
+    }
+
+    // Grey value (0-1) of a mask, top row = north edge.
+    static float[,] LoadMask(string path, out int w, out int h)
+    {
+        using (var bmp = new Bitmap(path))
+        {
+            w = bmp.Width; h = bmp.Height;
+            var r = new Rectangle(0, 0, w, h);
+            var d = bmp.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            byte[] px = new byte[d.Stride * h];
+            Marshal.Copy(d.Scan0, px, 0, px.Length);
+            bmp.UnlockBits(d);
+            var g = new float[h, w];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = y * d.Stride + x * 4;
+                    g[y, x] = (px[o] + px[o + 1] + px[o + 2]) / (3f * 255f) * (px[o + 3] / 255f);
+                }
+            return g;
+        }
+    }
+
+    // Separable box blur, radius r, clamped at the edges.
+    static void Blur(float[,] g, int r)
+    {
+        if (r <= 0) return;
+        int h = g.GetLength(0), w = g.GetLength(1);
+        var tmp = new float[Math.Max(h, w)];
+        for (int y = 0; y < h; y++)
+        {
+            double s = 0; int n = 0;
+            for (int x = -r; x <= r; x++) { s += g[y, Math.Max(0, Math.Min(w - 1, x))]; n++; }
+            for (int x = 0; x < w; x++)
+            {
+                tmp[x] = (float)(s / n);
+                s += g[y, Math.Min(w - 1, x + r + 1)] - g[y, Math.Max(0, x - r)];
+            }
+            for (int x = 0; x < w; x++) g[y, x] = tmp[x];
+        }
+        for (int x = 0; x < w; x++)
+        {
+            double s = 0; int n = 0;
+            for (int y = -r; y <= r; y++) { s += g[Math.Max(0, Math.Min(h - 1, y)), x]; n++; }
+            for (int y = 0; y < h; y++)
+            {
+                tmp[y] = (float)(s / n);
+                s += g[Math.Min(h - 1, y + r + 1), x] - g[Math.Max(0, y - r), x];
+            }
+            for (int y = 0; y < h; y++) g[y, x] = tmp[y];
+        }
+    }
+
+    static byte[] LayerEdds(byte[] pix)
+    {
+        var m = new MemoryStream(); var w = new BinaryWriter(m);
+        w.Write(0x20534444); w.Write(124);
+        w.Write(0x0002100F);
+        w.Write(TexSize); w.Write(TexSize);
+        w.Write(TexSize * 4);
+        w.Write(0); w.Write(1);
+        w.Write(0); w.Write(Encoding.ASCII.GetBytes("ENF1"));
+        for (int i = 0; i < 9; i++) w.Write(0);
+        w.Write(32); w.Write(0x41);
+        w.Write(0); w.Write(32);
+        w.Write(0x00FF0000); w.Write(0x0000FF00); w.Write(0x000000FF); w.Write(unchecked((int)0xFF000000));
+        w.Write(0x1000);
+        for (int i = 0; i < 4; i++) w.Write(0);
+        w.Write(0x59504F43); w.Write(pix.Length);    // "COPY"
+        w.Write(pix);
+        return m.ToArray();
+    }
+
+    public static string Run(string terrDir, string[] maskPaths, string[] layerEmats, string seabed, double seaLevel, int blurPx)
+    {
+        string terrPath = Directory.GetFiles(terrDir, "*.terr")[0];
+        string name = Path.GetFileNameWithoutExtension(terrPath);
+        string kind;
+        var terr = ReadForm(File.ReadAllBytes(terrPath), out kind);
+        byte[] head = Get(terr, "HEAD");
+        int verts = BitConverter.ToInt32(head, 0);
+        int blockCells = BitConverter.ToInt32(head, 8) - 1;
+        int blocks = BitConverter.ToInt32(head, 12);
+        float scale = BitConverter.ToSingle(head, 20), zero = BitConverter.ToSingle(head, 24);
+        int tileCells = blockCells * blocks;
+        int tiles = (verts - 1) / tileCells;
+        int blocksX = tiles * blocks;
+        int bpx = TexSize / blocks;                 // layer pixels per block side (64)
+        int N = tiles * TexSize;                    // global layer grid
+        int tv = tileCells + 1;
+
+        // material table: layer materials, then seabed
+        var mats = new List<string>();
+        var layerMat = new int[layerEmats.Length];
+        for (int i = 0; i < layerEmats.Length; i++)
+        {
+            int k = mats.IndexOf(layerEmats[i]);
+            if (k < 0) { k = mats.Count; mats.Add(layerEmats[i]); }
+            layerMat[i] = k;
+        }
+        int seaMat = mats.IndexOf(seabed);
+        if (seaMat < 0) { seaMat = mats.Count; mats.Add(seabed); }
+        int M = mats.Count;
+
+        // masks resampled to the layer grid (row 0 = south), softened
+        var layers = new float[maskPaths.Length][,];
+        for (int l = 1; l < maskPaths.Length; l++)      // layer 0 is the base: covers everything
+        {
+            int w, h;
+            float[,] src = LoadMask(maskPaths[l], out w, out h);
+            var g = new float[N, N];
+            for (int z = 0; z < N; z++)
+            {
+                double v = (N - 1 - z + 0.5) * h / N - 0.5;
+                int y0 = Math.Max(0, Math.Min(h - 2, (int)Math.Floor(v))); double fy = Math.Max(0, Math.Min(1, v - y0));
+                for (int x = 0; x < N; x++)
+                {
+                    double u = (x + 0.5) * w / N - 0.5;
+                    int x0 = Math.Max(0, Math.Min(w - 2, (int)Math.Floor(u))); double fx = Math.Max(0, Math.Min(1, u - x0));
+                    g[z, x] = (float)((src[y0, x0] * (1 - fx) + src[y0, x0 + 1] * fx) * (1 - fy)
+                                    + (src[y0 + 1, x0] * (1 - fx) + src[y0 + 1, x0 + 1] * fx) * fy);
+                }
+            }
+            Blur(g, blurPx);
+            layers[l] = g;
+        }
+
+        // heights, for the seabed
+        var hgt = new float[verts, verts];
+        string data = Path.Combine(terrDir, ".Data");
+        for (int tz = 0; tz < tiles; tz++)
+            for (int tx = 0; tx < tiles; tx++)
+            {
+                string k2;
+                var t = ReadForm(File.ReadAllBytes(Path.Combine(data, name + "_" + (tz * tiles + tx) + ".ttile")), out k2);
+                byte[] hg = Get(t, "HGHT");
+                for (int z = 0; z < tv; z++)
+                    for (int x = 0; x < tv; x++)
+                        hgt[tz * tileCells + z, tx * tileCells + x] = zero + BitConverter.ToUInt16(hg, (z * tv + x) * 2) * scale;
+            }
+        double cellsPerPx = (double)tileCells / TexSize;
+
+        var count = new long[M];
+        int painted = 0, maxInBlock = 0;
+        var w8 = new float[M];
+        for (int tz = 0; tz < tiles; tz++)
+            for (int tx = 0; tx < tiles; tx++)
+            {
+                // per-pixel weights of every material over this tile
+                var W = new float[TexSize * TexSize, M];
+                for (int py = 0; py < TexSize; py++)
+                    for (int px = 0; px < TexSize; px++)
+                    {
+                        int gz = tz * TexSize + py, gx = tx * TexSize + px;
+                        Array.Clear(w8, 0, M);
+                        w8[layerMat[0]] = 1;
+                        for (int l = 1; l < layers.Length; l++)
+                        {
+                            float a = layers[l][gz, gx];
+                            if (a <= 0) continue;
+                            for (int k = 0; k < M; k++) w8[k] *= 1 - a;
+                            w8[layerMat[l]] += a;
+                        }
+                        // seabed below sea level, blended over the last metre
+                        double u = gx * cellsPerPx + cellsPerPx / 2, v = gz * cellsPerPx + cellsPerPx / 2;
+                        int x0 = Math.Min((int)u, verts - 2), z0 = Math.Min((int)v, verts - 2);
+                        double fx = u - x0, fz = v - z0;
+                        double hh = (hgt[z0, x0] * (1 - fx) + hgt[z0, x0 + 1] * fx) * (1 - fz) + (hgt[z0 + 1, x0] * (1 - fx) + hgt[z0 + 1, x0 + 1] * fx) * fz;
+                        float sea = (float)Math.Max(0, Math.Min(1, (seaLevel - hh) / 1.0 + 0.5));
+                        if (sea > 0) { for (int k = 0; k < M; k++) w8[k] *= 1 - sea; w8[seaMat] += sea; }
+                        int p = py * TexSize + px;
+                        for (int k = 0; k < M; k++) W[p, k] = w8[k];
+                    }
+
+                int n = tz * tiles + tx;
+                string kt;
+                var tile = ReadForm(File.ReadAllBytes(Path.Combine(data, name + "_" + n + ".ttile")), out kt);
+                var lrs = new MemoryStream(); var lw = new BinaryWriter(lrs);
+                var tmat = new MemoryStream();
+                byte[] pix = new byte[TexSize * TexSize * 4];
+
+                for (int bz = 0; bz < blocks; bz++)
+                    for (int bx = 0; bx < blocks; bx++)
+                    {
+                        // materials present in this block, strongest first
+                        var total = new double[M]; var peak = new float[M];
+                        for (int y = 0; y < bpx; y++)
+                            for (int x = 0; x < bpx; x++)
+                            {
+                                int p = (bz * bpx + y) * TexSize + bx * bpx + x;
+                                for (int k = 0; k < M; k++) { total[k] += W[p, k]; if (W[p, k] > peak[k]) peak[k] = W[p, k]; }
+                            }
+                        var used = new List<int>();
+                        for (int k = 0; k < M; k++) if (peak[k] > 0.02f) used.Add(k);
+                        if (used.Count == 0) used.Add(layerMat[0]);
+                        used.Sort((a, b) => total[b].CompareTo(total[a]));
+                        if (used.Count > MaxPerBlock) used.RemoveRange(MaxPerBlock, used.Count - MaxPerBlock);
+                        used.Sort();                       // ascending material index; first = base
+                        int cnt = used.Count;
+                        maxInBlock = Math.Max(maxInBlock, cnt);
+                        if (cnt > 1) painted++;
+
+                        int gb = (tz * blocks + bz) * blocksX + tx * blocks + bx;
+                        lw.Write(gb); lw.Write((ushort)cnt);
+                        foreach (int k in used) lw.Write((ushort)k);
+
+                        var bm = new MemoryStream(); var bw = new BinaryWriter(bm);
+                        bw.Write((ushort)(tx * blocks + bx)); bw.Write((ushort)(tz * blocks + bz)); bw.Write((ushort)cnt);
+                        foreach (int k in used) bw.Write((ushort)k);
+                        int bits = cnt <= 1 ? 0 : cnt <= 2 ? 1 : cnt <= 4 ? 2 : 3;
+                        byte[] packed = new byte[bpx * bpx * bits / 8];
+                        for (int y = 0; y < bpx; y++)
+                            for (int x = 0; x < bpx; x++)
+                            {
+                                int p = (bz * bpx + y) * TexSize + bx * bpx + x;
+                                double sum = 0;
+                                foreach (int k in used) sum += W[p, k];
+                                if (sum <= 1e-6) sum = 1;
+                                int best = 0; double bestW = -1; int acc = 0;
+                                for (int j = 0; j < cnt; j++)
+                                {
+                                    double v = W[p, used[j]] / sum;
+                                    if (v > bestW) { bestW = v; best = j; }
+                                    if (j == 0) continue;
+                                    int q = (int)Math.Round(v * 255);
+                                    if (acc + q > 255) q = 255 - acc;
+                                    acc += q;
+                                    pix[p * 4 + j - 1] = (byte)q;
+                                }
+                                count[used[best]]++;
+                                if (bits > 0)
+                                {
+                                    int bit = (y * bpx + x) * bits;
+                                    for (int i = 0; i < bits; i++)
+                                        if (((best >> i) & 1) != 0) packed[(bit + i) >> 3] |= (byte)(1 << ((bit + i) & 7));
+                                }
+                            }
+                        if (bits > 0)
+                        {
+                            bw.Write(new byte[] { 0x00, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 0x10, 0x00, 0x00 });
+                            bw.Write(packed);
+                        }
+                        byte[] body = bm.ToArray();
+                        tmat.Write(Encoding.ASCII.GetBytes("BMAT"), 0, 4);
+                        PutBE32(tmat, body.Length);
+                        tmat.Write(body, 0, body.Length);
+                    }
+
+                Set(tile, "LRS2", lrs.ToArray(), "BERR");
+                Set(tile, "TMAT", tmat.ToArray(), "LRS2");
+                File.WriteAllBytes(Path.Combine(data, name + "_" + n + ".ttile"), WriteForm(kt, tile));
+                File.WriteAllBytes(Path.Combine(data, name + "_" + n + "_layer.edds"), LayerEdds(pix));
+            }
+
+        // material list and layer resolution in the .terr
+        var ms = new MemoryStream(); var mw = new BinaryWriter(ms);
+        mw.Write((ushort)8);
+        foreach (string s in mats) { byte[] a = Encoding.ASCII.GetBytes(s); mw.Write(a.Length + 1); mw.Write(a); mw.Write((byte)0); }
+        Set(terr, "MATS", ms.ToArray(), "TEXS");
+        byte[] texs = Get(terr, "TEXS");
+        if (texs != null && texs.Length >= 6) { texs[4] = (byte)(TexSize & 0xFF); texs[5] = (byte)(TexSize >> 8); }
+        File.WriteAllBytes(terrPath, WriteForm(kind, terr));
+
+        long all = 0; foreach (long c in count) all += c;
+        var sb = new StringBuilder();
+        sb.AppendFormat("surfaces: {0} tiles, {1} blocks with blends (max {2} materials in a block); ", tiles * tiles, painted, maxInBlock);
+        for (int k = 0; k < M; k++)
+        {
+            string s = mats[k]; int slash = s.LastIndexOf('/');
+            sb.AppendFormat("{0} {1:0.#}%{2}", s.Substring(slash + 1).Replace(".emat", ""), 100.0 * count[k] / Math.Max(1, all), k < M - 1 ? ", " : "");
+        }
+        return sb.ToString();
+    }
+}
+'@
+Write-Host ([BBSurfaceWriter]::Run((Resolve-Path $TerrainDir).Path, $masks.ToArray(), $emats.ToArray(), $Seabed, $SeaLevel, $BlurPx))

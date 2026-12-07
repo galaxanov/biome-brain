@@ -185,3 +185,79 @@ def test_export_enfusion_writes_all(tmp_path):
     assert "coniferous" in mapping["forest_types"]
     assert mapping["forest_types"]["coniferous"]["fg_prefab"] == ""   # user fills
     assert rep["vegetation_polygons"] >= 2
+
+
+def test_export_enfusion_keeps_user_fg_prefab_and_writes_outlines(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8); bid[50:, :] = 2
+    dclass = np.full((100, 100), 2, np.uint8)
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32")}
+    out = tmp_path / "handoff"
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out))
+    mp = out / "enfusion_mapping.json"
+    mapping = json.loads(mp.read_text())
+    mapping["forest_types"]["coniferous"]["fg_prefab"] = "{ABC}Prefabs/FG_Mine.et"
+    mp.write_text(json.dumps(mapping))
+    rep = E.export_enfusion(reg, bid, dclass, area, prof, str(out))   # re-run
+    again = json.loads(mp.read_text())
+    assert again["forest_types"]["coniferous"]["fg_prefab"] == "{ABC}Prefabs/FG_Mine.et"
+    outlines = (out / E.VEG_OUTLINES).read_text()
+    assert rep["vegetation_outlines"] >= 1
+    assert "AREA coniferous" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines
+
+
+def test_scrub_turns_to_rock_only_on_steeper_ground(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    scrub = next(b.code for b in prof.biomes if E.forest_type_for(b) == "scrub")
+    bid = np.full((100, 100), scrub, np.uint8)
+    slope = np.zeros((100, 100), "float32")
+    slope[0, :] = 45.0                             # vegetated scrub slope
+    slope[1, :] = 60.0                             # a real cliff
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes)
+    assert masks["rock"][0, 0] == 0 and masks["rock"][1, 0] == 255
+
+
+def test_dune_ground_behind_the_beach_where_green():
+    bid = np.zeros((10, 10), np.uint8)               # no biome anywhere
+    dc = np.tile(np.arange(10, dtype="float32") * 20.0, (10, 1))   # 0..180 m from the sea
+    reg = {"land": np.ones((10, 10), bool), "dist_coast_m": dc,
+           "elev": np.full((10, 10), 5.0, "float32")}
+    m = E.dune_mask(bid, reg)
+    assert not m[:, :2].any()                        # the beach band (<= 30 m) stays sand
+    assert m[:, 2:].all()
+    ndvi = np.full((10, 10), 0.0, "float32"); ndvi[:, 5:] = -0.2   # bare sand inland
+    m = E.dune_mask(bid, reg, ndvi)
+    assert m[:, 2:5].all() and not m[:, 5:].any()
+    bid[:, 3] = 1                                    # a biome cell is never dune
+    assert not E.dune_mask(bid, reg)[:, 3].any()
+
+
+def test_built_up_land_is_never_dune():
+    # Point Sur's ranch and light station are a CALVEG URB polygon with no biome:
+    # painting it as dune grass gave a pale block around the buildings
+    bid = np.zeros((10, 10), np.uint8)
+    reg = {"land": np.ones((10, 10), bool), "dist_coast_m": np.full((10, 10), 100.0, "float32"),
+           "elev": np.full((10, 10), 5.0, "float32"),
+           "calveg_codes": [None, "AGS", "BAR", "URB"],
+           "calveg_code": np.full((10, 10), 2, np.uint16),
+           "osm_code": np.zeros((10, 10), np.uint8)}
+    reg["calveg_code"][:, :3] = 3                    # URB
+    reg["osm_code"][:, 8:] = 10                      # OSM urban
+    m = E.dune_mask(bid, reg)
+    assert not m[:, :3].any() and not m[:, 8:].any()
+    assert m[:, 3:8].all()                           # barren sand behind the beach
+
+
+def test_built_up_land_is_grass(tmp_path):
+    # unpainted, a URB polygon shows the terrain's bare base layer
+    prof = _prof(tmp_path)
+    bid = np.zeros((100, 100), np.uint8)
+    code = np.full((100, 100), 1, np.uint16); code[:, :40] = 2     # AGS | URB
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32"),
+           "calveg_codes": [None, "AGS", "URB"], "calveg_code": code}
+    masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
+    assert (masks["grass"][:, :40] == 255).all()
+    assert not masks["grass"][:, 40:].any()          # no biome, not built up: untouched

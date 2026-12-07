@@ -218,6 +218,27 @@ def test_seabed_from_dem_inland_is_offline_noop(tmp_path, monkeypatch):
     assert np.allclose(out, 5.0)
 
 
+def test_shelf_deepens_smoothly_from_the_beach():
+    # 1-D coast: land on the right (cols 200+), ocean to the left, flat -30 m
+    # plateau (coarse GEBCO). The shelf must start at ~0 m at the beach, get
+    # deeper every step offshore, be steepest at the beach, and reach the deep
+    # value near the far edge, not a near-flat shelf at the foot of the coast.
+    cell = 10.0
+    out = np.full((5, 240), 5.0, "float32")
+    ocean = np.zeros(out.shape, bool)
+    ocean[:, :200] = True
+    out[ocean] = -30.0
+    res = build_dem._shelf_from_shore(out, ocean, ocean, cell, log=lambda *a: None)
+    row = res[2, :200][::-1]                     # index 0 = first cell off the beach
+    assert -2.0 < row[0] <= 0.0                  # starts at the beach
+    assert np.all(np.diff(row) <= 1e-4)          # never gets shallower offshore
+    steps = -np.diff(row)
+    assert steps[:10].mean() > 3 * steps[-10:].mean()   # steepest near the beach
+    assert row[25] < -10.0                       # 250 m out: well off the bottom of the cliff
+    assert row[-1] < -28.0                       # reaches the deep value offshore
+    assert np.allclose(res[~ocean], 5.0)         # land untouched
+
+
 def test_naturalize_makes_a_gradual_shelf(tmp_path, monkeypatch):
     # Land = right 40 cols; ocean = left 60 cols, filled flat by GEBCO (-20).
     # Naturalize must turn the flat plateau into a shelf that deepens with
