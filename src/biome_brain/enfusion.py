@@ -184,11 +184,13 @@ def _cwhr_of(spec) -> str:
 # Surface masks (8-bit grayscale, one per class present)
 # --------------------------------------------------------------------------- #
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
-                        *, rock_slope_deg=38.0):
+                        *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
 
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
-    coast fringe adds `sand` if dist_coast is in the registry."""
+    coast fringe adds `sand` if dist_coast is in the registry. Scrub holds on
+    far steeper ground than forest does (Big Sur's coastal sage covers 40-55
+    degree slopes), so scrub cells turn to rock only from scrub_rock_slope_deg."""
     land = reg["land"]
     masks = {}
 
@@ -204,7 +206,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
     if slope is not None:
-        rock = land & (slope >= rock_slope_deg)
+        scrub_codes = [b.code for b in biomes if forest_type_for(b) == "scrub"]
+        limit = np.where(np.isin(biome_id, scrub_codes), scrub_rock_slope_deg,
+                         rock_slope_deg)
+        rock = land & (slope >= limit)
         for name, m in masks.items():
             m[rock] = 0                       # steep cells leave their ground class
         _add("rock", rock)

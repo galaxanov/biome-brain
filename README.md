@@ -145,7 +145,8 @@ same `objects/` folder:
   (isolated canopy blobs the map never recorded).
 - `scrub.csv`: **scrub bushes**, one row per bush filling the scrub biomes
   (coastal sage, chaparral). Reforger's brushland generators leave scrub almost
-  bare, so the bushes are placed one by one, 2.5–3.5 m apart by density class.
+  bare and mix in pines, so the bushes are placed one by one, 1.8–2.8 m apart
+  by density class, and the scrub areas get no generator.
 
 ![The full object and feature handoff for Monterey](docs/img/object-export-monterey.png)
 

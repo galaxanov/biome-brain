@@ -165,8 +165,10 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
 3. The `prefab_mapping.json` placeholders need real defaults. These worked:
    shed `Shed_01`, small `House_Wooden_E_1I01`, medium `FarmHouse_E_1L01`,
    large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`,
-   bushes (scrub.csv) `b_salix_cinerea_1`, `b_rosa_canina_1s`,
-   `b_juniperus_communis_1s` (juniper alone reads as young conifers).
+   bushes (scrub.csv) `b_salix_cinerea_0`, `b_rosa_canina_0s`,
+   `b_rubus_idaeus_0s`: the small, low variants, since coastal scrub is knee to
+   waist high. Scrub areas get no brushland generator when scrub.csv is there
+   (those generators mix in pine and birch; real coastal scrub has no trees).
 
 **Creating addon, world and terrain without the editor** (tested on
 `biome brain auto 1`, which loaded, imported and saved cleanly):

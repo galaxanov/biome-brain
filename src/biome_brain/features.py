@@ -379,13 +379,14 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
 
 
 # Scrub bushes: Reforger's brushland generators scatter a few clumps per
-# hectare, so coastal scrub came out as bare ground. These are placed one by one
+# hectare, with pine and birch among them, so coastal scrub came out as bare
+# ground under young trees. These are placed one by one
 # instead. Spacing (metres between bushes) by density class 0..3.
-SCRUB_SPACING_M = {0: 3.0, 1: 3.5, 2: 3.0, 3: 2.5}
+SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
-# shrubs (grey willow, dog rose, juniper) unless prefab_mapping.json says otherwise.
-SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.45), ("PLACEHOLDER_BUSH_B", 0.35),
+# shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
+SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
                 ("PLACEHOLDER_BUSH_C", 0.20))
 
 
@@ -436,7 +437,7 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0):
         px, pz, row, col = px[keep], pz[keep], row[keep], col[keep]
         look = rng.choice(len(keys), size=px.size, p=share)
         yaw = rng.uniform(0, 360, px.size)
-        scale = rng.uniform(0.9, 1.4, px.size)
+        scale = rng.uniform(0.8, 1.3, px.size)
         y = ground[row, col] if ground is not None else np.zeros(px.size)
         for i in range(px.size):
             out.append({"prefab": keys[look[i]], "kind": "scrub", "x": float(px[i]),

@@ -66,7 +66,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    (named places), `trees.csv`, and `scrub.csv`. `trees.csv` holds lone trees: OSM
    `natural=tree`/`tree_row`, plus satellite-found field trees when the
    imagery refine is on. `scrub.csv` fills the scrub biomes with single bushes
-   (jittered grid, 2.5–3.5 m apart by density class, none on cliffs over 65°),
+   (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
    as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
    `prefab_mapping.json`.
 

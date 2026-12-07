@@ -205,3 +205,16 @@ def test_export_enfusion_keeps_user_fg_prefab_and_writes_outlines(tmp_path):
     outlines = (out / E.VEG_OUTLINES).read_text()
     assert rep["vegetation_outlines"] >= 1
     assert "AREA coniferous" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines
+
+
+def test_scrub_turns_to_rock_only_on_steeper_ground(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    scrub = next(b.code for b in prof.biomes if E.forest_type_for(b) == "scrub")
+    bid = np.full((100, 100), scrub, np.uint8)
+    slope = np.zeros((100, 100), "float32")
+    slope[0, :] = 45.0                             # vegetated scrub slope
+    slope[1, :] = 60.0                             # a real cliff
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes)
+    assert masks["rock"][0, 0] == 0 and masks["rock"][1, 0] == 255
