@@ -292,6 +292,102 @@ def build_surface_layers(masks: dict) -> dict:
     }
 
 
+VEG_OUTLINES = "vegetation_outlines.txt"
+
+
+def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: float = 2.0,
+                              fg_prefabs: dict | None = None) -> int:
+    """The vegetation polygons as plain outlines in map metres, for the Workbench
+    plugin (it has no GeoJSON or projection support). One block per outer ring:
+
+        AREA <forest_type> <density_class> <biome> <fg prefab or ->
+        <x> <z>          (local metres: SW corner = 0,0, X east, Z north)
+        ...
+        END
+
+    Rings are clipped to the map and simplified; holes are dropped (a forest
+    generator fills one outline). `fg_prefabs` maps forest_type -> prefab when
+    the user filled them in enfusion_mapping.json; '-' lets the plugin choose.
+    Returns the number of areas written."""
+    import shapely
+    from shapely.geometry import box
+    from .export import _polygon_parts
+
+    left, bottom, right, top = bounds
+    clip = box(left, bottom, right, top)
+    if veg is not None and len(veg):
+        veg = veg.to_crs(crs) if veg.crs is not None else veg.set_crs(4326).to_crs(crs)
+    n = 0
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    with open(out_path, "w") as f:
+        f.write("# Biome Brain vegetation outlines: local metres (SW corner = 0,0, "
+                "X east, Z north). AREA <forest_type> <density_class> <biome> <prefab|->\n")
+        if veg is None or not len(veg):
+            return 0
+        for geom, (_, row) in zip(veg.geometry, veg.iterrows()):
+            if geom is None:
+                continue
+            g = shapely.make_valid(geom).intersection(clip)
+            ft = str(row.get("forest_type") or "")
+            if not ft:
+                continue
+            prefab = (fg_prefabs or {}).get(ft) or "-"
+            for part in _polygon_parts(g):
+                ring = part.exterior.simplify(simplify_m)
+                pts = list(ring.coords)[:-1]
+                if len(pts) < 3 or part.area < 50:
+                    continue
+                f.write(f"AREA {ft} {int(row.get('density_class') or 0)} "
+                        f"{row.get('biome') or '-'} {prefab}\n")
+                for x, y in pts:
+                    f.write(f"{x - left:.2f} {y - bottom:.2f}\n")
+                f.write("END\n")
+                n += 1
+    return n
+
+
+def _fg_prefabs(mapping: dict) -> dict:
+    return {k: v.get("fg_prefab") for k, v in (mapping.get("forest_types") or {}).items()
+            if isinstance(v, dict) and v.get("fg_prefab")}
+
+
+def _keep_user_prefabs(mapping: dict, path: str) -> None:
+    """Carry the fg_prefab values a user filled into an existing
+    enfusion_mapping.json over to a freshly built mapping, so a re-run does not
+    reset them (and the vegetation outlines use them)."""
+    if not os.path.exists(path):
+        return
+    try:
+        with open(path) as f:
+            old = _fg_prefabs(json.load(f))
+    except (OSError, ValueError, AttributeError):
+        return
+    for ft, spec in (mapping.get("forest_types") or {}).items():
+        if old.get(ft) and not spec.get("fg_prefab"):
+            spec["fg_prefab"] = old[ft]
+
+
+def write_bundle_vegetation_outlines(bundle_dir: str) -> int | None:
+    """vegetation_outlines.txt for an already-built bundle (from its manifest and
+    handoff/biome_forests.geojson). None when the bundle has no vegetation file."""
+    import geopandas as gpd
+    hoff = os.path.join(bundle_dir, "handoff")
+    src = os.path.join(hoff, "biome_forests.geojson")
+    if not os.path.exists(src):
+        return None
+    with open(os.path.join(bundle_dir, "manifest.json")) as f:
+        manifest = json.load(f)
+    mapping = {}
+    mp = os.path.join(hoff, "enfusion_mapping.json")
+    if os.path.exists(mp):
+        with open(mp) as f:
+            mapping = json.load(f)
+    veg = gpd.read_file(src)
+    return write_vegetation_outlines(veg, manifest["crs"], manifest["grid"]["bounds"],
+                                     os.path.join(hoff, VEG_OUTLINES),
+                                     fg_prefabs=_fg_prefabs(mapping))
+
+
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
                     out_dir: str) -> dict:
     """Write the full Enfusion handoff into out_dir. Returns a small report."""
@@ -306,8 +402,13 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     written = write_surface_masks(masks, area, out_dir)
 
     mapping = build_mapping(profile.biomes)
-    with open(os.path.join(out_dir, "enfusion_mapping.json"), "w") as f:
+    map_path = os.path.join(out_dir, "enfusion_mapping.json")
+    _keep_user_prefabs(mapping, map_path)
+    with open(map_path, "w") as f:
         json.dump(mapping, f, indent=2)
+    n_outlines = write_vegetation_outlines(veg, area.crs, area.bounds,
+                                           os.path.join(out_dir, VEG_OUTLINES),
+                                           fg_prefabs=_fg_prefabs(mapping))
 
     # An ordered, importable layer stack over those masks.
     layers = build_surface_layers(masks)
@@ -316,6 +417,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
 
     report = {
         "vegetation_polygons": int(len(veg)),
+        "vegetation_outlines": n_outlines,
         "surface_masks": sorted(os.path.basename(p) for p in written),
         "surface_layers": [lyr["surface"] for lyr in layers["layers"]],
         "forest_types": sorted(mapping["forest_types"].keys()),

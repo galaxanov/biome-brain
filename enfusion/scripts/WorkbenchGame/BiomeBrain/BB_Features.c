@@ -11,8 +11,9 @@
 // rows `"prefab" X Y Z Yaw Pitch Roll Scale` (yaw = compass bearing, clockwise
 // from north/+Z). A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
 // key <key> in objects/prefab_mapping.json, and that key's "yaw_offset" is
-// added at import. Rows whose prefab is still a placeholder are skipped and
-// counted. Y is snapped to the terrain.
+// added at import. A key left as a placeholder there falls back to a tested
+// Arma Reforger prefab (DefaultObjectPrefab); rows with no prefab either way
+// are skipped and counted. Y is snapped to the terrain.
 //
 // Everything created is named with a "BB_" prefix; a re-run deletes those first.
 
@@ -511,6 +512,178 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
+	//! Arma Reforger prefab for a prefab_mapping.json key the user left as a
+	//! PLACEHOLDER, so a fresh export still builds a complete map. Each was placed
+	//! and checked on Point Sur. yawOffset turns the model to the exporter's
+	//! bearing convention (the pole fence's long side is its local X axis).
+	//! "" = no tested default (walls, power lines): those rows stay skipped.
+	protected string DefaultObjectPrefab(string key, out float yawOffset)
+	{
+		yawOffset = 0;
+		if (key == "shed")
+			return "{F08D8E78433D713A}Prefabs/Structures/Houses/Shed/Shed_01/Shed_01.et";
+		if (key == "small")
+			return "{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et";
+		if (key == "medium")
+			return "{CD370ECB385DE67A}Prefabs/Structures/Houses/Farm/FarmHouse_E_1L01/FarmHouse_E_1L01.et";
+		if (key == "large")
+			return "{99F6E8E52B71B137}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01.et";
+		if (key == "fence")
+		{
+			yawOffset = 270;
+			return "{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et";
+		}
+		if (key == "tree")
+			return "{C1F4CA4F9D788CE5}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_pinus_sylvestris_3s.et";
+		return "";
+	}
+
+	//------------------------------------------------------------------------
+	//! Reforger forest generator for a Biome Brain forest type and density class
+	//! (1 sparse .. 3 dense). All ship with Arma Reforger (Prefabs/WEGenerators).
+	protected string DefaultForestPrefab(string forestType, int density)
+	{
+		if (forestType == "scrub")
+		{
+			if (density <= 1)
+				return "{EBD3B60C5329E2BF}Prefabs/WEGenerators/Brushland/FG_Brushland_Sparse.et";
+			return "{16355DFD11BB9AB5}Prefabs/WEGenerators/Brushland/FG_Brushland_Dense.et";
+		}
+		if (forestType == "coniferous")
+			return "{C2879E679F39F08B}Prefabs/WEGenerators/Forest/FG_Forest_PinusWeathered_1.et";
+		if (forestType == "deciduous")
+			return "{1209A690258A7A18}Prefabs/WEGenerators/Forest/FG_Forest_Hornbeam.et";
+		if (forestType == "mixed")
+			return "{CCD82E9DD6A982A6}Prefabs/WEGenerators/Forest/FG_Forest_Pioneer_BirchSpruce1.et";
+		return "";
+	}
+
+	//------------------------------------------------------------------------
+	//! Vegetation: handoff/vegetation_outlines.txt (written by the exporter or
+	//! `biome-brain enfusion <bundle> --write`). Each AREA becomes a closed
+	//! PolylineShapeEntity with a forest generator prefab as its child, which
+	//! fills the outline with trees or bushes.
+	//! Remove the forest areas of a previous import (also when vegetation is off).
+	int ClearVegetation()
+	{
+		int removed = DeleteByPrefix("BB_Veg_");
+		if (removed > 0)
+			Note(string.Format("vegetation: removed %1 areas from a previous import", removed));
+		return removed;
+	}
+
+	bool ImportVegetation(string path, int layerId)
+	{
+		ClearVegetation();
+		FileHandle f = FileIO.OpenFile(path, FileMode.READ);
+		if (!f)
+		{
+			Note("vegetation: no " + path + " (run `biome-brain enfusion <bundle> --write` to make it; skipped)");
+			return true;
+		}
+		if (!m_API.AreGeneratorEventsEnabled())
+			m_API.ToggleGeneratorEvents(true);
+
+		string line, forestType, prefab;
+		int density;
+		bool inArea;
+		ref array<vector> pts = {};
+		array<float> nums = {};
+		int areas = 0, failed = 0;
+		map<string, int> byType = new map<string, int>();
+
+		m_API.BeginEntityAction("Biome Brain vegetation");
+		while (f.ReadLine(line) >= 0)
+		{
+			string t = line.Trim();
+			if (t.IsEmpty() || t.StartsWith("#"))
+				continue;
+			if (t.StartsWith("AREA "))
+			{
+				array<string> tok = {};
+				t.Split(" ", tok, true);
+				forestType = "";
+				prefab = "";
+				density = 2;
+				if (tok.Count() > 1) forestType = tok[1];
+				if (tok.Count() > 2) density = tok[2].ToInt();
+				if (tok.Count() > 4 && tok[4] != "-") prefab = tok[4];
+				if (prefab.IsEmpty())
+					prefab = DefaultForestPrefab(forestType, density);
+				pts.Clear();
+				inArea = true;
+				continue;
+			}
+			if (t == "END")
+			{
+				if (inArea && CreateVegetationArea("BB_Veg_" + (areas + failed + 1).ToString(), prefab, pts, layerId))
+				{
+					areas++;
+					byType.Set(forestType, byType.Get(forestType) + 1);
+				}
+				else if (inArea)
+					failed++;
+				inArea = false;
+				continue;
+			}
+			if (inArea)
+			{
+				Numbers(t, nums);
+				if (nums.Count() >= 2)
+					pts.Insert(Vector(nums[0], 0, nums[1]));
+			}
+		}
+		m_API.EndEntityAction("Biome Brain vegetation");
+		f.Close();
+
+		string kinds;
+		for (int i = 0; i < byType.Count(); i++)
+		{
+			if (i > 0) kinds += ", ";
+			kinds += string.Format("%1 %2", byType.GetElement(i), byType.GetKey(i));
+		}
+		Note(string.Format("vegetation: %1 areas with forest generators (%2), %3 failed", areas, kinds, failed));
+		return failed == 0;
+	}
+
+	//------------------------------------------------------------------------
+	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId)
+	{
+		if (pts.Count() < 3 || prefab.IsEmpty())
+			return false;
+		float lo = 0.1;
+		float hi = m_fMapSize - 0.1;
+		vector p0 = pts[0];
+		float ax = Math.Clamp(p0[0], lo, hi);
+		float az = Math.Clamp(p0[2], lo, hi);
+		vector anchor = Vector(ax, GroundY(ax, az), az);
+		IEntitySource outline = m_API.CreateEntity("PolylineShapeEntity", name, layerId, null, anchor, vector.Zero);
+		if (!outline)
+		{
+			Note("vegetation: could not create " + name);
+			return false;
+		}
+		m_API.SetVariableValue(outline, null, "IsClosed", "1");
+		for (int i = 0; i < pts.Count(); i++)
+		{
+			vector w = pts[i];
+			float x = Math.Clamp(w[0], lo, hi);
+			float z = Math.Clamp(w[2], lo, hi);
+			m_API.CreateObjectArrayVariableMember(outline, null, "Points", "ShapePoint", i);
+			array<ref ContainerIdPathEntry> path = {new ContainerIdPathEntry("Points", i)};
+			m_API.SetVariableValue(outline, path, "Position", string.Format("%1 %2 %3", x - anchor[0], GroundY(x, z) - anchor[1], z - anchor[2]));
+		}
+		IEntitySource gen = m_API.CreateEntity(prefab, "", layerId, outline, vector.Zero, vector.Zero);
+		if (!gen)
+		{
+			Note("vegetation: could not create generator " + prefab + " under " + name);
+			m_API.DeleteEntities({outline});     // no empty outline left behind
+			return false;
+		}
+		return true;
+	}
+
+	//------------------------------------------------------------------------
 	//! Minimal reader for objects/prefab_mapping.json: "key": { "prefab": "...", "yaw_offset": n }
 	bool LoadMapping(string path)
 	{
@@ -690,14 +863,19 @@ class BB_FeatureImporter
 				string key = prefab.Substring(12, prefab.Length() - 12);
 				key.ToLower();
 				string real;
-				if (!m_mPrefab.Find(key, real) || real.StartsWith("PLACEHOLDER"))
+				float yawOffset;
+				if (m_mPrefab.Find(key, real) && !real.StartsWith("PLACEHOLDER"))
+					yawOffset = m_mYawOffset.Get(key);
+				else
+					real = DefaultObjectPrefab(key, yawOffset);   // not filled in: Reforger's own
+				if (real.IsEmpty())
 				{
 					unmapped++;
 					unmappedName = prefab;
 					continue;
 				}
 				prefab = real;
-				yaw += m_mYawOffset.Get(key);
+				yaw += yawOffset;
 				if (kind == "trees")
 					yaw = Math.RandomFloat(0, 360);
 			}

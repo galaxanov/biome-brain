@@ -196,8 +196,20 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
   those tiles (33 here) with real LOD errors and normal maps.
 
 **Gotcha:** this is a Diag build. `ReloadScripts` with a world open raises a
-"Resources are leaking!" assertion. It is harmless: click Ignore. For compile
-checks, use `ValidateScripts`.
+"Resources are leaking!" assertion. It is harmless, and Build-EnfusionMap.ps1
+answers Ignore itself: `enfusion/tools/Close-LeakAssert.ps1` runs during the
+reload and presses Ignore on that box only (matched by its "Resources are
+leaking" text). Run it by hand if a manual reload is stuck on the box. The
+"Script Authorization Required" box after a Workbench restart is a security
+prompt and is left for you to answer. For compile checks, use
+`ValidateScripts`; a script error shows as "Can't compile WorkbenchGame" in
+the log, and BB_* calls then answer "Undefined API func".
+
+**Prefabs:** a `prefab_mapping.json` entry left as `PLACEHOLDER_*` falls back to
+a tested Reforger prefab in the plugin (`DefaultObjectPrefab` in BB_Features.c:
+shed, three house sizes, pole fence with yaw_offset 270, Scots pine). Walls
+and power lines have no tested default yet and stay skipped. Forest areas
+fall back the same way (`DefaultForestPrefab`).
 
 **Still to verify by eye:** building and fence yaw (adjust `yaw_offset`), and
 that the world reloads cleanly with the generators nested under the splines.

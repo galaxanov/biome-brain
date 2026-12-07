@@ -26,6 +26,8 @@ import os
 import urllib.parse
 import urllib.request
 
+from . import net
+
 import numpy as np
 
 from .area import TerrainArea
@@ -46,7 +48,7 @@ NDVI_FULL = 0.60
 def _http_json(url: str, *, data: bytes | None = None, timeout: float = 45):
     req = urllib.request.Request(url, data=data, headers={**_UA,
                                  **({"Content-Type": "application/json"} if data else {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 (fixed hosts)
+    with net.urlopen(req, timeout=timeout) as r:   # noqa: S310 (fixed hosts)
         return json.loads(r.read().decode())
 
 

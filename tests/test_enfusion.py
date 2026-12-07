@@ -185,3 +185,23 @@ def test_export_enfusion_writes_all(tmp_path):
     assert "coniferous" in mapping["forest_types"]
     assert mapping["forest_types"]["coniferous"]["fg_prefab"] == ""   # user fills
     assert rep["vegetation_polygons"] >= 2
+
+
+def test_export_enfusion_keeps_user_fg_prefab_and_writes_outlines(tmp_path):
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8); bid[50:, :] = 2
+    dclass = np.full((100, 100), 2, np.uint8)
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32")}
+    out = tmp_path / "handoff"
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out))
+    mp = out / "enfusion_mapping.json"
+    mapping = json.loads(mp.read_text())
+    mapping["forest_types"]["coniferous"]["fg_prefab"] = "{ABC}Prefabs/FG_Mine.et"
+    mp.write_text(json.dumps(mapping))
+    rep = E.export_enfusion(reg, bid, dclass, area, prof, str(out))   # re-run
+    again = json.loads(mp.read_text())
+    assert again["forest_types"]["coniferous"]["fg_prefab"] == "{ABC}Prefabs/FG_Mine.et"
+    outlines = (out / E.VEG_OUTLINES).read_text()
+    assert rep["vegetation_outlines"] >= 1
+    assert "AREA coniferous" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines

@@ -65,6 +65,7 @@ class BB_ImportRequest : JsonApiStruct
 	bool Heights = true;
 	bool Roads = true;
 	bool Objects = true;
+	bool Vegetation = true;
 
 	void BB_ImportRequest()
 	{
@@ -72,6 +73,7 @@ class BB_ImportRequest : JsonApiStruct
 		RegV("Heights");
 		RegV("Roads");
 		RegV("Objects");
+		RegV("Vegetation");
 	}
 }
 
@@ -99,7 +101,7 @@ class BB_Import : NetApiHandler
 			resp.Result = "ERROR: BB_ImportBundlePlugin not registered (scripts not compiled?)";
 			return resp;
 		}
-		resp.Result = plugin.RunHeadless(req.BundleDir, req.Heights, req.Roads, req.Objects);
+		resp.Result = plugin.RunHeadless(req.BundleDir, req.Heights, req.Roads, req.Objects, req.Vegetation);
 		return resp;
 	}
 }
@@ -165,205 +167,15 @@ class BB_FindResources : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
-class BB_ReadFileRequest : JsonApiStruct
-{
-	string Path;      // any path the editor's file system can see, e.g. "$ArmaReforger:worlds/..."
-	int FromLine = 0;
-	int MaxLines = 400;
-
-	void BB_ReadFileRequest()
-	{
-		RegV("Path");
-		RegV("FromLine");
-		RegV("MaxLines");
-	}
-}
-
-//! Read a text file (packed game data included). Also lists a folder when Path ends with '/'.
-class BB_ReadFile : NetApiHandler
-{
-	protected ref array<string> m_aFiles;
-
-	override JsonApiStruct GetRequest()
-	{
-		return new BB_ReadFileRequest();
-	}
-
-	protected void OnFile(string fileName, FileAttribute attributes = 0, string filesystem = "")
-	{
-		m_aFiles.Insert(fileName);
-	}
-
-	override JsonApiStruct GetResponse(JsonApiStruct request)
-	{
-		BB_ReadFileRequest req = BB_ReadFileRequest.Cast(request);
-		BB_TextResponse resp = new BB_TextResponse();
-		string p = req.Path;
-		if (p.EndsWith("/"))
-		{
-			m_aFiles = {};
-			FileIO.FindFiles(OnFile, p, "");
-			resp.Result = string.Format("%1 entries\n", m_aFiles.Count());
-			foreach (string f : m_aFiles)
-				resp.Result += f + "\n";
-			return resp;
-		}
-		FileHandle fh = FileIO.OpenFile(p, FileMode.READ);
-		if (!fh)
-		{
-			resp.Result = "ERROR: cannot open " + p;
-			return resp;
-		}
-		string line;
-		int n = 0;
-		string s;
-		while (fh.ReadLine(line) >= 0)
-		{
-			if (n >= req.FromLine && n < req.FromLine + req.MaxLines)
-				s += line + "\n";
-			n++;
-			if (n >= req.FromLine + req.MaxLines)
-				break;
-		}
-		fh.Close();
-		resp.Result = s;
-		return resp;
-	}
-}
-
-//------------------------------------------------------------------------------
-class BB_VarsRequest : JsonApiStruct
-{
-	string EntityName;   // editor entity name, e.g. "world" or "Terrain"
-
-	void BB_VarsRequest()
-	{
-		RegV("EntityName");
-	}
-}
-
-//! List an entity's class, variables (name, type, set or default) and value as text.
-class BB_Vars : NetApiHandler
-{
-	override JsonApiStruct GetRequest()
-	{
-		return new BB_VarsRequest();
-	}
-
-	override JsonApiStruct GetResponse(JsonApiStruct request)
-	{
-		BB_VarsRequest req = BB_VarsRequest.Cast(request);
-		BB_TextResponse resp = new BB_TextResponse();
-		WorldEditor we = Workbench.GetModule(WorldEditor);
-		WorldEditorAPI api;
-		if (we)
-			api = we.GetApi();
-		if (!api)
-		{
-			resp.Result = "no World Editor API (open a world)";
-			return resp;
-		}
-		IEntitySource src;
-		for (int i = 0; i < api.GetEditorEntityCount(); i++)
-		{
-			IEntitySource e = api.GetEditorEntity(i);
-			if (e && !src && (e.GetName() == req.EntityName || e.GetClassName() == req.EntityName))
-				src = e;   // by name, or the first entity of that class
-		}
-		if (!src)
-		{
-			resp.Result = "no entity named " + req.EntityName;
-			return resp;
-		}
-		string s = "class " + src.GetClassName() + "\n";
-		for (int v = 0; v < src.GetNumVars(); v++)
-		{
-			string name = src.GetVarName(v);
-			string val;
-			if (src.GetDataVarType(v) == DataVarType.RESOURCE_NAME_ARRAY)
-			{
-				array<ResourceName> list = {};
-				src.Get(name, list);
-				foreach (ResourceName item : list)
-					val += item + ",";
-			}
-			else
-				src.Get(name, val);
-			s += string.Format("%1 type=%2 set=%3 value=%4\n", name, typename.EnumToString(DataVarType, src.GetDataVarType(v)), src.IsVariableSet(name), val);
-		}
-		resp.Result = s;
-		return resp;
-	}
-}
-
-//------------------------------------------------------------------------------
-//! Height of every imported object above the terrain under it, per kind.
-class BB_GroundCheck : NetApiHandler
-{
-	override JsonApiStruct GetRequest()
-	{
-		return new BB_EmptyRequest();
-	}
-
-	override JsonApiStruct GetResponse(JsonApiStruct request)
-	{
-		BB_TextResponse resp = new BB_TextResponse();
-		WorldEditor we = Workbench.GetModule(WorldEditor);
-		WorldEditorAPI api;
-		if (we)
-			api = we.GetApi();
-		if (!api)
-		{
-			resp.Result = "no World Editor API (open a world)";
-			return resp;
-		}
-		map<string, int> count = new map<string, int>();
-		map<string, float> sum = new map<string, float>();
-		map<string, float> worst = new map<string, float>();
-		string samples;
-		int sampled = 0;
-		for (int i = 0; i < api.GetEditorEntityCount(); i++)
-		{
-			IEntitySource src = api.GetEditorEntity(i);
-			string name = src.GetName();
-			if (!name.StartsWith("BB_Obj_"))
-				continue;
-			array<string> parts = {};
-			name.Split("_", parts, true);
-			string kind = parts[2];
-			vector pos;
-			src.Get("coords", pos);
-			IEntity ent = api.SourceToEntity(src);
-			if (ent)
-				pos = ent.GetOrigin();     // where the engine really has it (coords Y may be terrain-relative)
-			float ground = api.GetTerrainSurfaceY(pos[0], pos[2]);
-			float d = pos[1] - ground;
-			count.Set(kind, count.Get(kind) + 1);
-			sum.Set(kind, sum.Get(kind) + d);
-			if (Math.AbsFloat(d) > Math.AbsFloat(worst.Get(kind)))
-				worst.Set(kind, d);
-			if (sampled < 8 && (kind == "buildings" || kind == "trees"))
-			{
-				samples += string.Format("  %1 %2 y=%3 ground=%4 diff=%5 parent=%6\n", name, src.GetClassName(), pos[1], ground, d, src.GetParent() != null);
-				sampled++;
-			}
-		}
-		string s;
-		foreach (string k, int c : count)
-			s += string.Format("%1: %2 objects, mean %3 m above ground, worst %4 m\n", k, c, sum.Get(k) / c, worst.Get(k));
-		resp.Result = s + samples;
-		return resp;
-	}
-}
-
-//------------------------------------------------------------------------------
 class BB_OpenWorldRequest : JsonApiStruct
 {
 	string WorldPath; // resource path in the project, e.g. "pointsur.ent", or "{GUID}pointsur.ent"
+	bool SaveFirst = true; // save the open world before switching (skipped for the scratch world)
 
 	void BB_OpenWorldRequest()
 	{
 		RegV("WorldPath");
+		RegV("SaveFirst");
 	}
 }
 
@@ -394,8 +206,29 @@ class BB_OpenWorld : NetApiHandler
 		ResourceName rn = Workbench.GetResourceName(world);
 		if (!rn.IsEmpty())
 			world = rn;
+		// Save the world that is open first: switching away from unsaved edits
+		// either loses them or raises a "save changes?" box that blocks this
+		// API. Bohemia's packed test world (the build's scratch world) is read-only
+		// and never edited, so it is skipped.
+		string saved;
+		WorldEditorAPI api = we.GetApi();
+		if (req.SaveFirst && api)
+		{
+			string current;
+			api.GetWorldPath(current);
+			if (!current.IsEmpty() && !current.Contains("TestFramework/empty.ent"))
+			{
+				if (we.ExecuteAction({"File", "Force Save All"}) || we.Save())
+					saved = "saved " + current + ", then ";
+				else
+				{
+					resp.Result = "ERROR: could not save " + current + " before switching worlds";
+					return resp;
+				}
+			}
+		}
 		if (we.SetOpenedResource(world))
-			resp.Result = "OK: opened " + world;
+			resp.Result = "OK: " + saved + "opened " + world;
 		else
 			resp.Result = "ERROR: SetOpenedResource failed for " + world;
 		return resp;
@@ -711,30 +544,6 @@ class BB_Orient : NetApiHandler
 			n++;
 		}
 		resp.Result = s;
-		return resp;
-	}
-}
-//------------------------------------------------------------------------------
-class BB_CopyRequest : JsonApiStruct
-{
-	string From;   // any path the editor can read, e.g. "$ArmaReforger:worlds/Arland/..."
-	string To;     // a real disk path
-	void BB_CopyRequest() { RegV("From"); RegV("To"); }
-}
-
-//! Copy a file out of the game's packed data (to study Bohemia's own formats).
-class BB_CopyFile : NetApiHandler
-{
-	override JsonApiStruct GetRequest() { return new BB_CopyRequest(); }
-
-	override JsonApiStruct GetResponse(JsonApiStruct request)
-	{
-		BB_CopyRequest req = BB_CopyRequest.Cast(request);
-		BB_TextResponse resp = new BB_TextResponse();
-		if (FileIO.CopyFile(req.From, req.To))
-			resp.Result = "OK: copied";
-		else
-			resp.Result = "ERROR: could not copy " + req.From;
 		return resp;
 	}
 }

@@ -28,6 +28,7 @@ import os
 import socket
 import zipfile
 
+from . import net
 from .area import TerrainArea
 
 TIGER_URL = ("https://www2.census.gov/geo/tiger/TIGER{year}/ROADS/"
@@ -130,7 +131,7 @@ def _tiger_fetch(base, year, fips, debug):
         print(f"    tiger: downloading {url}")
     # bound the fetch (connect+read) so a stalled mirror cannot hang a run
     req = urllib.request.Request(url, headers={"User-Agent": "biome-brain"})
-    with urllib.request.urlopen(req, timeout=120) as r, open(zpath, "wb") as f:
+    with net.urlopen(req, timeout=120) as r, open(zpath, "wb") as f:
         shutil.copyfileobj(r, f)
     with zipfile.ZipFile(zpath) as z:
         z.extractall(d)

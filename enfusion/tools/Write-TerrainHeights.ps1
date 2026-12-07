@@ -35,7 +35,9 @@ param(
     [Parameter(Mandatory)] [string] $TerrainDir,
     [switch] $NoBackup,
     # Outside the addon on purpose: a copy inside it would duplicate the terrain's resource GUIDs.
-    [string] $BackupRoot = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BiomeBrain backups')
+    [string] $BackupRoot = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BiomeBrain backups'),
+    # older backups of the same terrain are deleted (each is a full copy, ~165 MB for 2 km)
+    [ValidateRange(1, 100)] [int] $KeepBackups = 3
 )
 $ErrorActionPreference = 'Stop'
 
@@ -183,5 +185,10 @@ if (-not $NoBackup) {
     $bak = Join-Path $BackupRoot ("$addon-" + (Split-Path $TerrainDir -Leaf) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Copy-Item $TerrainDir $bak -Recurse
     Write-Host "backup: $bak"
+    # keep only the newest $KeepBackups for this terrain (each is a full copy)
+    $prefix = "$addon-" + (Split-Path $TerrainDir -Leaf) + '-'
+    $old = Get-ChildItem $BackupRoot -Directory | Where-Object { $_.Name.StartsWith($prefix) } |
+        Sort-Object Name -Descending | Select-Object -Skip $KeepBackups
+    foreach ($d in $old) { Remove-Item $d.FullName -Recurse -Force; Write-Host "removed old backup: $($d.Name)" }
 }
 Write-Host ([BBTerrainWriter]::Run((Resolve-Path $Asc).Path, $TerrainDir))

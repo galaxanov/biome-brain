@@ -37,7 +37,8 @@ param(
     [string] $Title,
     [string] $World = 'world',
     [switch] $NoRoads,
-    [switch] $NoObjects
+    [switch] $NoObjects,
+    [switch] $NoVegetation
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -88,13 +89,17 @@ if (-not (NetApiUp)) {
     Step 'starting Workbench'
     & (Join-Path $tools 'Start-Workbench.ps1') -Gproj (Join-Path $AddonDir 'addon.gproj') -Wait
 } elseif ($scriptsChanged) {
-    Step 'reloading Biome Brain scripts (click Ignore if a "Resources are leaking" box appears)'
-    & $wb ReloadScripts | Out-Null
+    Step 'reloading Biome Brain scripts'
+    # A reload makes Workbench stop on a "Resources are leaking!" box (Bohemia's
+    # own tools leak on reload). A watcher answers Ignore so the build never waits.
+    $watch = Start-Job -FilePath (Join-Path $tools 'Close-LeakAssert.ps1') -ArgumentList 180
+    try { & $wb ReloadScripts | Out-Null }
+    finally { Stop-Job $watch; Receive-Job $watch | Out-Null; Remove-Job $watch -Force }
 }
 # any answer but "Undefined API func" means the Biome Brain scripts are loaded
 # (with no world open yet it answers "open a world", which is fine here)
 if ((& $wb BB_Status).ErrorCode -ne 'Ok') {
-    throw "Workbench is running but has no Biome Brain API. It is probably open on another project: close it and run this again."
+    throw "Workbench is running but has no Biome Brain API. Either it is open on another project (close it and run this again), or the scripts failed to compile (look for 'BiomeBrain' errors in Workbench's console.log)."
 }
 
 # 4a. heights: Workbench refuses terrain writes from scripts, so they go onto the
@@ -108,8 +113,12 @@ Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
 $worldRes = "$World.ent"
 Step "opening $worldRes"
 Call BB_OpenWorld @{ WorldPath = $worldRes } | Write-Host
-Step 'importing heights, roads, objects, environment and location'
-Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects } | Write-Host
+Step 'importing heights, roads, vegetation, objects, environment and location'
+$outlines = Join-Path $src 'handoff/vegetation_outlines.txt'
+if (-not $NoVegetation -and -not (Test-Path $outlines) -and (Test-Path (Join-Path $src 'handoff/biome_forests.geojson'))) {
+    Write-Host "no handoff/vegetation_outlines.txt: run 'biome-brain enfusion <bundle> --write' to add forests and scrub (skipped)"
+}
+Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } | Write-Host
 Step 're-seating objects on the final ground'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host

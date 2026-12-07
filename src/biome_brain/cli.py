@@ -121,8 +121,18 @@ def main(argv: list[str] | None = None) -> int:
     p_enf.add_argument("bundle",
                        help="path to a built bundle dir (the one holding heightmap.asc)")
     p_enf.add_argument("--write", action="store_true",
-                       help="also (re)write ENFUSION_IMPORT.md into the bundle")
+                       help="also (re)write ENFUSION_IMPORT.md and handoff/vegetation_outlines.txt into the bundle")
 
+    p_trees = sub.add_parser("trees",
+                             help="Re-place a built bundle's trees from satellite imagery "
+                                  "(crowns from NAIP NDVI + colour), no re-run needed")
+    p_trees.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
+    p_trees.add_argument("--ndvi", default=None,
+                         help="NDVI GeoTIFF covering the bundle (e.g. a naip_cache/ndvi_*.tif); "
+                              "default: fetch NAIP and cache it in <bundle>/.naip_cache")
+    p_trees.add_argument("--year", type=int, default=None, help="NAIP year when fetching")
+    p_trees.add_argument("--dark-max", type=float, default=None,
+                         help="brightness (0-255) a crown must stay under; default: automatic")
     p_gui = sub.add_parser("gui", help="Launch the local web GUI (control panel in your browser)")
     p_gui.add_argument("--out", default="out", help="output root directory (default: out/)")
     p_gui.add_argument("--profiles", default=None, help="profiles directory (default: ./profiles)")
@@ -146,8 +156,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.write:
             out = write_sheet(args.bundle)
             print(f"\n(wrote {out})")
+            from .enfusion import VEG_OUTLINES, write_bundle_vegetation_outlines
+            areas = write_bundle_vegetation_outlines(args.bundle)
+            if areas is not None:
+                print(f"(wrote handoff/{VEG_OUTLINES}: {areas} vegetation areas for the "
+                      "Workbench plugin)")
         return 0
 
+    if args.cmd == "trees":
+        from .bundle_trees import refresh_bundle_trees
+        rep = refresh_bundle_trees(args.bundle, ndvi_path=args.ndvi, year=args.year,
+                                   dark_max=args.dark_max)
+        print(f"trees: {rep['osm']} from OpenStreetMap + {rep['satellite']} from imagery "
+              f"= {rep['total']} -> {rep['trees_csv']}")
+        return 0
     if args.cmd == "fetch":
         import yaml
         from .fetch import fetch

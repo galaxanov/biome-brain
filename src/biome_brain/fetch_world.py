@@ -29,6 +29,8 @@ import os
 import shutil
 import urllib.request
 
+from . import net
+
 UA = "biome-brain"
 TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/geotiff/{z}/{x}/{y}.tif"
 WORLDCOVER = ("https://esa-worldcover.s3.eu-central-1.amazonaws.com/"
@@ -59,7 +61,7 @@ def _deg2tile(lon: float, lat: float, z: int) -> tuple[int, int]:
 
 def _download(url: str, dest: str, timeout: int = 90) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
+    with net.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
         shutil.copyfileobj(r, f)
 
 
@@ -174,7 +176,7 @@ def _tnm_dem_urls(geo_bbox, res: int, *, log=print, timeout: int = 30) -> list[s
                    "prodFormats": "GeoTIFF", "outputFormat": "JSON", "max": 50})
     try:
         req = urllib.request.Request(f"{TNM_API}?{q}", headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             data = _json.loads(r.read().decode("utf-8", "replace"))
     except Exception as ex:
         log(f"  fetch  : TNM query failed ({type(ex).__name__}: {ex})")

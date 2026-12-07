@@ -25,6 +25,8 @@ import os
 import sys
 import urllib.error
 import urllib.request
+
+from . import net
 from dataclasses import dataclass
 
 
@@ -84,7 +86,7 @@ def head(url: str, timeout: int = 25) -> tuple[int, int | None]:
     """Return (status, content_length|None). status 0 on network error."""
     req = urllib.request.Request(url, method="HEAD", headers=UA)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             cl = r.headers.get("Content-Length")
             return r.status, (int(cl) if cl else None)
     except urllib.error.HTTPError as e:
@@ -101,7 +103,7 @@ def download(url: str, dest_path: str, timeout: int = 120) -> bool:
     if have:
         req.add_header("Range", f"bytes={have}-")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             mode = "ab" if (have and r.status == 206) else "wb"
             if mode == "wb":
                 have = 0

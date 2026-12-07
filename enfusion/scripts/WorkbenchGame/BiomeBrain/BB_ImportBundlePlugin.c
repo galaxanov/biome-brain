@@ -32,6 +32,9 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 	[Attribute(defvalue: "1", desc: "Place objects/*.csv (prefabs from objects/prefab_mapping.json)")]
 	protected bool m_bObjects;
 
+	[Attribute(defvalue: "1", desc: "Fill handoff/vegetation_outlines.txt areas with Reforger forest and brushland generators")]
+	protected bool m_bVegetation;
+
 	[Attribute(defvalue: "0", desc: "Mirror east-west. Leave off unless the self-check reports a mismatch that this fixes.")]
 	protected bool m_bFlipX;
 
@@ -60,7 +63,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 
 	//------------------------------------------------------------------------
 	//! Run the import without dialogs; returns "OK: ..." or "ERROR: ...".
-	string RunHeadless(string bundleDir, bool heights = true, bool roads = true, bool objects = true)
+	string RunHeadless(string bundleDir, bool heights = true, bool roads = true, bool objects = true, bool vegetation = true)
 	{
 		m_bHeadless = true;
 		m_sReport = "";
@@ -68,6 +71,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		m_bHeights = heights;
 		m_bRoads = roads;
 		m_bObjects = objects;
+		m_bVegetation = vegetation;
 		bool ok = DoImport();
 		m_bHeadless = false;
 		if (ok)
@@ -121,6 +125,10 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		int layerId = api.GetCurrentEntityLayerId();
 		if (m_bRoads)
 			features.ImportRoads(dir + "/roads.layer", layerId);
+		if (m_bVegetation)
+			features.ImportVegetation(dir + "/handoff/vegetation_outlines.txt", layerId);
+		else
+			features.ClearVegetation();
 		if (m_bObjects)
 			features.ImportObjects(dir + "/objects", layerId);
 		// the road generators reshape the ground; settle every object on the final terrain

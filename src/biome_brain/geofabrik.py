@@ -28,6 +28,8 @@ import os
 import shutil
 import time
 import urllib.request
+
+from . import net
 import zipfile
 
 from .area import TerrainArea
@@ -61,7 +63,7 @@ def _download(url: str, dest: str, *, timeout: float = 300.0, debug: bool = Fals
         print(f"    geofabrik: downloading {url}")
     tmp = dest + ".part"
     req = urllib.request.Request(url, headers=_UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
+    with net.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f)
     os.replace(tmp, dest)
 
@@ -73,7 +75,7 @@ def load_index(cache_dir: str, *, ttl_days: float = 30.0, debug: bool = False) -
     path = os.path.join(base, "index-v1.json")
     if not _fresh(path, ttl_days):
         _download(INDEX_URL, path, debug=debug)
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:     # Windows would default to cp1252
         return json.load(f)
 
 

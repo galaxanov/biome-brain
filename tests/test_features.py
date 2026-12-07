@@ -128,6 +128,51 @@ def test_detect_canopy_trees_skips_woody_biome():
     assert trees == []
 
 
+def _crown_scene(n=80):
+    """1 m grid: bright green field, one dark tree (darker core), one evenly dark
+    marsh, one dark green patch at sea (kelp)."""
+    ndvi = np.full((n, n), 0.3, "float32")
+    rgb = np.full((n, n, 3), 140, "uint8")                   # meadow
+    yy, xx = np.mgrid[:n, :n]
+    tree = (yy - 20) ** 2 + (xx - 20) ** 2 <= 16              # r = 4 m crown
+    rgb[tree] = 95
+    rgb[(yy - 20) ** 2 + (xx - 20) ** 2 <= 4] = 60            # dense core / shadow
+    rgb[50:70, 10:30] = 101                                   # marsh: dark but even
+    rgb[50:58, 55:63] = 50                                    # kelp, deep dark
+    land = np.ones((n, n), bool)
+    land[45:, 45:] = False                                    # the sea corner
+    return ndvi, rgb, land
+
+
+def test_find_tree_crowns_keeps_tree_drops_marsh_and_kelp():
+    ndvi, rgb, land = _crown_scene()
+    rows, cols, rad = F.find_tree_crowns(ndvi, rgb, land, 1.0, dark_max=110)
+    assert len(rows) == 1
+    assert abs(rows[0] - 20) <= 1 and abs(cols[0] - 20) <= 1
+    assert rad[0] > 1.5
+
+
+def test_find_tree_crowns_respects_forest_outlines():
+    ndvi, rgb, land = _crown_scene()
+    excl = np.zeros(land.shape, bool)
+    excl[10:30, 10:30] = True                                 # forest generator area
+    rows, _c, _r = F.find_tree_crowns(ndvi, rgb, land, 1.0, dark_max=110, exclude=excl)
+    assert len(rows) == 0
+
+
+def test_detect_canopy_trees_with_colour_places_crowns():
+    ndvi, rgb, land = _crown_scene()
+    rgb[50:70, 10:30] = 140        # no marsh: this checks the wiring, not the filter
+    area = _area(n=80, cell=1.0)
+    reg = {"dem": np.full((80, 80), 12.0, "float32"), "land": land}
+    biome_id = np.full((80, 80), 5, int)
+    trees = F.detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes={5}, rgb=rgb)
+    assert len(trees) == 1                  # woody_codes only gate the no-colour path
+    t = trees[0]
+    assert abs(t["x"] - 20.5) <= 1.5 and abs(t["z"] - (80 - 20.5)) <= 1.5
+    assert t["y"] == 12.0 and 0.7 <= t["scale"] <= 1.4
+
+
 def test_detect_canopy_trees_needs_ndvi():
     area = _area()
     assert F.detect_canopy_trees(None, np.zeros((20, 20), int), area, _reg(),
@@ -149,3 +194,29 @@ def test_export_features_combines_all(tmp_path, monkeypatch):
     for f in ("water.geojson", "rivers.geojson", "locations.geojson",
               "locations.csv", "trees.csv"):
         assert (tmp_path / f).exists()
+
+
+def test_drop_near_removes_crowns_on_mapped_trees():
+    osm = [{"x": 10.0, "z": 10.0}]
+    found = [{"x": 11.0, "z": 10.5}, {"x": 30.0, "z": 10.0}]
+    assert F.drop_near(found, osm) == [{"x": 30.0, "z": 10.0}]
+    assert F.drop_near(found, []) == found
+
+
+def test_export_trees_writes_osm_only_file(tmp_path, monkeypatch):
+    area = _area()
+    _patch_osm(monkeypatch, area)
+    F.export_trees(_reg(), area, str(tmp_path), profile=_Prof())
+    osm_rows = (tmp_path / "trees_osm.csv").read_text().splitlines()
+    all_rows = (tmp_path / "trees.csv").read_text().splitlines()
+    assert osm_rows and osm_rows == all_rows        # no imagery: the same trees
+
+
+def test_net_uses_certifi_unless_ssl_cert_file(monkeypatch):
+    from biome_brain import net
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.setattr(net, "_ctx", None)
+    assert net._certifi_context() is not None
+    monkeypatch.setenv("SSL_CERT_FILE", "x.pem")
+    monkeypatch.setattr(net, "_ctx", None)
+    assert net._certifi_context() is None
