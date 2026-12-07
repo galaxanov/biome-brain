@@ -359,21 +359,158 @@ def build_surface_layers(masks: dict) -> dict:
 
 VEG_OUTLINES = "vegetation_outlines.txt"
 
+# Tree budget. Every tree is a static entity that every client loads on join,
+# and Big Sur village at full density (205,000 trees on 261 ha) crashed
+# Workbench out of GPU memory. So the generator densities are scaled down to
+# keep a map near this many trees. Sparse ground gets a lower share.
+FOREST_TREE_BUDGET = 60_000
+# Planted trees per hectare at density scale 1, measured on the village's
+# merged areas (254 ha): scale 0.06 planted 29/ha and scale 0.36 planted
+# 180/ha, both ~500/ha per unit of scale. Small areas plant more per hectare
+# (their outline rows are a bigger part of them).
+FOREST_TREES_PER_HA = 500.0
+DENSITY_CLASS_SCALE = {0: 0.75, 1: 0.5, 2: 0.75, 3: 1.0}
+FOREST_MIN_SCALE = 0.02
+# Few, large generator areas. Workbench's memory grows with every forest
+# generator, whatever its size: Big Sur village's 514 tree areas (split by biome
+# and density class, median 600 m2) ran it out of memory with only 12,500 trees
+# planted. So areas of one forest type are merged (closing gaps under
+# VEG_MERGE_GAP_M), patches under VEG_MIN_AREA_M2 are dropped, and a merged
+# area is cut into hole-free pieces at every clearing of VEG_MIN_CLEARING_M2 or
+# more (a generator fills one outline, holes and all). Village: 793 -> ~95.
+VEG_MERGE_GAP_M = 1.5
+VEG_MIN_AREA_M2 = 1000.0
+VEG_MIN_CLEARING_M2 = 500.0
+# A patch of one tree type under this size that touches a larger patch of
+# another tree type is planted by that neighbour's generator instead: a 1 ha
+# coniferous sliver inside mixed forest becomes mixed. Village: 58 -> 38 tree
+# areas, same cover. (At 5 ha most of the redwood folds away.) Scrub is never
+# folded into trees, nor trees into scrub.
+VEG_FOLD_M2 = 20_000.0
+
+
+def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET) -> list[float]:
+    """Generator density scale per area. `areas` is a list of (forest_type,
+    density_class, area_m2); a float in place of the class is its share
+    directly (a merged area's area-weighted DENSITY_CLASS_SCALE). Scrub areas
+    keep 1.0 (they are single bushes or brushland, not trees); tree areas get
+    DENSITY_CLASS_SCALE times one factor f (at most 1) chosen so the expected
+    planted count meets `budget`: sum(ha * TREES_PER_HA * class * f) = budget."""
+    def share(dc):
+        return float(dc) if isinstance(dc, float) else DENSITY_CLASS_SCALE.get(dc, 0.75)
+
+    full = sum(a / 10_000.0 * FOREST_TREES_PER_HA * share(dc)
+               for ft, dc, a in areas if ft != "scrub")
+    f = 1.0
+    if budget and full > budget:
+        f = max(FOREST_MIN_SCALE, budget / full)
+    return [1.0 if ft == "scrub" else round(max(FOREST_MIN_SCALE, share(dc) * f), 3)
+            for ft, dc, _ in areas]
+
+
+def _hole_free(poly, min_hole_m2: float, depth: int = 0) -> list:
+    """Cut a polygon into pieces with no hole of min_hole_m2 or more, by
+    splitting it across its biggest hole until none is left. Smaller holes are
+    dropped (filled)."""
+    from shapely.geometry import Polygon, box
+    holes = [Polygon(h) for h in poly.interiors if Polygon(h).area >= min_hole_m2]
+    if not holes or depth > 60:
+        return [Polygon(poly.exterior)]
+    c = max(holes, key=lambda h: h.area).centroid
+    x0, y0, x1, y1 = poly.bounds
+    if x1 - x0 >= y1 - y0:          # cut the short way across
+        halves = (box(x0 - 1, y0 - 1, c.x, y1 + 1), box(c.x, y0 - 1, x1 + 1, y1 + 1))
+    else:
+        halves = (box(x0 - 1, y0 - 1, x1 + 1, c.y), box(x0 - 1, c.y, x1 + 1, y1 + 1))
+    out = []
+    for half in halves:
+        g = poly.intersection(half)
+        for p in getattr(g, "geoms", [g]):
+            if p.geom_type == "Polygon" and p.area > 0:
+                out += _hole_free(p, min_hole_m2, depth + 1)
+    return out
+
+
+def expected_forest_trees(areas, scales) -> float:
+    """Trees the forest generators are expected to plant at these scales."""
+    return sum(a / 10_000.0 * FOREST_TREES_PER_HA * s
+               for (ft, _, a), s in zip(areas, scales) if ft != "scrub")
+
+
+def _fold_small_patches(veg, small_m2: float = VEG_FOLD_M2, gap: float = VEG_MERGE_GAP_M,
+                        rounds: int = 4):
+    """Relabel the forest_type of small tree patches to the larger tree type
+    they share the most ground with (see VEG_FOLD_M2). `veg` is in a metric
+    CRS; returns a copy."""
+    import shapely
+    from shapely.strtree import STRtree
+    from .export import _polygon_parts
+    if small_m2 <= 0 or veg is None or not len(veg) or "forest_type" not in veg.columns:
+        return veg
+    veg = veg.copy()
+    ft_col = veg["forest_type"].fillna("").astype(str)
+    is_tree = (ft_col != "") & (ft_col != "scrub")
+    if not is_tree.any():
+        return veg
+    sindex = veg.sindex
+    for _ in range(rounds):
+        ft_col = veg["forest_type"].fillna("").astype(str)
+        patches = []                       # (forest_type, polygon)
+        for ft in sorted(set(ft_col[is_tree])):
+            geoms = [g for g in veg.geometry[(ft_col == ft) & is_tree] if g is not None]
+            merged = shapely.unary_union([shapely.make_valid(g).buffer(gap) for g in geoms]).buffer(-gap)
+            patches += [(ft, p) for p in _polygon_parts(merged)]
+        if len(patches) < 2:
+            break
+        tree = STRtree([p for _, p in patches])
+        relabel = {}                       # row position -> new forest type
+        for ft, p in patches:
+            if p.area >= small_m2:
+                continue
+            reach = p.buffer(gap + 0.5)
+            best, shared = None, 0.0
+            for j in tree.query(reach):
+                ft2, p2 = patches[int(j)]
+                if ft2 == ft or p2.area <= p.area:
+                    continue
+                a = reach.intersection(p2).area
+                if a > shared:
+                    best, shared = ft2, a
+            if best is None:
+                continue
+            for i in sindex.query(p, predicate="intersects"):
+                i = int(i)
+                if is_tree.iloc[i] and ft_col.iloc[i] == ft and i not in relabel:
+                    relabel[i] = best
+        if not relabel:
+            break
+        col = veg.columns.get_loc("forest_type")
+        for i, ft2 in relabel.items():
+            veg.iat[i, col] = ft2
+    return veg
+
 
 def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: float = 2.0,
-                              fg_prefabs: dict | None = None) -> int:
+                              fg_prefabs: dict | None = None,
+                              tree_budget: float = FOREST_TREE_BUDGET,
+                              clear=None) -> int:
     """The vegetation polygons as plain outlines in map metres, for the Workbench
     plugin (it has no GeoJSON or projection support). One block per outer ring:
 
-        AREA <forest_type> <density_class> <biome> <fg prefab or ->
+        AREA <forest_type> <density_class> <biome> <fg prefab or -> <density scale>
         <x> <z>          (local metres: SW corner = 0,0, X east, Z north)
         ...
         END
 
-    Rings are clipped to the map and simplified; holes are dropped (a forest
-    generator fills one outline). `fg_prefabs` maps forest_type -> prefab when
+    Small tree patches are folded into the tree type around them
+    (VEG_FOLD_M2), areas of one forest type are merged and cut into hole-free pieces at the
+    clearings (see VEG_MERGE_GAP_M), clipped to the map and simplified; the
+    density class and biome written are the piece's largest. `fg_prefabs` maps forest_type -> prefab when
     the user filled them in enfusion_mapping.json; '-' lets the plugin choose.
-    Returns the number of areas written."""
+    The density scale (forest_density_scale) multiplies the generator's tree
+    densities. `clear` (a polygon in local metres, e.g. the river water from
+    roadlayer.river_channels) is cut out of every area first. Returns the
+    number of areas written."""
     import shapely
     from shapely.geometry import box
     from .export import _polygon_parts
@@ -382,33 +519,73 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
     clip = box(left, bottom, right, top)
     if veg is not None and len(veg):
         veg = veg.to_crs(crs) if veg.crs is not None else veg.set_crs(4326).to_crs(crs)
-    n = 0
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    with open(out_path, "w") as f:
-        f.write("# Biome Brain vegetation outlines: local metres (SW corner = 0,0, "
-                "X east, Z north). AREA <forest_type> <density_class> <biome> <prefab|->\n")
-        if veg is None or not len(veg):
-            return 0
-        for geom, (_, row) in zip(veg.geometry, veg.iterrows()):
-            if geom is None:
-                continue
-            g = shapely.make_valid(geom).intersection(clip)
-            ft = str(row.get("forest_type") or "")
+        veg = _fold_small_patches(veg.reset_index(drop=True))
+        if clear is not None and not clear.is_empty:
+            from shapely import affinity
+            cut = affinity.translate(clear, xoff=left, yoff=bottom)
+            veg = veg.copy()
+            veg["geometry"] = [g.difference(cut) if g is not None and g.intersects(cut) else g
+                               for g in veg.geometry]
+            veg = veg[~veg.geometry.is_empty]
+    blocks = []          # (ft, density_class, class share, biome, prefab, area_m2, pts)
+    if veg is not None and len(veg) and "forest_type" in veg.columns:
+        from shapely.strtree import STRtree
+        for ft, grp in veg.groupby(veg["forest_type"].fillna("").astype(str), sort=True):
             if not ft:
                 continue
             prefab = (fg_prefabs or {}).get(ft) or "-"
-            for part in _polygon_parts(g):
-                ring = part.exterior.simplify(simplify_m)
-                pts = list(ring.coords)[:-1]
-                if len(pts) < 3 or part.area < 50:
+            src = []                                  # (geometry, density class, biome)
+            for geom, (_, row) in zip(grp.geometry, grp.iterrows()):
+                if geom is None:
                     continue
-                f.write(f"AREA {ft} {int(row.get('density_class') or 0)} "
-                        f"{row.get('biome') or '-'} {prefab}\n")
-                for x, y in pts:
-                    f.write(f"{x - left:.2f} {y - bottom:.2f}\n")
-                f.write("END\n")
-                n += 1
-    return n
+                g = shapely.make_valid(geom).intersection(clip)
+                if g.is_empty:
+                    continue
+                dc = row.get("density_class")
+                dc = int(dc) if dc is not None and dc == dc else 0
+                src.append((g, dc, row.get("biome") or "-"))
+            if not src:
+                continue
+            tree = STRtree([g for g, _, _ in src])
+            merged = shapely.unary_union([g.buffer(VEG_MERGE_GAP_M) for g, _, _ in src])
+            merged = merged.buffer(-VEG_MERGE_GAP_M).intersection(clip)
+            for poly in _polygon_parts(merged):
+                if poly.area < VEG_MIN_AREA_M2:
+                    continue
+                for piece in _hole_free(poly, VEG_MIN_CLEARING_M2):
+                    if piece.area < VEG_MIN_CLEARING_M2:
+                        continue
+                    w = share = 0.0
+                    by_class, by_biome = {}, {}
+                    for i in tree.query(piece):
+                        g, dc, biome = src[int(i)]
+                        a = g.intersection(piece).area
+                        if a <= 0:
+                            continue
+                        w += a
+                        share += a * DENSITY_CLASS_SCALE.get(dc, 0.75)
+                        by_class[dc] = by_class.get(dc, 0.0) + a
+                        by_biome[biome] = by_biome.get(biome, 0.0) + a
+                    if w <= 0:
+                        continue
+                    ring = piece.exterior.simplify(simplify_m)
+                    pts = list(ring.coords)[:-1]
+                    if len(pts) < 3:
+                        continue
+                    blocks.append((ft, max(by_class, key=by_class.get), share / w,
+                                   max(by_biome, key=by_biome.get), prefab, piece.area, pts))
+    scales = forest_density_scale([(b[0], b[2], b[5]) for b in blocks], tree_budget)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    with open(out_path, "w") as f:
+        f.write("# Biome Brain vegetation outlines: local metres (SW corner = 0,0, "
+                "X east, Z north). AREA <forest_type> <density_class> <biome> <prefab|-> "
+                "<density_scale>\n")
+        for (ft, dc, _, biome, prefab, _, pts), s in zip(blocks, scales):
+            f.write(f"AREA {ft} {dc} {biome} {prefab} {s:g}\n")
+            for x, y in pts:
+                f.write(f"{x - left:.2f} {y - bottom:.2f}\n")
+            f.write("END\n")
+    return len(blocks)
 
 
 def _fg_prefabs(mapping: dict) -> dict:
@@ -432,25 +609,30 @@ def _keep_user_prefabs(mapping: dict, path: str) -> None:
             spec["fg_prefab"] = old[ft]
 
 
-def write_bundle_vegetation_outlines(bundle_dir: str) -> int | None:
-    """vegetation_outlines.txt for an already-built bundle (from its manifest and
-    handoff/biome_forests.geojson). None when the bundle has no vegetation file."""
+def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None) -> int | None:
+    """vegetation_outlines.txt for an already-built bundle (from its manifest, or
+    crs and bounds when given, and handoff/biome_forests.geojson), with the
+    river water of its rivers.layer cut out. None when the bundle has no
+    vegetation file."""
     import geopandas as gpd
     hoff = os.path.join(bundle_dir, "handoff")
     src = os.path.join(hoff, "biome_forests.geojson")
     if not os.path.exists(src):
         return None
-    with open(os.path.join(bundle_dir, "manifest.json")) as f:
-        manifest = json.load(f)
+    if crs is None or bounds is None:
+        with open(os.path.join(bundle_dir, "manifest.json")) as f:
+            manifest = json.load(f)
+        crs, bounds = manifest["crs"], manifest["grid"]["bounds"]
     mapping = {}
     mp = os.path.join(hoff, "enfusion_mapping.json")
     if os.path.exists(mp):
         with open(mp) as f:
             mapping = json.load(f)
     veg = gpd.read_file(src)
-    return write_vegetation_outlines(veg, manifest["crs"], manifest["grid"]["bounds"],
-                                     os.path.join(hoff, VEG_OUTLINES),
-                                     fg_prefabs=_fg_prefabs(mapping))
+    from .roadlayer import river_channels
+    return write_vegetation_outlines(veg, crs, bounds, os.path.join(hoff, VEG_OUTLINES),
+                                     fg_prefabs=_fg_prefabs(mapping),
+                                     clear=river_channels(os.path.join(bundle_dir, "rivers.layer")))
 
 
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,

@@ -1,4 +1,4 @@
-// Biome Brain: roads and objects import (called by BB_ImportBundlePlugin).
+// Biome Brain: roads, rivers, vegetation and objects import (called by BB_ImportBundlePlugin).
 //
 // Roads: reads the bundle's roads.layer (one SplineShapeEntity per road, local
 // metres from the SW corner, generator prefab named in a "fq:" comment) and
@@ -6,6 +6,10 @@
 // direct child. Creating the generator in the editor avoids the 4% load hang a
 // generator nested in a .layer file causes. Spline Y is snapped to the live
 // terrain, not taken from the file.
+//
+// Rivers: reads rivers.layer the same way and puts an R_RiverMedium_01 river
+// generator under each spline, its Width from the file. Spline Y is the
+// channel bed from the file (never rising downstream), not the live terrain.
 //
 // Objects: reads objects/{buildings,fences,walls,trees,powerlines,powertowers}.csv
 // rows `"prefab" X Y Z Yaw Pitch Roll Scale` (yaw = compass bearing, clockwise
@@ -24,6 +28,7 @@ class BB_FeatureImporter
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
 	protected ref map<string, string> m_mPrefab = new map<string, string>();
 	protected ref map<string, float> m_mYawOffset = new map<string, float>();
+	protected int m_iElsewhere;        // features skipped: they belong to another tile
 
 	void BB_FeatureImporter(WorldEditorAPI api)
 	{
@@ -38,6 +43,76 @@ class BB_FeatureImporter
 		return m_sReport;
 	}
 
+	//------------------------------------------------------------------------
+	// Tiles: a big map is imported one tile at a time (Build-EnfusionMap.ps1
+	// -TileSize), saving and reopening the world in between, so Workbench's
+	// memory follows the tile, not the map. A feature belongs to the tile its
+	// first point (objects: its position) lies in. Names get "@<tag>", and a
+	// tile import deletes and settles only its own tile's entities.
+	protected string m_sTile;          // "" = the whole map
+	protected float m_fTX0, m_fTZ0, m_fTX1, m_fTZ1;
+
+	void SetTile(string tag, float x0, float z0, float x1, float z1)
+	{
+		m_sTile = tag;
+		m_fTX0 = x0;
+		m_fTZ0 = z0;
+		m_fTX1 = x1;
+		m_fTZ1 = z1;
+	}
+
+	bool IsTiled()
+	{
+		return !m_sTile.IsEmpty();
+	}
+
+	//! True if x,z is in the current tile (always, with no tile). A tile's
+	//! east and north edges belong to the next tile, except at the map edge.
+	bool InTile(float x, float z)
+	{
+		if (m_sTile.IsEmpty())
+			return true;
+		bool inX = x >= m_fTX0 && (x < m_fTX1 || m_fTX1 >= m_fMapSize);
+		bool inZ = z >= m_fTZ0 && (z < m_fTZ1 || m_fTZ1 >= m_fMapSize);
+		return inX && inZ;
+	}
+
+	//! "; N in other tiles" for a tile import's report line.
+	protected string Elsewhere()
+	{
+		if (!IsTiled() || m_iElsewhere == 0)
+			return "";
+		return string.Format("; %1 in other tiles", m_iElsewhere);
+	}
+
+	//! An entity name with the tile tag on the end.
+	string Tagged(string name)
+	{
+		if (m_sTile.IsEmpty())
+			return name;
+		return name + "@" + m_sTile;
+	}
+
+	//! True if src is one of ours with this prefix and belongs to the current
+	//! tile: tagged with it, or untagged (a whole-map import) and placed in it.
+	protected bool Mine(IEntitySource src, string prefix)
+	{
+		if (!src)
+			return false;
+		string name = src.GetName();
+		if (!name.StartsWith(prefix))
+			return false;
+		if (m_sTile.IsEmpty())
+			return true;
+		if (name.EndsWith("@" + m_sTile))
+			return true;
+		if (name.Contains("@"))
+			return false;
+		vector pos;
+		src.Get("coords", pos);
+		return InTile(pos[0], pos[2]);
+	}
+
 	protected void Note(string msg)
 	{
 		Print("[BiomeBrain] " + msg);
@@ -45,7 +120,8 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	//! Delete every entity whose name starts with prefix. Returns the count.
+	//! Delete every entity whose name starts with prefix (with a tile set: in
+	//! that tile only). Returns the count.
 	int DeleteByPrefix(string prefix)
 	{
 		array<IEntitySource> doomed = {};
@@ -53,7 +129,7 @@ class BB_FeatureImporter
 		for (int i = 0; i < n; i++)
 		{
 			IEntitySource src = m_API.GetEditorEntity(i);
-			if (src && src.GetName().StartsWith(prefix))
+			if (Mine(src, prefix))
 				doomed.Insert(src);
 		}
 		if (doomed.Count() > 0)
@@ -76,7 +152,7 @@ class BB_FeatureImporter
 		for (int i = 0; i < n; i++)
 		{
 			IEntitySource src = m_API.GetEditorEntity(i);
-			if (!src || !src.GetName().StartsWith("BB_Obj_"))
+			if (!Mine(src, "BB_Obj_"))
 				continue;
 			vector pos;
 			src.Get("coords", pos);
@@ -335,6 +411,7 @@ class BB_FeatureImporter
 		int removed = DeleteByPrefix("BB_Road_");
 		if (removed > 0)
 			Note(string.Format("roads: removed %1 roads from a previous import", removed));
+		m_iElsewhere = 0;
 
 		if (!m_API.AreGeneratorEventsEnabled())
 			m_API.ToggleGeneratorEvents(true);
@@ -387,11 +464,151 @@ class BB_FeatureImporter
 		m_API.EndEntityAction("Biome Brain roads");
 		f.Close();
 
-		Note(string.Format("roads: %1 splines created, %2 road generators attached, %3 failed", roads, generators, failed));
+		Note(string.Format("roads: %1 splines created, %2 road generators attached, %3 failed", roads - m_iElsewhere, generators, failed) + Elsewhere());
 		return failed == 0;
 	}
 
 	//------------------------------------------------------------------------
+	//! Rivers: reads the bundle's rivers.layer (one SplineShapeEntity per
+	//! waterway, points in flow direction, Y = channel bed that never rises
+	//! downstream) and creates each spline with a river generator as its direct
+	//! child. Unlike roads, Y comes from the file: snapping it to the ground
+	//! would undo the downhill-only profile at bridges and culverts.
+	bool ImportRivers(string layerPath, int layerId)
+	{
+		FileHandle f = FileIO.OpenFile(layerPath, FileMode.READ);
+		if (!f)
+		{
+			Note("rivers: no " + layerPath + " (skipped)");
+			return true;
+		}
+
+		int removed = DeleteByPrefix("BB_River_");
+		if (removed > 0)
+			Note(string.Format("rivers: removed %1 rivers from a previous import", removed));
+		m_iElsewhere = 0;
+
+		if (!m_API.AreGeneratorEventsEnabled())
+			m_API.ToggleGeneratorEvents(true);
+
+		string line, name, prefab;
+		float width;
+		vector origin;
+		bool inEntity;
+		ref array<vector> pts = {};
+		array<float> nums = {};
+		int rivers = 0, generators = 0;
+
+		m_API.BeginEntityAction("Biome Brain rivers");
+		while (f.ReadLine(line) >= 0)
+		{
+			string t = line.Trim();
+			if (t.StartsWith("SplineShapeEntity "))
+			{
+				if (inEntity && CreateRiver(name, prefab, width, origin, pts, layerId, generators))
+					rivers++;
+				inEntity = true;
+				pts.Clear();
+				origin = vector.Zero;
+				array<string> tok = {};
+				t.Split(" ", tok, true);
+				name = "BB_" + tok[1];
+				prefab = DefaultRiverPrefab();
+				int fq = t.IndexOf("fq: ");
+				if (fq >= 0)
+					prefab = t.Substring(fq + 4, t.Length() - fq - 4).Trim();
+				width = 3;
+				int wi = t.IndexOf("width: ");
+				if (wi >= 0)
+				{
+					string rest = t.Substring(wi + 7, t.Length() - wi - 7);
+					array<string> wtok = {};
+					rest.Split(" ", wtok, true);
+					if (wtok.Count() > 0)
+						width = wtok[0].ToFloat();
+				}
+			}
+			else if (inEntity && t.StartsWith("coords "))
+			{
+				Numbers(t.Substring(7, t.Length() - 7), nums);
+				if (nums.Count() >= 3)
+					origin = Vector(nums[0], nums[1], nums[2]);
+			}
+			else if (inEntity && t.StartsWith("Position "))
+			{
+				Numbers(t.Substring(9, t.Length() - 9), nums);
+				if (nums.Count() >= 3)
+					pts.Insert(Vector(nums[0], nums[1], nums[2]));
+			}
+		}
+		if (inEntity && CreateRiver(name, prefab, width, origin, pts, layerId, generators))
+			rivers++;
+		m_API.EndEntityAction("Biome Brain rivers");
+		f.Close();
+
+		Note(string.Format("rivers: %1 splines created, %2 river generators attached", rivers - m_iElsewhere, generators) + Elsewhere());
+		return true;
+	}
+
+	//------------------------------------------------------------------------
+	//! Arma Reforger's river generator (Prefabs/WEGenerators/Water).
+	protected string DefaultRiverPrefab()
+	{
+		return "{B7B923DFE6B4F9B9}Prefabs/WEGenerators/Water/River/R_RiverMedium_01.et";
+	}
+
+	//------------------------------------------------------------------------
+	protected bool CreateRiver(string name, string prefab, float width, vector origin, array<vector> pts, int layerId, inout int generators)
+	{
+		if (pts.Count() < 2)
+			return false;
+		if (!InTile(origin[0] + pts[0][0], origin[2] + pts[0][2]))
+		{
+			m_iElsewhere++;
+			return true;
+		}
+		name = Tagged(name);
+		// the exporter clips to the map; keep a hair inside the edge
+		array<vector> world = {};
+		foreach (vector lp : pts)
+		{
+			vector w = origin + lp;
+			w[0] = Math.Clamp(w[0], 0.1, m_fMapSize - 0.1);
+			w[2] = Math.Clamp(w[2], 0.1, m_fMapSize - 0.1);
+			world.Insert(w);
+		}
+		vector anchor = world[0];
+		IEntitySource spline = m_API.CreateEntity("SplineShapeEntity", name, layerId, null, anchor, vector.Zero);
+		if (!spline)
+		{
+			Note("rivers: could not create " + name);
+			return false;
+		}
+		for (int i = 0; i < world.Count(); i++)
+		{
+			vector local = world[i] - anchor;
+			m_API.CreateObjectArrayVariableMember(spline, null, "Points", "ShapePoint", i);
+			array<ref ContainerIdPathEntry> path = {new ContainerIdPathEntry("Points", i)};
+			m_API.SetVariableValue(spline, path, "Position", string.Format("%1 %2 %3", local[0], local[1], local[2]));
+		}
+		if (prefab.IsEmpty())
+		{
+			Note("rivers: no river generator prefab; " + name + " is a spline only");
+			return true;
+		}
+		IEntitySource gen = m_API.CreateEntity(prefab, "", layerId, spline, vector.Zero, vector.Zero);
+		if (!gen)
+		{
+			Note("rivers: could not create generator " + prefab + " under " + name);
+			return true;
+		}
+		generators++;
+		// RiverEntity's water width (R_RiverMedium_01 ships at 3 m)
+		if (!m_API.SetVariableValue(gen, null, "Width", width.ToString()))
+			Note("rivers: could not set the width of " + name);
+		return true;
+	}
+
 	//------------------------------------------------------------------------
 	//! Clip a polyline (world XZ) to [lo,hi]x[lo,hi]; returns the inside runs.
 	//! Segments crossing the edge are cut exactly at it (Liang-Barsky).
@@ -449,6 +666,11 @@ class BB_FeatureImporter
 	{
 		if (pts.Count() < 2)
 			return false;
+		if (!InTile(origin[0] + pts[0][0], origin[2] + pts[0][2]))
+		{
+			m_iElsewhere++;
+			return true;
+		}
 
 		array<vector> world = {};
 		foreach (vector lp : pts)
@@ -471,7 +693,7 @@ class BB_FeatureImporter
 			if (r > 0)
 				piece = name + "_" + (r + 1).ToString();
 			if (runs[r].Count() >= 2)
-				CreateRoadPiece(piece, prefab, runs[r], layerId, generators);
+				CreateRoadPiece(Tagged(piece), prefab, runs[r], layerId, generators);
 		}
 		return true;
 	}
@@ -613,10 +835,12 @@ class BB_FeatureImporter
 
 		string line, forestType, prefab;
 		int density;
+		float densityScale;
 		bool inArea;
 		ref array<vector> pts = {};
 		array<float> nums = {};
 		int areas = 0, failed = 0, bushOnly = 0;
+		m_iElsewhere = 0;
 		bool ownPrefab;
 		map<string, int> byType = new map<string, int>();
 
@@ -636,6 +860,8 @@ class BB_FeatureImporter
 				if (tok.Count() > 1) forestType = tok[1];
 				if (tok.Count() > 2) density = tok[2].ToInt();
 				if (tok.Count() > 4 && tok[4] != "-") prefab = tok[4];
+				densityScale = 1;
+				if (tok.Count() > 5) densityScale = tok[5].ToFloat();
 				ownPrefab = !prefab.IsEmpty();
 				if (prefab.IsEmpty())
 					prefab = DefaultForestPrefab(forestType, density);
@@ -651,7 +877,13 @@ class BB_FeatureImporter
 					inArea = false;
 					continue;
 				}
-				if (inArea && CreateVegetationArea("BB_Veg_" + (areas + failed + 1).ToString(), prefab, pts, layerId))
+				if (inArea && pts.Count() > 0 && !InTile(pts[0][0], pts[0][2]))
+				{
+					m_iElsewhere++;
+					inArea = false;
+					continue;
+				}
+				if (inArea && CreateVegetationArea(Tagged("BB_Veg_" + (areas + failed + m_iElsewhere + 1).ToString()), prefab, pts, layerId, densityScale))
 				{
 					areas++;
 					byType.Set(forestType, byType.Get(forestType) + 1);
@@ -677,7 +909,7 @@ class BB_FeatureImporter
 			if (i > 0) kinds += ", ";
 			kinds += string.Format("%1 %2", byType.GetElement(i), byType.GetKey(i));
 		}
-		string msg = string.Format("vegetation: %1 areas with forest generators (%2), %3 failed", areas, kinds, failed);
+		string msg = string.Format("vegetation: %1 areas with forest generators (%2), %3 failed", areas, kinds, failed) + Elsewhere();
 		if (bushOnly > 0)
 			msg += string.Format("; %1 scrub areas left to scrub.csv bushes", bushOnly);
 		Note(msg);
@@ -685,7 +917,7 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId)
+	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId, float densityScale = 1)
 	{
 		if (pts.Count() < 3 || prefab.IsEmpty())
 			return false;
@@ -711,14 +943,80 @@ class BB_FeatureImporter
 			array<ref ContainerIdPathEntry> path = {new ContainerIdPathEntry("Points", i)};
 			m_API.SetVariableValue(outline, path, "Position", string.Format("%1 %2 %3", x - anchor[0], GroundY(x, z) - anchor[1], z - anchor[2]));
 		}
+		// Thinned forest: a generator fills its outline when it is attached to
+		// it, at the densities it has then; later edits to it or the outline do
+		// not refill it from script. So it is created with generator events off
+		// (attached, empty), its densities lowered, and then detached and
+		// attached again with events on, which fills it once, thinned.
+		bool thin = densityScale > 0 && densityScale < 0.999;
+		if (thin)
+			m_API.ToggleGeneratorEvents(false);
 		IEntitySource gen = m_API.CreateEntity(prefab, "", layerId, outline, vector.Zero, vector.Zero);
 		if (!gen)
 		{
+			if (thin)
+				m_API.ToggleGeneratorEvents(true);
 			Note("vegetation: could not create generator " + prefab + " under " + name);
 			m_API.DeleteEntities({outline});     // no empty outline left behind
 			return false;
 		}
+		if (thin)
+		{
+			ScaleForestDensity(gen, densityScale);
+			m_API.RemoveEntityFromParent(gen);
+			// Detached, it keeps the outline's world position as its own
+			// coords, and re-attaching keeps those as an offset from the
+			// outline: the forest would grow at twice the height. Put it back
+			// on the outline's origin first.
+			m_API.SetVariableValue(gen, null, "coords", "0 0 0");
+			m_API.ToggleGeneratorEvents(true);
+			m_API.ParentEntity(outline, gen, false);
+		}
 		return true;
+	}
+
+	//------------------------------------------------------------------------
+	//! Multiply a forest generator's tree densities (each level's m_fDensity,
+	//! trees per hectare, and each cluster's m_fMin/MaxCDENSHA, clusters per
+	//! hectare) by scale, with generator events off.
+	protected void ScaleForestDensity(IEntitySource gen, float scale)
+	{
+		// (list, index, variable, new value) of every change, applied in order
+		array<string> lists = {};
+		array<int> idx = {};
+		array<string> vars = {};
+		array<float> vals = {};
+		BaseContainerList levels = gen.GetObjectArray("m_aLevels");
+		for (int i = 0; levels && i < levels.Count(); i++)
+		{
+			float d;
+			BaseContainer lv = levels.Get(i);
+			if (lv && lv.Get("m_fDensity", d) && d > 0)
+			{
+				lists.Insert("m_aLevels"); idx.Insert(i); vars.Insert("m_fDensity"); vals.Insert(d * scale);
+			}
+		}
+		array<string> clusterVars = {"m_fMinCDENSHA", "m_fMaxCDENSHA"};
+		BaseContainerList clusters = gen.GetObjectArray("m_aClusters");
+		for (int j = 0; clusters && j < clusters.Count(); j++)
+		{
+			BaseContainer cl = clusters.Get(j);
+			if (!cl)
+				continue;
+			foreach (string v : clusterVars)
+			{
+				float c;
+				if (cl.Get(v, c) && c > 0)
+				{
+					lists.Insert("m_aClusters"); idx.Insert(j); vars.Insert(v); vals.Insert(c * scale);
+				}
+			}
+		}
+		for (int k = 0; k < vars.Count(); k++)
+		{
+			array<ref ContainerIdPathEntry> path = {new ContainerIdPathEntry(lists[k], idx[k])};
+			m_API.SetVariableValue(gen, path, vars[k], vals[k].ToString());
+		}
 	}
 
 	//------------------------------------------------------------------------
@@ -882,7 +1180,7 @@ class BB_FeatureImporter
 
 		string line;
 		array<float> nums = {};
-		int made = 0, unmapped = 0, failed = 0;
+		int made = 0, unmapped = 0, failed = 0, elsewhere = 0;
 		string unmappedName;
 		while (f.ReadLine(line) >= 0)
 		{
@@ -920,9 +1218,14 @@ class BB_FeatureImporter
 
 			float x = nums[0];
 			float z = nums[2];
+			if (!InTile(x, z))
+			{
+				elsewhere++;
+				continue;
+			}
 			vector pos = Vector(x, GroundY(x, z), z);
 			serial++;
-			IEntitySource e = m_API.CreateEntity(prefab, "BB_Obj_" + kind + "_" + serial.ToString(), layerId, null, pos, Vector(0, yaw, 0));
+			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, Vector(0, yaw, 0));
 			if (e)
 			{
 				made++;
@@ -939,6 +1242,8 @@ class BB_FeatureImporter
 			msg += string.Format(", %1 skipped (no prefab mapped for %2 in prefab_mapping.json)", unmapped, unmappedName);
 		if (failed > 0)
 			msg += string.Format(", %1 failed to create", failed);
+		if (IsTiled() && elsewhere > 0)
+			msg += string.Format(", %1 in other tiles", elsewhere);
 		Note(msg);
 		return serial;
 	}

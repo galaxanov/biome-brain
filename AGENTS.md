@@ -68,9 +68,19 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    imagery refine is on. `scrub.csv` fills the scrub biomes with single bushes
    (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
    as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
-   `prefab_mapping.json`. It also holds a light scatter of low bushes on
+   `prefab_mapping.json`, at most 40,000 per map (the spacing widens past
+   that). It also holds a light scatter of low bushes on
    vegetated dunes and single bushes across grass biomes. Objects, fences and
-   roads are clipped to the map square.
+   roads are clipped to the map square. `--features` also writes
+   `<profile>/rivers.layer`: one spline per river/stream/canal in flow
+   direction, Y on the channel bed and never rising downstream, and cuts each
+   channel into `heightmap.asc` (width from the lidar, 1 m deep for rivers);
+   the Workbench plugin adds an `R_RiverMedium_01` generator under each, as
+   wide as the spline's `width:` (a little over the widest cut).
+   Forest areas in `handoff/vegetation_outlines.txt` are merged per forest
+   type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
+   tree type they touch) and carry a density scale that keeps a
+   map near 60,000 trees.
 
    **Roads + trails export** (optional). Add `--roads` to write
    `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road

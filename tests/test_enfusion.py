@@ -276,3 +276,126 @@ def test_road_beds_are_bare_ground_on_top(tmp_path):
     assert not masks["grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
     order = [l["surface"] for l in E.build_surface_layers(masks)["layers"]]
     assert order[-1] == "road_bed"
+
+
+def test_forest_density_is_scaled_to_the_tree_budget():
+    # Big Sur village: 261 ha of forest at full density crashed Workbench
+    from biome_brain.enfusion import forest_density_scale, expected_forest_trees
+    areas = [("coniferous", 3, 1_500_000.0), ("deciduous", 1, 1_000_000.0),
+             ("scrub", 3, 900_000.0)]
+    s = forest_density_scale(areas, budget=60_000)
+    assert s[2] == 1.0                                  # scrub is not trees
+    assert abs(s[1] / s[0] - 0.5) < 0.02                # sparse ground stays sparser
+    assert 59_000 < expected_forest_trees(areas, s) < 61_000
+    # a budget below what the generators plant at any scale: the floor holds
+    tiny = forest_density_scale(areas, budget=1_000)
+    assert tiny[:2] == [0.02, 0.02]
+    # a small forest is under budget: only the density-class share applies
+    assert forest_density_scale([("coniferous", 3, 100_000.0),
+                                 ("coniferous", 1, 100_000.0)]) == [1.0, 0.5]
+
+
+def test_vegetation_outlines_carry_the_density_scale(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["coniferous", "scrub"], "density_class": [3, 2],
+         "biome": ["redwood", "coastal_scrub"]},
+        geometry=[box(600000, 4019000, 601000, 4020000), box(601000, 4019000, 601500, 4019500)],
+        crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", (600000, 4018000, 602000, 4020000),
+                                  str(out), tree_budget=40_000)
+    assert n == 2
+    lines = [l for l in out.read_text().splitlines() if l.startswith("AREA ")]
+    # 100 ha * 800 = 80,000 at full; 40,000 = 80,000 * (0.25 + 0.75 * s) -> s = 1/3
+    assert lines[0] == "AREA coniferous 3 redwood - 0.8"
+    assert lines[1] == "AREA scrub 2 coastal_scrub - 1"
+
+
+def test_forest_areas_merge_by_type_and_keep_their_clearings(tmp_path):
+    # Workbench's memory grows per generator: hundreds of small areas of one
+    # forest type (split by biome and density class) become a few big ones,
+    # cut so that no generator fills a clearing
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    L, B = 600000, 4018000
+    tiles, dcs, biomes = [], [], []
+    for i in range(10):                       # a 300 x 100 m band of 30 m tiles
+        for j in range(3):
+            x, y = L + 100 + i * 30, B + 100 + j * 33.4
+            tiles.append(box(x, y, x + 30, y + 33.4))
+            dcs.append(3 if i < 5 else 1)
+            biomes.append("redwood" if i < 7 else "montane_hardwood")
+    gdf = gpd.GeoDataFrame({"forest_type": "coniferous", "density_class": dcs,
+                            "biome": biomes}, geometry=tiles, crs="EPSG:32610")
+    clearing = box(L + 230, B + 130, L + 260, B + 170)       # 1200 m2 meadow
+    gdf["geometry"] = gdf.geometry.difference(clearing)
+    tiny = gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3],
+                             "biome": ["redwood"]},
+                            geometry=[box(L + 900, B + 900, L + 920, B + 920)],
+                            crs="EPSG:32610")                  # 400 m2: dropped
+    out = tmp_path / "v.txt"
+    n = write_vegetation_outlines(gpd.pd.concat([gdf, tiny]), "EPSG:32610",
+                                  (L, B, L + 2000, B + 2000), str(out), tree_budget=0)
+    assert 2 <= n <= 4                         # 30 tiles + 1 patch -> a few pieces
+    text = out.read_text()
+    assert text.count("AREA coniferous") == n and "redwood" in text
+    from shapely.geometry import Polygon
+    pieces, pts = [], None
+    for line in text.splitlines():
+        t = line.split()
+        if t and t[0] == "AREA":
+            pts = []
+        elif t and t[0] == "END":
+            pieces.append(Polygon(pts))
+        elif t and not t[0].startswith("#"):
+            pts.append((float(t[0]) + L, float(t[1]) + B))
+    assert abs(sum(p.area for p in pieces) - (300 * 100.2 - 1200)) < 300
+    assert all(p.intersection(clearing).area < 50 for p in pieces)   # meadow stays open
+
+
+def test_small_tree_patches_fold_into_the_forest_around_them(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import _fold_small_patches
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["mixed", "coniferous", "coniferous", "scrub", "deciduous"],
+         "density_class": [3, 3, 3, 2, 2],
+         "biome": ["montane", "redwood", "redwood", "coastal_scrub", "oak"]},
+        geometry=[box(x, y, x + 400, y + 400),                 # 16 ha of mixed
+                  box(x + 400, y + 100, x + 480, y + 200),     # 0.8 ha sliver touching it
+                  box(x + 1000, y, x + 1080, y + 100),         # 0.8 ha on its own
+                  box(x, y + 400, x + 300, y + 700),           # scrub touching the mixed
+                  box(x + 300, y + 700, x + 380, y + 780)],    # 0.64 ha oak touching only scrub
+        crs="EPSG:32610")
+    out = list(_fold_small_patches(veg)["forest_type"])
+    assert out == ["mixed", "mixed", "coniferous", "scrub", "deciduous"]
+
+
+def test_river_water_is_cut_out_of_the_forest_outlines(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import Point, box
+    from biome_brain.enfusion import write_vegetation_outlines
+    from biome_brain.roadlayer import river_channels
+    layer = tmp_path / "rivers.layer"
+    layer.write_text("SplineShapeEntity River_1 { // river | Big Sur River | width: 18\n"
+                     " coords 0 50 200\n Points {\n"
+                     "  ShapePoint sp_0 {\n   Position 0 0 0\n  }\n"
+                     "  ShapePoint sp_1 {\n   Position 400 0 0\n  }\n }\n}\n")
+    water = river_channels(str(layer))
+    assert water.contains(Point(100, 200)) and water.contains(Point(100, 209.5))
+    assert not water.contains(Point(100, 211))
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3], "biome": ["redwood"]},
+                           geometry=[box(x, y, x + 400, y + 400)], crs="EPSG:32610")
+    out = tmp_path / "veg.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 400, y + 400), str(out), clear=water)
+    assert n == 2                                         # north and south banks
+    for line in out.read_text().splitlines():
+        if line[:1].isdigit():
+            _, pz = (float(v) for v in line.split())
+            assert not (190.5 < pz < 209.5)               # no outline in the water

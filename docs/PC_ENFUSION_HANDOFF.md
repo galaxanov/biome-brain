@@ -205,8 +205,12 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
 answers Ignore itself: `enfusion/tools/Close-LeakAssert.ps1` runs during the
 reload and presses Ignore on that box only (matched by its "Resources are
 leaking" text). Run it by hand if a manual reload is stuck on the box. The
-"Script Authorization Required" box after a Workbench restart is a security
-prompt and is left for you to answer. For compile checks, use
+"Script Authorization Required" box comes once per Workbench session, at the
+import plugin's first file read. During the import Build-EnfusionMap.ps1 runs
+`enfusion/tools/Approve-BiomeBrainScripts.ps1`, which answers Yes to All only
+when the box asks about a `Scripts/WorkbenchGame/BiomeBrain/BB_*.c` script
+using `FileIO`. A box about any other script is left for you. Pass
+`-NoAutoApprove` to answer it yourself. For compile checks, use
 `ValidateScripts`; a script error shows as "Can't compile WorkbenchGame" in
 the log, and BB_* calls then answer "Undefined API func".
 
@@ -236,6 +240,15 @@ objects after the road generators flatten the ground, saves, writes the satellit
 map, normal maps and ground materials with the world closed, and reopens the world framed on the map.
 Re-running is safe. The plugin's **Import bundle** does the same steps that need
 the editor (everything except the satellite map, normal maps and ground materials).
+
+For a big map add `-TileSize <metres>` (e.g. `-TileSize 1024`). Heights are
+written once; then each tile's roads, rivers, forest areas and objects are
+imported (each feature goes to the tile its first point is in, and its name
+gets an `@t<i>_<j>` tag), objects settled, the world saved and reopened. The
+reopen drops the import's undo history, so Workbench's memory follows the tile,
+not the map, and the build prints it after every tile. A tile import deletes
+and settles only its own tile's entities. Big Sur village in four 1 km tiles
+peaked at 7.4 GB.
 
 What the import adds that a new world lacks (values copied from Bohemia's
 EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,

@@ -22,6 +22,7 @@ Config model adapted from GameRealisticMap (Julien Etelain), MIT.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 from . import osm
@@ -85,8 +86,10 @@ def _write_geojson(gdf, cols, path):
     return path
 
 
-def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False):
-    """Write water.geojson (polygons) + rivers.geojson (lines). Report dict."""
+def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
+                 dem=None):
+    """Write water.geojson (polygons) + rivers.geojson (lines). Report dict.
+    With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir."""
     rep = {"counts": {}, "files": {}}
 
     polys = osm.fetch_features(area, WATER_POLY_TAGS, name="water_poly",
@@ -115,6 +118,15 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False):
     rep["counts"]["waterways"] = 0 if lines is None else len(lines)
     rep["files"]["rivers_geojson"] = _write_geojson(
         lines, ["name", "kind"], os.path.join(out_dir, "rivers.geojson"))
+    if dem is not None:
+        from .roadlayer import write_rivers_layer
+        bundle = os.path.dirname(os.path.abspath(out_dir))
+        rrep = write_rivers_layer(lines, area, dem, os.path.join(bundle, "rivers.layer"),
+                                  debug=debug, carve_asc=os.path.join(bundle, "heightmap.asc"))
+        rep["counts"]["river_splines"] = rrep["counts"]["splines"]
+        if "carve" in rrep:
+            rep["counts"]["river_carved_cells"] = rrep["carve"]["cells"]
+        rep["files"]["rivers_layer"] = rrep["files"]["rivers.layer"]
     return rep
 
 
@@ -384,6 +396,10 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
 # Spacing (metres between bushes) by density class 0..3.
 SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
+# Every bush is its own World Editor entity. Big Sur village (a quarter of it
+# chaparral) asked for 374,000 and Workbench ran out of memory past 125,000
+# (27 GB). Above this many the spacing widens evenly over the whole map.
+SCRUB_MAX_BUSHES = 40_000
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
 # shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
 SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
@@ -453,19 +469,35 @@ def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3)):
              "scale": round(float(scale[i]), 2)} for i in range(px.size)]
 
 
-def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0):
+def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
+                    max_count=SCRUB_MAX_BUSHES):
     """Bushes filling the scrub-biome cells, SCRUB_SPACING_M apart by density
-    class. Returns World Editor CSV rows."""
+    class. Above max_count bushes every spacing grows by the same factor, so the
+    fill thins evenly and density classes keep their contrast. Returns World
+    Editor CSV rows."""
     import numpy as np
     if biome_id is None or not scrub_codes:
         return []
-    rng = np.random.default_rng(seed)
     mask = _bush_ground(reg, np.isin(biome_id, list(scrub_codes)))
+    if not mask.any():
+        return []
     if density_class is None:
-        return _scatter(mask, SCRUB_SPACING_M[2], area, reg, rng)
+        parts = [(mask, SCRUB_SPACING_M[2])]
+    else:
+        parts = [(mask & (density_class == cls), sp) for cls, sp in SCRUB_SPACING_M.items()]
+    cell2 = float(area.cell_m) ** 2
+    # expected count: covered area / spacing^2 per part
+    expect = sum(float(m.sum()) * cell2 / (sp * sp) for m, sp in parts)
+    grow = 1.0
+    if max_count and expect > max_count:
+        grow = math.sqrt(expect / max_count)
+    rng = np.random.default_rng(seed)
     out = []
-    for cls, sp in SCRUB_SPACING_M.items():
-        out += _scatter(mask & (density_class == cls), sp, area, reg, rng)
+    for m, sp in parts:
+        out += _scatter(m, sp * grow, area, reg, rng)
+    if max_count and len(out) > max_count:   # jitter/edges can overshoot a little
+        keep = np.sort(rng.choice(len(out), max_count, replace=False))
+        out = [out[i] for i in keep]
     return out
 
 
@@ -512,7 +544,8 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     satellite tree detector on top of OSM trees; `rgb` (true colour on the
     same grid) lets it find every crown, not just small isolated blobs."""
     os.makedirs(out_dir, exist_ok=True)
-    water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug)
+    water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
+                         dem=reg.get("dem"))
     locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)

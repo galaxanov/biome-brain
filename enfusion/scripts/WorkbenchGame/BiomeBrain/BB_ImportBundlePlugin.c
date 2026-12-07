@@ -52,6 +52,10 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 	protected bool m_bHeadless;
 	protected string m_sReport;
 
+	// One tile of a big map (see BB_FeatureImporter.SetTile); "" = whole map.
+	protected string m_sTile;
+	protected float m_fTX0, m_fTZ0, m_fTX1, m_fTZ1;
+
 	//------------------------------------------------------------------------
 	override void Run()
 	{
@@ -63,10 +67,25 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 
 	//------------------------------------------------------------------------
 	//! Run the import without dialogs; returns "OK: ..." or "ERROR: ...".
-	string RunHeadless(string bundleDir, bool heights = true, bool roads = true, bool objects = true, bool vegetation = true)
+	//! tile/tileRect: import only the features in one tile, "x0 z0 x1 z1" in
+	//! map metres, tagging their names with tile ("" = the whole map).
+	string RunHeadless(string bundleDir, bool heights = true, bool roads = true, bool objects = true, bool vegetation = true, string tile = "", string tileRect = "")
 	{
 		m_bHeadless = true;
 		m_sReport = "";
+		m_sTile = "";
+		if (!tile.IsEmpty())
+		{
+			array<string> r = {};
+			tileRect.Split(" ", r, true);
+			if (r.Count() != 4)
+				return "ERROR: TileRect must be \"x0 z0 x1 z1\", got \"" + tileRect + "\"";
+			m_sTile = tile;
+			m_fTX0 = r[0].ToFloat();
+			m_fTZ0 = r[1].ToFloat();
+			m_fTX1 = r[2].ToFloat();
+			m_fTZ1 = r[3].ToFloat();
+		}
 		m_sBundleDir = bundleDir;
 		m_bHeights = heights;
 		m_bRoads = roads;
@@ -122,9 +141,17 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 
 		// roads before objects: road generators flatten terrain, objects then sit on it
 		BB_FeatureImporter features = new BB_FeatureImporter(api);
+		if (!m_sTile.IsEmpty())
+		{
+			features.SetTile(m_sTile, m_fTX0, m_fTZ0, m_fTX1, m_fTZ1);
+			Note(string.Format("tile %1: %2..%3 m east, %4..%5 m north", m_sTile, m_fTX0, m_fTX1, m_fTZ0, m_fTZ1));
+		}
 		int layerId = api.GetCurrentEntityLayerId();
 		if (m_bRoads)
+		{
 			features.ImportRoads(dir + "/roads.layer", layerId);
+			features.ImportRivers(dir + "/rivers.layer", layerId);
+		}
 		if (m_bVegetation)
 			features.ImportVegetation(dir + "/handoff/vegetation_outlines.txt", layerId,
 				m_bObjects && features.HasRows(dir + "/objects/scrub.csv"));

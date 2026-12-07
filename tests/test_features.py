@@ -285,3 +285,24 @@ def test_bushes_keep_off_trails_and_road_beds():
     out = scrub_instances(biome, np.full((40, 60), 3, "uint8"), area, reg, {3})
     xs = np.array([b["x"] for b in out])
     assert len(xs) and not ((xs >= 20) & (xs < 23)).any() and not ((xs >= 40) & (xs < 44)).any()
+
+
+def test_scrub_fill_thins_evenly_past_the_bush_budget():
+    # Big Sur village asked for 374,000 bushes and ran Workbench out of memory:
+    # past the budget the spacing widens, and dense ground stays denser
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import scrub_instances
+    area = SimpleNamespace(cell_m=1.0, rows=200, cols=200)
+    biome = np.full((200, 200), 3, "int32")
+    dclass = np.full((200, 200), 1, "uint8"); dclass[:100, :] = 3   # north dense
+    reg = {"land": np.ones((200, 200), bool), "slope_deg": np.zeros((200, 200), "float32"),
+           "dem": np.zeros((200, 200), "float32")}
+    full = scrub_instances(biome, dclass, area, reg, {3}, max_count=0)
+    capped = scrub_instances(biome, dclass, area, reg, {3}, max_count=2000)
+    assert len(full) > 6000 and len(capped) <= 2000 and len(capped) > 1600
+    zs = np.array([b["z"] for b in capped])
+    assert (zs >= 100).sum() > 1.5 * (zs < 100).sum()
+    xs = np.array([b["x"] for b in capped])
+    # spread over the whole map, not clipped to one corner
+    assert xs.min() < 20 and xs.max() > 180 and zs.min() < 20 and zs.max() > 180

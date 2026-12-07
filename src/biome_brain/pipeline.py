@@ -339,6 +339,12 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
                                density_class=density_class)
         report["features"] = frep
+        # the forest outlines were written before the rivers: cut the water out
+        # of them now, so no tree stands in a river
+        if (profile.output or {}).get("enfusion", True) and frep.get("counts", {}).get("river_splines"):
+            from .enfusion import write_bundle_vegetation_outlines
+            write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
+                                             crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds))
 
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same

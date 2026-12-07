@@ -107,6 +107,35 @@ sources:
     refine: {method: kmeans, bands: [B04, B08, B11], k_per_class: 3}
 ```
 
+## P6: large maps (set 2026-12-07)
+
+The 2 km Big Sur village test showed the limits. The World Editor import, not the
+game, is what runs out of memory. Workbench reached 26–29 GB of 32 GB, and the
+graphics card ran out of memory. Two causes: the whole import is one undo step
+holding every placed entity, and memory grows with each forest generator. Merging
+forest areas (793 → 94) and the per-map budgets (60,000 trees, 40,000 bushes) fixed
+the 2 km map. They do not scale to a full map. The plan:
+
+1. **Import tile by tile.** `run-full` already tiles the export. Make the Workbench
+   import match it: one tile per world layer, then save and reopen the world to
+   free the undo memory, then the next tile. Memory then depends on tile size, not
+   map size. This is the main change.
+   *Started 2026-12-07:* `Build-EnfusionMap.ps1 -TileSize <m>` imports each
+   tile's roads, rivers, forests and objects, then settles, saves and reopens.
+   Big Sur village in four 1 km tiles: Workbench peaked at 7.4 GB and fell back
+   to 3.3–3.9 GB after each reopen; the results matched the one-pass import.
+   Still to do: one world layer per tile (all tiles share the default layer
+   today), and a test on a map bigger than 2 km.
+2. **Shrubs as ground clutter.** Draw chaparral and scrub cover with terrain
+   material clutter (batched, cheap), not one entity per bush. Keep single bushes
+   and trees for landmarks: windbreaks, lone oaks, forest edges.
+3. **Per-km² budgets.** Replace the per-map caps with trees and bushes per km².
+   Measure Everon's vegetation density in Workbench first and match it, so the
+   numbers come from a shipped map, not a guess.
+4. **Size check.** The full Big Sur AOI is about 40 × 40 km, roughly ten times
+   Everon's area. Aim at about 20 km first. Measure server memory and join times
+   on a built map before going larger.
+
 ## Open decisions
 
 1. Confirm the tubalainen packaging port scope before vendoring (which `config/`

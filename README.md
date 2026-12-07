@@ -137,6 +137,20 @@ aligned to its longest wall.*
 same `objects/` folder:
 - `water.geojson`: lake / reservoir / river-bank polygons (with `name`/`kind`).
 - `rivers.geojson`: waterway centre-lines (river / stream / canal) for splines.
+  The bundle also gets `rivers.layer`: one spline per river, stream or canal
+  in flow direction, on the channel bed (the lowest ground within 4 m of the
+  mapped line) and never rising downstream, so a bridge deck in the heightmap
+  does not dam it. The channel is also cut into `heightmap.asc`: across the
+  width the lidar shows (ground within 0.3 m of the water, 6-16 m for rivers,
+  4-8 m for canals, 2-5 m for streams, smoothed along the river), 1 m deep in
+  the middle for rivers (0.4 m for streams), with banks blending back over
+  3 m. The Workbench plugin puts Reforger's `R_RiverMedium_01` generator under
+  each spline, a little wider than the widest cut, so the banks trim the
+  water and its width follows the real channel (Big Sur River: 8-18 m of
+  water, where an uncarved 8 m ribbon was half under the banks). Carving
+  only lowers ground, so a re-run gives the same terrain. The river and canal
+  water (plus 1 m) is cut out of the forest outlines, so no tree stands in it;
+  streams are left under the canopy.
 - `locations.geojson` + `locations.csv`: named places and landmarks (town /
   hamlet / peak / bay …) as points, with world X/Z/Y for map markers.
 - `trees.csv`: **lone trees**, individual trees standing in open ground, not in
@@ -148,7 +162,24 @@ same `objects/` folder:
   bare and mix in pines, so the bushes are placed one by one, 1.8–2.8 m apart
   by density class, and the scrub areas get no generator.
   It also dots the vegetated dunes with low bushes and stands the odd single
-  bush in grassland, as on the real coast.
+  bush in grassland, as on the real coast. Each bush is its own World Editor
+  entity, so a map holds at most 40,000 (`SCRUB_MAX_BUSHES`): past that the
+  spacing widens evenly over the whole map.
+
+**Tree budget.** Reforger's forest generators plant about 1,000 trees a
+hectare. Big Sur village (260 ha of forest) grew 205,000 trees and Workbench
+ran out of GPU memory, and every one is a static entity each player loads on
+joining. So `handoff/vegetation_outlines.txt` gives each forest area a density
+scale that keeps a map near 60,000 trees (`FOREST_TREE_BUDGET`), with sparse
+ground thinned more than dense ground, and the plugin scales the generator's
+densities to match. On large merged areas a generator plants about 500 trees
+a hectare per unit of scale (`FOREST_TREES_PER_HA`); the rebuilt village
+planted 58,170. Workbench's memory also grows with every generator, so the
+areas of one forest type are merged into a few large ones, cut apart at every
+clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
+793 areas down to 74). A tree patch under 2 ha that touches a bigger patch of
+another tree type is planted by that neighbour instead, so the village has 38
+forest generators.
 
 ![The full object and feature handoff for Monterey](docs/img/object-export-monterey.png)
 
@@ -270,6 +301,7 @@ tools above do that already.
 - [ ] Imagery slot (NAIP NDVI / canopy density)
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
+- [ ] Large maps: tile-by-tile Workbench import, shrubs as ground clutter, per-km² budgets measured from Everon (see `docs/ROADMAP.md` P6)
 
 ## Contributing
 

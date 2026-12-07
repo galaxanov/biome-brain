@@ -22,6 +22,17 @@
      world, re-seats objects once more (the reload reshapes the ground under
      roads again), saves, and puts the camera on the map.
 
+  Workbench asks "Script Authorization Required" the first time the import
+  plugin reads the bundle's files in a Workbench session. While the import
+  runs, Approve-BiomeBrainScripts.ps1 answers Yes to All on that box, and only
+  when it asks about Biome Brain's own scripts using FileIO. Pass
+  -NoAutoApprove to answer it yourself.
+
+  -TileSize <metres> imports a big map one tile at a time: heights first, then
+  each tile's roads, rivers, forests and objects, saving and reopening the
+  world after every tile so Workbench's memory follows the tile, not the map.
+  Workbench's memory after each tile is printed.
+
   Re-running is safe: imported roads and objects are replaced, environment
   entities already present are kept.
 
@@ -39,7 +50,9 @@ param(
     [string] $World = 'world',
     [switch] $NoRoads,
     [switch] $NoObjects,
-    [switch] $NoVegetation
+    [switch] $NoVegetation,
+    [switch] $NoAutoApprove,
+    [int] $TileSize = 0
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -48,8 +61,8 @@ $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
-function Call($fn, $params = @{}) {
-    $r = & $wb $fn $params
+function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
+    $r = & $wb $fn $params -TimeoutMs $TimeoutMs
     if ($r.ErrorCode -ne 'Ok') { throw "$fn failed: $($r.ErrorCode) $($r.Response)" }
     $res = ($r.Response | ConvertFrom-Json).Result
     if ($res -match '^(ERROR|no World Editor)') { throw "$fn : $res" }
@@ -122,7 +135,52 @@ $outlines = Join-Path $src 'handoff/vegetation_outlines.txt'
 if (-not $NoVegetation -and -not (Test-Path $outlines) -and (Test-Path (Join-Path $src 'handoff/biome_forests.geojson'))) {
     Write-Host "no handoff/vegetation_outlines.txt: run 'biome-brain enfusion <bundle> --write' to add forests and scrub (skipped)"
 }
-Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } | Write-Host
+# A forested map places a few hundred thousand trees (Big Sur village: 205,000
+# plus 40,000 bushes, about 15 minutes), so the import gets an hour, not ten minutes.
+# The import's first file read stops on "Script Authorization Required" (once
+# per Workbench session). A watcher answers it for Biome Brain's own scripts.
+$approve = $null
+if (-not $NoAutoApprove) { $approve = Start-Job -FilePath (Join-Path $tools 'Approve-BiomeBrainScripts.ps1') -ArgumentList 86400 }
+function WorkbenchGB {
+    $p = Get-Process ArmaReforgerWorkbench* -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+    if ($p) { [math]::Round($p.PrivateMemorySize64 / 1GB, 1) } else { 0 }
+}
+try {
+    if ($TileSize -le 0) {
+        Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } -TimeoutMs 3600000 | Write-Host
+    } else {
+        # heights, environment and location once; then the features tile by tile
+        Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = $false; Objects = $false; Vegetation = $false } -TimeoutMs 3600000 | Write-Host
+        $mapSize = [double]$cells * $hdr['cellsize']
+        $n = [int][math]::Ceiling($mapSize / $TileSize)
+        Write-Host "tiles: $n x $n of $TileSize m"
+        for ($j = 0; $j -lt $n; $j++) {
+            for ($i = 0; $i -lt $n; $i++) {
+                $tag = "t${i}_${j}"
+                $x0 = $i * $TileSize; $z0 = $j * $TileSize
+                $x1 = [math]::Min($mapSize, $x0 + $TileSize); $z1 = [math]::Min($mapSize, $z0 + $TileSize)
+                Step "tile $tag ($x0..$x1 m east, $z0..$z1 m north)"
+                $t = Get-Date
+                Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs 3600000 |
+                    ForEach-Object { ($_ -split "`n") | Where-Object { $_ -match '^(OK: )?(tile|roads:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } } | Write-Host
+                $after = WorkbenchGB
+                # Road generators reshape the ground on the GPU for a while after
+                # they are made. Saving the terrain meanwhile ends in "GPU error!"
+                # (Big Sur village, tile 2: 49 roads, saved 8 s after import). So
+                # let the editor run, seat the objects on the final ground, then save.
+                Start-Sleep -Seconds 15
+                Call BB_Settle | Out-Null
+                Call BB_Save | Out-Null
+                # reopening drops the import's undo history and generator caches
+                Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+                Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
+                Write-Host ("memory: {0} GB after the import, {1} GB after save and reopen ({2:n0} s)" -f $after, (WorkbenchGB), ((Get-Date) - $t).TotalSeconds)
+            }
+        }
+    }
+} finally {
+    if ($approve) { Stop-Job $approve; Receive-Job $approve | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $approve -Force }
+}
 Step 're-seating objects on the final ground'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
@@ -145,6 +203,25 @@ Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
 Step 're-seating objects after the reload'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
+
+# A forest generator sits on its outline's origin. A non-zero coords inside one
+# is an offset from the outline, and its trees grow that far off the ground
+# (a detached-and-reattached generator once kept the outline's world position:
+# Big Sur village's forests floated 60-600 m up).
+$offsets = 0
+foreach ($layer in Get-ChildItem (Join-Path $AddonDir "${World}_Layers") -Filter *.layer -ErrorAction SilentlyContinue) {
+    $inGen = $false
+    foreach ($line in [IO.File]::ReadLines($layer.FullName)) {
+        if ($line -match '^\s*ForestGeneratorEntity\b') { $inGen = $true; continue }
+        if (-not $inGen) { continue }
+        if ($line -match '^\s*coords\s+(\S+)\s+(\S+)\s+(\S+)') {
+            if ([math]::Abs([double]$Matches[1]) + [math]::Abs([double]$Matches[2]) + [math]::Abs([double]$Matches[3]) -gt 0.01) { $offsets++ }
+            $inGen = $false
+        } elseif ($line -notmatch '^\s*Flags\b') { $inGen = $false }
+    }
+}
+if ($offsets) { Write-Warning "$offsets forest generator(s) are offset from their outline; their trees are off the ground. Re-import the vegetation." }
+else { Write-Host 'forest generators: all on their outlines' }
 
 # frame the map: from the south-east corner, looking at the middle
 $size = [double]$cells * $hdr['cellsize']

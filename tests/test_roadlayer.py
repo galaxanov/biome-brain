@@ -250,3 +250,116 @@ def test_doorstep_trails_are_left_out(tmp_path):
     assert text.count("SplineShapeEntity Road_") == 2    # the 9 m footway is gone
     assert "| footway |" in text or "// footway" in text
     assert rep["skipped"] == 1
+
+
+def _river_points(text, name):
+    """(x, y, z) world points of one SplineShapeEntity in a .layer text."""
+    block = text.split(f"SplineShapeEntity {name} ")[1].split("\n}\n")[0]
+    o = [float(v) for v in block.split(" coords ")[1].split("\n")[0].split()]
+    pts = []
+    for line in block.splitlines():
+        if line.strip().startswith("Position "):
+            x, y, z = (float(v) for v in line.split()[1:4])
+            pts.append((o[0] + x, o[1] + y, o[2] + z))
+    return pts
+
+
+def test_river_follows_the_channel_bed_and_never_runs_uphill(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=100, cell=2.0)        # 200 m square
+    # valley falling west->east, a 3 m deep channel at north = 100 (row 50),
+    # and a 'bridge deck' bump 6 m high across the channel at x = 120
+    cols = np.arange(100)
+    dem = np.tile(50.0 - 0.1 * cols * 2.0, (100, 1)).astype("float32")
+    dem[49:51, :] -= 3.0
+    dem[:, 59:62] += 6.0
+    left, top = 600000.0, 4020000.0
+    # OSM line 3 m north of the real channel, drawn in flow direction (east)
+    line = LineString([(left + 5, top - 97), (left + 195, top - 97)])
+    g = gpd.GeoDataFrame({"kind": ["river"], "name": ["Big Sur River"]},
+                         geometry=[line], crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
+    assert rep["counts"]["splines"] == 1
+    text = (tmp_path / "rivers.layer").read_text()
+    assert "| Big Sur River | width: 8" in text
+    pts = _river_points(text, "River_1")
+    ys = [p[1] for p in pts]
+    assert all(b <= a + 1e-6 for a, b in zip(ys, ys[1:]))      # downhill only
+    # on the bed (valley - 3 m), not the bank the OSM line was drawn on
+    for x, y, _ in pts:
+        assert y <= 50.0 - 0.1 * x - 3.0 + 0.5
+    assert max(ys) < 47.5                                      # the bump is not followed
+
+
+def test_river_kinds_widths_and_short_pieces(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=100, cell=2.0)
+    dem = np.zeros((100, 100), "float32")
+    left, top = 600000.0, 4020000.0
+    g = gpd.GeoDataFrame(
+        {"kind": ["stream", "ditch", "stream"], "name": [None, None, None]},
+        geometry=[LineString([(left + 10, top - 50), (left + 190, top - 50)]),
+                  LineString([(left + 10, top - 80), (left + 190, top - 80)]),
+                  LineString([(left + 10, top - 120), (left + 25, top - 120)])],
+        crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
+    assert rep["counts"]["splines"] == 1 and rep["skipped"] == 2   # ditch, 15 m stub
+    # flat ground: the widest stream channel (5 m) plus the ribbon margin
+    assert "// stream | width: 7" in (tmp_path / "rivers.layer").read_text()
+    empty = roadlayer.write_rivers_layer(None, area, dem, str(tmp_path / "none.layer"))
+    assert empty["counts"]["splines"] == 0
+    assert "No rivers" in (tmp_path / "none.layer").read_text()
+
+
+def test_river_drawn_upstream_is_turned_to_flow_downhill(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=100, cell=2.0)
+    cols = np.arange(100)
+    dem = np.tile(50.0 - 0.1 * cols * 2.0, (100, 1)).astype("float32")   # falls east
+    left, top = 600000.0, 4020000.0
+    line = LineString([(left + 195, top - 100), (left + 5, top - 100)])   # drawn west
+    g = gpd.GeoDataFrame({"kind": ["stream"], "name": [None]}, geometry=[line], crs=area.crs)
+    roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "r.layer"))
+    pts = _river_points((tmp_path / "r.layer").read_text(), "River_1")
+    assert pts[0][0] < pts[-1][0]                     # now runs west -> east, downhill
+    assert pts[0][1] > pts[-1][1] + 15                # and keeps its fall (not flat at the bottom)
+
+
+def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path):
+    import geopandas as gpd
+    from biome_brain.bundle_trees import read_asc
+    from biome_brain.rio import write_heightmap
+    area = _area(rows=100, cols=100, cell=2.0)                  # 200 m square
+    rows, cols = np.mgrid[0:100, 0:100]
+    z = (100 - rows - 0.5) * 2.0                                # local north of each cell
+    x = (cols + 0.5) * 2.0
+    # a valley along north = 100 m falling east, a bumpy bed (boulders and
+    # bars stand up to 0.5 m above the low line)
+    dem = (20.0 - 0.01 * x + 0.3 * np.abs(z - 100.0)).astype("float32")
+    dem[(np.abs(z - 100.0) < 4) & ((cols % 3) == 0)] += 0.5
+    asc = tmp_path / "heightmap.asc"
+    write_heightmap(dem, area, str(asc))
+    left, top = 600000.0, 4020000.0
+    g = gpd.GeoDataFrame({"kind": ["river"], "name": ["Big Sur River"]},
+                         geometry=[LineString([(left + 5, top - 100), (left + 195, top - 100)])],
+                         crs=area.crs)
+    layer = tmp_path / "rivers.layer"
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(layer), carve_asc=str(asc))
+    carved = read_asc(str(asc))
+    assert rep["carve"]["cells"] > 0
+    assert np.all(carved <= dem + 1e-3)                         # never raised
+    assert np.allclose(carved[np.abs(z - 100.0) > 20], dem[np.abs(z - 100.0) > 20], atol=0.01)
+    pts = _river_points(layer.read_text(), "River_1")
+    ribbon = float(layer.read_text().split("width: ")[1].split()[0])
+    for px, py, pz in pts[2:-2]:
+        water = py + roadlayer.RIVER_LEVEL_UP
+        c, r = int(px / 2.0), 99 - int(pz / 2.0)
+        assert carved[r, c] == pytest.approx(water - roadlayer.RIVER_DEPTH_M["river"], abs=0.35)
+        # the cut is under the water across its width (6 m here), inside the ribbon
+        for dz in (-2.5, 2.5):
+            rr = 99 - int((pz + dz) / 2.0)
+            assert carved[rr, c] < water
+    assert ribbon >= roadlayer.RIVER_CHANNEL_M["river"][0] + roadlayer.RIVER_RIBBON_MARGIN_M
+    # running it again changes nothing
+    roadlayer.write_rivers_layer(g, area, dem, str(layer), carve_asc=str(asc))
+    assert np.allclose(read_asc(str(asc)), carved, atol=0.006)

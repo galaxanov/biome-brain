@@ -66,6 +66,8 @@ class BB_ImportRequest : JsonApiStruct
 	bool Roads = true;
 	bool Objects = true;
 	bool Vegetation = true;
+	string Tile;        // optional: import one tile, names tagged "@Tile"
+	string TileRect;    // "x0 z0 x1 z1" in map metres (a string: whole numbers do not parse into floats)
 
 	void BB_ImportRequest()
 	{
@@ -74,6 +76,8 @@ class BB_ImportRequest : JsonApiStruct
 		RegV("Roads");
 		RegV("Objects");
 		RegV("Vegetation");
+		RegV("Tile");
+		RegV("TileRect");
 	}
 }
 
@@ -101,7 +105,7 @@ class BB_Import : NetApiHandler
 			resp.Result = "ERROR: BB_ImportBundlePlugin not registered (scripts not compiled?)";
 			return resp;
 		}
-		resp.Result = plugin.RunHeadless(req.BundleDir, req.Heights, req.Roads, req.Objects, req.Vegetation);
+		resp.Result = plugin.RunHeadless(req.BundleDir, req.Heights, req.Roads, req.Objects, req.Vegetation, req.Tile, req.TileRect);
 		return resp;
 	}
 }
