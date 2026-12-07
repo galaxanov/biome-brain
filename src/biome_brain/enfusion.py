@@ -82,9 +82,11 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
                 "rock": 200, "sand": 220, "water_edge": 180,
                 "scrub": 90, "dune": 210}
-# No-biome land behind the beach (CALVEG barren/marine dunes, the flats around
-# a light station) reads as dune grass, not bare sand, within this far of the
-# sea and below this height. The beach band itself stays sand.
+# No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
+# grass, not bare sand, within this far of the sea and below this height. The
+# beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
+# is grass instead.
+DEVELOPED_CALVEG = ("URB",)   # CWHR urban
 DUNE_MAX_COAST_M = 600.0
 DUNE_MAX_ELEV_M = 40.0
 BEACH_BAND_M = 30.0
@@ -192,16 +194,31 @@ def _cwhr_of(spec) -> str:
 # --------------------------------------------------------------------------- #
 # Surface masks (8-bit grayscale, one per class present)
 # --------------------------------------------------------------------------- #
+def developed_mask(reg, shape):
+    """Built-up land: CALVEG's urban type (CWHR URB) or OSM's urban class."""
+    from . import calveg, osm
+    m = np.zeros(shape, bool)
+    code, codes = reg.get("calveg_code"), reg.get("calveg_codes")
+    if code is not None and codes and code.shape == shape:
+        m |= calveg.mask_for_codes(code, codes, DEVELOPED_CALVEG)
+    osm_code = reg.get("osm_code")
+    if osm_code is not None and osm_code.shape == shape:
+        m |= osm_code == osm.CLASS_CODE["urban"]
+    return m
+
+
 def dune_mask(biome_id, reg, ndvi=None):
     """Vegetated dunes and coastal flats: land with no biome, past the beach band
-    (BEACH_BAND_M), within DUNE_MAX_COAST_M of the sea and below DUNE_MAX_ELEV_M.
-    With an NDVI grid, only cells at least DUNE_NDVI_MIN green (bare sand,
-    rock and pavement stay as they are)."""
+    (BEACH_BAND_M), within DUNE_MAX_COAST_M of the sea and below DUNE_MAX_ELEV_M,
+    and not built up (developed_mask: Point Sur's ranch and light station are a
+    CALVEG URB polygon with no biome). With an NDVI grid, only cells at least
+    DUNE_NDVI_MIN green (bare sand, rock and pavement stay as they are)."""
     land = reg["land"]
     dc = reg.get("dist_coast_m")
     if dc is None:
         return np.zeros(biome_id.shape, bool)
     m = land & (biome_id == 0) & (dc > BEACH_BAND_M) & (dc <= DUNE_MAX_COAST_M)
+    m &= ~developed_mask(reg, biome_id.shape)
     elev = reg.get("elev", reg.get("dem"))
     if elev is not None:
         m &= np.nan_to_num(elev, nan=1e9) < DUNE_MAX_ELEV_M
@@ -231,6 +248,9 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     for code, name in surf_of_code.items():
         _add(name, (biome_id == code) & land)
     _add("dune", dune_mask(biome_id, reg, ndvi))
+    # built-up land with no biome (a ranch, a light station) is grass between the
+    # buildings; unpainted it shows the terrain's bare base layer as a pale block
+    _add("grass", land & (biome_id == 0) & developed_mask(reg, biome_id.shape))
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")

@@ -18,8 +18,9 @@
   5. Switches the editor to a small Bohemia test world so the terrain files are
      free, writes the satellite tiles (Write-SatelliteMap.ps1), the normal
      maps from the final heights (Write-NormalMaps.ps1) and the ground materials
-     from handoff/surface_layers.json (Write-SurfaceLayers.ps1), and reopens the
-     world with the camera on the map.
+     from handoff/surface_layers.json (Write-SurfaceLayers.ps1), reopens the
+     world, re-seats objects once more (the reload reshapes the ground under
+     roads again), saves, and puts the camera on the map.
 
   Re-running is safe: imported roads and objects are replaced, environment
   entities already present are kept.
@@ -137,7 +138,13 @@ else { Write-Host 'no satellite_map.png in the bundle (skipped)' }
 $handoff = Join-Path $src 'handoff'
 if (Test-Path (Join-Path $handoff 'surface_layers.json')) { & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff $handoff }
 else { Write-Host 'no handoff/surface_layers.json in the bundle (surface materials skipped)' }
-Call BB_OpenWorld @{ WorldPath = $worldRes } | Write-Host
+Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
+# The road generators reshape the ground again when the world is reloaded, so a
+# few objects near roads end up metres under it (Point Sur: 95 bushes, worst
+# 9.6 m down). Once reloaded the ground holds still, so settle again and save.
+Step 're-seating objects after the reload'
+Call BB_Settle | Write-Host
+Call BB_Save | Write-Host
 
 # frame the map: from the south-east corner, looking at the middle
 $size = [double]$cells * $hdr['cellsize']

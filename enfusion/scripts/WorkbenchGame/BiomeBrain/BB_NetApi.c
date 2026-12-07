@@ -303,8 +303,8 @@ class BB_GroundCheck : NetApiHandler
 		map<string, int> count = new map<string, int>();
 		map<string, float> sum = new map<string, float>();
 		map<string, float> worst = new map<string, float>();
-		string samples;
-		int sampled = 0;
+		map<string, string> worstAt = new map<string, string>();
+		map<string, int> off = new map<string, int>();
 		for (int i = 0; i < api.GetEditorEntityCount(); i++)
 		{
 			IEntitySource src = api.GetEditorEntity(i);
@@ -323,18 +323,24 @@ class BB_GroundCheck : NetApiHandler
 			float d = pos[1] - ground;
 			count.Set(kind, count.Get(kind) + 1);
 			sum.Set(kind, sum.Get(kind) + d);
+			if (Math.AbsFloat(d) > 0.5)
+				off.Set(kind, off.Get(kind) + 1);
 			if (Math.AbsFloat(d) > Math.AbsFloat(worst.Get(kind)))
-				worst.Set(kind, d);
-			if (sampled < 8 && (kind == "buildings" || kind == "trees"))
 			{
-				samples += string.Format("  %1 %2 y=%3 ground=%4 diff=%5 parent=%6\n", name, src.GetClassName(), pos[1], ground, d, src.GetParent() != null);
-				sampled++;
+				worst.Set(kind, d);
+				vector stored;
+				src.Get("coords", stored);
+				worstAt.Set(kind, string.Format("%1 %2 origin %3 coords %4 ground %5 parent=%6", name, src.GetClassName(), pos, stored, ground, src.GetParent() != null));
 			}
 		}
 		string s;
 		foreach (string k, int c : count)
-			s += string.Format("%1: %2 objects, mean %3 m above ground, worst %4 m\n", k, c, sum.Get(k) / c, worst.Get(k));
-		resp.Result = s + samples;
+		{
+			s += string.Format("%1: %2 objects, mean %3 m above ground, %4 off by over 0.5 m, worst %5 m\n", k, c, sum.Get(k) / c, off.Get(k), worst.Get(k));
+			if (worstAt.Contains(k))
+				s += "  worst: " + worstAt.Get(k) + "\n";
+		}
+		resp.Result = s;
 		return resp;
 	}
 }

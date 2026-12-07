@@ -233,3 +233,31 @@ def test_dune_ground_behind_the_beach_where_green():
     assert m[:, 2:5].all() and not m[:, 5:].any()
     bid[:, 3] = 1                                    # a biome cell is never dune
     assert not E.dune_mask(bid, reg)[:, 3].any()
+
+
+def test_built_up_land_is_never_dune():
+    # Point Sur's ranch and light station are a CALVEG URB polygon with no biome:
+    # painting it as dune grass gave a pale block around the buildings
+    bid = np.zeros((10, 10), np.uint8)
+    reg = {"land": np.ones((10, 10), bool), "dist_coast_m": np.full((10, 10), 100.0, "float32"),
+           "elev": np.full((10, 10), 5.0, "float32"),
+           "calveg_codes": [None, "AGS", "BAR", "URB"],
+           "calveg_code": np.full((10, 10), 2, np.uint16),
+           "osm_code": np.zeros((10, 10), np.uint8)}
+    reg["calveg_code"][:, :3] = 3                    # URB
+    reg["osm_code"][:, 8:] = 10                      # OSM urban
+    m = E.dune_mask(bid, reg)
+    assert not m[:, :3].any() and not m[:, 8:].any()
+    assert m[:, 3:8].all()                           # barren sand behind the beach
+
+
+def test_built_up_land_is_grass(tmp_path):
+    # unpainted, a URB polygon shows the terrain's bare base layer
+    prof = _prof(tmp_path)
+    bid = np.zeros((100, 100), np.uint8)
+    code = np.full((100, 100), 1, np.uint16); code[:, :40] = 2     # AGS | URB
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32"),
+           "calveg_codes": [None, "AGS", "URB"], "calveg_code": code}
+    masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
+    assert (masks["grass"][:, :40] == 255).all()
+    assert not masks["grass"][:, 40:].any()          # no biome, not built up: untouched

@@ -166,7 +166,8 @@ surface masks plus `surface_layers.json`. This is an ordered, importable terrain
 material-layer stack (base first, hard surfaces on top). Each
 `material_prefab` is empty for you to fill from your Reforger install. Scrub and chaparral get their own `scrub` class, and land with no
 biome just behind the beach becomes `dune` (with satellite imagery, only where
-it is not bare sand). `Write-SurfaceLayers.ps1` paints them with Reforger's
+it is not bare sand). Built-up land with no biome (CALVEG `URB`, OSM urban) is
+`grass`, never dune. `Write-SurfaceLayers.ps1` paints them with Reforger's
 `Heather_01` and `BeachGrass_01`.
 
 ### Scripting (no GUI)
