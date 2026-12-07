@@ -97,6 +97,10 @@ $before = Get-ChildItem $scriptDst -Filter *.c -ErrorAction SilentlyContinue | %
 Copy-Item (Join-Path $repo 'enfusion/scripts/WorkbenchGame/BiomeBrain/*.c') $scriptDst -Force
 $after = Get-ChildItem $scriptDst -Filter *.c | % { (Get-FileHash $_.FullName).Hash }
 $scriptsChanged = [bool](Compare-Object @($before) @($after))
+# Biome Brain's own resources (tinted ground, clear river water), with their
+# .meta so their GUIDs hold
+$ownRes = Join-Path $repo 'enfusion/addon'
+Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
 
 # 3. Workbench
 if (-not (NetApiUp)) {
@@ -117,6 +121,11 @@ if (-not (NetApiUp)) {
 # (with no world open yet it answers "open a world", which is fine here)
 if ((& $wb BB_Status).ErrorCode -ne 'Ok') {
     throw "Workbench is running but has no Biome Brain API. Either it is open on another project (close it and run this again), or the scripts failed to compile (look for 'BiomeBrain' errors in Workbench's console.log)."
+}
+# a Workbench already running has not seen those resource files yet
+Get-ChildItem $ownRes -Recurse -File | Where-Object { $_.Extension -ne '.meta' } | ForEach-Object {
+    $abs = Join-Path $AddonDir $_.FullName.Substring($ownRes.Length + 1)
+    try { & $wb BB_RegisterResource @{ AbsPath = $abs } | Out-Null } catch { }
 }
 
 # 4a. heights: Workbench refuses terrain writes from scripts, so they go onto the

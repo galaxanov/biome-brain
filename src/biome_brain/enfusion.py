@@ -37,10 +37,14 @@ import numpy as np
 
 from .area import TerrainArea
 
-# Forest-type per biome key: coniferous | deciduous | mixed | scrub, or None
-# (grass/crop/wetland get no vegetation spline, only a surface mask).
+# Forest-type per biome key: coniferous | deciduous | mixed | redwood | riparian
+# | scrub, or None (grass/crop/wetland get no vegetation spline, only a surface
+# mask). The Workbench plugin picks a Reforger forest generator per type and
+# swaps species Big Sur does not have (birch) for the closest it does
+# (BB_Features.c DefaultForestPrefab / SwapSpecies): redwood grows tall spruce,
+# oak woodland hornbeam, riparian alder and crack willow.
 FOREST_TYPE_BY_BIOME = {
-    "redwood": "coniferous",
+    "redwood": "redwood",
     "closed_cone_pine_cypress": "coniferous",
     "santa_lucia_mixed_conifer": "coniferous",
     "ponderosa_pine": "coniferous",
@@ -48,7 +52,7 @@ FOREST_TYPE_BY_BIOME = {
     "blue_oak_woodland": "deciduous",
     "coastal_oak_woodland": "deciduous",
     "valley_oak_woodland": "deciduous",
-    "valley_foothill_riparian": "deciduous",
+    "valley_foothill_riparian": "riparian",
     "eucalyptus": "deciduous",
     "deciduous_orchard": "deciduous",
     "montane_hardwood_conifer": "mixed",
@@ -57,7 +61,10 @@ FOREST_TYPE_BY_BIOME = {
     "coastal_scrub": "scrub",
 }
 # OSM-style keys the generator's forest_type_from_osm() consumes.
-_LEAF_TYPE = {"coniferous": "needleleaved", "deciduous": "broadleaved", "mixed": "mixed"}
+_LEAF_TYPE = {"coniferous": "needleleaved", "deciduous": "broadleaved", "mixed": "mixed",
+              "redwood": "needleleaved", "riparian": "broadleaved"}
+# Forest types the generators fill with trees (scrub is bushes).
+TREE_FOREST_TYPES = ("coniferous", "deciduous", "mixed", "redwood", "riparian")
 
 # Surface class per biome key (generator surface vocabulary). Woody floors +
 # grass/crop/water_edge. Unlisted biomes fall back by kind.
@@ -69,7 +76,7 @@ SURFACE_BY_BIOME = {
     "valley_foothill_riparian": "forest_floor", "eucalyptus": "forest_floor",
     "montane_hardwood_conifer": "forest_floor",
     "deciduous_orchard": "crop", "vineyard": "crop",
-    "mixed_chaparral": "scrub", "chamise_redshank_chaparral": "scrub",
+    "mixed_chaparral": "chaparral", "chamise_redshank_chaparral": "chaparral",
     "coastal_scrub": "scrub",
     "annual_grassland": "grass", "perennial_grassland": "grass",
     "pasture": "grass", "wet_meadow": "grass",
@@ -81,7 +88,8 @@ SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "scrub",
 SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
                 "rock": 200, "sand": 220, "water_edge": 180,
-                "scrub": 90, "dune": 210, "road_bed": 150}
+                "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
+                "chaparral": 85}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
 # beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
@@ -122,6 +130,10 @@ def forest_type_for(biome) -> str | None:
         return "scrub"
     if kind == "forest":
         parts = set(biome.key.split("_"))        # whole words, so "subalpine" != "pine"
+        if parts & {"redwood", "sequoia"}:
+            return "redwood"
+        if "riparian" in parts:
+            return "riparian"
         if parts & set(_CONIFER_TOKENS):
             return "coniferous"
         if parts & set(_BROADLEAF_TOKENS):
@@ -131,6 +143,8 @@ def forest_type_for(biome) -> str | None:
 
 
 def surface_for(biome) -> str:
+    if biome.key not in SURFACE_BY_BIOME and biome.kind == "scrub" and "chaparral" in biome.key:
+        return "chaparral"           # chamise_chaparral, montane_chaparral, ...
     return SURFACE_BY_BIOME.get(biome.key) or SURFACE_BY_KIND.get(biome.kind, "grass")
 
 
@@ -327,16 +341,18 @@ def build_mapping(biomes) -> dict:
 # Paint order for the terrain material stack: bottom (base) first, each later
 # layer painted over it where its mask is set. Ground before cover before hard
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
-SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "scrub", "forest_floor", "pine_floor",
+SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "scrub", "chaparral", "forest_floor", "pine_floor",
                        "dune", "water_edge", "gravel", "asphalt", "sand", "rock",
-                       "road_bed"]
+                       "riverbed", "road_bed"]
 
 
-def build_surface_layers(masks: dict) -> dict:
+def build_surface_layers(masks: dict, materials: dict | None = None) -> dict:
     """An ordered, importable terrain-material layer stack for the masks present.
 
     One entry per surface class, bottom-to-top paint order. `material_prefab` is
-    left EMPTY for the user to fill with a real Enfusion terrain-material path."""
+    the profile's `output.surface_materials` entry for that surface, else EMPTY:
+    Write-SurfaceLayers.ps1 then uses its default material for the surface."""
+    materials = materials or {}
     present = [n for n in SURFACE_PAINT_ORDER if n in masks]
     present += [n for n in masks if n not in SURFACE_PAINT_ORDER]  # any extras last
     layers = []
@@ -346,13 +362,14 @@ def build_surface_layers(masks: dict) -> dict:
             "surface": name,
             "mask": f"surface_{name}.png",
             "gray": SURFACE_GRAY.get(name, 120),
-            "material_prefab": "",            # fill from your Reforger install
+            "material_prefab": str(materials.get(name) or ""),
         })
     return {
         "note": "Paint order is bottom-to-top: layer 0 is the base, each later "
                 "layer paints over it where surface_<name>.png is white (255). "
-                "Fill material_prefab with a terrain-material path from YOUR "
-                "Reforger install. Masks must be N x N on the square terrain.",
+                "An empty material_prefab takes Write-SurfaceLayers.ps1's default "
+                "for the surface; set one per surface in the profile's "
+                "output.surface_materials. Masks must be N x N on the square terrain.",
         "layers": layers,
     }
 
@@ -370,6 +387,11 @@ FOREST_TREE_BUDGET = 60_000
 # (their outline rows are a bigger part of them).
 FOREST_TREES_PER_HA = 500.0
 DENSITY_CLASS_SCALE = {0: 0.75, 1: 0.5, 2: 0.75, 3: 1.0}
+# How much of the budget each forest type keeps, relative to the rest. Redwood
+# stands are closed canopy (scouting photos of the redwood creeks) and bank
+# trees a dense band, so those are thinned least; the oak and pine woodland
+# around them gives up the difference. The map total stays at the budget.
+FOREST_TYPE_WEIGHT = {"redwood": 2.5, "riparian": 1.5}
 FOREST_MIN_SCALE = 0.02
 # Few, large generator areas. Workbench's memory grows with every forest
 # generator, whatever its size: Big Sur village's 514 tree areas (split by biome
@@ -394,17 +416,28 @@ def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET) -> list[floa
     density_class, area_m2); a float in place of the class is its share
     directly (a merged area's area-weighted DENSITY_CLASS_SCALE). Scrub areas
     keep 1.0 (they are single bushes or brushland, not trees); tree areas get
-    DENSITY_CLASS_SCALE times one factor f (at most 1) chosen so the expected
-    planted count meets `budget`: sum(ha * TREES_PER_HA * class * f) = budget."""
+    DENSITY_CLASS_SCALE times FOREST_TYPE_WEIGHT times one factor f, each at
+    most 1, with f chosen so the expected planted count meets `budget`:
+    sum(ha * TREES_PER_HA * min(1, class * weight * f)) = budget."""
     def share(dc):
         return float(dc) if isinstance(dc, float) else DENSITY_CLASS_SCALE.get(dc, 0.75)
 
-    full = sum(a / 10_000.0 * FOREST_TREES_PER_HA * share(dc)
-               for ft, dc, a in areas if ft != "scrub")
+    trees = [(a / 10_000.0 * FOREST_TREES_PER_HA, share(dc) * FOREST_TYPE_WEIGHT.get(ft, 1.0))
+             for ft, dc, a in areas if ft != "scrub"]
+
+    def planted(f):
+        return sum(n * min(1.0, max(FOREST_MIN_SCALE, w * f)) for n, w in trees)
+
     f = 1.0
-    if budget and full > budget:
-        f = max(FOREST_MIN_SCALE, budget / full)
-    return [1.0 if ft == "scrub" else round(max(FOREST_MIN_SCALE, share(dc) * f), 3)
+    if budget and trees and planted(f) > budget:
+        lo, hi = 0.0, f
+        for _ in range(40):                          # planted() rises with f
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if planted(mid) <= budget else (lo, mid)
+        f = lo
+    return [1.0 if ft == "scrub" else
+            round(min(1.0, max(FOREST_MIN_SCALE,
+                               share(dc) * FOREST_TYPE_WEIGHT.get(ft, 1.0) * f)), 3)
             for ft, dc, _ in areas]
 
 
@@ -493,7 +526,7 @@ def _fold_small_patches(veg, small_m2: float = VEG_FOLD_M2, gap: float = VEG_MER
 def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: float = 2.0,
                               fg_prefabs: dict | None = None,
                               tree_budget: float = FOREST_TREE_BUDGET,
-                              clear=None) -> int:
+                              clear=None, riparian=None) -> int:
     """The vegetation polygons as plain outlines in map metres, for the Workbench
     plugin (it has no GeoJSON or projection support). One block per outer ring:
 
@@ -509,8 +542,11 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
     the user filled them in enfusion_mapping.json; '-' lets the plugin choose.
     The density scale (forest_density_scale) multiplies the generator's tree
     densities. `clear` (a polygon in local metres, e.g. the river water from
-    roadlayer.river_channels) is cut out of every area first. Returns the
-    number of areas written."""
+    roadlayer.river_channels) is cut out of every area first. `riparian` (local
+    metres, roadlayer.riparian_strip) becomes its own 'riparian' forest, cut out
+    of every other area, so the bank trees replace what grew there rather than
+    adding to it (the tree budget covers them). Returns the number of areas
+    written."""
     import shapely
     from shapely.geometry import box
     from .export import _polygon_parts
@@ -527,6 +563,25 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
             veg["geometry"] = [g.difference(cut) if g is not None and g.intersects(cut) else g
                                for g in veg.geometry]
             veg = veg[~veg.geometry.is_empty]
+    if riparian is not None and not riparian.is_empty:
+        import geopandas as gpd
+        from shapely import affinity
+        strip = affinity.translate(riparian, xoff=left, yoff=bottom).intersection(clip)
+        if clear is not None and not clear.is_empty:
+            strip = strip.difference(affinity.translate(clear, xoff=left, yoff=bottom))
+        if not strip.is_empty:
+            row = gpd.GeoDataFrame({"forest_type": ["riparian"], "density_class": [3],
+                                    "biome": ["valley_foothill_riparian"]},
+                                   geometry=[strip], crs=crs)
+            if veg is not None and len(veg):
+                veg = veg.copy()
+                veg["geometry"] = [g.difference(strip) if g is not None and g.intersects(strip) else g
+                                   for g in veg.geometry]
+                veg = veg[~veg.geometry.is_empty]
+                import pandas as pd
+                veg = gpd.GeoDataFrame(pd.concat([veg, row], ignore_index=True), crs=crs)
+            else:
+                veg = row
     blocks = []          # (ft, density_class, class share, biome, prefab, area_m2, pts)
     if veg is not None and len(veg) and "forest_type" in veg.columns:
         from shapely.strtree import STRtree
@@ -629,10 +684,12 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None) -> 
         with open(mp) as f:
             mapping = json.load(f)
     veg = gpd.read_file(src)
-    from .roadlayer import river_channels
+    from .roadlayer import river_channels, riparian_strip
+    layer = os.path.join(bundle_dir, "rivers.layer")
     return write_vegetation_outlines(veg, crs, bounds, os.path.join(hoff, VEG_OUTLINES),
                                      fg_prefabs=_fg_prefabs(mapping),
-                                     clear=river_channels(os.path.join(bundle_dir, "rivers.layer")))
+                                     clear=river_channels(layer),
+                                     riparian=riparian_strip(layer, veg.to_crs(crs), bounds))
 
 
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
@@ -646,6 +703,16 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     veg.to_file(veg_path, driver="GeoJSON")
 
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi)
+    # the pebble riverbed comes from the river export (roadlayer.
+    # write_riverbed_surface); a handoff rewrite keeps it while the rivers stay
+    bed = os.path.join(out_dir, "surface_riverbed.png")
+    if os.path.exists(bed) and os.path.exists(os.path.join(os.path.dirname(
+            os.path.abspath(out_dir)), "rivers.layer")):
+        from PIL import Image
+        with Image.open(bed) as im:
+            arr = np.array(im.convert("L"))
+        if arr.shape == biome_id.shape and arr.any():
+            masks["riverbed"] = arr
     written = write_surface_masks(masks, area, out_dir)
 
     mapping = build_mapping(profile.biomes)
@@ -658,7 +725,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
                                            fg_prefabs=_fg_prefabs(mapping))
 
     # An ordered, importable layer stack over those masks.
-    layers = build_surface_layers(masks)
+    layers = build_surface_layers(masks, (profile.output or {}).get("surface_materials"))
     with open(os.path.join(out_dir, "surface_layers.json"), "w") as f:
         json.dump(layers, f, indent=2)
 

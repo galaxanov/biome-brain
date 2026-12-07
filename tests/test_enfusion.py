@@ -46,7 +46,7 @@ def _area():
 def test_forest_type_and_surface_maps(tmp_path):
     prof = _prof(tmp_path)
     by = {b.key: b for b in prof.biomes}
-    assert E.forest_type_for(by["redwood"]) == "coniferous"
+    assert E.forest_type_for(by["redwood"]) == "redwood"      # tall spruce in the plugin
     assert E.forest_type_for(by["coastal_scrub"]) == "scrub"
     assert E.forest_type_for(by["annual_grassland"]) is None   # grass -> no veg spline
     assert E.surface_for(by["redwood"]) == "pine_floor"
@@ -97,7 +97,7 @@ def test_vegetation_features_woody_only(tmp_path):
     assert "annual_grassland" not in biomes        # grass has no forest_type
     # generator-readable keys present
     row = veg[veg["biome"] == "redwood"].iloc[0]
-    assert row["leaf_type"] == "needleleaved" and row["forest_type"] == "coniferous"
+    assert row["leaf_type"] == "needleleaved" and row["forest_type"] == "redwood"
 
 
 def test_surface_masks_encoding(tmp_path):
@@ -157,6 +157,13 @@ def test_surface_layers_paint_order_and_empty_prefabs():
     assert all(lyr["mask"] == f"surface_{lyr['surface']}.png" for lyr in stack["layers"])
 
 
+def test_profile_surface_materials_fill_their_layers_only():
+    red = "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"
+    stack = E.build_surface_layers({"grass": 1, "road_bed": 1}, {"road_bed": red, "sand": "x"})
+    got = {lyr["surface"]: lyr["material_prefab"] for lyr in stack["layers"]}
+    assert got == {"grass": "", "road_bed": red}      # no layer for an absent surface
+
+
 def test_export_enfusion_writes_surface_layers(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
@@ -182,8 +189,8 @@ def test_export_enfusion_writes_all(tmp_path):
     assert (out / "enfusion_mapping.json").exists()
     assert any(p.name.startswith("surface_") for p in out.iterdir())
     mapping = json.loads((out / "enfusion_mapping.json").read_text())
-    assert "coniferous" in mapping["forest_types"]
-    assert mapping["forest_types"]["coniferous"]["fg_prefab"] == ""   # user fills
+    assert "redwood" in mapping["forest_types"]
+    assert mapping["forest_types"]["redwood"]["fg_prefab"] == ""   # user fills
     assert rep["vegetation_polygons"] >= 2
 
 
@@ -197,14 +204,14 @@ def test_export_enfusion_keeps_user_fg_prefab_and_writes_outlines(tmp_path):
     E.export_enfusion(reg, bid, dclass, area, prof, str(out))
     mp = out / "enfusion_mapping.json"
     mapping = json.loads(mp.read_text())
-    mapping["forest_types"]["coniferous"]["fg_prefab"] = "{ABC}Prefabs/FG_Mine.et"
+    mapping["forest_types"]["redwood"]["fg_prefab"] = "{ABC}Prefabs/FG_Mine.et"
     mp.write_text(json.dumps(mapping))
     rep = E.export_enfusion(reg, bid, dclass, area, prof, str(out))   # re-run
     again = json.loads(mp.read_text())
-    assert again["forest_types"]["coniferous"]["fg_prefab"] == "{ABC}Prefabs/FG_Mine.et"
+    assert again["forest_types"]["redwood"]["fg_prefab"] == "{ABC}Prefabs/FG_Mine.et"
     outlines = (out / E.VEG_OUTLINES).read_text()
     assert rep["vegetation_outlines"] >= 1
-    assert "AREA coniferous" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines
+    assert "AREA redwood" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines
 
 
 def test_scrub_turns_to_rock_only_on_steeper_ground(tmp_path):
@@ -293,6 +300,18 @@ def test_forest_density_is_scaled_to_the_tree_budget():
     # a small forest is under budget: only the density-class share applies
     assert forest_density_scale([("coniferous", 3, 100_000.0),
                                  ("coniferous", 1, 100_000.0)]) == [1.0, 0.5]
+
+
+def test_redwoods_keep_their_density_under_the_budget():
+    # redwood stands are closed canopy: the oak and pine around them are
+    # thinned more so the redwoods stay dense, and the total still meets it
+    from biome_brain.enfusion import forest_density_scale, expected_forest_trees
+    areas = [("redwood", 3, 240_000.0), ("deciduous", 2, 990_000.0),
+             ("mixed", 2, 1_300_000.0), ("riparian", 3, 40_000.0)]
+    s = forest_density_scale(areas, budget=60_000)
+    assert s[0] == 1.0 and s[1] == s[2] and s[0] > 2 * s[1]
+    assert s[2] < s[3] < s[0]
+    assert 59_000 < expected_forest_trees(areas, s) < 61_000
 
 
 def test_vegetation_outlines_carry_the_density_scale(tmp_path):

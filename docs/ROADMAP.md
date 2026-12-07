@@ -126,6 +126,12 @@ the 2 km map. They do not scale to a full map. The plan:
    to 3.3–3.9 GB after each reopen; the results matched the one-pass import.
    Still to do: one world layer per tile (all tiles share the default layer
    today), and a test on a map bigger than 2 km.
+   *Checked 2026-12-07 for a 20 km Point Sur map:* the export side is not
+   ready. `run-full` writes the terrain, vegetation masks, forest polygons and
+   heightmap.asc, but not the rest of the Enfusion bundle (vegetation outlines,
+   ground paint, satellite map, roads, rivers, buildings, bushes, rocks) that
+   `Build-EnfusionMap.ps1` imports. The per-map budgets (item 3) would also
+   thin a 20 km map's forests about 100 times.
 2. **Shrubs as ground clutter.** Draw chaparral and scrub cover with terrain
    material clutter (batched, cheap), not one entity per bush. Keep single bushes
    and trees for landmarks: windbreaks, lone oaks, forest edges.
@@ -135,6 +141,40 @@ the 2 km map. They do not scale to a full map. The plan:
 4. **Size check.** The full Big Sur AOI is about 40 × 40 km, roughly ten times
    Everon's area. Aim at about 20 km first. Measure server memory and join times
    on a built map before going larger.
+
+## P7: Californian assets (set 2026-12-07)
+
+The Big Sur map still reads as Europe because every tree, bush and prop is a
+Reforger stand-in from Bohemia's European library. In priority order, by how
+much of the map each covers (Big Sur village: scrub 27%, redwood 20%, oak
+woodland 20%, mixed 17%):
+
+1. **Trees:** coast redwood (sapling to old-growth, fallen log, sprout ring),
+   coast live oak, tanoak, Pacific madrone, California bay, Douglas-fir.
+2. **Scrub:** coyote brush, California sagebrush, chamise, manzanita,
+   ceanothus, toyon, poison oak.
+3. **River:** western sycamore, white alder, arroyo willow.
+4. **Ground:** golden summer grass clutter, redwood duff and oak litter,
+   sword fern and redwood sorrel, sandstone road-cut rock.
+5. **Village and road:** Highway 1 lines (double yellow), US signs (public
+   domain designs), split-rail and barbed-wire fences, mailboxes,
+   board-and-batten cabins, a concrete river bridge. Reforger's guardrail
+   and wooden power poles pass as they are.
+
+Where they come from:
+- **No new models:** golden grass (tint), road lines and US signs (textures).
+- **Blender (free, to install), built from scratch:** shrubs, fences, props,
+  cabins first; then redwood and coast live oak, then madrone, tanoak, bay.
+  First prove the path with one test redwood: FBX into Workbench, XOB, prefab,
+  then into the redwood forest generator.
+- **SpeedTree:** no free tier exports (the Learning Edition exports nothing,
+  the trial damages exported meshes). Indie is $19 a month. Its store sells
+  coast live oak and coast redwood. Check the licence for Workshop mods first.
+- **Workshop dependencies:** HQ City roads (American roads), US Building Pack
+  01, American Houses. Every player downloads them, so watch the size.
+
+Each tree or bush needs 3 to 4 LODs plus a far billboard and trunk-only
+collision, and replaces a stand-in one for one, so entity counts hold.
 
 ## Open decisions
 

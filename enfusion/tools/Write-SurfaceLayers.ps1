@@ -46,8 +46,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Bohemia surface for each Biome Brain surface name (used when the layer's
-# material_prefab is empty). All ship with Arma Reforger (Terrains/Common/Surfaces).
+# Surface material for each Biome Brain surface name (used when the layer's
+# material_prefab is empty). All ship with Arma Reforger (Terrains/Common/Surfaces)
+# except Terrains/BiomeBrain/*, Biome Brain's own tinted copies (enfusion/addon),
+# which are copied into the addon when used.
+$redSoil = '{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat'
 $defaults = @{
     grass        = '{5E80F5F438B08C00}Terrains/Common/Surfaces/Grass_01.emat'
     pine_floor   = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
@@ -57,9 +60,16 @@ $defaults = @{
     water_edge   = '{C46E7B12213D58DE}Terrains/Common/Surfaces/Grass_03_coastal.emat'
     crop         = '{07FC277559849F54}Terrains/Common/Surfaces/Crop_Field_01.emat'
     scrub        = '{5DB25651114863A5}Terrains/Common/Surfaces/Heather_01.emat'
+    # chaparral: red-brown soil (ForestClearing_Deciduous_01 tinted to the
+    # Santa Lucia trail and road-cut colour, USDA 5YR-7.5YR; the stock dirts
+    # read grey-yellow and mountain grass olive)
+    chaparral    = $redSoil
     dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
     dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
     road_bed     = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
+    # riverbed: golden-brown gravel (Pebbles_01 tinted warm, as the Big Sur
+    # River bed shows through its clear water)
+    riverbed     = '{878A3CA79940D73B}Terrains/BiomeBrain/BB_RiverBed_01.emat'
 }
 
 $json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json
@@ -74,6 +84,15 @@ foreach ($l in ($json.layers | Sort-Object order)) {
     $masks.Add($m); $emats.Add($emat)
 }
 if ($masks.Count -eq 0) { throw "no surface masks in $Handoff" }
+# Biome Brain's own materials go into the addon (with their .meta, so their
+# GUIDs hold) before the terrain names them.
+if ($emats | Where-Object { $_ -match '\}Terrains/BiomeBrain/' }) {
+    $addonRoot = Split-Path (Resolve-Path $TerrainDir).Path -Parent
+    $own = Join-Path $PSScriptRoot '../addon/Terrains/BiomeBrain'
+    $to = Join-Path $addonRoot 'Terrains/BiomeBrain'
+    New-Item -ItemType Directory -Force $to | Out-Null
+    Copy-Item (Join-Path $own '*') $to -Force
+}
 
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;

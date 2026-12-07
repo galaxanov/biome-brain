@@ -220,13 +220,15 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         biome_id = build_landcover(reg, profile, area.cell_m)
     else:
         biome_id = build_biome_id(reg, profile, area.cell_m)
+    if profile.refine:
+        # terrain re-classing inside mapped polygons (e.g. redwood canyons)
+        from .refine import apply_refine
+        biome_id, moved = apply_refine(biome_id, reg, profile.biomes, profile.refine,
+                                       cell_m=area.cell_m)
+        if debug:
+            for k, n in moved.items():
+                print(f"    refine: {n * area.cell_m ** 2 / 1e4:.1f} ha to {k}")
     t["biome_id"] = time.time() - t0
-
-    t0 = time.time()
-    halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
-    zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
-                      halo_m=halo_m, cell_m=area.cell_m)
-    t["zone"] = time.time() - t0
 
     # Phase 3b: optional NAIP imagery (NDVI refine + gap carve). Soft — skipped
     # if disabled or unreachable; density then runs on the CALVEG canopy alone.
@@ -234,13 +236,27 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     img = profile.sources.get("imagery") or {}
     if img.get("enabled"):
         t0 = time.time()
-        from .imagery import ndvi_grid
+        from .imagery import ndvi_grid, open_scrub_to_grass
         icache = img.get("cache_dir") or os.path.join(
             os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
         ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"))
+        if img.get("open_scrub_to"):
+            # dry-grass openings inside mapped scrub become grassland
+            biome_id, opened = open_scrub_to_grass(
+                biome_id, ndvi, profile.biomes, img["open_scrub_to"],
+                ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=area.cell_m)
+            if debug and ndvi is not None:
+                print(f"    naip: {opened.mean() * 100:.1f}% of the map opened from scrub "
+                      f"to {img['open_scrub_to']}")
         t["imagery"] = time.time() - t0
         if debug:
             print(f"    naip ndvi: {'none' if ndvi is None else 'ok'}")
+
+    t0 = time.time()
+    halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
+    zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
+                      halo_m=halo_m, cell_m=area.cell_m)
+    t["zone"] = time.time() - t0
 
     t0 = time.time()
     density, density_class = build_density(

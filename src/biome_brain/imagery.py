@@ -305,3 +305,42 @@ def carve_gaps(density: np.ndarray, ndvi: np.ndarray | None, biome_id,
     out = density.astype("float32").copy()
     out[gap] = out[gap] * float(gap_factor)
     return out, gap
+
+
+def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
+                        grass_key: str, *, ndvi_max: float = 0.15,
+                        min_m2: float = 200.0, cell_m: float = 1.0):
+    """CALVEG maps scrub as whole hillside polygons, but on the Big Sur coast a
+    good fifth of a mapped chaparral or coastal scrub slope is open dry grass
+    (NAIP is flown in summer, when that grass is brown: NDVI under ~0.15, where
+    evergreen shrub reads 0.3+). Those cells become the `grass_key` biome, in
+    patches of min_m2 or more (smoothed, so single bare pixels between shrubs
+    stay scrub). Forests are left alone: their openings are clearings already.
+    Returns (biome_id, opened mask)."""
+    from scipy import ndimage
+    none = np.zeros(biome_id.shape, bool)
+    if ndvi is None or not grass_key:
+        return biome_id, none
+    by_key = {b.key: b for b in biomes}
+    grass = by_key.get(grass_key)
+    if grass is None:
+        return biome_id, none
+    scrub = [b.code for b in biomes if getattr(b, "kind", None) == "scrub"]
+    if not scrub:
+        return biome_id, none
+    in_scrub = np.isin(biome_id, scrub)
+    valid = np.isfinite(ndvi)
+    # a 5 m mean, so a gap between two bushes does not count as a meadow
+    k = max(1, int(round(5.0 / cell_m)))
+    smooth = ndimage.uniform_filter(np.where(valid, ndvi, 1.0).astype("float32"), size=k)
+    open_ = in_scrub & valid & (smooth < ndvi_max)
+    open_ = ndimage.binary_opening(open_, iterations=1)
+    lab, n = ndimage.label(open_)
+    if n:
+        sizes = np.bincount(lab.ravel()) * cell_m * cell_m
+        keep = sizes >= min_m2
+        keep[0] = False
+        open_ = keep[lab]
+    out = biome_id.copy()
+    out[open_] = grass.code
+    return out, open_

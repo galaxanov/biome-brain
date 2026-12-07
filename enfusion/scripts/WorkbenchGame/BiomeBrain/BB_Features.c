@@ -23,12 +23,15 @@
 
 class BB_FeatureImporter
 {
+	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
 	protected ref map<string, string> m_mPrefab = new map<string, string>();
 	protected ref map<string, float> m_mYawOffset = new map<string, float>();
 	protected int m_iElsewhere;        // features skipped: they belong to another tile
+	protected int m_iSwapped;          // forest generator trees swapped to Californian species
+	protected bool m_bWaterWarned;     // the clear river water is missing (said once)
 
 	void BB_FeatureImporter(WorldEditorAPI api)
 	{
@@ -169,6 +172,8 @@ class BB_FeatureImporter
 				}
 				g = 0.5 * (g + low);
 			}
+			else if (src.GetName().StartsWith("BB_Obj_rocks_"))
+				g -= ROCK_SINK_M;   // a boulder sits in the gravel, not on it
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
 			// (entity origin minus stored Y: 0 for absolute, the ground for
@@ -558,6 +563,14 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
+	//! Clear river water: RiverSurface_01 with WaterVisibility 14 (was 1),
+	//! a faint warm Color and caustics on the bed.
+	protected string RiverWater()
+	{
+		return "{7E0BBA364EEF8B03}Terrains/BiomeBrain/BB_RiverClear_01.emat";
+	}
+
+	//------------------------------------------------------------------------
 	protected bool CreateRiver(string name, string prefab, float width, vector origin, array<vector> pts, int layerId, inout int generators)
 	{
 		if (pts.Count() < 2)
@@ -606,6 +619,20 @@ class BB_FeatureImporter
 		// RiverEntity's water width (R_RiverMedium_01 ships at 3 m)
 		if (!m_API.SetVariableValue(gen, null, "Width", width.ToString()))
 			Note("rivers: could not set the width of " + name);
+		// dark, wet ground along the water's edge
+		if (!m_API.SetVariableValue(gen, null, "ShoreWetness", "1"))
+			Note("rivers: could not set wet banks on " + name);
+		// clear water over the gravel bed (RiverSurface_01 turns
+		// opaque olive 1 m down); Biome Brain's copy ships in enfusion/addon
+		string water = RiverWater();
+		Resource res = Resource.Load(water);
+		if (res && res.IsValid())
+			m_API.SetVariableValue(gen, null, "Material", water);
+		else if (!m_bWaterWarned)
+		{
+			m_bWaterWarned = true;
+			Note("rivers: " + water + " is not in the addon; rivers keep Reforger's water");
+		}
 		return true;
 	}
 
@@ -766,6 +793,23 @@ class BB_FeatureImporter
 			return "{1F1980176A5052DC}PrefabLibrary/DefaultLibrary/Vegetation/Bushes/b_rosa_canina_0s.et";
 		if (key == "bush_c")
 			return "{5D1A7A4A41161E8A}PrefabLibrary/DefaultLibrary/Vegetation/Bushes/b_rubus_idaeus_0s.et";
+		// scrub.csv chaparral and coastal sage scrub: Reforger's widest mounded
+		// shrubs (the exporter scales them down for sage scrub), so a bounded bush
+		// count still closes into a thicket: wide grey willow, spreading juniper, hazel
+		if (key == "chaparral_a")
+			return "{23C0BE9D80929DBD}Prefabs/Vegetation/Bush/b_salix_cinerea_1w.et";
+		if (key == "chaparral_b")
+			return "{A43BE7E364B5CD67}Prefabs/Vegetation/Bush/b_juniperus_communis_2w.et";
+		if (key == "chaparral_c")
+			return "{C98A6C1C2372354E}Prefabs/Vegetation/Bush/b_corylus_avellana_1.et";
+		// rocks.csv river boulders: rounded, water-worn granite stones and a
+		// big boulder now and then
+		if (key == "rock_a")
+			return "{07FBB9A2F51332E4}Prefabs/Rocks/Granite/Granite_BeachStone_01.et";
+		if (key == "rock_b")
+			return "{6BAF8D4249D7BDCA}Prefabs/Rocks/Granite/Granite_BeachStone_02.et";
+		if (key == "rock_c")
+			return "{735E970ACBB1B473}Prefabs/Rocks/Granite/Granite_Boulder_01.et";
 		return "";
 	}
 
@@ -784,9 +828,213 @@ class BB_FeatureImporter
 			return "{C2879E679F39F08B}Prefabs/WEGenerators/Forest/FG_Forest_PinusWeathered_1.et";
 		if (forestType == "deciduous")
 			return "{1209A690258A7A18}Prefabs/WEGenerators/Forest/FG_Forest_Hornbeam.et";
+		// Montane hardwood-conifer is conifer-led (Douglas-fir down the slopes,
+		// pines on the ridges, tanoak and madrone between): the spruce-pine
+		// stand, its birch swapped for broadleaf after (SwapForType). Riparian
+		// starts from hornbeam. Redwood: the tall spruce stand.
 		if (forestType == "mixed")
-			return "{CCD82E9DD6A982A6}Prefabs/WEGenerators/Forest/FG_Forest_Pioneer_BirchSpruce1.et";
+			return "{5A5A06188A91D905}Prefabs/WEGenerators/Forest/FG_Forest_Spruce_1/FG_Forest_Spruce_Pine_Mix_50.et";
+		if (forestType == "riparian")
+			return "{1209A690258A7A18}Prefabs/WEGenerators/Forest/FG_Forest_Hornbeam.et";
+		if (forestType == "redwood")
+			return "{D7B139B90DE43563}Prefabs/WEGenerators/Forest/FG_Forest_Spruce_1/FG_Forest_Spruce_Tall_Cluster_1.et";
 		return "";
+	}
+
+	//------------------------------------------------------------------------
+	//! Every Reforger forest generator mixes in silver birch, whose white trunks
+	//! California has none of. In a default generator (not one the user chose)
+	//! each birch becomes a tree of the forest's own kind at the same size:
+	//! hornbeam in oak woodland, pine among pines, hornbeam (tanoak, bay) under the redwoods,
+	//! hornbeam (tanoak, madrone) in montane hardwood-conifer, whose autumn
+	//! larch becomes pine. Riparian forest turns hornbeam into
+	//! alder and birch into crack willow. Tree counts stay as they are.
+	//! Returns the number of trees swapped.
+	//! Hornbeam at every size: Reforger's darkest broadleaf, the stand-in for
+	//! tanoak, madrone and bay.
+	protected array<string> Hornbeams()
+	{
+		array<string> trees = {
+			"{79BC4FC331405E37}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_0.et",
+			"{5D51E831072581F3}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_0s.et",
+			"{99D77B10B980D106}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_1f.et",
+			"{B3453920EE605F13}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_2s.et",
+			"{77C3AA0150C50FE6}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_3f.et",
+			"{C44F51A81AC2B063}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_3s.et"};
+		return trees;
+	}
+
+	protected int SwapForType(IEntitySource gen, string forestType)
+	{
+		if (forestType == "deciduous")
+			return SwapSpecies(gen, "betula_pendula", SpeciesIn(gen, "carpinus_betulus"));
+		if (forestType == "coniferous")
+			return SwapSpecies(gen, "betula_pendula", SpeciesIn(gen, "pinus_sylvestris"));
+		// Redwood forest has a broadleaf understory (tanoak, bay laurel): the
+		// stand's birch becomes hornbeam, which also softens its edge where it
+		// meets the alders along the river.
+		if (forestType == "redwood")
+			return SwapSpecies(gen, "betula_pendula", Hornbeams());
+		if (forestType == "mixed")
+			return SwapSpecies(gen, "betula_pendula", Hornbeams()) + SwapSpecies(gen, "larix_decidua", SpeciesIn(gen, "pinus_sylvestris"));
+		if (forestType == "riparian")
+		{
+			array<string> alders = {
+				"{D255E35F1D5D8DB4}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_alnus_glutinosa_2f.et",
+				"{61D918F6575A3231}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_alnus_glutinosa_2s.et",
+				"{16D3707EA3F8DD41}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_alnus_glutinosa_3s.et"};
+			array<string> willows = {
+				"{5D765B912A33A615}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_salix_fragilis_2s.et",
+				"{2A7C3319DE914965}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_salix_fragilis_3s.et"};
+			return SwapSpecies(gen, "carpinus_betulus", alders) + SwapSpecies(gen, "betula_pendula", willows);
+		}
+		return 0;
+	}
+
+	//! Size class of a vegetation prefab, from its size token: "t_betula_pendula_2sw"
+	//! -> 2 (shape "sw"), "T_Pinus_sylvestris_02_1f" -> 1 ("02" is a model variant);
+	//! -1 for stumps, branches and debris, which have none.
+	protected int TreeSize(string prefab, out string shape)
+	{
+		shape = "";
+		string low = prefab;
+		low.ToLower();
+		array<string> dirs = {};
+		low.Split("/", dirs, true);
+		if (dirs.IsEmpty())
+			return -1;
+		string file = dirs[dirs.Count() - 1];
+		file.Replace(".et", "");
+		array<string> parts = {};
+		file.Split("_", parts, true);
+		string digits = "0123456789";
+		int size = -1;
+		foreach (string part : parts)
+		{
+			if (part.Length() < 1 || part.Length() > 4)
+				continue;
+			if (digits.IndexOf(part.Get(0)) < 0)
+				continue;
+			if (part.Length() > 1 && digits.IndexOf(part.Get(1)) >= 0)
+				continue;
+			size = part.Get(0).ToInt();
+			shape = part.Substring(1, part.Length() - 1);
+		}
+		return size;
+	}
+
+	//! The distinct sized prefabs of one species (a lower-case name token) in a generator.
+	protected array<string> SpeciesIn(IEntitySource gen, string token)
+	{
+		array<string> found = {};
+		array<BaseContainer> trees = {};
+		GeneratorTrees(gen, trees, null);
+		foreach (BaseContainer tree : trees)
+		{
+			string prefab, shape;
+			if (!tree || !tree.Get("m_Prefab", prefab))
+				continue;
+			string low = prefab;
+			low.ToLower();
+			if (low.IndexOf(token) >= 0 && TreeSize(prefab, shape) >= 0 && found.Find(prefab) < 0)
+				found.Insert(prefab);
+		}
+		return found;
+	}
+
+	//! Every tree and cluster object of a forest generator, with the container
+	//! path to each (levels / tree groups / trees, and clusters / objects).
+	protected void GeneratorTrees(IEntitySource gen, array<BaseContainer> trees, array<ref array<ref ContainerIdPathEntry>> paths)
+	{
+		BaseContainerList levels = gen.GetObjectArray("m_aLevels");
+		for (int i = 0; levels && i < levels.Count(); i++)
+		{
+			BaseContainerList groups = levels.Get(i).GetObjectArray("m_aTreeGroups");
+			for (int j = 0; groups && j < groups.Count(); j++)
+			{
+				BaseContainerList list = groups.Get(j).GetObjectArray("m_aTrees");
+				for (int k = 0; list && k < list.Count(); k++)
+				{
+					trees.Insert(list.Get(k));
+					if (paths)
+					{
+						array<ref ContainerIdPathEntry> lp = {new ContainerIdPathEntry("m_aLevels", i), new ContainerIdPathEntry("m_aTreeGroups", j), new ContainerIdPathEntry("m_aTrees", k)};
+						paths.Insert(lp);
+					}
+				}
+			}
+		}
+		BaseContainerList clusters = gen.GetObjectArray("m_aClusters");
+		for (int c = 0; clusters && c < clusters.Count(); c++)
+		{
+			BaseContainerList objs = clusters.Get(c).GetObjectArray("m_aObjects");
+			for (int o = 0; objs && o < objs.Count(); o++)
+			{
+				trees.Insert(objs.Get(o));
+				if (paths)
+				{
+					array<ref ContainerIdPathEntry> cp = {new ContainerIdPathEntry("m_aClusters", c), new ContainerIdPathEntry("m_aObjects", o)};
+					paths.Insert(cp);
+				}
+			}
+		}
+	}
+
+	//! Each sized tree of species `fromToken` becomes the target of the nearest
+	//! size (the same shape letter where one has it), the targets taken in turn.
+	protected int SwapSpecies(IEntitySource gen, string fromToken, array<string> targets)
+	{
+		if (!targets || targets.IsEmpty())
+			return 0;
+		array<BaseContainer> trees = {};
+		array<ref array<ref ContainerIdPathEntry>> paths = {};
+		GeneratorTrees(gen, trees, paths);
+		array<int> idx = {};
+		array<string> to = {};
+		int turn;
+		for (int n = 0; n < trees.Count(); n++)
+		{
+			string prefab, shape;
+			if (!trees[n] || !trees[n].Get("m_Prefab", prefab))
+				continue;
+			string low = prefab;
+			low.ToLower();
+			if (low.IndexOf(fromToken) < 0)
+				continue;
+			int size = TreeSize(prefab, shape);
+			if (size < 0)
+				continue;
+			int best = 99;
+			foreach (string cand : targets)
+			{
+				string cs;
+				int csize = TreeSize(cand, cs);
+				if (csize >= 0 && Math.AbsInt(csize - size) < best)
+					best = Math.AbsInt(csize - size);
+			}
+			array<string> near = {};
+			array<string> same = {};
+			foreach (string t : targets)
+			{
+				string ts;
+				int tsize = TreeSize(t, ts);
+				if (tsize < 0 || Math.AbsInt(tsize - size) != best)
+					continue;
+				near.Insert(t);
+				if (!shape.IsEmpty() && !ts.IsEmpty() && ts.Get(0) == shape.Get(0))
+					same.Insert(t);
+			}
+			if (!same.IsEmpty())
+				near = same;
+			if (near.IsEmpty())
+				continue;
+			idx.Insert(n);
+			to.Insert(near[turn % near.Count()]);
+			turn++;
+		}
+		for (int m = 0; m < idx.Count(); m++)
+			m_API.SetVariableValue(gen, paths[idx[m]], "m_Prefab", to[m]);
+		return idx.Count();
 	}
 
 	//------------------------------------------------------------------------
@@ -841,6 +1089,7 @@ class BB_FeatureImporter
 		array<float> nums = {};
 		int areas = 0, failed = 0, bushOnly = 0;
 		m_iElsewhere = 0;
+		m_iSwapped = 0;
 		bool ownPrefab;
 		map<string, int> byType = new map<string, int>();
 
@@ -883,7 +1132,10 @@ class BB_FeatureImporter
 					inArea = false;
 					continue;
 				}
-				if (inArea && CreateVegetationArea(Tagged("BB_Veg_" + (areas + failed + m_iElsewhere + 1).ToString()), prefab, pts, layerId, densityScale))
+				string swapType;
+				if (!ownPrefab)
+					swapType = forestType;     // a default generator: Californian species
+				if (inArea && CreateVegetationArea(Tagged("BB_Veg_" + (areas + failed + m_iElsewhere + 1).ToString()), prefab, pts, layerId, densityScale, swapType))
 				{
 					areas++;
 					byType.Set(forestType, byType.Get(forestType) + 1);
@@ -912,12 +1164,14 @@ class BB_FeatureImporter
 		string msg = string.Format("vegetation: %1 areas with forest generators (%2), %3 failed", areas, kinds, failed) + Elsewhere();
 		if (bushOnly > 0)
 			msg += string.Format("; %1 scrub areas left to scrub.csv bushes", bushOnly);
+		if (m_iSwapped > 0)
+			msg += string.Format("; %1 generator tree kinds swapped to Californian species", m_iSwapped);
 		Note(msg);
 		return failed == 0;
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId, float densityScale = 1)
+	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId, float densityScale = 1, string swapType = "")
 	{
 		if (pts.Count() < 3 || prefab.IsEmpty())
 			return false;
@@ -943,12 +1197,13 @@ class BB_FeatureImporter
 			array<ref ContainerIdPathEntry> path = {new ContainerIdPathEntry("Points", i)};
 			m_API.SetVariableValue(outline, path, "Position", string.Format("%1 %2 %3", x - anchor[0], GroundY(x, z) - anchor[1], z - anchor[2]));
 		}
-		// Thinned forest: a generator fills its outline when it is attached to
-		// it, at the densities it has then; later edits to it or the outline do
-		// not refill it from script. So it is created with generator events off
-		// (attached, empty), its densities lowered, and then detached and
-		// attached again with events on, which fills it once, thinned.
-		bool thin = densityScale > 0 && densityScale < 0.999;
+		// Thinned or re-speciesed forest: a generator fills its outline when it
+		// is attached to it, with the densities and trees it has then; later
+		// edits to it or the outline do not refill it from script. So it is
+		// created with generator events off (attached, empty), its densities
+		// lowered and species swapped, and then detached and attached again
+		// with events on, which fills it once.
+		bool thin = (densityScale > 0 && densityScale < 0.999) || !swapType.IsEmpty();
 		if (thin)
 			m_API.ToggleGeneratorEvents(false);
 		IEntitySource gen = m_API.CreateEntity(prefab, "", layerId, outline, vector.Zero, vector.Zero);
@@ -962,7 +1217,10 @@ class BB_FeatureImporter
 		}
 		if (thin)
 		{
-			ScaleForestDensity(gen, densityScale);
+			if (densityScale > 0 && densityScale < 0.999)
+				ScaleForestDensity(gen, densityScale);
+			if (!swapType.IsEmpty())
+				m_iSwapped += SwapForType(gen, swapType);
 			m_API.RemoveEntityFromParent(gen);
 			// Detached, it keeps the outline's world position as its own
 			// coords, and re-attaching keeps those as an offset from the
@@ -1163,7 +1421,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "walls", "trees", "scrub", "powerlines", "powertowers"};
+		array<string> files = {"buildings", "fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -1224,6 +1482,8 @@ class BB_FeatureImporter
 				continue;
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
+			if (kind == "rocks")
+				pos[1] = pos[1] - ROCK_SINK_M;
 			serial++;
 			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, Vector(0, yaw, 0));
 			if (e)

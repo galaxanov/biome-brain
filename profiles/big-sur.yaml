@@ -92,6 +92,11 @@ sources:
     weight: 0.4          # NDVI share of the blended canopy factor
     veg_ndvi_min: 0.15   # below this inside a biome -> carved gap
     gap_factor: 0.0      # density multiplier in carved gaps (0 = clear)
+    # Summer-dry grass openings inside mapped chaparral / coastal scrub (NDVI
+    # under open_ndvi_max over 200 m2+) become this grass biome: CALVEG maps
+    # whole scrub hillsides, but the real slopes are grass with shrub patches.
+    open_scrub_to: annual_grassland
+    open_ndvi_max: 0.15
     cache_dir: data/point-sur/naip_cache
 
 terrain:
@@ -361,6 +366,16 @@ biomes:
     mix: [{species: wild_oats, weight: 0.28}, {species: ripgut_brome, weight: 0.2}, {species: soft_chess, weight: 0.16}, {species: italian_ryegrass, weight: 0.14}, {species: redstem_filaree, weight: 0.12}, {species: california_poppy, weight: 0.1}]
 
 fallback: {biome: annual_grassland}
+# Terrain re-classing after land cover (CALVEG claims included). CALVEG maps
+# hardwood-conifer and oak per polygon, but their canyon floors and shady lower
+# sides are redwood (Pine Ridge Trail, Pfeiffer Big Sur: redwood down every
+# creek). On the village lidar, mapped redwood sits at tpi_canyon median -19.5,
+# the hardwood-conifer and oak around it at -6.7.
+refine:
+  - to: redwood
+    from: [montane_hardwood_conifer, montane_hardwood, coastal_oak_woodland]
+    when: "tpi_canyon < -15 and northness > -0.2"
+    min_m2: 2000
 geometry:
   sieve_m2: 100
   min_part_m2: 25
@@ -371,3 +386,9 @@ geometry:
 output:
   splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
   enfusion: true        # Phase 5 handoff: biome_forests.geojson + surface masks + mapping
+  # Ground material per surface ("{GUID}path.emat"); surfaces left out take
+  # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
+  # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
+  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too.
+  surface_materials:
+    road_bed: "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"

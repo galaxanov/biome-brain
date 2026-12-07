@@ -69,18 +69,33 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
    as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
    `prefab_mapping.json`, at most 40,000 per map (the spacing widens past
-   that). It also holds a light scatter of low bushes on
+   that). Chaparral and coastal sage scrub biomes take big mounded bushes
+   instead (`PLACEHOLDER_CHAPARRAL_A/B/C`, mapped by `chaparral_a/b/c`;
+   4.5–7 m apart, coastal sage at half size 4–5.8 m apart). It also holds a light scatter of low bushes on
    vegetated dunes and single bushes across grass biomes. Objects, fences and
    roads are clipped to the map square. `--features` also writes
    `<profile>/rivers.layer`: one spline per river/stream/canal in flow
    direction, Y on the channel bed and never rising downstream, and cuts each
-   channel into `heightmap.asc` (width from the lidar, 1 m deep for rivers);
+   channel into `heightmap.asc` (width from the lidar, 0.6 m deep for rivers;
+   streams first snap onto their gully floor, and no cut goes over 1.5 m past
+   the channel depth);
    the Workbench plugin adds an `R_RiverMedium_01` generator under each, as
-   wide as the spline's `width:` (a little over the widest cut).
+   wide as the spline's `width:` (a little over the widest cut), with wet
+   banks and Biome Brain's clear water (`BB_RiverClear_01`, copied into the
+   addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
+   (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
+   holds boulders in and beside the channels (`PLACEHOLDER_ROCK_A/B/C`, mapped
+   by `rock_a/b/c`; denser where the channel falls over 2%).
    Forest areas in `handoff/vegetation_outlines.txt` are merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
    tree type they touch) and carry a density scale that keeps a
-   map near 60,000 trees.
+   map near 60,000 trees (redwood and riparian are thinned least,
+   `FOREST_TYPE_WEIGHT`). Forest types are coniferous, deciduous, mixed,
+   redwood (tall spruce, its birch turned hornbeam for a tanoak/bay
+   understory) and riparian (alder and crack willow: a ragged band about 7 m
+   beyond each river bank, 6 m along creeks in open ground, cut out of the
+   other forest). The plugin swaps the birch in Reforger's generators for the
+   forest's own species at the same size.
 
    **Roads + trails export** (optional). Add `--roads` to write
    `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road
@@ -101,7 +116,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
    optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
    NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees.
-   It never changes which species a biome is.
+   It never changes which species a biome is. With
+   `sources.imagery.open_scrub_to: <grass biome>` (set in `big-sur`), open
+   summer-dry grass inside mapped scrub (NDVI under `open_ndvi_max`, 0.15, in
+   patches of 200 m2+) becomes that grass biome.
 
 4. **Check a result**. JSON for agents:
    ```bash
@@ -121,6 +139,17 @@ A profile is one YAML file: `species` (palette), `biomes`, `fallback`,
 declaration order sets non-increasing weight. Each biome has a `when:` rule
 that arbitrates placement. The first satisfied, highest-weight biome wins.
 `when: null` is a catch-all.
+
+`refine:` is a list of terrain re-class rules applied after land cover
+(CALVEG claims included): `{to: <biome>, from: [<biome>, ...], when: "<expr>",
+min_m2: 2000}` moves the `from` cells where `when:` holds; patches under
+`min_m2` stay. `big-sur` uses it for redwood canyon floors.
+
+`output.surface_materials` maps a surface name (`chaparral`, `road_bed`, ...)
+to an Enfusion terrain material, `"{GUID}path.emat"`. Surfaces left out take
+`Write-SurfaceLayers.ps1`'s defaults. Biome Brain's own materials
+(`enfusion/addon/Terrains/BiomeBrain`, e.g. the red soil under chaparral) are
+copied into the addon when a layer uses them.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,

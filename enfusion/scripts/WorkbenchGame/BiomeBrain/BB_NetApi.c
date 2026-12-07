@@ -284,6 +284,170 @@ class BB_Vars : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
+class BB_SetVarRequest : JsonApiStruct
+{
+	string EntityName;   // editor entity name, or the first entity of that class
+	string Var;          // a top-level variable, e.g. "HeightDensity"
+	string Value;        // as text, e.g. "0.5" or "0.8 0.8 0.85 0"
+
+	void BB_SetVarRequest()
+	{
+		RegV("EntityName");
+		RegV("Var");
+		RegV("Value");
+	}
+}
+
+//! Set one top-level variable of an entity (for trying environment settings
+//! live, e.g. the fog). Not saved until BB_Save.
+class BB_SetVar : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_SetVarRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_SetVarRequest req = BB_SetVarRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		// "*RiverEntity": every entity of that class, not just the first
+		bool all = req.EntityName.StartsWith("*");
+		string want = req.EntityName;
+		if (all)
+			want = req.EntityName.Substring(1, req.EntityName.Length() - 1);
+		array<IEntitySource> srcs = {};
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource e = api.GetEditorEntity(i);
+			if (!e || (!all && !srcs.IsEmpty()))
+				continue;
+			if ((e.GetName() == want || e.GetClassName() == want) && srcs.Find(e) < 0)
+				srcs.Insert(e);
+			// generators sit under their spline
+			for (int c = 0; all && c < e.GetNumChildren(); c++)
+			{
+				IEntitySource ch = e.GetChild(c);
+				if (ch && ch.GetClassName() == want && srcs.Find(ch) < 0)
+					srcs.Insert(ch);
+			}
+		}
+		if (srcs.IsEmpty())
+		{
+			resp.Result = "no entity named " + req.EntityName;
+			return resp;
+		}
+		api.BeginEntityAction("Biome Brain set " + req.Var);
+		int done = 0;
+		foreach (IEntitySource src : srcs)
+		{
+			if (api.SetVariableValue(src, null, req.Var, req.Value))
+				done++;
+		}
+		api.EndEntityAction("Biome Brain set " + req.Var);
+		string now;
+		srcs[0].Get(req.Var, now);
+		resp.Result = string.Format("%1 of %2 set: %3.%4 = %5", done, srcs.Count(), srcs[0].GetName(), req.Var, now);
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+class BB_DumpResourceRequest : JsonApiStruct
+{
+	string ResPath;       // e.g. "{GUID}Terrains/Common/Surfaces/Dirt_01.emat"
+	string OutPath;       // file to write the resource's text form to
+
+	void BB_DumpResourceRequest()
+	{
+		RegV("ResPath");
+		RegV("OutPath");
+	}
+}
+
+//! Write a game resource (a material, a prefab) out as text, to read its
+//! settings or start a tinted copy from it.
+class BB_DumpResource : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_DumpResourceRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_DumpResourceRequest req = BB_DumpResourceRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		Resource res = Resource.Load(req.ResPath);
+		if (!res || !res.IsValid())
+		{
+			resp.Result = "cannot load " + req.ResPath;
+			return resp;
+		}
+		BaseContainer bc = res.GetResource().ToBaseContainer();
+		if (!bc)
+		{
+			resp.Result = "no container in " + req.ResPath;
+			return resp;
+		}
+		bool ok = BaseContainerTools.SaveContainer(bc, req.ResPath, req.OutPath);
+		resp.Result = string.Format("%1 class=%2 vars=%3 -> %4", ok, bc.GetClassName(), bc.GetNumVars(), req.OutPath);
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+class BB_RegisterRequest : JsonApiStruct
+{
+	string AbsPath;       // a new file inside an addon, e.g. a material
+
+	void BB_RegisterRequest()
+	{
+		RegV("AbsPath");
+	}
+}
+
+//! Register a new file of an addon with the resource database (writes its
+//! .meta) and return its "{GUID}path" name.
+class BB_RegisterResource : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_RegisterRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_RegisterRequest req = BB_RegisterRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		ResourceManager rm = Workbench.GetModule(ResourceManager);
+		MetaFile meta = rm.GetMetaFile(req.AbsPath);
+		if (!meta)
+		{
+			rm.RegisterResourceFile(req.AbsPath, false);
+			meta = rm.GetMetaFile(req.AbsPath);
+		}
+		if (!meta)
+		{
+			resp.Result = "cannot register " + req.AbsPath;
+			return resp;
+		}
+		meta.Save();
+		resp.Result = meta.GetResourceID();
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
 //! Height of every imported object above the terrain under it, per kind.
 class BB_GroundCheck : NetApiHandler
 {
@@ -626,6 +790,83 @@ class BB_Camera : NetApiHandler
 		look.Normalize();
 		api.SetCamera(pos, look);
 		resp.Result = string.Format("camera at %1 looking %2", pos, look);
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+class BB_PreviewRequest : JsonApiStruct
+{
+	string Prefabs;         // ';'-separated prefab resource names
+	float X, Z;             // where the row starts (world metres)
+	float Spacing = 8;      // metres between them, along +X
+	bool Clear = true;      // remove the previous preview row first
+
+	void BB_PreviewRequest()
+	{
+		RegV("Prefabs"); RegV("X"); RegV("Z"); RegV("Spacing"); RegV("Clear");
+	}
+}
+
+//! Place a row of prefabs on the ground (named BB_Preview_<i>) to compare
+//! candidate trees, bushes and rocks, and report each one's size (bounding box
+//! width x depth x height, metres). Prefabs "" with Clear removes the row.
+class BB_Preview : NetApiHandler
+{
+	override JsonApiStruct GetRequest() { return new BB_PreviewRequest(); }
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_PreviewRequest req = BB_PreviewRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api = we.GetApi();
+		string s;
+		api.BeginEntityAction("Biome Brain preview");
+		if (req.Clear)
+		{
+			array<IEntitySource> doomed = {};
+			for (int i = 0; i < api.GetEditorEntityCount(); i++)
+			{
+				IEntitySource src = api.GetEditorEntity(i);
+				if (src && src.GetName().StartsWith("BB_Preview_"))
+					doomed.Insert(src);
+			}
+			if (doomed.Count() > 0)
+				api.DeleteEntities(doomed);
+			s += string.Format("removed %1\n", doomed.Count());
+		}
+		array<string> names = {};
+		req.Prefabs.Split(";", names, true);
+		for (int k = 0; k < names.Count(); k++)
+		{
+			float x = req.X + k * req.Spacing;
+			vector pos = Vector(x, api.GetTerrainSurfaceY(x, req.Z), req.Z);
+			IEntitySource e = api.CreateEntity(names[k], "BB_Preview_" + k.ToString(), api.GetCurrentEntityLayerId(), null, pos, vector.Zero);
+			if (!e)
+			{
+				s += string.Format("%1 | could not create\n", names[k]);
+				continue;
+			}
+			vector mins, maxs;
+			IEntity ent = api.SourceToEntity(e);
+			if (ent)
+			{
+				// terrain-relative prefabs add the ground to the stored Y: store
+				// whatever puts the origin on the ground (as SettleObjects does)
+				float base = ent.GetOrigin()[1] - pos[1];
+				if (Math.AbsFloat(base) > 0.01)
+				{
+					api.SetVariableValue(e, null, "coords", string.Format("%1 %2 %3", pos[0], pos[1] - base, pos[2]));
+					ent = api.SourceToEntity(e);
+				}
+				ent.GetWorldBounds(mins, maxs);
+			}
+			s += string.Format("%1 | x=%2 | %3 x %4 x %5 m\n", names[k], x,
+				Math.Round((maxs[0] - mins[0]) * 10) / 10, Math.Round((maxs[2] - mins[2]) * 10) / 10,
+				Math.Round((maxs[1] - mins[1]) * 10) / 10);
+		}
+		api.EndEntityAction("Biome Brain preview");
+		resp.Result = s;
 		return resp;
 	}
 }

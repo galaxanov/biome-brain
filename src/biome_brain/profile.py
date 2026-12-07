@@ -36,6 +36,18 @@ class Biome:
         return list((self.candidates or {}).get(source, []) or [])
 
 
+@dataclass(frozen=True)
+class RefineRule:
+    """Move part of some biomes to another where a terrain rule holds, after
+    land cover is placed (a CALVEG claim included): e.g. redwood down the
+    canyon floors inside mapped hardwood-conifer."""
+    to: str
+    sources: tuple            # biome keys it may take ground from
+    when: str
+    when_compiled: CompiledWhen
+    min_m2: float = 2000.0    # smaller patches stay as they were
+
+
 @dataclass
 class Profile:
     name: str
@@ -48,6 +60,7 @@ class Profile:
     geometry: dict
     output: dict
     raw: dict = field(default_factory=dict)
+    refine: tuple = ()        # RefineRule, applied in order
 
     @property
     def fallback_code(self) -> int:
@@ -89,6 +102,20 @@ def load_profile(path: str, allowed: frozenset = PHASE1_RASTERS) -> Profile:
             candidates=dict(spec.get("candidates", {}) or {}),
         ))
 
+    refine = []
+    for i, spec in enumerate(raw.get("refine", []) or []):
+        spec = spec or {}
+        try:
+            compiled = compile_when(spec.get("when"), allowed)
+        except Exception as e:
+            raise ProfileError(f"refine[{i}] when: {e}") from e
+        if compiled is None:
+            raise ProfileError(f"refine[{i}] needs a when:")
+        refine.append(RefineRule(
+            to=spec.get("to"), sources=tuple(spec.get("from", []) or ()),
+            when=spec["when"], when_compiled=compiled,
+            min_m2=float(spec.get("min_m2", 2000.0))))
+
     fallback = (raw.get("fallback", {}) or {}).get("biome")
     prof = Profile(
         name=raw.get("profile", "unnamed"),
@@ -101,6 +128,7 @@ def load_profile(path: str, allowed: frozenset = PHASE1_RASTERS) -> Profile:
         geometry=raw.get("geometry", {}) or {},
         output=raw.get("output", {}) or {},
         raw=raw,
+        refine=tuple(refine),
     )
     _validate(prof)
     return prof
@@ -112,6 +140,12 @@ def _validate(prof: Profile) -> None:
         raise ProfileError("duplicate biome keys")
     if prof.fallback_biome not in keys:
         raise ProfileError(f"fallback biome {prof.fallback_biome!r} not in biomes {keys}")
+    for i, r in enumerate(prof.refine):
+        for k in (r.to, *r.sources):
+            if k not in keys:
+                raise ProfileError(f"refine[{i}]: unknown biome {k!r} (biomes: {keys})")
+        if not r.sources:
+            raise ProfileError(f"refine[{i}] needs from: [biome, ...]")
     # Weights should be non-increasing so 'weight-primary' == 'declaration-order' (decision 3).
     ws = [b.weight for b in prof.biomes]
     if any(a < b for a, b in zip(ws, ws[1:])):

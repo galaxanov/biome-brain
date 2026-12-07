@@ -108,3 +108,24 @@ def test_stac_search_bad_bbox_returns_empty(monkeypatch):
     monkeypatch.setattr(I, "_http_json", boom)
     assert I.stac_search_naip((-121.9, 36.3, -121.8, 36.4)) == []
     assert I.sign_href("https://example/x.tif") is None
+
+
+def test_dry_grass_openings_in_scrub_become_grassland():
+    # CALVEG paints whole chaparral hillsides; NAIP shows the grass between
+    from types import SimpleNamespace
+    from biome_brain.imagery import open_scrub_to_grass
+    biomes = [SimpleNamespace(code=1, key="redwood", kind="forest"),
+              SimpleNamespace(code=2, key="mixed_chaparral", kind="scrub"),
+              SimpleNamespace(code=3, key="annual_grassland", kind="grass")]
+    bid = np.full((100, 100), 2, "uint8"); bid[:, 70:] = 1        # forest east
+    ndvi = np.full((100, 100), 0.4, "float32")
+    ndvi[10:40, 10:40] = 0.08                    # a 900 m2 dry meadow in the chaparral
+    ndvi[60:63, 10:13] = 0.08                    # a 9 m2 bare spot between bushes
+    ndvi[10:40, 75:95] = 0.08                    # a clearing in the forest
+    out, opened = open_scrub_to_grass(bid, ndvi, biomes, "annual_grassland")
+    assert (out[15:35, 15:35] == 3).all()
+    assert (out[60:63, 10:13] == 2).all()        # too small: stays scrub
+    assert (out[:, 70:] == 1).all()              # forests keep their clearings
+    assert opened.sum() == (out == 3).sum()
+    same, none = open_scrub_to_grass(bid, None, biomes, "annual_grassland")
+    assert same is bid and not none.any()

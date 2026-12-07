@@ -169,7 +169,19 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    `b_rubus_idaeus_0s`: the small, low variants, since coastal scrub is knee to
    waist high. Scrub areas get no brushland generator when scrub.csv is there
    (those generators mix in pine and birch; real coastal scrub has no trees).
-   Ground: scrub `Heather_01`, vegetated dunes `BeachGrass_01`.
+   River boulders (rocks.csv) `Granite_BeachStone_01`, `Granite_BeachStone_02`,
+   `Granite_Boulder_01`. Chaparral and coastal sage bushes `b_salix_cinerea_1w`,
+   `b_juniperus_communis_2w`, `b_corylus_avellana_1` (the widest mounds).
+   Forest generators: redwood `FG_Forest_Spruce_Tall_Cluster_1` (birch to
+   hornbeam, a tanoak and bay understory), montane
+   hardwood-conifer `FG_Forest_Spruce_Pine_Mix_50` (birch to hornbeam, larch
+   to pine), oak woodland and riparian `FG_Forest_Hornbeam`, conifer
+   `FG_Forest_PinusWeathered_1`; their birch is swapped for the forest's own
+   species, and riparian hornbeam for alder.
+   Ground: scrub `Heather_01`, chaparral Biome Brain's red soil `BB_RedSoil_01`
+   (tinted ForestClearing_Deciduous_01, copied into the addon's
+   `Terrains/BiomeBrain`; big-sur road beds too), vegetated dunes `BeachGrass_01`, riverbed and
+   gravel bars `Pebbles_01`.
 
 **Creating addon, world and terrain without the editor** (tested on
 `biome brain auto 1`, which loaded, imported and saved cleanly):

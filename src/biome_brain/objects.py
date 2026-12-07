@@ -69,6 +69,16 @@ DEFAULT_MAPPING = {
     "bush_a": {"prefab": "PLACEHOLDER_BUSH_A", "yaw_offset": 0.0, "scale": 1.0},
     "bush_b": {"prefab": "PLACEHOLDER_BUSH_B", "yaw_offset": 0.0, "scale": 1.0},
     "bush_c": {"prefab": "PLACEHOLDER_BUSH_C", "yaw_offset": 0.0, "scale": 1.0},
+    # Chaparral and coastal sage scrub (scrub.csv): big mounded bushes, mixed
+    # by features.CHAPARRAL_BUSHES.
+    "chaparral_a": {"prefab": "PLACEHOLDER_CHAPARRAL_A", "yaw_offset": 0.0, "scale": 1.0},
+    "chaparral_b": {"prefab": "PLACEHOLDER_CHAPARRAL_B", "yaw_offset": 0.0, "scale": 1.0},
+    "chaparral_c": {"prefab": "PLACEHOLDER_CHAPARRAL_C", "yaw_offset": 0.0, "scale": 1.0},
+    # River boulders (objects/rocks.csv, --features): three looks, mixed by
+    # roadlayer.RIVER_ROCKS; the CSV's scale column varies their size.
+    "rock_a": {"prefab": "PLACEHOLDER_ROCK_A", "yaw_offset": 0.0, "scale": 1.0},
+    "rock_b": {"prefab": "PLACEHOLDER_ROCK_B", "yaw_offset": 0.0, "scale": 1.0},
+    "rock_c": {"prefab": "PLACEHOLDER_ROCK_C", "yaw_offset": 0.0, "scale": 1.0},
 }
 
 # Default Overture release. Update when a newer release ships; the loader prints
