@@ -61,6 +61,242 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
+	//! Re-seat every imported object on the terrain as it is now. Road generators
+	//! flatten the ground a frame or more after they are created, so this runs
+	//! again after the plugin's closing dialog and from the NET API (BB_Settle).
+	//! Buildings sit halfway down their footprint slope; everything else sits at
+	//! the ground under its origin. Returns the number moved.
+	int SettleObjects(float buildingRadius = 4.0)
+	{
+		int moved = 0;
+		float worst = 0;
+		m_API.BeginEntityAction("Biome Brain settle objects");
+		int n = m_API.GetEditorEntityCount();
+		for (int i = 0; i < n; i++)
+		{
+			IEntitySource src = m_API.GetEditorEntity(i);
+			if (!src || !src.GetName().StartsWith("BB_Obj_"))
+				continue;
+			vector pos;
+			src.Get("coords", pos);
+			float g = GroundY(pos[0], pos[2]);
+			if (src.GetName().StartsWith("BB_Obj_buildings_"))
+			{
+				// halfway between the centre and the lowest footprint point: the
+				// foundation covers the downhill side without burying the uphill doors
+				float low = g;
+				for (int k = 0; k < 8; k++)
+				{
+					float a = k * Math.PI / 4;
+					low = Math.Min(low, GroundY(pos[0] + Math.Cos(a) * buildingRadius, pos[2] + Math.Sin(a) * buildingRadius));
+				}
+				g = 0.5 * (g + low);
+			}
+			// Many prefabs keep coords Y relative to the terrain, so the engine adds
+			// the ground height to it. Measure what the stored Y really becomes
+			// (entity origin minus stored Y: 0 for absolute, the ground for
+			// terrain-relative) and store whatever puts the origin at g.
+			float base = 0;
+			IEntity ent = m_API.SourceToEntity(src);
+			if (ent)
+				base = ent.GetOrigin()[1] - pos[1];
+			float d = pos[1] + base - g;     // how far the object really is above its target
+			if (Math.AbsFloat(d) < 0.01)
+				continue;
+			if (Math.AbsFloat(d) > Math.AbsFloat(worst))
+				worst = d;
+			m_API.SetVariableValue(src, null, "coords", string.Format("%1 %2 %3", pos[0], g - base, pos[2]));
+			moved++;
+		}
+		m_API.EndEntityAction("Biome Brain settle objects");
+		Note(string.Format("objects: settled %1 onto the ground (largest correction %2 m, measured at the entity origin)", moved, worst));
+		return moved;
+	}
+
+	//------------------------------------------------------------------------
+	//! Give the world everything Bohemia's EmptyArland world has around its
+	//! terrain: sky, sun/moon/stars, clouds and ocean (settings on the
+	//! GenericWorldEntity), plus the lighting, post-process stack, fog, camera
+	//! manager, time-and-weather manager, ambient sounds and forest sync manager
+	//! (entities). Values were copied from EmptyArland's layer text. A new world
+	//! has none of them: no water, and terrain that renders white with no light.
+	//! Settings already set and entities already present are left alone.
+	void ApplyEnvironment()
+	{
+		IEntitySource world = FindByClass("GenericWorldEntity");
+		if (!world)
+		{
+			Note("environment: no GenericWorldEntity in the world, skipped");
+			return;
+		}
+
+		m_API.BeginEntityAction("Biome Brain environment");
+		int added = 0;
+		added += SetIfEmpty(world, "SkyPreset", "{621C7F2EC2763297}Terrains/Common/Sky/Atmosphere/Atmosphere.emat");
+		added += SetIfEmpty(world, "PlanetPreset", "{C8DD10DC67D45E10}Terrains/Common/Sky/Planets/Stars_01.emat,{7037BF6589EEFD5D}Terrains/Common/Sky/Planets/Sun_01.emat,{63C716F4064F5D43}Terrains/Common/Sky/Planets/Moon_01.emat,{E9A96C987913DBD2}Terrains/Common/Sky/Clouds/Clouds_Distant_Semi01.emat");
+		added += SetIfEmpty(world, "CloudsRenderer", "1");
+		added += SetIfEmpty(world, "CloudsPreset", "{D3683C927920C51D}Terrains/Common/Sky/Clouds/Clouds_Volumetric.emat");
+		added += SetIfEmpty(world, "OceanMaterial", "{5BD82BC098CB7A2C}Terrains/Common/Water/Ocean/ocean.emat");
+		added += SetIfEmpty(world, "OceanSimulation", "{824449EC2DE478DD}Terrains/Common/Water/Ocean/Simulation/oceanSimIsland.emat");
+
+		int layer = m_API.GetCurrentEntityLayerId();
+		vector mid = Vector(m_fMapSize * 0.5, 0, m_fMapSize * 0.5);
+
+		// sun light and exposure
+		if (!FindByClass("GenericWorldLightEntity"))
+		{
+			IEntitySource light = m_API.CreateEntity("GenericWorldLightEntity", "Lighting", layer, null, vector.Zero, Vector(-45, -155, 0));
+			SetAll(light, {"DirectLightLV=15", "DirectLightColor=1 1 1 0", "IndirectLightLV=14", "IndirectLightColor=1 1 1 0",
+				"ShadowFactor=1", "PenumbraMultiplier=50", "TargetEV=1.7", "TargetEVLimitBright=1", "TargetEVLimitDark=0", "ManualHDRBrightnessLV=13"});
+			added++;
+		}
+
+		// post-process stack: one parent effect with the rest as children
+		if (!FindByClass("GenericWorldPPEffect"))
+		{
+			IEntitySource pp = m_API.CreateEntity("GenericWorldPPEffect", "PP_SSR", layer, null, vector.Zero, vector.Zero);
+			SetAll(pp, {"Priority=0", "Profile=4"});
+			PPChild(pp, layer, "GodRays", {"Priority=1", "Profile=1"});
+			PPChild(pp, layer, "UnderWater", {"Priority=2", "Profile=5"});
+			PPChild(pp, layer, "SSDO", {"Priority=14", "Profile=3"});
+			PPChild(pp, layer, "HBAO", {"Priority=15", "Profile=0"});
+			PPChild(pp, layer, "HDR", {"Priority=16", "Profile=2"});
+			PPChild(pp, layer, "RainEffect", {"Priority=3", "Material={FA4DE95A7276143D}Common/Postprocess/rain.emat"});
+			PPChild(pp, layer, "PPAA", {"Priority=17", "Profile=6"});
+			added++;
+		}
+
+		// distance and height fog
+		if (!FindByClass("GenericWorldFogEntity"))
+		{
+			IEntitySource fog = m_API.CreateEntity("GenericWorldFogEntity", "Fog_Haze", layer, null, mid, vector.Zero);
+			SetAll(fog, {"FakeDistFog=1", "HeightDensity=0.94", "DistanceDensity=0.362", "HeightOffset=0", "Color=0.5 0.5 0.5 0", "ColorBack=0.4 0.4 0.4 0"});
+			added++;
+		}
+
+		// game-side managers (prefabs)
+		added += AddPrefabOnce("SCR_CameraManager", "{33F9FD881E3700CC}Prefabs/World/Game/SCR_CameraManager.et", "CameraManager", vector.Zero);
+		added += AddPrefabOnce("TimeAndWeatherManager", "{A3BAF78F6F03315B}Prefabs/World/Game/TimeAndWeatherManager.et", "TimeAndWeatherManager", vector.Zero);
+		added += AddPrefabOnce("AmbientSounds", "{56DA7A01AE88C7D6}Prefabs/Sounds/Environment/Arland/AmbientSounds_Arland.et", "AmbientSounds", vector.Zero);
+		added += AddPrefabOnce("ForestSyncManager", "{7699E66077068406}Prefabs/World/Game/ForestSyncManager.et", "ForestSyncManager", mid);
+
+		m_API.EndEntityAction("Biome Brain environment");
+		Note(string.Format("environment: %1 item(s) added (sky, sun/moon, clouds, ocean, lighting, post-process, fog, camera, time and weather, ambient sound, forest sync)", added));
+	}
+
+	//! First entity whose class name is cls.
+	protected IEntitySource FindByClass(string cls)
+	{
+		for (int i = 0; i < m_API.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = m_API.GetEditorEntity(i);
+			if (src && src.GetClassName() == cls)
+				return src;
+		}
+		return null;
+	}
+
+	//! Create prefab unless an entity whose class or prefab path contains key exists.
+	protected int AddPrefabOnce(string key, string prefab, string name, vector pos)
+	{
+		for (int i = 0; i < m_API.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = m_API.GetEditorEntity(i);
+			if (!src)
+				continue;
+			if (src.GetClassName().Contains(key))
+				return 0;
+			BaseContainer anc = src.GetAncestor();
+			if (anc && anc.GetResourceName().Contains(key))
+				return 0;
+		}
+		if (!m_API.CreateEntity(prefab, name, m_API.GetCurrentEntityLayerId(), null, pos, vector.Zero))
+		{
+			Note("environment: could not create " + prefab);
+			return 0;
+		}
+		return 1;
+	}
+
+	protected void PPChild(IEntitySource parent, int layer, string name, array<string> values)
+	{
+		IEntitySource e = m_API.CreateEntity("GenericWorldPPEffect", name, layer, parent, vector.Zero, vector.Zero);
+		SetAll(e, values);
+	}
+
+	//! Set "key=value" pairs on an entity.
+	protected void SetAll(IEntitySource src, array<string> values)
+	{
+		if (!src)
+			return;
+		foreach (string kv : values)
+		{
+			int eq = kv.IndexOf("=");
+			string key = kv.Substring(0, eq);
+			if (!m_API.SetVariableValue(src, null, key, kv.Substring(eq + 1, kv.Length() - eq - 1)))
+				Note(string.Format("environment: could not set %1 on %2", key, src.GetName()));
+		}
+	}
+
+	protected int SetIfEmpty(IEntitySource src, string key, string value)
+	{
+		if (src.IsVariableSet(key))
+			return 0;
+		if (!m_API.SetVariableValue(src, null, key, value))
+		{
+			Note("environment: could not set " + key);
+			return 0;
+		}
+		return 1;
+	}
+
+	//------------------------------------------------------------------------
+	//! Put the sun, moon and clock where the map really is: read "location"
+	//! (lat, lon, utc_offset_h) from the bundle's manifest.json and set them on
+	//! the time-and-weather manager. Without it the manager keeps its prefab's
+	//! made-up place, so sunrise, sun angle and shadows are wrong for the map.
+	void ApplyLocation(string bundleDir)
+	{
+		FileHandle f = FileIO.OpenFile(bundleDir + "/manifest.json", FileMode.READ);
+		if (!f)
+		{
+			Note("location: no manifest.json in the bundle; sun and clock left as they are");
+			return;
+		}
+		string all, line;
+		while (f.ReadLine(line) >= 0)
+			all += line + " ";
+		f.Close();
+		int at = all.IndexOf("\"location\"");
+		if (at < 0 || all.IndexOfFrom(at, "\"lat\"") < 0)
+		{
+			Note("location: manifest.json has no location (re-export with a newer Biome Brain); sun and clock left as they are");
+			return;
+		}
+		string body = all.Substring(at, all.Length() - at);
+		float lat = NumberField(body, "lat");
+		float lon = NumberField(body, "lon");
+		float utc = NumberField(body, "utc_offset_h");
+
+		IEntitySource tw;
+		for (int i = 0; i < m_API.GetEditorEntityCount() && !tw; i++)
+		{
+			IEntitySource src = m_API.GetEditorEntity(i);
+			if (src && src.GetClassName().Contains("TimeAndWeatherManager"))
+				tw = src;
+		}
+		if (!tw)
+		{
+			Note("location: no time-and-weather manager in the world");
+			return;
+		}
+		m_API.BeginEntityAction("Biome Brain location");
+		SetAll(tw, {"Latitude=" + lat.ToString(), "Longitude=" + lon.ToString(), "UTC TimeZone=" + utc.ToString()});
+		m_API.EndEntityAction("Biome Brain location");
+		Note(string.Format("location: sun and clock set to lat %1, lon %2, UTC%3", lat, lon, utc));
+	}
+
+	//------------------------------------------------------------------------
 	protected float GroundY(float x, float z)
 	{
 		float y;

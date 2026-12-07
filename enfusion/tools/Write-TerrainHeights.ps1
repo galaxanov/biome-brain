@@ -119,11 +119,47 @@ public static class BBTerrainWriter
             }
             int n = tz * tilesX + tx;
             Patch(Path.Combine(terrDir, ".EditorData", name + "_" + n + ".bterr"), "DATA", fbuf);
-            Patch(Path.Combine(terrDir, ".Data", name + "_" + n + ".ttile"), "HGHT", ubuf);
+            string tile = Path.Combine(terrDir, ".Data", name + "_" + n + ".ttile");
+            Patch(tile, "HGHT", ubuf);
+            PatchBounds(tile, ubuf, tv, blockVerts - 1, scale);
         }
         return string.Format(CultureInfo.InvariantCulture,
             "terrain '{0}': {1}x{2} vertices, {3}x{4} tiles of {5}, cell {6} m, range {7:0.###}..{8:0.###} m; asc {9}x{10}, heights {11:0.##}..{12:0.##} m; clipped {13}",
             name, vx, vz, tilesX, tilesZ, tv, cell, zero, maxH, cols, rows, lo, hi, clipped);
+    }
+
+    // BERR holds 9 floats per block: min q, max q, then LOD error terms, then the
+    // block's centre vertex height in metres above zeroOffset. Fresh terrains
+    // store "not computed" error terms (0, 0, 1e6 x4), which the engine accepts;
+    // we keep those and refresh the bounds, which culling depends on.
+    static void PatchBounds(string path, byte[] ubuf, int tv, int cells, float scale)
+    {
+        byte[] b = File.ReadAllBytes(path);
+        int o = 32 + BE32(b, 28); if (o % 2 == 1) o++;   // after HGHT
+        if (System.Text.Encoding.ASCII.GetString(b, o, 4) != "BERR")
+            throw new Exception(path + ": expected BERR after HGHT");
+        int per = (tv - 1) / cells;
+        if (BE32(b, o + 4) != per * per * 36)
+            throw new Exception(path + ": BERR is " + BE32(b, o + 4) + " bytes, expected " + (per * per * 36));
+        for (int bz = 0; bz < per; bz++)
+        for (int bx = 0; bx < per; bx++)
+        {
+            int mn = 65535, mx = 0;
+            for (int z = 0; z <= cells; z++)
+            for (int x = 0; x <= cells; x++)
+            {
+                int i = (bz * cells + z) * tv + bx * cells + x;
+                int v = ubuf[2 * i] | (ubuf[2 * i + 1] << 8);
+                if (v < mn) mn = v; if (v > mx) mx = v;
+            }
+            int e = o + 8 + (bz * per + bx) * 36;
+            Buffer.BlockCopy(BitConverter.GetBytes((float)mn), 0, b, e, 4);
+            Buffer.BlockCopy(BitConverter.GetBytes((float)mx), 0, b, e + 4, 4);
+            int ci = (bz * cells + cells / 2) * tv + bx * cells + cells / 2;
+            float centre = (ubuf[2 * ci] | (ubuf[2 * ci + 1] << 8)) * scale;
+            Buffer.BlockCopy(BitConverter.GetBytes(centre), 0, b, e + 32, 4);
+        }
+        File.WriteAllBytes(path, b);
     }
 
     static void Patch(string path, string chunk, byte[] payload)

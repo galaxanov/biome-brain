@@ -165,6 +165,244 @@ class BB_FindResources : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
+class BB_ReadFileRequest : JsonApiStruct
+{
+	string Path;      // any path the editor's file system can see, e.g. "$ArmaReforger:worlds/..."
+	int FromLine = 0;
+	int MaxLines = 400;
+
+	void BB_ReadFileRequest()
+	{
+		RegV("Path");
+		RegV("FromLine");
+		RegV("MaxLines");
+	}
+}
+
+//! Read a text file (packed game data included). Also lists a folder when Path ends with '/'.
+class BB_ReadFile : NetApiHandler
+{
+	protected ref array<string> m_aFiles;
+
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_ReadFileRequest();
+	}
+
+	protected void OnFile(string fileName, FileAttribute attributes = 0, string filesystem = "")
+	{
+		m_aFiles.Insert(fileName);
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_ReadFileRequest req = BB_ReadFileRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		string p = req.Path;
+		if (p.EndsWith("/"))
+		{
+			m_aFiles = {};
+			FileIO.FindFiles(OnFile, p, "");
+			resp.Result = string.Format("%1 entries\n", m_aFiles.Count());
+			foreach (string f : m_aFiles)
+				resp.Result += f + "\n";
+			return resp;
+		}
+		FileHandle fh = FileIO.OpenFile(p, FileMode.READ);
+		if (!fh)
+		{
+			resp.Result = "ERROR: cannot open " + p;
+			return resp;
+		}
+		string line;
+		int n = 0;
+		string s;
+		while (fh.ReadLine(line) >= 0)
+		{
+			if (n >= req.FromLine && n < req.FromLine + req.MaxLines)
+				s += line + "\n";
+			n++;
+			if (n >= req.FromLine + req.MaxLines)
+				break;
+		}
+		fh.Close();
+		resp.Result = s;
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+class BB_VarsRequest : JsonApiStruct
+{
+	string EntityName;   // editor entity name, e.g. "world" or "Terrain"
+
+	void BB_VarsRequest()
+	{
+		RegV("EntityName");
+	}
+}
+
+//! List an entity's class, variables (name, type, set or default) and value as text.
+class BB_Vars : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_VarsRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_VarsRequest req = BB_VarsRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		IEntitySource src;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource e = api.GetEditorEntity(i);
+			if (e && !src && (e.GetName() == req.EntityName || e.GetClassName() == req.EntityName))
+				src = e;   // by name, or the first entity of that class
+		}
+		if (!src)
+		{
+			resp.Result = "no entity named " + req.EntityName;
+			return resp;
+		}
+		string s = "class " + src.GetClassName() + "\n";
+		for (int v = 0; v < src.GetNumVars(); v++)
+		{
+			string name = src.GetVarName(v);
+			string val;
+			if (src.GetDataVarType(v) == DataVarType.RESOURCE_NAME_ARRAY)
+			{
+				array<ResourceName> list = {};
+				src.Get(name, list);
+				foreach (ResourceName item : list)
+					val += item + ",";
+			}
+			else
+				src.Get(name, val);
+			s += string.Format("%1 type=%2 set=%3 value=%4\n", name, typename.EnumToString(DataVarType, src.GetDataVarType(v)), src.IsVariableSet(name), val);
+		}
+		resp.Result = s;
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+//! Height of every imported object above the terrain under it, per kind.
+class BB_GroundCheck : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		map<string, int> count = new map<string, int>();
+		map<string, float> sum = new map<string, float>();
+		map<string, float> worst = new map<string, float>();
+		string samples;
+		int sampled = 0;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			string name = src.GetName();
+			if (!name.StartsWith("BB_Obj_"))
+				continue;
+			array<string> parts = {};
+			name.Split("_", parts, true);
+			string kind = parts[2];
+			vector pos;
+			src.Get("coords", pos);
+			IEntity ent = api.SourceToEntity(src);
+			if (ent)
+				pos = ent.GetOrigin();     // where the engine really has it (coords Y may be terrain-relative)
+			float ground = api.GetTerrainSurfaceY(pos[0], pos[2]);
+			float d = pos[1] - ground;
+			count.Set(kind, count.Get(kind) + 1);
+			sum.Set(kind, sum.Get(kind) + d);
+			if (Math.AbsFloat(d) > Math.AbsFloat(worst.Get(kind)))
+				worst.Set(kind, d);
+			if (sampled < 8 && (kind == "buildings" || kind == "trees"))
+			{
+				samples += string.Format("  %1 %2 y=%3 ground=%4 diff=%5 parent=%6\n", name, src.GetClassName(), pos[1], ground, d, src.GetParent() != null);
+				sampled++;
+			}
+		}
+		string s;
+		foreach (string k, int c : count)
+			s += string.Format("%1: %2 objects, mean %3 m above ground, worst %4 m\n", k, c, sum.Get(k) / c, worst.Get(k));
+		resp.Result = s + samples;
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+class BB_OpenWorldRequest : JsonApiStruct
+{
+	string WorldPath; // resource path in the project, e.g. "pointsur.ent", or "{GUID}pointsur.ent"
+
+	void BB_OpenWorldRequest()
+	{
+		RegV("WorldPath");
+	}
+}
+
+//! Open the World Editor and load a world (the built-in OpenResource does not load worlds).
+class BB_OpenWorld : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_OpenWorldRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_OpenWorldRequest req = BB_OpenWorldRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		if (!Workbench.OpenModule(WorldEditor))
+		{
+			resp.Result = "ERROR: could not open the World Editor module";
+			return resp;
+		}
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		if (!we)
+		{
+			resp.Result = "ERROR: World Editor module not available";
+			return resp;
+		}
+		string world = req.WorldPath;
+		ResourceName rn = Workbench.GetResourceName(world);
+		if (!rn.IsEmpty())
+			world = rn;
+		if (we.SetOpenedResource(world))
+			resp.Result = "OK: opened " + world;
+		else
+			resp.Result = "ERROR: SetOpenedResource failed for " + world;
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
 //! Save the open world (and its terrain).
 class BB_Save : NetApiHandler
 {
@@ -182,10 +420,321 @@ class BB_Save : NetApiHandler
 			resp.Result = "ERROR: World Editor module not available";
 			return resp;
 		}
-		if (we.Save())
-			resp.Result = "OK: saved";
+		// Save() writes the world only; terrain the road generators reshaped stays
+		// unsaved and the editor asks about it (a modal box) when the world closes.
+		// File > Force Save All writes both.
+		if (we.ExecuteAction({"File", "Force Save All"}))
+			resp.Result = "OK: saved (world and terrain)";
+		else if (we.Save())
+			resp.Result = "OK: saved (world only; Force Save All was not available)";
 		else
 			resp.Result = "ERROR: save failed";
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+//! Re-seat imported objects on the terrain as it is now (after road generators
+//! have finished reshaping it) and fill in missing sky/ocean settings.
+class BB_Settle : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		BB_FeatureImporter features = new BB_FeatureImporter(api);
+		features.SettleObjects();
+		features.ApplyEnvironment();
+		resp.Result = features.GetReport();
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+//! List the open world's entities that are not Biome Brain imports:
+//! name, class, prefab, position.
+class BB_ListEntities : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		string s;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			if (!src || src.GetName().StartsWith("BB_Obj_") || src.GetName().StartsWith("BB_Road"))
+				continue;
+			string prefab;
+			BaseContainer anc = src.GetAncestor();
+			if (anc)
+				prefab = anc.GetResourceName();
+			vector pos;
+			src.Get("coords", pos);
+			s += string.Format("%1 | %2 | %3 | %4 | parent=%5\n", src.GetName(), src.GetClassName(), prefab, pos, src.GetParent() != null);
+		}
+		resp.Result = s;
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+//! Select every top-level entity except the world and terrain (and Biome
+//! Brain's own imports), so they can be copied as text from the editor.
+class BB_SelectEnvironment : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api = we.GetApi();
+		api.ClearEntitySelection();
+		int n;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			if (!src || src.GetParent() || src.GetName().StartsWith("BB_"))
+				continue;
+			string cls = src.GetClassName();
+			if (cls == "GenericWorldEntity" || cls == "GenericTerrainEntity")
+				continue;
+			api.AddToEntitySelection(src);
+			n++;
+		}
+		api.UpdateSelectionGui();
+		resp.Result = string.Format("selected %1", n);
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+//! Remove the environment entities (light, post-process, fog, managers,
+//! ambient sound, forest sync) so the import can add them again.
+class BB_ResetEnvironment : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api = we.GetApi();
+		array<IEntitySource> doomed = {};
+		array<string> keys = {"GenericWorldLightEntity", "GenericWorldPPEffect", "GenericWorldFogEntity", "SCR_CameraManager", "TimeAndWeatherManager", "AmbientSounds", "ForestSyncManager"};
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			if (!src || src.GetParent())
+				continue;
+			string id = src.GetClassName();
+			BaseContainer anc = src.GetAncestor();
+			if (anc)
+				id += " " + anc.GetResourceName();
+			foreach (string k : keys)
+			{
+				if (id.Contains(k))
+				{
+					doomed.Insert(src);
+					break;
+				}
+			}
+		}
+		api.BeginEntityAction("Biome Brain reset environment");
+		if (doomed.Count() > 0)
+			api.DeleteEntities(doomed);
+		api.EndEntityAction("Biome Brain reset environment");
+		resp.Result = string.Format("removed %1", doomed.Count());
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+class BB_CameraRequest : JsonApiStruct
+{
+	float X, Y, Z;          // camera position, world metres
+	float TX, TY, TZ;       // point to look at
+
+	void BB_CameraRequest()
+	{
+		RegV("X"); RegV("Y"); RegV("Z");
+		RegV("TX"); RegV("TY"); RegV("TZ");
+	}
+}
+
+//! Move the World Editor camera to X,Y,Z looking at TX,TY,TZ.
+class BB_Camera : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_CameraRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_CameraRequest req = BB_CameraRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api = we.GetApi();
+		vector pos = Vector(req.X, req.Y, req.Z);
+		vector look = Vector(req.TX, req.TY, req.TZ) - pos;
+		look.Normalize();
+		api.SetCamera(pos, look);
+		resp.Result = string.Format("camera at %1 looking %2", pos, look);
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+class BB_ProbeRequest : JsonApiStruct
+{
+	float X, Z;
+	void BB_ProbeRequest() { RegV("X"); RegV("Z"); }
+}
+
+//! Ground height at X,Z, and the nearest Biome Brain object there: its stored
+//! coords, its world position as the engine has it, and its parent.
+class BB_Probe : NetApiHandler
+{
+	override JsonApiStruct GetRequest() { return new BB_ProbeRequest(); }
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_ProbeRequest req = BB_ProbeRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api = we.GetApi();
+		string s = string.Format("ground(api)=%1\n", api.GetTerrainSurfaceY(req.X, req.Z));
+		BaseWorld world = api.GetWorld();
+		if (world)
+			s += string.Format("ground(world)=%1\n", world.GetSurfaceY(req.X, req.Z));
+		IEntitySource best;
+		float bestD = 1e9;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			if (!src || !src.GetName().StartsWith("BB_Obj_"))
+				continue;
+			vector p;
+			src.Get("coords", p);
+			float d = (p[0] - req.X) * (p[0] - req.X) + (p[2] - req.Z) * (p[2] - req.Z);
+			if (d < bestD)
+			{
+				bestD = d;
+				best = src;
+			}
+		}
+		if (best)
+		{
+			vector c;
+			best.Get("coords", c);
+			IEntity ent = api.SourceToEntity(best);
+			vector wp;
+			if (ent)
+				wp = ent.GetOrigin();
+			s += string.Format("%1 coords=%2 entityOrigin=%3 parent=%4 layer=%5\n", best.GetName(), c, wp, best.GetParent() != null, best.GetLayerID());
+		}
+		resp.Result = s;
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+class BB_OrientRequest : JsonApiStruct
+{
+	string Prefix = "BB_Obj_fences_";
+	int Max = 12;
+	void BB_OrientRequest() { RegV("Prefix"); RegV("Max"); }
+}
+
+//! For imported objects: the stored yaw, and the world bearing (clockwise from
+//! north) of the model's longest horizontal axis, to find a prefab's yaw offset.
+class BB_Orient : NetApiHandler
+{
+	override JsonApiStruct GetRequest() { return new BB_OrientRequest(); }
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_OrientRequest req = BB_OrientRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api = we.GetApi();
+		string s;
+		int n;
+		for (int i = 0; i < api.GetEditorEntityCount() && n < req.Max; i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			if (!src || !src.GetName().StartsWith(req.Prefix))
+				continue;
+			IEntity ent = api.SourceToEntity(src);
+			if (!ent)
+				continue;
+			vector mins, maxs;
+			ent.GetBounds(mins, maxs);
+			vector m[4];
+			ent.GetTransform(m);
+			bool alongX = (maxs[0] - mins[0]) >= (maxs[2] - mins[2]);
+			vector axis = m[2];
+			if (alongX)
+				axis = m[0];
+			float bearing = Math.Atan2(axis[0], axis[2]) * Math.RAD2DEG;
+			vector ang;
+			src.Get("angles", ang);
+			s += string.Format("%1 storedYaw=%2 longAxis=%3 size=%4 x %5 worldBearing=%6\n", src.GetName(), ang[1], alongX, maxs[0] - mins[0], maxs[2] - mins[2], bearing);
+			n++;
+		}
+		resp.Result = s;
+		return resp;
+	}
+}
+//------------------------------------------------------------------------------
+class BB_CopyRequest : JsonApiStruct
+{
+	string From;   // any path the editor can read, e.g. "$ArmaReforger:worlds/Arland/..."
+	string To;     // a real disk path
+	void BB_CopyRequest() { RegV("From"); RegV("To"); }
+}
+
+//! Copy a file out of the game's packed data (to study Bohemia's own formats).
+class BB_CopyFile : NetApiHandler
+{
+	override JsonApiStruct GetRequest() { return new BB_CopyRequest(); }
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_CopyRequest req = BB_CopyRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		if (FileIO.CopyFile(req.From, req.To))
+			resp.Result = "OK: copied";
+		else
+			resp.Result = "ERROR: could not copy " + req.From;
 		return resp;
 	}
 }

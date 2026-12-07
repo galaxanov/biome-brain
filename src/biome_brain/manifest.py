@@ -103,6 +103,24 @@ def _layers(report: dict) -> tuple[list, dict]:
     return layers, empty
 
 
+def location_block(crs, bounds) -> dict | None:
+    """Where the map is on Earth, for the game's sun and clock: the centre in
+    WGS84 degrees and a UTC offset. The offset is the standard (non-DST) one
+    estimated from longitude (15 degrees per hour); political time zones can
+    differ by an hour, so it is labelled as an estimate. None when the CRS
+    cannot be transformed."""
+    left, bottom, right, top = bounds
+    cx, cy = (left + right) / 2.0, (bottom + top) / 2.0
+    try:
+        from rasterio.warp import transform
+        lon, lat = transform(crs, "EPSG:4326", [cx], [cy])
+        lon, lat = float(lon[0]), float(lat[0])
+    except Exception:
+        return None
+    return {"lat": round(lat, 5), "lon": round(lon, 5),
+            "utc_offset_h": int(round(lon / 15.0)),
+            "utc_offset_note": "standard time estimated from longitude; no DST"}
+
 def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
                    *, dem_source: str | None = None) -> dict:
     left, bottom, right, top = area.bounds
@@ -131,6 +149,8 @@ def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
             "convert": "X = easting - %.3f ; Z = northing - %.3f" % (left, bottom),
             "note": "SW corner = Enfusion local (0, 0).",
         },
+        # centre of the map in WGS84 and a UTC offset: Enfusion's sun, moon and clock
+        "location": location_block(area.crs, area.bounds),
         "sea_level_m": sea_level,
         "vertical_datum": ("DEM native vertical datum (3DEP lidar is NAVD88 metres; "
                            "SRTM/GEBCO is EGM96). Not reconciled across sources; treat "

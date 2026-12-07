@@ -88,15 +88,18 @@ def fetch_cudem_grid(area: TerrainArea, *, cache_dir: str, vrt: str = CUDEM_NINT
 
 
 def _shelf_from_shore(out, ocean, treat, cell_m, *, slope=None, log=print):
-    """Rebuild a coarse/flat seabed as a gradual shelf that deepens with distance
-    from the shore, so there is no flat plateau and no sudden step.
+    """Rebuild a coarse/flat seabed as a shelf that gets smoothly deeper from the
+    beach, so there is no flat plateau and no sudden step.
 
     `ocean` is the full ocean mask (drives the distance-from-shore field and the
     deep-floor scale); `treat` is the subset of cells to rewrite (the coarse,
-    non-CUDEM ocean). Depth at a cell = -slope * (distance from land), clamped to
-    the real deepest value, then lightly smoothed inside the ocean. `slope` is
-    adaptive by default, so the ramp reaches the true deepest point exactly at
-    the farthest-offshore cell (fills the depth range without running away)."""
+    non-CUDEM ocean). Depth at a cell = deep * (1 - exp(-distance / L)): 0 m at
+    the beach, steepest there, easing toward the real deepest value offshore,
+    then lightly smoothed inside the ocean. `slope` is the gradient at the beach
+    (m per m); by default L = farthest-offshore distance / 4, so the shelf
+    reaches ~98% of the deepest value at the far edge. (A straight ramp spread
+    over the whole offshore distance left a near-flat shelf at the foot of
+    coastal cliffs: ~1.6 m per 100 m at Point Sur.)"""
     from scipy.ndimage import distance_transform_edt, gaussian_filter
     dist = distance_transform_edt(ocean) * float(cell_m)      # metres from shore
     od = out[ocean]
@@ -104,9 +107,10 @@ def _shelf_from_shore(out, ocean, treat, cell_m, *, slope=None, log=print):
     deep = min(deep, -1.0)                                     # at least 1 m deep
     max_dist = float(dist[ocean].max()) if ocean.any() else 0.0
     if slope is None:
-        slope = (abs(deep) / max_dist) if max_dist > 0 else 0.03
+        slope = (4.0 * abs(deep) / max_dist) if max_dist > 0 else 0.03
     slope = float(np.clip(slope, 0.005, 0.25))
-    ramp = np.clip(-slope * dist, deep, 0.0).astype("float32")
+    length = abs(deep) / slope                                 # e-folding distance
+    ramp = (deep * -np.expm1(-dist / length)).astype("float32")
     res = out.copy()
     res[treat] = ramp[treat]
     # Light masked smoothing (ocean only) rounds the clip knee and the facets of
@@ -118,7 +122,8 @@ def _shelf_from_shore(out, ocean, treat, cell_m, *, slope=None, log=print):
     sm = np.where(den > 1e-6, num / np.clip(den, 1e-6, None), res).astype("float32")
     res[treat] = np.minimum(sm[treat], 0.0).astype("float32")
     log(f"  seafloor: smoothed {int(treat.sum())} coarse ocean cells into a "
-        f"gradual shelf (slope {slope:.3f}, to {deep:.1f} m)")
+        f"shelf deepening from the beach (slope {slope:.3f} at shore, "
+        f"easing to {deep:.1f} m)")
     return res
 
 

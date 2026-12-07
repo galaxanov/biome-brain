@@ -117,20 +117,29 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			return false;
 
 		// roads before objects: road generators flatten terrain, objects then sit on it
+		BB_FeatureImporter features = new BB_FeatureImporter(api);
+		int layerId = api.GetCurrentEntityLayerId();
+		if (m_bRoads)
+			features.ImportRoads(dir + "/roads.layer", layerId);
+		if (m_bObjects)
+			features.ImportObjects(dir + "/objects", layerId);
+		// the road generators reshape the ground; settle every object on the final terrain
 		if (m_bRoads || m_bObjects)
-		{
-			BB_FeatureImporter features = new BB_FeatureImporter(api);
-			int layerId = api.GetCurrentEntityLayerId();
-			if (m_bRoads)
-				features.ImportRoads(dir + "/roads.layer", layerId);
-			if (m_bObjects)
-				features.ImportObjects(dir + "/objects", layerId);
-			m_sReport += features.GetReport();
-		}
+			features.SettleObjects();
+		// sky, sun, clouds and the ocean: a new world has none of them
+		features.ApplyEnvironment();
+		features.ApplyLocation(dir);
+		m_sReport += features.GetReport();
 
 		Note("import finished");
 		if (!m_bHeadless)
+		{
 			Workbench.Dialog("Biome Brain", "Import finished. Check the log (Log Console) for the self-check, then save the world (Ctrl+S).");
+			// road generators flatten the ground after a frame or two (the editor
+			// kept running behind the dialog); seat the objects on the final ground
+			if (m_bRoads && m_bObjects)
+				features.SettleObjects();
+		}
 		return true;
 	}
 

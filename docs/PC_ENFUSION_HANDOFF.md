@@ -166,6 +166,35 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    shed `Shed_01`, small `House_Wooden_E_1I01`, medium `FarmHouse_E_1L01`,
    large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`.
 
+**Creating addon, world and terrain without the editor** (tested on
+`biome brain auto 1`, which loaded, imported and saved cleanly):
+
+```powershell
+./New-BiomeBrainAddon.ps1 -AddonDir ".../addons/point sur" -Title "point sur" -World pointsur
+./Write-TerrainHeights.ps1 -Asc .../heightmap.asc -TerrainDir ".../addons/point sur/Terrain"
+# copy enfusion/scripts into the addon's Scripts/, then:
+./Start-Workbench.ps1 -Gproj ".../addons/point sur/addon.gproj" -Wait
+./Invoke-Workbench.ps1 BB_OpenWorld @{ WorldPath = 'pointsur.ent' }
+./Invoke-Workbench.ps1 BB_Import @{ BundleDir = '.../map-coastal-full' }
+./Invoke-Workbench.ps1 BB_Save
+```
+
+- An addon is just `addon.gproj`. A world is an empty `.ent`, its `.meta`
+  (GUID), and `<world>_Layers/default.layer` holding `GenericWorldEntity` and
+  `GenericTerrainEntity Terrain`. The generated terrain matches one Workbench
+  created itself, byte for byte (apart from heights).
+- Start Workbench with `Start-Workbench.ps1`. A bare `-gproj` launch leaves the
+  game's addons folder off the search path, and you get "Missing Addon".
+- Only one Workbench at a time: the first instance keeps the NET API port.
+- The built-in `OpenResource` does not load a world. Use `BB_OpenWorld`.
+- Tile `BERR` = 9 floats per block: min and max height (quantized), 4 LOD
+  error terms (fresh terrains store "not computed" values, 0 0 1e6 x4), and
+  the centre vertex height. `Write-TerrainHeights.ps1` updates min, max and
+  centre, which culling needs. Before this fix it left them flat at 0 m (test 5
+  has that stale data).
+- Road generators flatten the ground under roads. On save, Workbench rewrites
+  those tiles (33 here) with real LOD errors and normal maps.
+
 **Gotcha:** this is a Diag build. `ReloadScripts` with a world open raises a
 "Resources are leaking!" assertion. It is harmless: click Ignore. For compile
 checks, use `ValidateScripts`.
@@ -177,3 +206,64 @@ that the world reloads cleanly with the generators nested under the splines.
 
 SW corner = `(0, 0)`, +X east, +Z north, Y up, heights in metres. That is why the
 object CSVs and `roads.layer` line up on the imported terrain with no offset.
+
+## One command: bundle to finished world
+
+```powershell
+./enfusion/tools/Build-EnfusionMap.ps1 -Bundle <bundle dir> -AddonDir "<Workbench addons>/<name>" -World <world>
+```
+
+Creates the addon, world and terrain if needed, starts Workbench, then over the
+NET API imports heights, roads, objects, the environment and the location, re-seats
+objects after the road generators flatten the ground, saves, writes the satellite
+map, normal maps and ground materials with the world closed, and reopens the world framed on the map.
+Re-running is safe. The plugin's **Import bundle** does the same steps that need
+the editor (everything except the satellite map, normal maps and ground materials).
+
+What the import adds that a new world lacks (values copied from Bohemia's
+EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,
+post-process stack, fog, camera manager, time-and-weather, ambient sounds,
+forest sync (entities). The time-and-weather manager's Latitude, Longitude and
+UTC TimeZone come from `manifest.json` â†’ `location` (new in the export); the
+UTC offset is the standard-time estimate from longitude, no DST.
+
+Formats worked out on the PC:
+- Satellite runtime `.edds`: DDS + DX10 header, `ENF1` at byte 36, one
+  `COPY`+size entry per mip (smallest first), then the mips. Uncompressed BGRA8
+  (DXGI 91) loads fine; the editor writes BC7. Don't sRGB-encode the PNG again
+  (Workbench's own import does, which washes the map out).
+- Normal maps: legacy DDS 256Ã—256 BGRA; A = 127.5+127.5Â·nx, G = 127.5+127.5Â·nz,
+  R = B = 0, rows south to north; runtime `.edds` as above with DXGI 87. Matches
+  the editor's Generate Normal Map to 0.6/255 on average.
+- Road generators flatten the ground a frame or more after they are created, so
+  objects are settled again after the import (`BB_Settle`, or after the plugin's
+  closing dialog in the GUI).
+- `ValidateScripts` only checks the Game module. A WorkbenchGame compile error
+  (e.g. a variable named `set`) removes every `BB_*` call; read `script.log`.
+- NET API floats: send `1500.01`, not `1500`; whole numbers bind as 0.
+- Satellite exposure: Bohemia surface materials blend the satellite map in
+  (`SatMapBlend 0.7`) and brighten it (`SatMapBrightness 0.5` = ×2), so they
+  expect a dark map: Arland's land sits at sRGB 60-80. A raw aerial photo (land
+  ~170) renders the ground near-white up close. `Write-SatelliteMap.ps1` now
+  scales in linear light so the median land pixel lands at sRGB 72 (`-Exposure 1`
+  keeps the photo).
+- Ground materials (`Write-SurfaceLayers.ps1`, read from Arland's painted tiles):
+  - `.terr` MATS = uint16 8, then per material int32 length (with NUL) + the
+    `{GUID}path.emat` string. TEXS bytes 4-5 = layer pixels per tile (256).
+  - `.ttile` LRS2 = per block int32 global block index (bz·blocksX + bx), uint16
+    count, uint16 material indices (ascending). TMAT = one `BMAT` chunk per block:
+    uint16 bx, bz, count, indices; if count > 1, a 10-byte header
+    `00 00 00 40 01 00 00 10 00 00` and each of the block's 64×64 pixels' dominant
+    material, packed LSB first (1 bit for 2 materials, 2 for 3-4, 3 for 5).
+  - `_layer.edds`: legacy DDS 256×256 32-bit with `ENF1`, one mip; the editor
+    LZ4-packs it, a single `COPY` chunk loads too. Bytes 0-3 of a pixel weight the
+    block's 2nd..5th materials; the 1st takes 255 - sum. Max 5 per block.
+  - FORM chunks are not padded to even sizes (Arland has odd ones back to back).
+  - Defaults: grass ? Grass_01, pine_floor ? ForestPine_01_Base, forest_floor ?
+    ForestDeciduous_01_Base, sand and below sea level ? SeaBed_01, rock ?
+    Rock_01. A layer's `material_prefab` in `surface_layers.json` overrides it.
+    Grass_01 also brings its clutter (small plants) with it.
+- Saving: `WorldEditor.Save()` writes the world only. Terrain the road generators
+  reshaped stays unsaved, and switching worlds then stops on a modal "save changes?
+  Terrain files" box that blocks the NET API. `BB_Save` runs
+  `ExecuteAction({"File", "Force Save All"})`, which writes both.
