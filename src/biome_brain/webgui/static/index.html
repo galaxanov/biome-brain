@@ -238,6 +238,9 @@
   .run:active { transform: scale(.975); }
   .run:disabled { opacity:.5; cursor:not-allowed; }
   .run.running { background: color-mix(in srgb, var(--accent) 60%, var(--ink-dim)); }
+  .run.stop { background:#c0442f; color:#fff; margin-top:10px; }
+  .run.stop:hover { filter:brightness(1.07); }
+  .run.stop:disabled { opacity:.5; cursor:not-allowed; }
 
   .out { display:flex; flex-direction:column; gap:22px; min-width:0; }
   .console { background: var(--console-bg); color: var(--console-ink); border-radius: var(--radius);
@@ -622,6 +625,7 @@
       </details>
 
       <button class="run span2" id="run">Build map</button>
+      <button class="run stop span2 hidden" id="stop">Stop build</button>
     </div>
   </section>
 
@@ -709,7 +713,7 @@
    "dropRoads","fileRoads","chipsRoads","hintRoads",
    "dropWater","fileWater","chipsWater","hintWater",
    "dropBuild","fileBuild","chipsBuild","hintBuild",
-   "osm","objects","objectsSource","features","roads","imagery","imageryYear","run","console","statusDot","statusTxt","result","preview","stats","biomes",
+   "osm","objects","objectsSource","features","roads","imagery","imageryYear","run","stop","console","statusDot","statusTxt","result","preview","stats","biomes",
    "outPath","outPathVal","outPathCopy","outFiles","previewSeg","segSat",
    "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
    "fullCellBox","fullCell","fullCellHint","preserveFeat","autoBathy",
@@ -720,7 +724,7 @@
    "tourLinks","tourDots","tourBack","tourNext"]
    .forEach(id => el[id] = $("#" + id));
 
-  let tiles = [], running = false, es = null, curProfileName = "", curOut = "";
+  let tiles = [], running = false, es = null, curProfileName = "", curOut = "", curRid = null;
   let origin = "supplied";
   // Fetch state: a square centred on (lat, lon), built at cell = size/2048.
   const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null };
@@ -1223,6 +1227,14 @@
 
   // ---- Run ---------------------------------------------------------
   el.run.addEventListener("click", startRun);
+  el.stop.addEventListener("click", stopRun);
+  async function stopRun() {
+    if (!running || !curRid) return;
+    el.stop.disabled = true; el.stop.textContent = "Stopping…";
+    setStatus("live", "Stopping…");
+    try { await fetch(`/api/runs/${curRid}/cancel`, { method: "POST" }); }
+    catch (e) { logLine("!! " + e); }
+  }
   const tilePaths = k => tiles.filter(t => t.kind === k && t.path).map(t => t.path);
   function aoiWindow() {
     if (el.aoiMode.value !== "pick" || !aoi.ready) return null;
@@ -1276,29 +1288,33 @@
     job.roads = el.roads.checked;
     job.imagery = el.imagery.checked;
     job.imagery_year = el.imageryYear.value.trim() || null;
-    running = true;
+    running = true; curRid = null;
     el.run.disabled = true; el.run.classList.add("running"); el.run.textContent = "Building…";
+    el.stop.classList.remove("hidden"); el.stop.disabled = false; el.stop.textContent = "Stop build";
     el.result.classList.remove("show"); el.console.innerHTML = ""; setStatus("live", "Starting…");
     let rid;
     try {
       const j = await (await fetch("/api/run", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(job) })).json();
       if (j.error) { logLine("!! " + j.error); return finish(1); }
-      rid = j.run_id; curOut = j.out_dir || "";
+      rid = j.run_id; curOut = j.out_dir || ""; curRid = rid;
     } catch (e) { logLine("!! " + e); return finish(1); }
 
     setStatus("live", "Running");
     es = new EventSource(`/api/runs/${rid}/stream`);
     es.addEventListener("log", e => logLine(JSON.parse(e.data).line));
     es.addEventListener("done", e => {
-      const { rc, report } = JSON.parse(e.data); es.close(); es = null; finish(rc, rid, report);
+      const { rc, report, cancelled } = JSON.parse(e.data);
+      es.close(); es = null; finish(rc, rid, report, cancelled);
     });
     es.onerror = () => { if (es) { es.close(); es = null; finish(1, rid); } };
   }
-  function finish(rc, rid, hasReport) {
-    running = false;
+  function finish(rc, rid, hasReport, cancelled) {
+    running = false; curRid = null;
     el.run.disabled = false; el.run.classList.remove("running"); el.run.textContent = "Build map";
-    if (rc === 0) { setStatus("ok", "Done"); if (rid) showResult(rid, hasReport); }
+    el.stop.classList.add("hidden"); el.stop.disabled = false; el.stop.textContent = "Stop build";
+    if (cancelled) { setStatus("", "Stopped"); logLine("build stopped by user"); }
+    else if (rc === 0) { setStatus("ok", "Done"); if (rid) showResult(rid, hasReport); }
     else setStatus("err", "Failed (exit " + rc + ")");
   }
 

@@ -72,6 +72,7 @@ class Run:
         self.report: dict | None = None
         self.started = time.time()
         self.proc: subprocess.Popen | None = None
+        self.cancelled = False
         self._lock = threading.Lock()
 
     def append(self, line: str) -> None:
@@ -81,6 +82,43 @@ class Run:
     def snapshot(self, since: int) -> list[str]:
         with self._lock:
             return self.lines[since:]
+
+    def cancel(self) -> bool:
+        """Stop the running pipeline. Signals the process (its whole group on
+        POSIX, so child downloads die too), escalating to a hard kill after a
+        short grace period. Returns True if a live process was signalled."""
+        import signal
+        with self._lock:
+            self.cancelled = True
+            proc = self.proc
+        if proc is None or proc.poll() is not None:
+            return False
+        self.append("$ stop requested — terminating build")
+
+        def _term(p: subprocess.Popen) -> None:
+            try:
+                if os.name == "posix":
+                    try:
+                        os.killpg(os.getpgid(p.pid), signal.SIGTERM)
+                    except (ProcessLookupError, PermissionError):
+                        p.terminate()
+                else:
+                    p.terminate()
+            except Exception:
+                return
+            try:
+                p.wait(timeout=5)
+            except Exception:
+                try:
+                    if os.name == "posix":
+                        os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+                    else:
+                        p.kill()
+                except Exception:
+                    pass
+
+        threading.Thread(target=_term, args=(proc,), daemon=True).start()
+        return True
 
 
 class App:
@@ -177,10 +215,14 @@ class App:
                 src = os.path.join(self.project_root, "src")
                 pp = os.pathsep.join(
                     p for p in (src, os.environ.get("PYTHONPATH", "")) if p)
+                # Own process group (POSIX) so cancel() can signal the whole
+                # tree, including any child downloads the pipeline spawns.
+                popen_kwargs = {"start_new_session": True} if os.name == "posix" else {}
                 run.proc = subprocess.Popen(
                     cmd, cwd=self.project_root, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True, bufsize=1,
-                    env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONPATH": pp})
+                    env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONPATH": pp},
+                    **popen_kwargs)
                 assert run.proc.stdout is not None
                 for line in run.proc.stdout:
                     run.append(line.rstrip("\n"))
@@ -257,6 +299,7 @@ def make_handler(app: App):
                     return self._stream(run)
                 if tail == "report":
                     return self._json({"done": run.done, "rc": run.rc,
+                                       "cancelled": run.cancelled,
                                        "report": run.report})
                 if tail == "preview.png":
                     return self._preview(run)
@@ -300,6 +343,7 @@ def make_handler(app: App):
                         self.wfile.flush()
                     if run.done:
                         fin = json.dumps({"rc": run.rc,
+                                          "cancelled": run.cancelled,
                                           "report": bool(run.report)})
                         self.wfile.write(f"event: done\ndata: {fin}\n\n".encode())
                         self.wfile.flush()
@@ -317,6 +361,12 @@ def make_handler(app: App):
                 return self._dempreview()
             if path == "/api/run":
                 return self._run()
+            if path.startswith("/api/runs/") and path.endswith("/cancel"):
+                rid = path[len("/api/runs/"):-len("/cancel")]
+                run = app.runs.get(rid)
+                if not run:
+                    return self._json({"error": "no such run"}, 404)
+                return self._json({"cancelled": run.cancel()})
             return self._send(404, b"not found", "text/plain")
 
         def _dempreview(self):
