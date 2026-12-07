@@ -153,7 +153,11 @@ def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
               h_tol: float = H_TOL_M, v_tol: float = V_TOL_M) -> list[dict]:
     """Ramer-Douglas-Peucker on horizontal AND vertical error, so a vertex that
     holds the road on a rise is kept even when the plan view barely moves.
-    Tolerances escalate together until the result fits `max_pts`."""
+
+    The tolerances are never loosened to fit `max_pts`: a long road keeps every
+    vertex it needs and `_chunk` splits it into several splines. (Loosening the
+    vertical tolerance let long roads bridge dips, and Workbench's road
+    generator then raised the ground to meet them.)"""
     if len(pts) < 3:
         return pts
 
@@ -181,12 +185,7 @@ def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
             return rdp(points[:idx + 1], ht, vt)[:-1] + rdp(points[idx:], ht, vt)
         return [points[0], points[-1]]
 
-    out = rdp(pts, h_tol, v_tol)
-    scale = 2.0
-    while len(out) > max_pts and scale <= 32.0:
-        out = rdp(pts, h_tol * scale, v_tol * scale)
-        scale *= 2.0
-    return out
+    return rdp(pts, h_tol, v_tol)
 
 
 def _chunk(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS) -> list[list[dict]]:

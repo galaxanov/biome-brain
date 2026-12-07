@@ -127,7 +127,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			features.ImportRoads(dir + "/roads.layer", layerId);
 		if (m_bVegetation)
 			features.ImportVegetation(dir + "/handoff/vegetation_outlines.txt", layerId,
-				m_bObjects && FileIO.FileExists(dir + "/objects/scrub.csv"));
+				m_bObjects && features.HasRows(dir + "/objects/scrub.csv"));
 		else
 			features.ClearVegetation();
 		if (m_bObjects)

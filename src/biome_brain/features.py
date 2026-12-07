@@ -380,14 +380,19 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
 
 # Scrub bushes: Reforger's brushland generators scatter a few clumps per
 # hectare, with pine and birch among them, so coastal scrub came out as bare
-# ground under young trees. These are placed one by one
-# instead. Spacing (metres between bushes) by density class 0..3.
+# ground under young trees. These are placed one by one instead.
+# Spacing (metres between bushes) by density class 0..3.
 SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
 # shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
 SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
                 ("PLACEHOLDER_BUSH_C", 0.20))
+# Open ground is not bare either: low shrubs dot the vegetated dunes, and the odd
+# coyote brush stands in coastal grassland. (spacing m, share of grid spots
+# kept, size range)
+DUNE_BUSHES = (7.0, 0.45, (0.5, 0.9))
+GRASSLAND_BUSHES = (16.0, 0.35, (0.7, 1.1))
 
 
 def _scrub_codes(biomes) -> set:
@@ -395,68 +400,106 @@ def _scrub_codes(biomes) -> set:
     return {b.code for b in biomes if forest_type_for(b) == "scrub"}
 
 
+def _bush_ground(reg, mask):
+    """mask limited to land, off cliffs (SCRUB_MAX_SLOPE_DEG) and off roads,
+    buildings and water carved into hard_clear."""
+    import numpy as np
+    land = reg.get("land")
+    if land is not None:
+        mask = mask & land
+    slope = reg.get("slope_deg")
+    if slope is not None:
+        mask = mask & (np.nan_to_num(slope, nan=90.0) < SCRUB_MAX_SLOPE_DEG)
+    hard = reg.get("hard_clear")
+    if hard is not None and hard.shape == mask.shape:
+        mask = mask & ~hard.astype(bool)
+    return mask
+
+
+def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3)):
+    """Bushes on a jittered grid `spacing` m apart over the True cells of `mask`,
+    keeping that share of the grid spots. Random look (SCRUB_BUSHES share), yaw
+    and size. World Editor CSV rows, in local metres (SW corner = 0,0)."""
+    import numpy as np
+    if not mask.any():
+        return []
+    cell = float(area.cell_m)
+    h_m, w_m = area.rows * cell, area.cols * cell
+    rr, cc = np.nonzero(mask)
+    # local metres: x east from the west edge, z north from the south edge
+    x0, x1 = cc.min() * cell, (cc.max() + 1) * cell
+    z0, z1 = h_m - (rr.max() + 1) * cell, h_m - rr.min() * cell
+    gx, gz = np.meshgrid(np.arange(x0 + spacing / 2, x1, spacing),
+                         np.arange(z0 + spacing / 2, z1, spacing))
+    px = gx.ravel() + rng.uniform(-0.4, 0.4, gx.size) * spacing
+    pz = gz.ravel() + rng.uniform(-0.4, 0.4, gz.size) * spacing
+    ok = (px >= 0) & (px < w_m) & (pz >= 0) & (pz < h_m) & (rng.random(gx.size) < keep)
+    px, pz = px[ok], pz[ok]
+    col = (px / cell).astype(int).clip(0, area.cols - 1)
+    row = ((h_m - pz) / cell).astype(int).clip(0, area.rows - 1)
+    on = mask[row, col]
+    px, pz, row, col = px[on], pz[on], row[on], col[on]
+    keys = [k for k, _ in SCRUB_BUSHES]
+    share = np.array([w for _, w in SCRUB_BUSHES], "float64")
+    look = rng.choice(len(keys), size=px.size, p=share / share.sum())
+    yaw = rng.uniform(0, 360, px.size)
+    scale = rng.uniform(size[0], size[1], px.size)
+    ground = reg.get("dem")
+    y = ground[row, col] if ground is not None else np.zeros(px.size)
+    return [{"prefab": keys[look[i]], "kind": "scrub", "x": float(px[i]),
+             "z": float(pz[i]), "y": float(y[i]), "yaw": float(yaw[i]),
+             "scale": round(float(scale[i]), 2)} for i in range(px.size)]
+
+
 def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0):
-    """Bushes over the scrub-biome cells: a jittered grid per density class
-    (SCRUB_SPACING_M), on land, below SCRUB_MAX_SLOPE_DEG. Random look (by
-    SCRUB_BUSHES share), yaw and size. Returns World Editor CSV rows."""
+    """Bushes filling the scrub-biome cells, SCRUB_SPACING_M apart by density
+    class. Returns World Editor CSV rows."""
     import numpy as np
     if biome_id is None or not scrub_codes:
         return []
     rng = np.random.default_rng(seed)
-    mask = np.isin(biome_id, list(scrub_codes))
-    land = reg.get("land")
-    if land is not None:
-        mask &= land
-    slope = reg.get("slope_deg")
-    if slope is not None:
-        mask &= np.nan_to_num(slope, nan=90.0) < SCRUB_MAX_SLOPE_DEG
-    ground = reg.get("dem")
-    cell = float(area.cell_m)
-    h_m, w_m = area.rows * cell, area.cols * cell
-    keys = [k for k, _ in SCRUB_BUSHES]
-    share = np.array([w for _, w in SCRUB_BUSHES], "float64")
-    share /= share.sum()
+    mask = _bush_ground(reg, np.isin(biome_id, list(scrub_codes)))
+    if density_class is None:
+        return _scatter(mask, SCRUB_SPACING_M[2], area, reg, rng)
     out = []
-    classes = SCRUB_SPACING_M if density_class is not None else {None: SCRUB_SPACING_M[2]}
-    for cls, sp in classes.items():
-        m = mask if cls is None else mask & (density_class == cls)
-        if not m.any():
-            continue
-        rr, cc = np.nonzero(m)
-        # local metres: x east from the west edge, z north from the south edge
-        x0, x1 = cc.min() * cell, (cc.max() + 1) * cell
-        z0, z1 = h_m - (rr.max() + 1) * cell, h_m - rr.min() * cell
-        gx, gz = np.meshgrid(np.arange(x0 + sp / 2, x1, sp), np.arange(z0 + sp / 2, z1, sp))
-        px = gx.ravel() + rng.uniform(-0.4, 0.4, gx.size) * sp
-        pz = gz.ravel() + rng.uniform(-0.4, 0.4, gz.size) * sp
-        ok = (px >= 0) & (px < w_m) & (pz >= 0) & (pz < h_m)
-        px, pz = px[ok], pz[ok]
-        col = (px / cell).astype(int)
-        row = ((h_m - pz) / cell).astype(int).clip(0, area.rows - 1)
-        keep = m[row, col]
-        px, pz, row, col = px[keep], pz[keep], row[keep], col[keep]
-        look = rng.choice(len(keys), size=px.size, p=share)
-        yaw = rng.uniform(0, 360, px.size)
-        scale = rng.uniform(0.8, 1.3, px.size)
-        y = ground[row, col] if ground is not None else np.zeros(px.size)
-        for i in range(px.size):
-            out.append({"prefab": keys[look[i]], "kind": "scrub", "x": float(px[i]),
-                        "z": float(pz[i]), "y": float(y[i]), "yaw": float(yaw[i]),
-                        "scale": round(float(scale[i]), 2)})
+    for cls, sp in SCRUB_SPACING_M.items():
+        out += _scatter(mask & (density_class == cls), sp, area, reg, rng)
     return out
 
 
+def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1):
+    """A light scatter of low bushes on vegetated dunes (enfusion.dune_mask) and
+    of single bushes across grass-kind biomes. Returns (dune rows, grass rows)."""
+    import numpy as np
+    from .enfusion import dune_mask
+    if biome_id is None:
+        return [], []
+    rng = np.random.default_rng(seed)
+    sp, keep, size = DUNE_BUSHES
+    dunes = _scatter(_bush_ground(reg, dune_mask(biome_id, reg, ndvi)), sp, area, reg,
+                     rng, keep=keep, size=size)
+    grass_codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
+    sp, keep, size = GRASSLAND_BUSHES
+    grass = _scatter(_bush_ground(reg, np.isin(biome_id, grass_codes)), sp, area, reg,
+                     rng, keep=keep, size=size)
+    return dunes, grass
+
+
 def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
-                 avoid=None) -> dict:
-    """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances),
-    kept clear of the trees in `avoid`."""
-    inst = []
+                 avoid=None, ndvi=None) -> dict:
+    """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
+    the dune and grassland scatter (open_ground_instances), kept clear of the
+    trees in `avoid`."""
+    scrub, dunes, grass = [], [], []
     if profile is not None and biome_id is not None:
-        inst = scrub_instances(biome_id, density_class, area, reg,
-                               _scrub_codes(profile.biomes))
-        inst = drop_near(inst, avoid or [], 2.5)
-    path = write_object_csv(inst, os.path.join(out_dir, "scrub.csv"))
-    return {"counts": {"scrub_bushes": len(inst)}, "files": {"scrub_csv": path}}
+        scrub = scrub_instances(biome_id, density_class, area, reg,
+                                _scrub_codes(profile.biomes))
+        dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi)
+        scrub, dunes, grass = (drop_near(x, avoid or [], 2.5) for x in (scrub, dunes, grass))
+    path = write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub.csv"))
+    return {"counts": {"scrub_bushes": len(scrub), "dune_bushes": len(dunes),
+                       "grassland_bushes": len(grass)},
+            "files": {"scrub_csv": path}}
 
 
 def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
@@ -473,7 +516,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
-                         density_class=density_class,
+                         density_class=density_class, ndvi=ndvi,
                          avoid=_read_rows(trees["files"]["trees_csv"]))
     report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"],
                          **scrub["counts"]},
@@ -485,5 +528,6 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     print(f"  features: {c['water_polygons']} water + {c['waterways']} waterway "
           f"+ {c['locations']} named locations + {c['trees']} lone trees "
           f"(osm {ts['osm_points'] + ts['osm_rows']}, sat {ts['satellite_canopy']}) "
-          f"+ {c['scrub_bushes']} scrub bushes -> {out_dir}")
+          f"+ {c['scrub_bushes']} scrub / {c['dune_bushes']} dune / "
+          f"{c['grassland_bushes']} grassland bushes -> {out_dir}")
     return report

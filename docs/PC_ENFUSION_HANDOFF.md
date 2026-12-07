@@ -161,7 +161,7 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
 2. `roads.layer` is not clipped to the AOI. `Road_17` (primary, 136 points)
    runs from X 1243 to 10997 and Z -4555 to 4353, mostly off the 2048 m map.
    `Road_4` also ends past the east edge. The plugin now clips roads to the
-   map, but the exporter should clip too.
+   map, and the exporter now clips roads, fences, buildings and trees too.
 3. The `prefab_mapping.json` placeholders need real defaults. These worked:
    shed `Shed_01`, small `House_Wooden_E_1I01`, medium `FarmHouse_E_1L01`,
    large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`,
@@ -169,6 +169,7 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    `b_rubus_idaeus_0s`: the small, low variants, since coastal scrub is knee to
    waist high. Scrub areas get no brushland generator when scrub.csv is there
    (those generators mix in pine and birch; real coastal scrub has no trees).
+   Ground: scrub `Heather_01`, vegetated dunes `BeachGrass_01`.
 
 **Creating addon, world and terrain without the editor** (tested on
 `biome brain auto 1`, which loaded, imported and saved cleanly):

@@ -245,3 +245,25 @@ def test_scrub_instances_fill_scrub_cells_by_density():
     assert all(b["prefab"].startswith("PLACEHOLDER_BUSH_") for b in out)
     assert all(b["y"] == 12.0 for b in out)
     assert scrub_instances(biome, dclass, area, reg, set()) == []
+
+
+def test_open_ground_gets_a_light_bush_scatter():
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import open_ground_instances
+    area = SimpleNamespace(cell_m=1.0, rows=200, cols=200)
+    biomes = [SimpleNamespace(code=1, kind="grass", key="annual_grassland"),
+              SimpleNamespace(code=2, kind="forest", key="redwood")]
+    bid = np.zeros((200, 200), "uint8")
+    bid[:, 100:] = 1                                 # grassland east, no biome west
+    bid[:50, 100:] = 2                               # a forest corner: no bushes
+    hard = np.zeros((200, 200), bool); hard[:, 150:152] = True   # a road
+    reg = {"land": np.ones((200, 200), bool), "dem": np.full((200, 200), 8.0, "float32"),
+           "dist_coast_m": np.full((200, 200), 200.0, "float32"),
+           "elev": np.full((200, 200), 8.0, "float32"), "hard_clear": hard}
+    dunes, grass = open_ground_instances(bid, area, reg, biomes)
+    assert dunes and grass
+    assert all(b["x"] < 100 for b in dunes)
+    assert all(b["x"] >= 100 and not 150 <= b["x"] < 152 for b in grass)
+    assert all(b["z"] < 150 for b in grass)          # z north: the forest is the top rows
+    assert len(dunes) > len(grass)                   # dunes 7 m apart, grassland 16 m

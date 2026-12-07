@@ -218,3 +218,18 @@ def test_scrub_turns_to_rock_only_on_steeper_ground(tmp_path):
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes)
     assert masks["rock"][0, 0] == 0 and masks["rock"][1, 0] == 255
+
+
+def test_dune_ground_behind_the_beach_where_green():
+    bid = np.zeros((10, 10), np.uint8)               # no biome anywhere
+    dc = np.tile(np.arange(10, dtype="float32") * 20.0, (10, 1))   # 0..180 m from the sea
+    reg = {"land": np.ones((10, 10), bool), "dist_coast_m": dc,
+           "elev": np.full((10, 10), 5.0, "float32")}
+    m = E.dune_mask(bid, reg)
+    assert not m[:, :2].any()                        # the beach band (<= 30 m) stays sand
+    assert m[:, 2:].all()
+    ndvi = np.full((10, 10), 0.0, "float32"); ndvi[:, 5:] = -0.2   # bare sand inland
+    m = E.dune_mask(bid, reg, ndvi)
+    assert m[:, 2:5].all() and not m[:, 5:].any()
+    bid[:, 3] = 1                                    # a biome cell is never dune
+    assert not E.dune_mask(bid, reg)[:, 3].any()

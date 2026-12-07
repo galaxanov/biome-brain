@@ -144,3 +144,16 @@ def test_road_is_clipped_to_the_map(tmp_path):
     pts = _spline_points(out.read_text())
     assert max(x for x, _y, _z in pts) <= 100.0 + 1e-6
     assert all(y == pytest.approx(12.0) for _x, y, _z in pts)   # no height-0 points
+
+
+def test_long_road_keeps_its_height_tolerance():
+    # a 15 km road over rolling ground, read every 5 m: too many vertices for
+    # one spline, so it must be chunked, never simplified more loosely
+    x = np.arange(3000) * 5.0
+    y = 20 * np.sin(x / 300) + 3 * np.sin(x / 37)
+    pts = [{"x": float(a), "y": float(b), "z": 0.0} for a, b in zip(x, y)]
+    out = roadlayer._simplify(pts)
+    xs = np.array([p["x"] for p in out]); ys = np.array([p["y"] for p in out])
+    assert np.abs(np.interp(x, xs, ys) - y).max() <= roadlayer.V_TOL_M + 1e-6
+    chunks = roadlayer._chunk(out)
+    assert all(len(c) <= roadlayer.MAX_SPLINE_POINTS for c in chunks)

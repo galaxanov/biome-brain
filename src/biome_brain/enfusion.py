@@ -69,18 +69,27 @@ SURFACE_BY_BIOME = {
     "valley_foothill_riparian": "forest_floor", "eucalyptus": "forest_floor",
     "montane_hardwood_conifer": "forest_floor",
     "deciduous_orchard": "crop", "vineyard": "crop",
-    "mixed_chaparral": "grass", "chamise_redshank_chaparral": "grass",
-    "coastal_scrub": "grass",
+    "mixed_chaparral": "scrub", "chamise_redshank_chaparral": "scrub",
+    "coastal_scrub": "scrub",
     "annual_grassland": "grass", "perennial_grassland": "grass",
     "pasture": "grass", "wet_meadow": "grass",
     "saline_emergent_wetland": "water_edge",
 }
-SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "grass",
+SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "scrub",
                    "grass": "grass", "water_edge": "water_edge", "rock": "rock"}
 # Grayscale value per surface class for the combined preview (generator values).
 SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
-                "rock": 200, "sand": 220, "water_edge": 180}
+                "rock": 200, "sand": 220, "water_edge": 180,
+                "scrub": 90, "dune": 210}
+# No-biome land behind the beach (CALVEG barren/marine dunes, the flats around
+# a light station) reads as dune grass, not bare sand, within this far of the
+# sea and below this height. The beach band itself stays sand.
+DUNE_MAX_COAST_M = 600.0
+DUNE_MAX_ELEV_M = 40.0
+BEACH_BAND_M = 30.0
+DUNE_NDVI_MIN = -0.07     # with satellite imagery: above bare sand (NAIP Big Sur: sand
+                          # ~ -0.16, dry-season dune plants and scrub ~ -0.02)
 
 
 # Leaf subtype inferred from the biome key for forest-kind biomes that are not
@@ -183,8 +192,27 @@ def _cwhr_of(spec) -> str:
 # --------------------------------------------------------------------------- #
 # Surface masks (8-bit grayscale, one per class present)
 # --------------------------------------------------------------------------- #
+def dune_mask(biome_id, reg, ndvi=None):
+    """Vegetated dunes and coastal flats: land with no biome, past the beach band
+    (BEACH_BAND_M), within DUNE_MAX_COAST_M of the sea and below DUNE_MAX_ELEV_M.
+    With an NDVI grid, only cells at least DUNE_NDVI_MIN green (bare sand,
+    rock and pavement stay as they are)."""
+    land = reg["land"]
+    dc = reg.get("dist_coast_m")
+    if dc is None:
+        return np.zeros(biome_id.shape, bool)
+    m = land & (biome_id == 0) & (dc > BEACH_BAND_M) & (dc <= DUNE_MAX_COAST_M)
+    elev = reg.get("elev", reg.get("dem"))
+    if elev is not None:
+        m &= np.nan_to_num(elev, nan=1e9) < DUNE_MAX_ELEV_M
+    if ndvi is not None and ndvi.shape == biome_id.shape:
+        m &= np.nan_to_num(ndvi, nan=-1.0) >= DUNE_NDVI_MIN
+    return m
+
+
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
-                        *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0):
+                        *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
+                        ndvi=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
 
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
@@ -202,6 +230,7 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     surf_of_code = {spec.code: surface_for(spec) for spec in biomes}
     for code, name in surf_of_code.items():
         _add(name, (biome_id == code) & land)
+    _add("dune", dune_mask(biome_id, reg, ndvi))
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
@@ -268,8 +297,8 @@ def build_mapping(biomes) -> dict:
 # Paint order for the terrain material stack: bottom (base) first, each later
 # layer painted over it where its mask is set. Ground before cover before hard
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
-SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "forest_floor", "pine_floor",
-                       "water_edge", "gravel", "asphalt", "sand", "rock"]
+SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "scrub", "forest_floor", "pine_floor",
+                       "dune", "water_edge", "gravel", "asphalt", "sand", "rock"]
 
 
 def build_surface_layers(masks: dict) -> dict:
@@ -394,7 +423,7 @@ def write_bundle_vegetation_outlines(bundle_dir: str) -> int | None:
 
 
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
-                    out_dir: str) -> dict:
+                    out_dir: str, *, ndvi=None) -> dict:
     """Write the full Enfusion handoff into out_dir. Returns a small report."""
     os.makedirs(out_dir, exist_ok=True)
     veg = build_vegetation_features(biome_id, area, profile.biomes, density_class,
@@ -403,7 +432,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     veg_path = os.path.join(out_dir, "biome_forests.geojson")
     veg.to_file(veg_path, driver="GeoJSON")
 
-    masks = build_surface_masks(biome_id, reg, area, profile.biomes)
+    masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi)
     written = write_surface_masks(masks, area, out_dir)
 
     mapping = build_mapping(profile.biomes)

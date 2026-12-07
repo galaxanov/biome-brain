@@ -311,7 +311,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
-                               os.path.join(out_root, profile.name, "handoff"))
+                               os.path.join(out_root, profile.name, "handoff"),
+                               ndvi=ndvi)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the

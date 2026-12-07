@@ -581,6 +581,20 @@ class BB_FeatureImporter
 		return removed;
 	}
 
+	//! True if a CSV has at least one object row (a quoted prefab).
+	bool HasRows(string path)
+	{
+		FileHandle f = FileIO.OpenFile(path, FileMode.READ);
+		if (!f)
+			return false;
+		string line;
+		bool found;
+		while (!found && f.ReadLine(line) >= 0)
+			found = line.Trim().StartsWith("\"");
+		f.Close();
+		return found;
+	}
+
 	//! scrubAsBushes: objects/scrub.csv already fills the scrub areas with single
 	//! bushes, so they get no forest generator. Reforger's brushland generators
 	//! mix in pine and birch clumps, and real coastal scrub has no trees. An
