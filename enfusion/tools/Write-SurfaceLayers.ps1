@@ -59,6 +59,7 @@ $defaults = @{
     scrub        = '{5DB25651114863A5}Terrains/Common/Surfaces/Heather_01.emat'
     dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
     dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
+    road_bed     = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
 }
 
 $json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json

@@ -171,6 +171,8 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
     reg["understory_clear"] = under
     if "building" in carve:
         reg["buildings"] = carve["building"]      # footprint mask, for the preview
+    if "road_bed" in carve:
+        reg["road_bed"] = carve["road_bed"]       # road surfaces, painted bare ground
     return has_veg
 
 

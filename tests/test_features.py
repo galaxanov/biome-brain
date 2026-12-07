@@ -267,3 +267,21 @@ def test_open_ground_gets_a_light_bush_scatter():
     assert all(b["x"] >= 100 and not 150 <= b["x"] < 152 for b in grass)
     assert all(b["z"] < 150 for b in grass)          # z north: the forest is the top rows
     assert len(dunes) > len(grass)                   # dunes 7 m apart, grassland 16 m
+
+
+def test_bushes_keep_off_trails_and_road_beds():
+    # trails are only in understory_clear (hard_clear is canopy cuts): bushes
+    # planted on a footway grew through the trail mesh
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import scrub_instances
+    area = SimpleNamespace(cell_m=1.0, rows=40, cols=60)
+    biome = np.full((40, 60), 3, "int32")
+    under = np.zeros((40, 60), bool); under[:, 20:23] = True    # a footway
+    bed = np.zeros((40, 60), bool); bed[:, 40:44] = True        # a service road
+    reg = {"land": np.ones((40, 60), bool), "slope_deg": np.zeros((40, 60), "float32"),
+           "dem": np.full((40, 60), 5.0, "float32"), "understory_clear": under,
+           "road_bed": bed}
+    out = scrub_instances(biome, np.full((40, 60), 3, "uint8"), area, reg, {3})
+    xs = np.array([b["x"] for b in out])
+    assert len(xs) and not ((xs >= 20) & (xs < 23)).any() and not ((xs >= 40) & (xs < 44)).any()

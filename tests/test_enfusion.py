@@ -261,3 +261,18 @@ def test_built_up_land_is_grass(tmp_path):
     masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
     assert (masks["grass"][:, :40] == 255).all()
     assert not masks["grass"][:, 40:].any()          # no biome, not built up: untouched
+
+
+def test_road_beds_are_bare_ground_on_top(tmp_path):
+    # terrain grass clutter grew through the road meshes: the road surface is
+    # painted its own bare class, last, and taken out of every other class
+    prof = _prof(tmp_path)
+    bid = np.full((100, 100), 3, np.uint8)            # grass everywhere
+    slope = np.zeros((100, 100), "float32"); slope[:, 50:] = 45.0   # rock east
+    bed = np.zeros((100, 100), bool); bed[40:44, :] = True          # a road across
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope, "road_bed": bed}
+    masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
+    assert (masks["road_bed"][40:44, :] == 255).all()
+    assert not masks["grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
+    order = [l["surface"] for l in E.build_surface_layers(masks)["layers"]]
+    assert order[-1] == "road_bed"

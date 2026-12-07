@@ -85,17 +85,28 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
     # --- roads (lines) ------------------------------------------------------
     roads = _feat("highway", {"highway": True}, "line")
     counts = {"road_hard": 0, "trail": 0, "railway": 0, "water": 0, "cutline": 0, "building": 0}
+    # the road surface itself, at the width of the road prefab roads.layer gives
+    # it: painted bare ground so terrain grass does not grow through the road mesh
+    beds = {}
     for _, r in roads.iterrows():
         hw = r.get("highway")
         if hw is None or hw != hw:
             continue
         g = r.geometry
+        if collect is not None and g is not None and not g.is_empty:
+            from .roadlayer import tag_for_highway
+            beds.setdefault(tag_for_highway(str(hw))["width"] / 2.0, []).append(g)
         if hw in TRAIL_HIGHWAYS:
             under |= rio.rasterize_mask([g], area, buffer_m=max(0.5, trail_extra))
             counts["trail"] += 1
         else:
             hard |= rio.rasterize_mask([g], area, buffer_m=_road_halfwidth(hw, road_m))
             counts["road_hard"] += 1
+    if beds:
+        bed = np.zeros(area.shape, bool)
+        for half, geoms in beds.items():
+            bed |= rio.rasterize_mask(geoms, area, buffer_m=half)
+        collect["road_bed"] = bed
 
     # --- railways (lines) ---------------------------------------------------
     rails = _feat("railway", {"railway": ["rail", "light_rail", "tram", "narrow_gauge"]}, "line")

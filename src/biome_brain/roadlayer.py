@@ -43,6 +43,37 @@ V_TOL_M = 1.0
 # nodes instead of bridging them (Workbench's road generator then builds the
 # ground up to meet the spline: a raised bank over the road).
 DENSIFY_M = 5.0
+# OSM lines sit a few metres off the real road, so on a side-hill the 1 m DEM
+# under them reads the slope above or below it: Point Sur's light-station road
+# came out as a 4-6 m sawtooth (74% "grades"), which the road generator marks as
+# invalid segments (red triangles) and cuts into the ground as humps. The height
+# profile is de-spiked (running median), smoothed (running mean) and capped at a
+# grade a road of its kind can hold before the spline is simplified.
+PROFILE_MEDIAN_M = 10.0
+PROFILE_MEAN_M = 20.0
+MAX_GRADE_ROAD = 0.25
+MAX_GRADE_TRAIL = 0.50          # paths, footways and steps (RG_Trail*)
+# The editor fits a smooth curve through the spline points, so a short segment
+# beside a long one (simplification keeps only the corners: 3 m next to 290 m)
+# overshoots into a loop at the corner and the road mesh folds (invalid
+# segments). Points from the dense line are put back so no segment is longer.
+SPLINE_SEG_MAX_M = 12.0
+# ... and none shorter: at Point Sur every road with a spline segment under 4 m
+# had invalid segments, and every road without one had none.
+SPLINE_SEG_MIN_M = 4.0
+# OSM ways turn on a single node (a 90 degree hook at a junction); a road mesh
+# a few metres wide cannot, its inner edge folds. Corners sharper than
+# CORNER_MIN_DEG are rounded to an arc of CORNER_RADIUS_WIDTHS road widths
+# (never under CORNER_RADIUS_MIN_M).
+CORNER_MIN_DEG = 30.0
+CORNER_RADIUS_WIDTHS = 2.5
+CORNER_RADIUS_MIN_M = 6.0
+CORNER_ARC_STEP_M = 4.5
+# A foot trail shorter than this is a doorstep connector (Point Sur's light station:
+# a 9 m footway hooking 135 degrees); its mesh cannot bend that tight and adds
+# nothing to walk on, so it is left out.
+MIN_TRAIL_M = 20.0
+FOOT_TRAILS = {"footway", "path", "steps", "pedestrian", "bridleway"}
 
 ROAD_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Roads"
 
@@ -149,6 +180,52 @@ def _sample_dem(dem: np.ndarray, area: TerrainArea, east: float, north: float) -
     return 0.0
 
 
+def _smooth_profile(pts: list[dict], max_grade: float,
+                    median_m: float = PROFILE_MEDIAN_M,
+                    mean_m: float = PROFILE_MEAN_M) -> list[dict]:
+    """Heights along a densified line, de-spiked, smoothed and grade-capped.
+    Windows are measured along the line, so uneven vertex spacing is fine."""
+    n = len(pts)
+    if n < 3:
+        return pts
+    xz = np.array([(p["x"], p["z"]) for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
+    y = np.array([p["y"] for p in pts], float)
+
+    def window(i, half, at_least=1):
+        lo = int(np.searchsorted(s, s[i] - half, "left"))
+        hi = int(np.searchsorted(s, s[i] + half, "right"))
+        while hi - lo < min(at_least, n):           # the line's ends: reach inward
+            if lo > 0 and (hi >= n or i - lo <= hi - 1 - i):
+                lo -= 1
+            else:
+                hi += 1
+        return lo, hi
+
+    med = np.empty(n)
+    for i in range(n):
+        lo, hi = window(i, median_m / 2, at_least=5)
+        med[i] = np.median(y[lo:hi])
+    mean = np.empty(n)
+    for i in range(n):
+        lo, hi = window(i, mean_m / 2)
+        w = 1.0 - np.abs(s[lo:hi] - s[i]) / (mean_m / 2 + 1e-9)   # triangular
+        mean[i] = float(np.sum(w * med[lo:hi]) / np.sum(w))
+    # cap the grade: alternate forward and backward passes until both hold
+    y = mean
+    for _ in range(50):
+        before = y.copy()
+        for i in range(1, n):
+            d = (s[i] - s[i - 1]) * max_grade
+            y[i] = min(max(y[i], y[i - 1] - d), y[i - 1] + d)
+        for i in range(n - 2, -1, -1):
+            d = (s[i + 1] - s[i]) * max_grade
+            y[i] = min(max(y[i], y[i + 1] - d), y[i + 1] + d)
+        if np.allclose(before, y, atol=1e-3):
+            break
+    return [{**p, "y": float(v)} for p, v in zip(pts, y)]
+
+
 def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
               h_tol: float = H_TOL_M, v_tol: float = V_TOL_M) -> list[dict]:
     """Ramer-Douglas-Peucker on horizontal AND vertical error, so a vertex that
@@ -164,6 +241,9 @@ def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
     def rdp(points, ht, vt):
         if len(points) <= 2:
             return list(points)
+        for i in range(1, len(points) - 1):         # a rounded corner's arc stays whole
+            if points[i].get("keep"):
+                return rdp(points[:i + 1], ht, vt)[:-1] + rdp(points[i:], ht, vt)
         ax, ay, az = points[0]["x"], points[0]["y"], points[0]["z"]
         bx, by, bz = points[-1]["x"], points[-1]["y"], points[-1]["z"]
         dx, dz = bx - ax, bz - az
@@ -186,6 +266,105 @@ def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
         return [points[0], points[-1]]
 
     return rdp(pts, h_tol, v_tol)
+
+
+def _round_corners(dense: list[dict], kept: list[dict], radius: float) -> list[dict]:
+    """Replace each sharp corner of the simplified line (`kept`, dicts of `dense`)
+    with an arc of `radius` through the dense line, heights read off the dense
+    profile by distance along the line. Returns a new dense list."""
+    pos = {id(p): i for i, p in enumerate(dense)}
+    try:
+        idx = [pos[id(p)] for p in kept]
+    except KeyError:
+        return dense
+    if len(idx) < 3:
+        return dense
+    s = np.concatenate([[0.0], np.cumsum([math.hypot(q["x"] - p["x"], q["z"] - p["z"])
+                                          for p, q in zip(dense, dense[1:])])])
+    ys = np.array([p["y"] for p in dense])
+    cuts = []                                    # (s_from, s_to, arc points)
+    for j in range(1, len(idx) - 1):
+        a, c, b = (dense[idx[j - 1]], dense[idx[j]], dense[idx[j + 1]])
+        u = np.array([c["x"] - a["x"], c["z"] - a["z"]]); lu = np.hypot(*u)
+        v = np.array([b["x"] - c["x"], b["z"] - c["z"]]); lv = np.hypot(*v)
+        if lu < 1e-6 or lv < 1e-6:
+            continue
+        u, v = u / lu, v / lv
+        turn = math.acos(max(-1.0, min(1.0, float(u @ v))))
+        if math.degrees(turn) < CORNER_MIN_DEG or turn > math.radians(170):
+            continue
+        # cut back along both legs, never past half a leg or the last cut
+        d = min(radius * math.tan(turn / 2), 0.5 * lu, 0.5 * lv)
+        sc = s[idx[j]]
+        if cuts and sc - d < cuts[-1][1]:
+            continue
+        r = d / math.tan(turn / 2)
+        cx, cz = c["x"], c["z"]
+        p0 = np.array([cx, cz]) - u * d
+        normal = np.array([-u[1], u[0]]) * (1 if (u[0] * v[1] - u[1] * v[0]) > 0 else -1)
+        centre = p0 + normal * r
+        a0 = math.atan2(*(p0 - centre)[::-1])
+        sweep = turn * (1 if (u[0] * v[1] - u[1] * v[0]) > 0 else -1)
+        n = max(2, math.floor(r * turn / CORNER_ARC_STEP_M))
+        arc = []
+        for k in range(n + 1):
+            t = a0 + sweep * k / n
+            px, pz = centre[0] + r * math.cos(t), centre[1] + r * math.sin(t)
+            arc.append({**c, "x": float(px), "z": float(pz), "keep": True,
+                        "y": float(np.interp(sc - d + 2 * d * k / n, s, ys))})
+        cuts.append((sc - d, sc + d, arc))
+    if not cuts:
+        return dense
+    out, k, done = [], 0, set()
+    for i, p in enumerate(dense):
+        while k < len(cuts) and s[i] > cuts[k][1]:
+            k += 1
+        if k < len(cuts) and s[i] >= cuts[k][0]:      # inside a cut: the arc instead
+            if k not in done:
+                out.extend(cuts[k][2])
+                done.add(k)
+            continue
+        out.append(p)
+    # two corners cut back to the same leg midpoint: one point there, not two
+    return [p for i, p in enumerate(out)
+            if i == 0 or math.hypot(p["x"] - out[i - 1]["x"], p["z"] - out[i - 1]["z"]) > 1e-3]
+
+
+def _even_out(dense: list[dict], kept: list[dict], max_seg: float = SPLINE_SEG_MAX_M) -> list[dict]:
+    """Put back dense points between simplified vertices so no spline segment is
+    longer than `max_seg` (spread evenly along each stretch). `kept` must be
+    the very dicts of `dense` that `_simplify` kept."""
+    pos = {id(p): i for i, p in enumerate(dense)}
+    try:
+        idx = [pos[id(p)] for p in kept]
+    except KeyError:
+        return kept
+    s = [0.0]
+    for p, q in zip(dense, dense[1:]):
+        s.append(s[-1] + math.hypot(q["x"] - p["x"], q["z"] - p["z"]))
+    chosen = [idx[0]]
+    for a, b in zip(idx, idx[1:]):
+        cur = a
+        while s[b] - s[cur] > max_seg + 1e-9:
+            left = s[b] - s[cur]
+            target = s[cur] + left / math.ceil(left / max_seg - 1e-9)
+            reach = [m for m in range(cur + 1, b) if s[m] - s[cur] <= max_seg + 1e-9]
+            if not reach:                       # a dense gap longer than max_seg
+                break
+            cur = min(reach, key=lambda m: abs(s[m] - target))
+            chosen.append(cur)
+        chosen.append(b)
+    # no segment under SPLINE_SEG_MIN_M: drop the later point (the line's last
+    # point stays; the one before it goes instead)
+    keep = [chosen[0]]
+    for i in chosen[1:]:
+        if s[i] - s[keep[-1]] >= SPLINE_SEG_MIN_M:
+            keep.append(i)
+    if keep[-1] != chosen[-1]:
+        if len(keep) > 1 and s[chosen[-1]] - s[keep[-1]] < SPLINE_SEG_MIN_M:
+            keep.pop()
+        keep.append(chosen[-1])
+    return [dense[i] for i in keep]
 
 
 def _chunk(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS) -> list[list[dict]]:
@@ -271,7 +450,16 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 continue
             pts = [{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
                    for e, n in ((float(c[0]), float(c[1])) for c in coords)]
-            pts = _simplify(pts)
+            pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
+                                  else MAX_GRADE_ROAD)
+            if hw in FOOT_TRAILS and sum(
+                    math.hypot(q["x"] - p["x"], q["z"] - p["z"])
+                    for p, q in zip(pts, pts[1:])) < MIN_TRAIL_M:
+                report["skipped"] += 1
+                continue
+            radius = max(CORNER_RADIUS_MIN_M, CORNER_RADIUS_WIDTHS * float(tag["width"]))
+            pts = _round_corners(pts, _simplify(pts), radius)
+            pts = _even_out(pts, _simplify(pts))
             if len(pts) < 2:
                 report["skipped"] += 1
                 continue

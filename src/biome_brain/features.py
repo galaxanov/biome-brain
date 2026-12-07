@@ -401,8 +401,9 @@ def _scrub_codes(biomes) -> set:
 
 
 def _bush_ground(reg, mask):
-    """mask limited to land, off cliffs (SCRUB_MAX_SLOPE_DEG) and off roads,
-    buildings and water carved into hard_clear."""
+    """mask limited to land, off cliffs (SCRUB_MAX_SLOPE_DEG) and off everything
+    the understory is cleared from: roads, trails, building setbacks and water
+    (understory_clear holds hard_clear plus the trails, which hard_clear lacks)."""
     import numpy as np
     land = reg.get("land")
     if land is not None:
@@ -410,9 +411,10 @@ def _bush_ground(reg, mask):
     slope = reg.get("slope_deg")
     if slope is not None:
         mask = mask & (np.nan_to_num(slope, nan=90.0) < SCRUB_MAX_SLOPE_DEG)
-    hard = reg.get("hard_clear")
-    if hard is not None and hard.shape == mask.shape:
-        mask = mask & ~hard.astype(bool)
+    for key in ("understory_clear", "hard_clear", "road_bed"):
+        clear = reg.get(key)
+        if clear is not None and clear.shape == mask.shape:
+            mask = mask & ~clear.astype(bool)
     return mask
 
 

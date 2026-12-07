@@ -75,7 +75,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    **Roads + trails export** (optional). Add `--roads` to write
    `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road
    and trail, in local metres (SW corner = 0,0, +X east, +Z north),
-   terrain-following (Y sampled from the DEM). Each entity names its Arma
+   terrain-following (Y sampled from the DEM every 5 m, de-spiked, smoothed
+   and held to 25% grade, 50% for trails). Corners sharper than 30 degrees
+   are rounded, spline points sit 4-12 m apart, and foot trails under 20 m
+   are left out, so the road generator builds no invalid segments. Each
+   entity names its Arma
    Reforger road prefab (`RG_Road_*` / `RG_Trail*`) and the paste-ready
    `{GUID}path.et` form in a `//` comment; `objects/roads_reference.csv`
    repeats it per road. In Workbench you drag a `RoadGeneratorEntity` onto

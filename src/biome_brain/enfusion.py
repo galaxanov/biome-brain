@@ -81,7 +81,7 @@ SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "scrub",
 SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
                 "rock": 200, "sand": 220, "water_edge": 180,
-                "scrub": 90, "dune": 210}
+                "scrub": 90, "dune": 210, "road_bed": 150}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
 # beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
@@ -268,6 +268,16 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     if dc is not None:
         sand = land & (dc <= max(area.cell_m, 2.0) * 3)
         _add("sand", sand)
+
+    # road beds: bare ground under every road and trail, over whatever ground
+    # class sat there, so the terrain's grass clutter does not grow through
+    # the road meshes
+    bed = reg.get("road_bed")
+    if bed is not None and bed.shape == biome_id.shape:
+        bed = bed.astype(bool) & land
+        for m in masks.values():
+            m[bed] = 0
+        _add("road_bed", bed)
     # Drop any mask the rock override emptied, so we never write an all-zero PNG.
     return {k: v for k, v in masks.items() if v.any()}
 
@@ -318,7 +328,8 @@ def build_mapping(biomes) -> dict:
 # layer painted over it where its mask is set. Ground before cover before hard
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
 SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "scrub", "forest_floor", "pine_floor",
-                       "dune", "water_edge", "gravel", "asphalt", "sand", "rock"]
+                       "dune", "water_edge", "gravel", "asphalt", "sand", "rock",
+                       "road_bed"]
 
 
 def build_surface_layers(masks: dict) -> dict:

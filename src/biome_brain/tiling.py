@@ -344,9 +344,12 @@ def _tile_landcover(reg, tile_area: TerrainArea, profile, vectors: dict) -> bool
         has_veg = True
 
     exc = profile.raw.get("exclude")
-    hard, under = exclude.build_exclude(tile_area, exc, features=vectors)
+    carve = {}
+    hard, under = exclude.build_exclude(tile_area, exc, features=vectors, collect=carve)
     reg["hard_clear"] = hard
     reg["understory_clear"] = under
+    if "road_bed" in carve:
+        reg["road_bed"] = carve["road_bed"]
     return has_veg
 
 

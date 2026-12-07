@@ -157,3 +157,96 @@ def test_long_road_keeps_its_height_tolerance():
     assert np.abs(np.interp(x, xs, ys) - y).max() <= roadlayer.V_TOL_M + 1e-6
     chunks = roadlayer._chunk(out)
     assert all(len(c) <= roadlayer.MAX_SPLINE_POINTS for c in chunks)
+
+
+def test_side_hill_sawtooth_is_smoothed_and_capped():
+    # Point Sur's light-station road: the OSM line sits a few metres off the
+    # road, so every few samples read the slope beside it (5 m lower). The
+    # generator marks such jumps as invalid segments (red triangles).
+    x = np.arange(0, 200.1, 5.0)
+    y = np.full(x.shape, 70.0)
+    y[::4] -= 5.0                                    # spikes down the slope
+    pts = [{"x": float(a), "y": float(b), "z": 0.0} for a, b in zip(x, y)]
+    out = roadlayer._smooth_profile(pts, roadlayer.MAX_GRADE_ROAD)
+    ys = np.array([p["y"] for p in out])
+    assert np.abs(ys - 70.0).max() < 1.5             # the spikes are gone
+    assert (np.abs(np.diff(ys)) / 5.0).max() <= roadlayer.MAX_GRADE_ROAD + 1e-6
+    assert [p["x"] for p in out] == [p["x"] for p in pts]
+
+
+def test_grade_cap_depends_on_the_road_kind():
+    # a steady 40% climb: a trail keeps it, a vehicle road is held to 25%
+    x = np.arange(0, 100.1, 5.0)
+    pts = [{"x": float(a), "y": 0.4 * float(a), "z": 0.0} for a in x]
+    trail = np.array([p["y"] for p in roadlayer._smooth_profile(pts, roadlayer.MAX_GRADE_TRAIL)])
+    road = np.array([p["y"] for p in roadlayer._smooth_profile(pts, roadlayer.MAX_GRADE_ROAD)])
+    assert abs(trail[10] - 20.0) < 0.5               # mid-way, still on the slope
+    assert (np.abs(np.diff(road)) / 5.0).max() <= roadlayer.MAX_GRADE_ROAD + 1e-6
+
+
+def test_spline_segments_stay_even():
+    # an L-shaped road: 25 m then 300 m. Simplified, it is three corners, and a
+    # short segment beside a long one makes the editor's curve loop at the corner
+    pts = [{"x": 0.0, "y": 5.0, "z": float(z)} for z in np.arange(0, 25.1, 5.0)]
+    pts += [{"x": float(x), "y": 5.0, "z": 25.0} for x in np.arange(5.0, 300.1, 5.0)]
+    out = roadlayer._even_out(pts, roadlayer._simplify(pts))
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    seg = np.hypot(*np.diff(xz, axis=0).T)
+    assert seg.max() <= roadlayer.SPLINE_SEG_MAX_M + 1e-6
+    assert seg.min() >= roadlayer.SPLINE_SEG_MIN_M - 1e-6
+    assert (0.0, 25.0) in [tuple(r) for r in xz]          # the corner is kept
+    assert tuple(xz[0]) == (0.0, 0.0) and tuple(xz[-1]) == (300.0, 25.0)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_sharp_corner_is_rounded(sign):
+    # Road_4 at Point Sur: an OSM way that turns 90 degrees on one node; a 4 m
+    # asphalt mesh cannot, so its inner edge folded (12 invalid segments)
+    pts = [{"x": 0.0, "y": 5.0, "z": float(z)} for z in np.arange(0, 50.1, 5.0)]
+    pts += [{"x": sign * float(x), "y": 5.0, "z": 50.0} for x in np.arange(5.0, 50.1, 5.0)]
+    out = roadlayer._round_corners(pts, roadlayer._simplify(pts), 10.0)
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    assert not any((abs(x) < 1e-6 and abs(z - 50) < 1e-6) for x, z in xz)   # corner gone
+    # every point of the arc is 10 m from the centre (sign*10, 40)
+    arc = xz[(np.abs(xz[:, 0]) > 1e-6) & (xz[:, 1] < 50 - 1e-6)]
+    assert len(arc) >= 2
+    assert np.allclose(np.hypot(arc[:, 0] - sign * 10, arc[:, 1] - 40), 10.0, atol=1e-6)
+    seg = np.hypot(*np.diff(xz, axis=0).T)
+    assert seg.min() > 0.5 and (np.diff(xz[:, 1]) >= -1e-9).all()   # no loop back
+
+
+def test_rounded_corner_survives_simplify_and_even_out():
+    pts = [{"x": 0.0, "y": 5.0, "z": float(z)} for z in np.arange(0, 100.1, 5.0)]
+    pts += [{"x": float(x), "y": 5.0, "z": 100.0} for x in np.arange(5.0, 100.1, 5.0)]
+    pts = roadlayer._round_corners(pts, roadlayer._simplify(pts), 10.0)
+    out = roadlayer._even_out(pts, roadlayer._simplify(pts))
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    d = np.diff(xz, axis=0)
+    ang = np.degrees(np.abs(np.diff(np.unwrap(np.arctan2(d[:, 1], d[:, 0])))))
+    assert ang.max() <= 30.0 + 1e-6                  # no single sharp bend left
+
+
+def test_back_to_back_corners_share_no_point():
+    # the light-station footway: two sharp corners 5 m apart cut back to the
+    # same leg midpoint; a doubled point is a zero-length spline segment
+    pts = [{"x": 0.0, "y": 1.0, "z": 0.0}, {"x": 0.0, "y": 1.0, "z": 5.0},
+           {"x": 5.0, "y": 1.0, "z": 5.0}, {"x": 5.0, "y": 1.0, "z": 0.0}]
+    out = roadlayer._round_corners(pts, roadlayer._simplify(pts), 6.0)
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    assert np.hypot(*np.diff(xz, axis=0).T).min() > 1e-3
+
+
+def test_doorstep_trails_are_left_out(tmp_path):
+    area = _area()
+    dem = np.full(area.shape, 12.0, "float32")
+    gdf = gpd.GeoDataFrame({"highway": ["footway", "footway", "service"]},
+                           geometry=[LineString([(600010, 4019950), (600019, 4019950)]),
+                                     LineString([(600010, 4019960), (600060, 4019960)]),
+                                     LineString([(600010, 4019970), (600019, 4019970)])],
+                           crs="EPSG:32610")
+    out = tmp_path / "roads.layer"
+    rep = roadlayer.write_roads_layer(gdf, area, dem, str(out))
+    text = out.read_text()
+    assert text.count("SplineShapeEntity Road_") == 2    # the 9 m footway is gone
+    assert "| footway |" in text or "// footway" in text
+    assert rep["skipped"] == 1
