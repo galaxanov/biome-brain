@@ -108,8 +108,7 @@ def test_depth_clamp(tmp_path):
 @pytest.mark.skipif(not os.path.exists(WINDOW), reason="Point Sur window DEM not present")
 def test_real_window_merge_is_enfusion_ready(tmp_path):
     from biome_brain.build_dem import merge_topobathy
-    crm = ("/Volumes/Harrison/Claude Projects/arma-bigsur-map/gis/source_raw/"
-           "bathy/crm_vol6_bigsur.tif")
+    crm = "data/bathy/crm_vol6_bigsur.tif"
     if not os.path.exists(crm):
         pytest.skip("CRM bathy not present")
     out = tmp_path / "topobathy.tif"

@@ -37,6 +37,12 @@ MAX_SPLINE_POINTS = 200
 # OR lifts/drops it > this far off the chord (so hilltops are not flattened).
 H_TOL_M = 2.0
 V_TOL_M = 1.0
+# OSM draws a straight road with only its two end nodes, sometimes hundreds of
+# metres apart. Heights are read every DENSIFY_M along the line before the
+# simplification above, so a long straight road follows the dips between its
+# nodes instead of bridging them (Workbench's road generator then builds the
+# ground up to meet the spline: a raised bank over the road).
+DENSIFY_M = 5.0
 
 ROAD_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Roads"
 
@@ -133,8 +139,10 @@ def _sample_dem(dem: np.ndarray, area: TerrainArea, east: float, north: float) -
     """Elevation at a CRS point via the area transform; 0.0 off-grid / nodata."""
     inv = ~area.transform
     col, row = inv * (east, north)
-    r, c = int(row), int(col)
-    if 0 <= r < area.rows and 0 <= c < area.cols:
+    eps = 1e-6                                # a point on the map edge (clipped roads end there)
+    if -eps <= row <= area.rows + eps and -eps <= col <= area.cols + eps:
+        r = min(max(int(row), 0), area.rows - 1)
+        c = min(max(int(col), 0), area.cols - 1)
         v = float(dem[r, c])
         if math.isfinite(v) and v != area.nodata:
             return v
@@ -197,13 +205,14 @@ def _chunk(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS) -> list[list[dict]
 
 
 def _iter_lines(geom):
-    """Yield each LineString coordinate list from a (Multi)LineString."""
+    """Yield each LineString coordinate list from a (Multi)LineString, or the
+    lines of a GeometryCollection (what clipping a road can leave)."""
     gt = getattr(geom, "geom_type", None)
     if gt == "LineString":
         yield list(geom.coords)
-    elif gt == "MultiLineString":
+    elif gt in ("MultiLineString", "GeometryCollection"):
         for part in geom.geoms:
-            yield list(part.coords)
+            yield from _iter_lines(part)
 
 
 # --------------------------------------------------------------------------- #
@@ -238,7 +247,12 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         report["files"]["roads.layer"] = os.path.basename(out_path)
         return report
 
-    left, bottom, _r, _t = area.bounds
+    import shapely
+    from shapely.geometry import box
+
+    left, bottom, right, top = area.bounds
+    # clip to the map: a vertex past the edge has no ground under it (height 0)
+    inside = box(left, bottom, right, top)
     entities: list[str] = []
     csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count"]
     idx = 0
@@ -249,7 +263,11 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         tag = tag_for_highway(hw)
         prefab = tag["prefab"]
         fq = fully_qualified_road_prefab(prefab) or ""
-        for coords in _iter_lines(row.geometry):
+        geom = row.geometry
+        if geom is None or geom.is_empty:
+            continue
+        geom = shapely.segmentize(geom.intersection(inside), DENSIFY_M)
+        for coords in _iter_lines(geom):
             if len(coords) < 2:
                 continue
             pts = [{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}

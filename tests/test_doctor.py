@@ -17,10 +17,10 @@ aoi:
   crs: EPSG:26910
   bounds_utm: [{e0}, {n0}, {e1}, {n1}]
   cell_m: 1.0
-  dem_tiles: "{tiles}"
+  dem_tiles: '{tiles}'
 sources:
-  dem: {{path: "{dem}", nodata: -999999}}
-  calveg: {{path: "{calveg}", type_field: CWHR_TYPE}}
+  dem: {{path: '{dem}', nodata: -999999}}
+  calveg: {{path: '{calveg}', type_field: CWHR_TYPE}}
   osm: {{fetch: overpass, cache_dir: data/osm}}
   imagery: {{enabled: false}}
 geometry: {{sieve_m2: 4}}
