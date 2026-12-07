@@ -143,6 +143,9 @@ same `objects/` folder:
   any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
   lines. With *Satellite refine* on, it also places trees found from the imagery
   (isolated canopy blobs the map never recorded).
+- `scrub.csv`: **scrub bushes**, one row per bush filling the scrub biomes
+  (coastal sage, chaparral). Reforger's brushland generators leave scrub almost
+  bare, so the bushes are placed one by one, 2.5–3.5 m apart by density class.
 
 ![The full object and feature handoff for Monterey](docs/img/object-export-monterey.png)
 

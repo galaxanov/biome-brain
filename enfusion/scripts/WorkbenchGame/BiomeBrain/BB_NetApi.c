@@ -167,6 +167,179 @@ class BB_FindResources : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
+class BB_VarsRequest : JsonApiStruct
+{
+	string EntityName;   // editor entity name, e.g. "world" or "Terrain"
+
+	void BB_VarsRequest()
+	{
+		RegV("EntityName");
+	}
+}
+
+//! List an entity's class, variables (name, type, set or default) and value as text.
+class BB_Vars : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_VarsRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_VarsRequest req = BB_VarsRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		IEntitySource src;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource e = api.GetEditorEntity(i);
+			if (e && !src && (e.GetName() == req.EntityName || e.GetClassName() == req.EntityName))
+				src = e;   // by name, or the first entity of that class
+		}
+		if (!src)
+		{
+			resp.Result = "no entity named " + req.EntityName;
+			return resp;
+		}
+		string s = "class " + src.GetClassName() + "\n";
+		for (int v = 0; v < src.GetNumVars(); v++)
+		{
+			string name = src.GetVarName(v);
+			string val;
+			if (src.GetDataVarType(v) == DataVarType.RESOURCE_NAME_ARRAY)
+			{
+				array<ResourceName> list = {};
+				src.Get(name, list);
+				foreach (ResourceName item : list)
+					val += item + ",";
+			}
+			else if (src.GetDataVarType(v) == DataVarType.OBJECT_ARRAY || src.GetDataVarType(v) == DataVarType.OBJECT)
+			{
+				s += name + ":\n" + Dump(src, name, src.GetDataVarType(v), "  ", 0);
+				continue;
+			}
+			else
+				src.Get(name, val);
+			s += string.Format("%1 type=%2 set=%3 value=%4\n", name, typename.EnumToString(DataVarType, src.GetDataVarType(v)), src.IsVariableSet(name), val);
+		}
+		resp.Result = s;
+		return resp;
+	}
+
+	//! Nested objects and object arrays (e.g. a forest generator's levels), as
+	//! indented "name = value" lines, a few levels deep.
+	protected string Dump(BaseContainer owner, string varName, DataVarType type, string indent, int depth)
+	{
+		if (depth > 5)
+			return indent + "...\n";
+		array<BaseContainer> items = {};
+		if (type == DataVarType.OBJECT)
+		{
+			BaseContainer one = owner.GetObject(varName);
+			if (one)
+				items.Insert(one);
+		}
+		else
+		{
+			BaseContainerList list = owner.GetObjectArray(varName);
+			if (list)
+			{
+				for (int i = 0; i < list.Count(); i++)
+					items.Insert(list.Get(i));
+			}
+		}
+		string s;
+		foreach (int n, BaseContainer c : items)
+		{
+			s += string.Format("%1[%2] %3\n", indent, n, c.GetClassName());
+			for (int v = 0; v < c.GetNumVars(); v++)
+			{
+				string name = c.GetVarName(v);
+				DataVarType t = c.GetDataVarType(v);
+				if (t == DataVarType.OBJECT || t == DataVarType.OBJECT_ARRAY)
+				{
+					s += indent + "  " + name + ":\n" + Dump(c, name, t, indent + "    ", depth + 1);
+					continue;
+				}
+				string val;
+				c.Get(name, val);
+				s += string.Format("%1  %2 = %3\n", indent, name, val);
+			}
+		}
+		return s;
+	}
+}
+
+//------------------------------------------------------------------------------
+//! Height of every imported object above the terrain under it, per kind.
+class BB_GroundCheck : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		map<string, int> count = new map<string, int>();
+		map<string, float> sum = new map<string, float>();
+		map<string, float> worst = new map<string, float>();
+		string samples;
+		int sampled = 0;
+		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		{
+			IEntitySource src = api.GetEditorEntity(i);
+			string name = src.GetName();
+			if (!name.StartsWith("BB_Obj_"))
+				continue;
+			array<string> parts = {};
+			name.Split("_", parts, true);
+			string kind = parts[2];
+			vector pos;
+			src.Get("coords", pos);
+			IEntity ent = api.SourceToEntity(src);
+			if (ent)
+				pos = ent.GetOrigin();     // where the engine really has it (coords Y may be terrain-relative)
+			float ground = api.GetTerrainSurfaceY(pos[0], pos[2]);
+			float d = pos[1] - ground;
+			count.Set(kind, count.Get(kind) + 1);
+			sum.Set(kind, sum.Get(kind) + d);
+			if (Math.AbsFloat(d) > Math.AbsFloat(worst.Get(kind)))
+				worst.Set(kind, d);
+			if (sampled < 8 && (kind == "buildings" || kind == "trees"))
+			{
+				samples += string.Format("  %1 %2 y=%3 ground=%4 diff=%5 parent=%6\n", name, src.GetClassName(), pos[1], ground, d, src.GetParent() != null);
+				sampled++;
+			}
+		}
+		string s;
+		foreach (string k, int c : count)
+			s += string.Format("%1: %2 objects, mean %3 m above ground, worst %4 m\n", k, c, sum.Get(k) / c, worst.Get(k));
+		resp.Result = s + samples;
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
 class BB_OpenWorldRequest : JsonApiStruct
 {
 	string WorldPath; // resource path in the project, e.g. "pointsur.ent", or "{GUID}pointsur.ent"

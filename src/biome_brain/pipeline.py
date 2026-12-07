@@ -333,7 +333,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         frep = export_features(reg, area, profile,
                                os.path.join(out_root, profile.name, "objects"),
                                cache_dir=cache_dir, debug=debug,
-                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid)
+                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
+                               density_class=density_class)
         report["features"] = frep
 
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).

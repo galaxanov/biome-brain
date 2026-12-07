@@ -164,7 +164,9 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    map, but the exporter should clip too.
 3. The `prefab_mapping.json` placeholders need real defaults. These worked:
    shed `Shed_01`, small `House_Wooden_E_1I01`, medium `FarmHouse_E_1L01`,
-   large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`.
+   large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`,
+   bushes (scrub.csv) `b_salix_cinerea_1`, `b_rosa_canina_1s`,
+   `b_juniperus_communis_1s` (juniper alone reads as young conifers).
 
 **Creating addon, world and terrain without the editor** (tested on
 `biome brain auto 1`, which loaded, imported and saved cleanly):

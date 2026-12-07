@@ -220,3 +220,28 @@ def test_net_uses_certifi_unless_ssl_cert_file(monkeypatch):
     monkeypatch.setenv("SSL_CERT_FILE", "x.pem")
     monkeypatch.setattr(net, "_ctx", None)
     assert net._certifi_context() is None
+
+
+def test_scrub_instances_fill_scrub_cells_by_density():
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import scrub_instances
+    area = SimpleNamespace(cell_m=1.0, rows=60, cols=120)
+    biome = np.zeros((60, 120), "int32")
+    biome[:, :60] = 3                    # scrub on the west half
+    biome[:, 60:] = 4                    # forest on the east half
+    dclass = np.full((60, 120), 1, "uint8")
+    dclass[:30, :] = 3                   # north rows dense
+    slope = np.zeros((60, 120), "float32")
+    slope[:, :10] = 80                   # a cliff strip
+    reg = {"land": np.ones((60, 120), bool), "slope_deg": slope,
+           "dem": np.full((60, 120), 12.0, "float32")}
+    out = scrub_instances(biome, dclass, area, reg, {3})
+    assert out
+    xs = np.array([b["x"] for b in out]); zs = np.array([b["z"] for b in out])
+    assert xs.min() >= 10 and xs.max() < 60       # scrub only, not on the cliff
+    north = (zs >= 30).sum(); south = (zs < 30).sum()
+    assert north > 1.5 * south                       # dense spacing 2.5 m vs sparse 3.5 m
+    assert all(b["prefab"].startswith("PLACEHOLDER_BUSH_") for b in out)
+    assert all(b["y"] == 12.0 for b in out)
+    assert scrub_instances(biome, dclass, area, reg, set()) == []

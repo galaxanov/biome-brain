@@ -535,6 +535,15 @@ class BB_FeatureImporter
 		}
 		if (key == "tree")
 			return "{C1F4CA4F9D788CE5}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_pinus_sylvestris_3s.et";
+		// scrub.csv bushes, the closest Reforger shrubs to coastal sage and
+		// coyote brush: grey willow's low grey-green mound, dog rose, and a
+		// juniper now and then (on its own it reads as a young conifer)
+		if (key == "bush_a")
+			return "{BA785041AC632123}Prefabs/Vegetation/Bush/b_salix_cinerea_1.et";
+		if (key == "bush_b")
+			return "{6813E89F9EF2BDAC}PrefabLibrary/DefaultLibrary/Vegetation/Bushes/b_rosa_canina_1s.et";
+		if (key == "bush_c")
+			return "{797885BBBC1FEFA0}PrefabLibrary/DefaultLibrary/Vegetation/Bushes/b_juniperus_communis_1s.et";
 		return "";
 	}
 
@@ -616,7 +625,7 @@ class BB_FeatureImporter
 			}
 			if (t == "END")
 			{
-				if (inArea && CreateVegetationArea("BB_Veg_" + (areas + failed + 1).ToString(), prefab, pts, layerId))
+				if (inArea && CreateVegetationArea("BB_Veg_" + (areas + failed + 1).ToString(), prefab, pts, layerId, forestType, density))
 				{
 					areas++;
 					byType.Set(forestType, byType.Get(forestType) + 1);
@@ -647,7 +656,7 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId)
+	protected bool CreateVegetationArea(string name, string prefab, array<vector> pts, int layerId, string forestType = "", int density = 2)
 	{
 		if (pts.Count() < 3 || prefab.IsEmpty())
 			return false;
@@ -680,7 +689,84 @@ class BB_FeatureImporter
 			m_API.DeleteEntities({outline});     // no empty outline left behind
 			return false;
 		}
+		if (forestType == "scrub" && ThickenScrub(gen, density))
+		{
+			// the generator filled the outline when it was created; settings
+			// changed afterwards only apply on the next fill, which a shape change
+			// starts: move the first point a millimetre
+			vector w0 = pts[0];
+			float x0 = Math.Clamp(w0[0], lo, hi);
+			float z0 = Math.Clamp(w0[2], lo, hi);
+			array<ref ContainerIdPathEntry> p0path = {new ContainerIdPathEntry("Points", 0)};
+			m_API.SetVariableValue(outline, p0path, "Position", string.Format("%1 %2 %3", x0 - anchor[0] + 0.001, GroundY(x0, z0) - anchor[1], z0 - anchor[2]));
+		}
 		return true;
+	}
+
+	//------------------------------------------------------------------------
+	//! Reforger's brushland generators scatter a few bush clusters per hectare
+	//! (m_fMin/MaxCDENSHA 0..4 per cluster type), each holding 2..6 bushes over a
+	//! ~7 m circle, so coastal scrub came out as bare ground with a few bushes.
+	//! On this generator only (an instance override; the Bohemia prefab is
+	//! untouched) bush clusters get SCRUB_CLUSTER_FACTOR times their density
+	//! (enough to pack the area: more clusters than fit change nothing) and
+	//! ScrubBushFactor(density) times their bushes, and may grow up to
+	//! SCRUB_MAX_SLOPE degrees. Tree clusters keep theirs, so scrub does not turn
+	//! into woodland.
+	static const float SCRUB_MAX_SLOPE = 60;
+	static const float SCRUB_CLUSTER_FACTOR = 25;
+
+	protected int ScrubBushFactor(int density)
+	{
+		if (density >= 3)
+			return 4;
+		if (density == 2)
+			return 3;
+		return 2;
+	}
+
+	protected bool ThickenScrub(IEntitySource gen, int density)
+	{
+		BaseContainerList clusters = gen.GetObjectArray("m_aClusters");
+		if (!clusters)
+			return false;
+		bool changed;
+		int bushFactor = ScrubBushFactor(density);
+		for (int i = 0; i < clusters.Count(); i++)
+		{
+			BaseContainer cluster = clusters.Get(i);
+			BaseContainerList objs = cluster.GetObjectArray("m_aObjects");
+			if (!objs || objs.Count() == 0)
+				continue;
+			bool bushes = true;
+			for (int j = 0; j < objs.Count(); j++)
+			{
+				ResourceName res;
+				objs.Get(j).Get("m_Prefab", res);
+				if (!res.Contains("/Bushes/"))
+					bushes = false;
+			}
+			if (!bushes)
+				continue;
+			array<ref ContainerIdPathEntry> path = {new ContainerIdPathEntry("m_aClusters", i)};
+			float lo, hi;
+			cluster.Get("m_fMinCDENSHA", lo);
+			cluster.Get("m_fMaxCDENSHA", hi);
+			m_API.SetVariableValue(gen, path, "m_fMinCDENSHA", (Math.Max(lo, 1) * SCRUB_CLUSTER_FACTOR).ToString());
+			m_API.SetVariableValue(gen, path, "m_fMaxCDENSHA", (Math.Max(hi, 1) * SCRUB_CLUSTER_FACTOR).ToString());
+			for (int j = 0; j < objs.Count(); j++)
+			{
+				array<ref ContainerIdPathEntry> op = {new ContainerIdPathEntry("m_aClusters", i), new ContainerIdPathEntry("m_aObjects", j)};
+				m_API.SetVariableValue(gen, op, "m_fMaxTerrainSlope", SCRUB_MAX_SLOPE.ToString());
+				int minCount, maxCount;
+				objs.Get(j).Get("m_iMinCount", minCount);
+				objs.Get(j).Get("m_iMaxCount", maxCount);
+				m_API.SetVariableValue(gen, op, "m_iMinCount", (Math.Max(minCount, 1) * bushFactor).ToString());
+				m_API.SetVariableValue(gen, op, "m_iMaxCount", (Math.Max(maxCount, 1) * bushFactor).ToString());
+			}
+			changed = true;
+		}
+		return changed;
 	}
 
 	//------------------------------------------------------------------------
@@ -827,7 +913,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "walls", "trees", "powerlines", "powertowers"};
+		array<string> files = {"buildings", "fences", "walls", "trees", "scrub", "powerlines", "powertowers"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -886,7 +972,12 @@ class BB_FeatureImporter
 			serial++;
 			IEntitySource e = m_API.CreateEntity(prefab, "BB_Obj_" + kind + "_" + serial.ToString(), layerId, null, pos, Vector(0, yaw, 0));
 			if (e)
+			{
 				made++;
+				// the CSV's last column; bushes and trees vary in size
+				if (nums.Count() >= 7 && Math.AbsFloat(nums[6] - 1) > 0.01)
+					m_API.SetVariableValue(e, null, "scale", nums[6].ToString());
+			}
 			else
 				failed++;
 		}

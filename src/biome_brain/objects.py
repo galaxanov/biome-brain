@@ -65,6 +65,10 @@ DEFAULT_MAPPING = {
     # Point class: one prefab per OSM power tower/pole node.
     "powertower": {"prefab": "PLACEHOLDER_POWER_TOWER",
                    "yaw_offset": 0.0, "scale": 1.0},
+    # Scrub bushes (objects/scrub.csv): three looks, mixed 45/35/20.
+    "bush_a": {"prefab": "PLACEHOLDER_BUSH_A", "yaw_offset": 0.0, "scale": 1.0},
+    "bush_b": {"prefab": "PLACEHOLDER_BUSH_B", "yaw_offset": 0.0, "scale": 1.0},
+    "bush_c": {"prefab": "PLACEHOLDER_BUSH_C", "yaw_offset": 0.0, "scale": 1.0},
 }
 
 # Default Overture release. Update when a newer release ships; the loader prints

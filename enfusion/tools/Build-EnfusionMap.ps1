@@ -92,6 +92,9 @@ if (-not (NetApiUp)) {
     Step 'reloading Biome Brain scripts'
     # A reload makes Workbench stop on a "Resources are leaking!" box (Bohemia's
     # own tools leak on reload). A watcher answers Ignore so the build never waits.
+    # With unsaved edits open, a reload stops on "Reload world – save changes?",
+    # so save the world and park the editor on the empty test world first.
+    try { & $wb BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null } catch { }
     $watch = Start-Job -FilePath (Join-Path $tools 'Close-LeakAssert.ps1') -ArgumentList 180
     try { & $wb ReloadScripts | Out-Null }
     finally { Stop-Job $watch; Receive-Job $watch | Out-Null; Remove-Job $watch -Force }
