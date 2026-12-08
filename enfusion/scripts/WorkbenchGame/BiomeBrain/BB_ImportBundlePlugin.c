@@ -348,6 +348,8 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 
 	//------------------------------------------------------------------------
 	//! Read back the four corners and the centre and compare with the file.
+	//! A point deeper than a terrain can hold (a real sea floor) was clamped to
+	//! the floor by Write-TerrainHeights.ps1, and counts as a match there.
 	protected bool SelfCheck(WorldEditorAPI api, vector origin, bool quiet = false)
 	{
 		array<int> gxs = {2, m_iCols - 3, 2, m_iCols - 3, m_iCols / 2};
@@ -362,6 +364,9 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			float got = api.GetTerrainSurfaceY(wx, wz); // world Y; terrain entity sits at Y = 0
 			float want = SampleGrid(gxs[i], gzs[i]);
 			float err = Math.AbsFloat(got - want);
+			// -204.78125 m: the lowest height of an Enfusion terrain
+			if (want < -204.78125 && Math.AbsFloat(got + 204.78125) <= 0.5)
+				err = 0;
 			if (!quiet)
 				Note(string.Format("check %1 (x %2, z %3): terrain %4 m, file %5 m, diff %6", names[i], wx, wz, got, want, err));
 			if (err > worstErr)

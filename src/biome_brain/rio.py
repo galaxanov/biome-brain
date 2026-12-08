@@ -5,6 +5,7 @@ and write GeoTIFFs / PNGs on that grid. Heavy libs are imported lazily.
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -59,6 +60,21 @@ def write_gtiff(path: str, array: np.ndarray, area: TerrainArea, nodata=None,
         ds.write(array.astype(dtype), 1)
         if colormap:
             ds.write_colormap(1, colormap)
+
+
+@contextmanager
+def open_png(path: str):
+    """PIL.Image.open for a PNG this tool wrote. A big map's mask has more
+    pixels than Pillow's decompression-bomb guard allows (it raises past
+    179 million: 13,378 cells a side), which is meant for untrusted files."""
+    from PIL import Image
+    limit = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = None
+    try:
+        with Image.open(path) as im:
+            yield im
+    finally:
+        Image.MAX_IMAGE_PIXELS = limit
 
 
 def write_png(path: str, rgb: np.ndarray) -> None:

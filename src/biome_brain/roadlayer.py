@@ -30,6 +30,7 @@ import os
 import numpy as np
 
 from .area import TerrainArea
+from .rio import open_png
 
 # Workbench chokes on very long splines, so cap vertices and chunk the rest.
 MAX_SPLINE_POINTS = 200
@@ -869,7 +870,7 @@ def write_riverbed_surface(mask: np.ndarray, handoff: str) -> bool:
     layers = [lyr for lyr in doc.get("layers", []) if lyr.get("surface") != "riverbed"]
     first = next((lyr for lyr in layers if os.path.exists(os.path.join(handoff, lyr["mask"]))), None)
     if first is not None:
-        with Image.open(os.path.join(handoff, first["mask"])) as im:
+        with open_png(os.path.join(handoff, first["mask"])) as im:
             if im.size != (mask.shape[1], mask.shape[0]):
                 return False
     Image.fromarray(np.where(mask, 255, 0).astype("uint8"), mode="L").save(

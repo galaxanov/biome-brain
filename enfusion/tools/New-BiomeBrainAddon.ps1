@@ -26,8 +26,11 @@ param(
     [Parameter(Mandatory)] [string] $AddonDir,
     [string] $Title,
     [string] $World = 'world',
-    # Terrain size in cells per side (metres at 1 m cells). Must be a multiple of 128.
+    # Terrain size in cells per side. Must be a multiple of 128.
     [int] $Cells = 2048,
+    # Metres per cell: the heightmap.asc cellsize. Big maps use 2, as Bohemia's
+    # Everon, Arland and Kolguyev do.
+    [ValidateRange(0.5, 8)] [double] $CellSize = 1,
     [string] $Id,
     [switch] $Force
 )
@@ -48,7 +51,7 @@ public static class BBTerrainFactory
 {
     // Fixed layout of a Workbench 1.9 terrain: 33-vertex blocks, 4x4 blocks per tile.
     const int BlockVerts = 33, BlocksPerTile = 4, Step = 128, TV = 129;
-    const float Cell = 1f, Scale = 0.03125f, Zero = -204.78125f;
+    const float Scale = 0.03125f, Zero = -204.78125f;
     const string DefaultMaterial = "{E755137CEA663544}system/terrain/default.emat";
 
     static void BE(BinaryWriter w, int v) { w.Write((byte)(v >> 24)); w.Write((byte)(v >> 16)); w.Write((byte)(v >> 8)); w.Write((byte)v); }
@@ -77,7 +80,7 @@ public static class BBTerrainFactory
     }
     static byte[] Vers() { return Le(9); }
 
-    public static string Create(string terrDir, int cells)
+    public static string Create(string terrDir, int cells, float cell)
     {
         int verts = cells + 1, tiles = cells / Step, blocksX = tiles * BlocksPerTile;
         Directory.CreateDirectory(Path.Combine(terrDir, ".Data"));
@@ -88,7 +91,7 @@ public static class BBTerrainFactory
         byte[] mats = Le((ushort)8, mat.Length + 1, mat, new byte[] { 0 });
         File.WriteAllBytes(Path.Combine(terrDir, "Terrain.terr"), Form("TERR",
             "VERS", Vers(),
-            "HEAD", Le(verts, verts, BlockVerts, BlocksPerTile, Cell, Scale, Zero, 9),
+            "HEAD", Le(verts, verts, BlockVerts, BlocksPerTile, cell, Scale, Zero, 9),
             "TEXS", new byte[6],
             "MATS", mats,
             "GRAS", Le(10f, (ushort)0)));
@@ -129,7 +132,8 @@ public static class BBTerrainFactory
                 File.WriteAllBytes(Path.Combine(terrDir, ".EditorData", "Terrain_" + n + ".bterr"), Form("EDTR",
                     "VERS", Vers(), "DATA", data));
             }
-        return string.Format("terrain: {0}x{0} vertices, {1}x{1} tiles", verts, tiles);
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "terrain: {0}x{0} vertices, {1}x{1} tiles, {2} m cells", verts, tiles, cell);
     }
 }
 '@
@@ -166,7 +170,7 @@ Write-Text "$AddonDir/${World}_Layers/default.layer" "GenericWorldEntity world {
 
 # --- terrain ---
 $terrDir = Join-Path $AddonDir 'Terrain'
-Write-Host ([BBTerrainFactory]::Create($terrDir, $Cells))
+Write-Host ([BBTerrainFactory]::Create($terrDir, $Cells, [float]$CellSize))
 $conf = @{
     LayerSource  = @{ PC = 'A59F335F96C4442F'; XBOX_ONE = '9843D16A29542D5A'; XBOX_SERIES = '2071F9D39E062268'; PS4 = '4C431036F57D4D58'; PS5 = 'BA3AFE83BEFD6794'; HEADLESS = '3B38AD285230D19F' }
     NormalSource = @{ PC = '835E083C88C3D9C3'; XBOX_ONE = '6C5EFFA712A52100'; XBOX_SERIES = '90ADE65A903F3042'; PS4 = '6F6E5A1432381FD2'; PS5 = '5CEA2418C9F889F8'; HEADLESS = 'EAB38BDFD096C0A6' }

@@ -90,8 +90,8 @@ if (-not $Title) { $Title = Split-Path $AddonDir -Leaf }
 
 # 1. addon, world, terrain
 if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
-    Step "creating addon '$Title' ($cells x $cells m terrain)"
-    & (Join-Path $tools 'New-BiomeBrainAddon.ps1') -AddonDir $AddonDir -Title $Title -World $World -Cells $cells
+    Step "creating addon '$Title' ($cells x $cells cells of $($hdr['cellsize']) m)"
+    & (Join-Path $tools 'New-BiomeBrainAddon.ps1') -AddonDir $AddonDir -Title $Title -World $World -Cells $cells -CellSize $hdr['cellsize']
 }
 $AddonDir = (Resolve-Path $AddonDir).Path
 

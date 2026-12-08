@@ -196,6 +196,14 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
 ./Invoke-Workbench.ps1 BB_Save
 ```
 
+For a big map add `-Cells <ncols> -CellSize 2` (the heightmap.asc header);
+`Build-EnfusionMap.ps1` does that itself. A terrain holds -204.8..1843.2 m, so
+a deeper real sea floor is clamped to -204.8 m (Bohemia's maps use the same
+floor). The offline steps were run on the 20,480 m / 2 m Point Sur bundle
+(2026-12-08): heights 109 s, satellite 15 s, normals 33 s, ground paint 184 s
+at 7.2 GB peak, 44,813 files, 6.8 GB. A 2 m terrain from the factory has not
+been opened in Workbench yet.
+
 - An addon is just `addon.gproj`. A world is an empty `.ent`, its `.meta`
   (GUID), and `<world>_Layers/default.layer` holding `GenericWorldEntity` and
   `GenericTerrainEntity Terrain`. The generated terrain matches one Workbench

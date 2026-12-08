@@ -23,6 +23,10 @@
   payloads little-endian. Formats were confirmed against tiles the editor itself
   wrote from the same .asc (big sur test 4).
 
+  A terrain holds -204.8..1843.2 m. Heights outside that (a real sea floor
+  drops to hundreds of metres) are clamped in both files, and the count is
+  reported as "clipped".
+
   heightmap.asc row 0 is the north edge. A file one sample short of the terrain's
   vertex count (N samples for N cells) repeats its last north/east row, the same
   as the editor's own .asc importer does.
@@ -111,11 +115,12 @@ public static class BBTerrainWriter
                     int gx = Math.Min(tx * step + lx, cols - 1);
                     float v = grid[row * cols + gx];
                     if (v < lo) lo = v; if (v > hi) hi = v;
+                    // clamp both files alike, so the editor's heights and the
+                    // game's tiles never disagree
+                    if (v < zero) { v = zero; clipped++; } else if (v > maxH) { v = maxH; clipped++; }
                     int i = lz * tv + lx;
                     Buffer.BlockCopy(BitConverter.GetBytes(v), 0, fbuf, i * 4, 4);
-                    double q = Math.Round((v - zero) / scale);
-                    if (q < 0) { q = 0; clipped++; } else if (q > 65535) { q = 65535; clipped++; }
-                    ushort u = (ushort)q;
+                    ushort u = (ushort)Math.Max(0, Math.Min(65535, Math.Round((v - zero) / scale)));
                     ubuf[i * 2] = (byte)(u & 0xFF); ubuf[i * 2 + 1] = (byte)(u >> 8);
                 }
             }

@@ -161,55 +161,53 @@ public static class BBSurfaceWriter
         return null;
     }
 
-    // Grey value (0-1) of a mask, top row = north edge.
-    static float[,] LoadMask(string path, out int w, out int h)
+    // Grey value (0-255) of a mask, row by row from the north edge. Masks and
+    // layers are kept as one byte per pixel: a 20 km map's layer grid is
+    // 20480 x 20480, and as floats its nine layers took 15 GB.
+    static byte[] LoadMask(string path, out int w, out int h)
     {
         using (var bmp = new Bitmap(path))
         {
             w = bmp.Width; h = bmp.Height;
             var r = new Rectangle(0, 0, w, h);
             var d = bmp.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            byte[] px = new byte[d.Stride * h];
-            Marshal.Copy(d.Scan0, px, 0, px.Length);
-            bmp.UnlockBits(d);
-            var g = new float[h, w];
+            var row = new byte[d.Stride];
+            var g = new byte[w * h];
             for (int y = 0; y < h; y++)
+            {
+                Marshal.Copy(IntPtr.Add(d.Scan0, y * d.Stride), row, 0, row.Length);
                 for (int x = 0; x < w; x++)
                 {
-                    int o = y * d.Stride + x * 4;
-                    g[y, x] = (px[o] + px[o + 1] + px[o + 2]) / (3f * 255f) * (px[o + 3] / 255f);
+                    int o = x * 4;
+                    g[y * w + x] = (byte)(((row[o] + row[o + 1] + row[o + 2]) * row[o + 3] + 382) / 765);
                 }
+            }
+            bmp.UnlockBits(d);
             return g;
         }
     }
 
-    // Separable box blur, radius r, clamped at the edges.
-    static void Blur(float[,] g, int r)
+    // Separable box blur of a size x size grid, radius r, clamped at the edges.
+    static void Blur(byte[] g, int size, int r)
     {
         if (r <= 0) return;
-        int h = g.GetLength(0), w = g.GetLength(1);
-        var tmp = new float[Math.Max(h, w)];
-        for (int y = 0; y < h; y++)
+        int n = 2 * r + 1;
+        var tmp = new byte[size];
+        for (int pass = 0; pass < 2; pass++)
         {
-            double s = 0; int n = 0;
-            for (int x = -r; x <= r; x++) { s += g[y, Math.Max(0, Math.Min(w - 1, x))]; n++; }
-            for (int x = 0; x < w; x++)
+            int step = pass == 0 ? 1 : size;        // along a row, then down a column
+            for (int line = 0; line < size; line++)
             {
-                tmp[x] = (float)(s / n);
-                s += g[y, Math.Min(w - 1, x + r + 1)] - g[y, Math.Max(0, x - r)];
+                int start = pass == 0 ? line * size : line;
+                int s = 0;
+                for (int i = -r; i <= r; i++) s += g[start + Math.Max(0, Math.Min(size - 1, i)) * step];
+                for (int i = 0; i < size; i++)
+                {
+                    tmp[i] = (byte)((s + n / 2) / n);
+                    s += g[start + Math.Min(size - 1, i + r + 1) * step] - g[start + Math.Max(0, i - r) * step];
+                }
+                for (int i = 0; i < size; i++) g[start + i * step] = tmp[i];
             }
-            for (int x = 0; x < w; x++) g[y, x] = tmp[x];
-        }
-        for (int x = 0; x < w; x++)
-        {
-            double s = 0; int n = 0;
-            for (int y = -r; y <= r; y++) { s += g[Math.Max(0, Math.Min(h - 1, y)), x]; n++; }
-            for (int y = 0; y < h; y++)
-            {
-                tmp[y] = (float)(s / n);
-                s += g[Math.Min(h - 1, y + r + 1), x] - g[Math.Max(0, y - r), x];
-            }
-            for (int y = 0; y < h; y++) g[y, x] = tmp[y];
         }
     }
 
@@ -265,12 +263,12 @@ public static class BBSurfaceWriter
         int M = mats.Count;
 
         // masks resampled to the layer grid (row 0 = south), softened
-        var layers = new float[maskPaths.Length][,];
+        var layers = new byte[maskPaths.Length][];
         for (int l = 1; l < maskPaths.Length; l++)      // layer 0 is the base: covers everything
         {
             int w, h;
-            float[,] src = LoadMask(maskPaths[l], out w, out h);
-            var g = new float[N, N];
+            byte[] src = LoadMask(maskPaths[l], out w, out h);
+            var g = new byte[N * N];
             for (int z = 0; z < N; z++)
             {
                 double v = (N - 1 - z + 0.5) * h / N - 0.5;
@@ -279,11 +277,12 @@ public static class BBSurfaceWriter
                 {
                     double u = (x + 0.5) * w / N - 0.5;
                     int x0 = Math.Max(0, Math.Min(w - 2, (int)Math.Floor(u))); double fx = Math.Max(0, Math.Min(1, u - x0));
-                    g[z, x] = (float)((src[y0, x0] * (1 - fx) + src[y0, x0 + 1] * fx) * (1 - fy)
-                                    + (src[y0 + 1, x0] * (1 - fx) + src[y0 + 1, x0 + 1] * fx) * fy);
+                    int o = y0 * w + x0;
+                    g[z * N + x] = (byte)Math.Round((src[o] * (1 - fx) + src[o + 1] * fx) * (1 - fy)
+                                                  + (src[o + w] * (1 - fx) + src[o + w + 1] * fx) * fy);
                 }
             }
-            Blur(g, blurPx);
+            Blur(g, N, blurPx);
             layers[l] = g;
         }
 
@@ -318,7 +317,7 @@ public static class BBSurfaceWriter
                         w8[layerMat[0]] = 1;
                         for (int l = 1; l < layers.Length; l++)
                         {
-                            float a = layers[l][gz, gx];
+                            float a = layers[l][gz * N + gx] / 255f;
                             if (a <= 0) continue;
                             for (int k = 0; k < M; k++) w8[k] *= 1 - a;
                             w8[layerMat[l]] += a;

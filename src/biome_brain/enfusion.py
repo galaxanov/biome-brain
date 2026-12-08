@@ -35,6 +35,7 @@ import os
 
 import numpy as np
 
+from . import rio
 from .area import TerrainArea
 
 # Forest-type per biome key: coniferous | deciduous | mixed | redwood | riparian
@@ -800,8 +801,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     bed = os.path.join(out_dir, "surface_riverbed.png")
     if os.path.exists(bed) and os.path.exists(os.path.join(os.path.dirname(
             os.path.abspath(out_dir)), "rivers.layer")):
-        from PIL import Image
-        with Image.open(bed) as im:
+        with rio.open_png(bed) as im:
             arr = np.array(im.convert("L"))
         if arr.shape == biome_id.shape and arr.any():
             masks["riverbed"] = arr
