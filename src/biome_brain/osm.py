@@ -99,22 +99,30 @@ def _fresh(path: str, ttl_days: float) -> bool:
 
 
 # Overpass mirrors tried in order on a transient server error (429/502/504/timeout).
+# Each must hold the whole planet: a regional one (overpass.osm.ch is
+# Switzerland only) answers "no features" everywhere else, which reads as a real
+# empty result.
 OVERPASS_MIRRORS = [
     "https://overpass-api.de/api",
     "https://overpass.kumi.systems/api",
-    "https://overpass.osm.ch/api",
 ]
+
+# How osmnx words a good reply that holds nothing. Its other
+# InsufficientResponseErrors are broken replies, such as an error page sent with
+# status 200.
+_NO_FEATURES = "No matching features"
 
 
 def _fetch_overpass(bbox, tags, *, retries: int | None = None):
     """Call osmnx with retry+backoff and mirror rotation. Raises on final failure.
 
-    Returns an empty GeoDataFrame for a genuinely empty area (InsufficientResponse),
-    which is a valid result and gets cached; transient server errors are retried.
+    Returns an empty GeoDataFrame only for a good reply with no matching features,
+    which is a valid result and gets cached. Everything else (no connection, an
+    error page, a query the server gave up on) is retried, then raised.
 
     `retries` defaults to BIOME_OSM_RETRIES (env, default 3). Fetch mode lowers it
     so a slow/overloaded Overpass fails fast instead of blocking the build for
-    minutes per query — the build still completes, just without those vectors.
+    minutes per query.
     """
     import socket
     import time as _time
@@ -135,8 +143,20 @@ def _fetch_overpass(bbox, tags, *, retries: int | None = None):
         ox.settings.requests_timeout = int(tmo)
     except Exception:
         pass
+    request = ox._overpass._overpass_request
+
+    def checked_request(data):
+        reply = request(data)
+        # a query that ran out of time or memory still answers 200, with what it
+        # had (often nothing) and a "remark" saying so
+        remark = str(reply.get("remark", ""))
+        if "runtime error" in remark:
+            raise RuntimeError(f"Overpass {remark}")
+        return reply
+
     prev_default = socket.getdefaulttimeout()
     socket.setdefaulttimeout(tmo)
+    ox._overpass._overpass_request = checked_request
     try:
         last = None
         for attempt in range(retries):
@@ -144,14 +164,17 @@ def _fetch_overpass(bbox, tags, *, retries: int | None = None):
             ox.settings.overpass_url = mirror
             try:
                 return ox.features_from_bbox(bbox=bbox, tags=tags)
-            except ox._errors.InsufficientResponseError:
-                return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
-            except (ox._errors.ResponseStatusCodeError, Exception) as e:  # transient
+            except ox._errors.InsufficientResponseError as e:
+                if str(e).startswith(_NO_FEATURES):
+                    return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
                 last = e
-                if attempt < retries - 1:
-                    _time.sleep(2.0 * (2 ** attempt))   # 2s, 4s, 8s backoff
+            except Exception as e:                      # transient
+                last = e
+            if attempt < retries - 1:
+                _time.sleep(2.0 * (2 ** attempt))       # 2s, 4s, 8s backoff
         raise last
     finally:
+        ox._overpass._overpass_request = request
         socket.setdefaulttimeout(prev_default)   # never leak the global timeout
 
 
@@ -201,7 +224,9 @@ def fetch_features(area: TerrainArea, tags: dict, *, name: str,
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
         cache_file = _cache_path(cache_dir, name, area, tags)
-        empty_marker = cache_file + ".empty"
+        # ".none", not the older ".empty": those markers were also written for
+        # failed downloads, so they are not trusted
+        empty_marker = cache_file + ".none"
         if _fresh(cache_file, ttl_days):
             gdf = gpd.read_file(cache_file)
             return _postprocess(gdf, area, keep_geom)
@@ -209,7 +234,12 @@ def fetch_features(area: TerrainArea, tags: dict, *, name: str,
             return _postprocess(None, area, keep_geom)
 
     left, bottom, right, top = area.wgs84_bbox()   # (W,S,E,N) == osmnx bbox order
-    raw = _fetch_overpass((left, bottom, right, top), tags)
+    try:
+        raw = _fetch_overpass((left, bottom, right, top), tags)
+    except Exception as e:
+        raise RuntimeError(
+            f"OSM download of '{name}' failed ({type(e).__name__}: {str(e)[:200]}). "
+            "Nothing was saved for it; run again to retry.") from e
     # A failed fetch raises above; we only reach here on success -> safe to cache.
 
     if cache_file is not None:
