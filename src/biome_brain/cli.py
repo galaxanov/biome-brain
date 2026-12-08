@@ -95,7 +95,24 @@ def main(argv: list[str] | None = None) -> int:
                         help="override sources.osm.source (overpass=live/throttled, "
                              "file=local Geofabrik extract, geofabrik=auto-download "
                              "the region extract). Default: profile setting.")
+    p_full.add_argument("--bundle", action="store_true",
+                        help="then write the full Enfusion bundle (bundle-full with "
+                             "objects, features and roads) into <out>/<profile>/")
     p_full.add_argument("--debug", action="store_true")
+
+    p_bf = sub.add_parser("bundle-full",
+                          help="Enfusion bundle (ground paint, satellite, objects, rivers, "
+                               "roads) for a big map from its run-full output")
+    p_bf.add_argument("profile", help="the profile YAML run-full ran with")
+    p_bf.add_argument("--out", default="out", help="output root directory (default: out/)")
+    p_bf.add_argument("--no-objects", action="store_true", help="skip buildings, fences, power")
+    p_bf.add_argument("--no-features", action="store_true",
+                      help="skip water, rivers, places, trees, bushes and rocks")
+    p_bf.add_argument("--no-roads", action="store_true", help="skip roads.layer")
+    p_bf.add_argument("--objects-source", choices=["auto", "overture", "osm"], default="auto")
+    p_bf.add_argument("--no-seabed", action="store_true")
+    p_bf.add_argument("--no-osm", action="store_true")
+    p_bf.add_argument("--debug", action="store_true")
 
     p_doc = sub.add_parser("doctor",
                            help="Report what a profile has / needs / should run next")
@@ -133,6 +150,18 @@ def main(argv: list[str] | None = None) -> int:
     p_trees.add_argument("--year", type=int, default=None, help="NAIP year when fetching")
     p_trees.add_argument("--dark-max", type=float, default=None,
                          help="brightness (0-255) a crown must stay under; default: automatic")
+    p_lid = sub.add_parser("lidar-canopy",
+                           help="Canopy height (1 m) from USGS 3DEP lidar point clouds "
+                                "(EPT on AWS), for real tree density")
+    p_lid.add_argument("out", help="output GeoTIFF (uint8 half metres, 255 = no land)")
+    p_lid.add_argument("--bounds", required=True, help="e0,n0,e1,n1 in --crs metres")
+    p_lid.add_argument("--dem", required=True, help="bare-earth DEM GeoTIFF(s), a glob")
+    p_lid.add_argument("--crs", default="EPSG:26910", help="grid CRS (default: EPSG:26910)")
+    p_lid.add_argument("--project", action="append", required=True,
+                       help="EPT project name in usgs-lidar-public (repeat for several)")
+    p_lid.add_argument("--depth", type=int, default=10,
+                       help="octree depth to read (10 = about 1.4 m point spacing)")
+    p_lid.add_argument("--workers", type=int, default=16)
     p_gui = sub.add_parser("gui", help="Launch the local web GUI (control panel in your browser)")
     p_gui.add_argument("--out", default="out", help="output root directory (default: out/)")
     p_gui.add_argument("--profiles", default=None, help="profiles directory (default: ./profiles)")
@@ -219,8 +248,22 @@ def main(argv: list[str] | None = None) -> int:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")
         print(f"biome-brain run-full: {prof.name}")
-        return run_full(prof, out_root=args.out, debug=args.debug,
-                        limit_tiles=args.limit_tiles, use_osm=not args.no_osm)
+        rc = run_full(prof, out_root=args.out, debug=args.debug,
+                      limit_tiles=args.limit_tiles, use_osm=not args.no_osm)
+        if rc or not args.bundle:
+            return rc
+        from .bundle_full import bundle_full
+        return bundle_full(prof, out_root=args.out, use_osm=not args.no_osm, debug=args.debug)
+
+    if args.cmd == "bundle-full":
+        from .bundle_full import bundle_full
+        from .profile import load_profile
+        prof = load_profile(args.profile)
+        print(f"biome-brain bundle-full: {prof.name}")
+        return bundle_full(prof, out_root=args.out, run_objects=not args.no_objects,
+                           run_features=not args.no_features, run_roads=not args.no_roads,
+                           objects_source=args.objects_source, seabed=not args.no_seabed,
+                           use_osm=not args.no_osm, debug=args.debug)
 
     if args.cmd == "doctor":
         from .doctor import inventory, print_report
@@ -246,12 +289,56 @@ def main(argv: list[str] | None = None) -> int:
         from .wizard import run_wizard
         return run_wizard(default_profile=args.profile, out_root=args.out)
 
+    if args.cmd == "lidar-canopy":
+        return _lidar_canopy(args)
     if args.cmd == "gui":
         from .webgui import serve
         return serve(profiles_dir=args.profiles, out_root=args.out,
                      port=args.port, open_browser=not args.no_browser)
 
     parser.print_help()
+    return 0
+
+
+def _lidar_canopy(args) -> int:
+    import glob
+    import json
+    import rasterio
+    from rasterio.crs import CRS
+    from rasterio.merge import merge
+    from rasterio.transform import from_origin
+    from .area import TerrainArea
+    from .lidar import CHM_NODATA, canopy_height
+    e0, n0, e1, n1 = (float(v) for v in args.bounds.split(","))
+    crs = CRS.from_user_input(args.crs)
+    area = TerrainArea(crs=crs, transform=from_origin(e0, n1, 1.0, 1.0), cell_m=1.0,
+                       rows=int(round(n1 - n0)), cols=int(round(e1 - e0)))
+    paths = sorted(glob.glob(args.dem))
+    if not paths:
+        print(f"error: no DEM matches {args.dem}")
+        return 1
+    srcs = [rasterio.open(p) for p in paths]
+    try:
+        nod = srcs[0].nodata
+        dem, _ = merge(srcs, bounds=(e0, n0, e1, n1), res=1.0, nodata=nod, dtype="float32")
+    finally:
+        for s in srcs:
+            s.close()
+    dem = dem[0][:area.rows, :area.cols]
+    chm, report = canopy_height(dem, area, args.project, max_depth=args.depth,
+                                workers=args.workers, dem_nodata=nod)
+    del dem
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with rasterio.open(args.out, "w", driver="GTiff", width=area.cols, height=area.rows,
+                       count=1, dtype="uint8", crs=crs, transform=area.transform,
+                       nodata=CHM_NODATA, compress="deflate", tiled=True,
+                       BIGTIFF="IF_SAFER") as dst:
+        dst.write(chm, 1)
+        dst.update_tags(units="half metres above ground", source=",".join(args.project))
+    with open(os.path.splitext(args.out)[0] + ".json", "w") as f:
+        json.dump(report, f, indent=1)
+    print(f"  canopy : {report['canopy_2m_pct_of_land']}% of land over 2 m; "
+          f"datum offset {report['datum_offset_m']} m -> {args.out}")
     return 0
 
 

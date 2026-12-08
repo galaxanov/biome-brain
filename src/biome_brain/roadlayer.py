@@ -720,11 +720,13 @@ def _channel_segments(channels: list, area: TerrainArea, extra_m: float):
 
 
 def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
-                   ground: np.ndarray) -> np.ndarray:
+                   ground: np.ndarray, *, inplace: bool = False) -> np.ndarray:
     """`ground` with every channel cut into it (see RIVER_CHANNEL_M). Each
     channel is (pts with x, y, z in local metres, widths, depth[, kind]); `dem`
-    is the uncarved ground the banks blend back to. Only lowers cells."""
-    target = np.full(ground.shape, np.inf)
+    is the uncarved ground the banks blend back to. Only lowers cells. With
+    `inplace`, `ground` itself is cut (no full-map copy: a 16 km map is 268
+    million cells)."""
+    out = ground if inplace else ground.astype(float).copy()
     for _kind, depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(channels, area, RIVER_BANK_M):
         edge = w - RIVER_EDGE_M
         bed = edge - (depth - RIVER_EDGE_M) * (1 - np.clip(dist / np.maximum(h, 1e-6), 0, 1) ** 2)
@@ -733,10 +735,9 @@ def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
         bank = np.where(np.isfinite(orig), edge * (1 - s) + orig * s, np.inf)
         tgt = np.where(dist <= h, bed, np.where(dist < h + RIVER_BANK_M, bank, np.inf))
         tgt = np.maximum(tgt, np.where(np.isfinite(orig), orig - depth - RIVER_MAX_CUT_M, np.inf))
-        target[r0:r1, c0:c1] = np.minimum(target[r0:r1, c0:c1], tgt)
-    out = ground.astype(float).copy()
-    ok = np.isfinite(out) & (out != area.nodata)
-    out[ok] = np.minimum(out[ok], target[ok])
+        sub = out[r0:r1, c0:c1]
+        ok = np.isfinite(sub) & (sub != area.nodata) & (tgt < sub)
+        sub[ok] = tgt[ok]
     return out
 
 
@@ -1067,18 +1068,40 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                                  else "// No rivers or streams in this area.\n"))
     report["files"]["rivers.layer"] = os.path.basename(out_path)
     if carve_asc and channels and os.path.exists(carve_asc):
-        from .bundle_trees import read_asc
-        from .rio import write_heightmap
-        ground = read_asc(carve_asc).astype(float)
-        ground[~np.isfinite(ground)] = area.nodata
-        if ground.shape == dem.shape:
-            carved = carve_channels(channels, area, dem, ground)
-            cut = ground - carved
-            report["carve"] = {"cells": int((cut > 0.005).sum()),
-                               "deepest_m": round(float(cut.max()), 2)}
-            tif = os.path.splitext(carve_asc)[0] + ".tif"
-            write_heightmap(carved, area, carve_asc,
-                            tif_path=tif if os.path.exists(tif) else None)
+        tif = os.path.splitext(carve_asc)[0] + ".tif"
+        if os.path.exists(tif):
+            # the GeoTIFF twin: read in float32 (a large map's .asc is gigabytes
+            # of text), carve in place, write it back and stream the .asc from it
+            import rasterio
+            from .rio import write_asc_from_tif
+            with rasterio.open(tif) as ds:
+                ground = ds.read(1).astype("float32")
+                tnd = ds.nodata
+            if tnd is not None:
+                ground[ground == tnd] = area.nodata
+            ground[~np.isfinite(ground)] = area.nodata
+            if ground.shape == dem.shape:
+                before = ground.copy()
+                carve_channels(channels, area, dem, ground, inplace=True)
+                np.subtract(before, ground, out=before)
+                report["carve"] = {"cells": int((before > 0.005).sum()),
+                                   "deepest_m": round(float(before.max()), 2)}
+                del before
+                with rasterio.open(tif, "r+") as ds:
+                    ds.write(np.where(ground == area.nodata, ds.nodata if ds.nodata is not None
+                                      else area.nodata, ground).astype("float32"), 1)
+                write_asc_from_tif(tif, carve_asc)
+        else:
+            from .bundle_trees import read_asc
+            from .rio import write_heightmap
+            ground = read_asc(carve_asc).astype(float)
+            ground[~np.isfinite(ground)] = area.nodata
+            if ground.shape == dem.shape:
+                carved = carve_channels(channels, area, dem, ground)
+                cut = ground - carved
+                report["carve"] = {"cells": int((cut > 0.005).sum()),
+                                   "deepest_m": round(float(cut.max()), 2)}
+                write_heightmap(carved, area, carve_asc)
     if rocks_csv:
         from .objects import write_object_csv
         rocks = river_rocks(channels, area, dem)

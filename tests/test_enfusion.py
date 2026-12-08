@@ -418,3 +418,82 @@ def test_river_water_is_cut_out_of_the_forest_outlines(tmp_path):
         if line[:1].isdigit():
             _, pz = (float(v) for v in line.split())
             assert not (190.5 < pz < 209.5)               # no outline in the water
+
+
+def _chm(path, bounds, cover_of):
+    """A canopy-height GeoTIFF (lidar format) where cover_of(x, y) says which
+    cells carry crowns."""
+    import rasterio
+    from rasterio.transform import from_origin
+    left, bottom, right, top = bounds
+    cols, rows = int(right - left), int(top - bottom)
+    y, x = np.mgrid[0:rows, 0:cols]
+    a = np.where(cover_of(left + x + 0.5, top - y - 0.5), 30, 0).astype("uint8")   # 15 m crowns
+    with rasterio.open(path, "w", driver="GTiff", width=cols, height=rows, count=1,
+                       dtype="uint8", crs="EPSG:32610", nodata=255,
+                       transform=from_origin(left, top, 1, 1)) as ds:
+        ds.write(a, 1)
+
+
+def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_path, monkeypatch):
+    # real tree density: each area's scale is its lidar canopy cover, not its
+    # share of a per-map budget; the per-km2 ceiling thins every area alike
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain import enfusion
+    from biome_brain.enfusion import write_vegetation_outlines
+    bounds = (600000, 4018000, 602000, 4020000)
+    chm = tmp_path / "chm.tif"
+    # west half: crowns on every other 10 m column (50%); east half: 90% cover
+    _chm(str(chm), bounds, lambda x, y: np.where(x < 601000, ((x - 600000) // 10) % 2 == 0,
+                                                  (x % 10) < 9))
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["redwood", "deciduous"], "density_class": [3, 1],
+         "biome": ["redwood", "coastal_oak_woodland"]},
+        geometry=[box(600000, 4018000, 601000, 4019000), box(601000, 4018000, 602000, 4019000)],
+        crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 1e9)       # no ceiling
+    write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
+    scales = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
+              if l.startswith("AREA ")}
+    assert scales["redwood"] == pytest.approx(0.5, abs=0.02)
+    assert scales["deciduous"] == pytest.approx(0.9, abs=0.02)
+    # a ceiling of 14,000 trees per km2 over the 4 km2 map: the full 140 ha
+    # (0.5 + 0.9) * 100 ha * 500 = 70,000 trees > 56,000 -> both thinned by 0.8
+    monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 14_000.0)
+    write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
+    capped = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
+              if l.startswith("AREA ")}
+    assert capped["redwood"] / scales["redwood"] == pytest.approx(0.8, abs=0.02)
+    assert capped["deciduous"] / scales["deciduous"] == pytest.approx(0.8, abs=0.02)
+
+
+def test_union_retries_on_a_grid_when_geos_gives_up(monkeypatch):
+    import shapely
+    from shapely.errors import GEOSException
+    from shapely.geometry import box
+    from biome_brain import enfusion
+    real = shapely.unary_union
+    calls = []
+
+    def flaky(geoms, **kw):
+        calls.append(kw)
+        if "grid_size" not in kw:
+            raise GEOSException("TopologyException: unable to assign free hole to a shell")
+        return real(geoms, **kw)
+
+    monkeypatch.setattr(shapely, "unary_union", flaky)
+    u = enfusion._union([box(0, 0, 2, 2), box(1, 1, 3, 3)])
+    assert u.area == 7.0 and calls[-1] == {"grid_size": 0.01}
+
+
+def test_close_merges_near_patches_with_square_corners():
+    import shapely
+    from shapely.geometry import box
+    from biome_brain import enfusion
+    m = enfusion._close([box(0, 0, 10, 10), box(12, 0, 22, 10)], 1.5)   # 2 m apart
+    assert m.geom_type == "Polygon" and m.area == 220.0                 # gap filled, no bulge
+    assert shapely.get_num_coordinates(m) <= 9                          # corners stay square
+    far = enfusion._close([box(0, 0, 10, 10), box(14, 0, 24, 10)], 1.5)  # 4 m apart
+    assert far.geom_type == "MultiPolygon"

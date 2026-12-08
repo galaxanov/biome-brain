@@ -141,6 +141,10 @@ the 2 km map. They do not scale to a full map. The plan:
 4. **Size check.** The full Big Sur AOI is about 40 × 40 km, roughly ten times
    Everon's area. Aim at about 20 km first. Measure server memory and join times
    on a built map before going larger.
+   *Measured 2026-12-07 (Workbench 1.9):* an empty 1 m terrain of 16,384 m
+   (16,385 vertices a side) opens in about 10 s at 3 GB. 18,432 m and 20,480 m
+   stop on load with "Requested >AllocationLimit of memory". So 16,384 m is
+   the largest 1 m terrain; going bigger needs 2 m cells.
 
 ## P7: Californian assets (set 2026-12-07)
 

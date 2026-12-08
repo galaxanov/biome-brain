@@ -328,9 +328,12 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # prefab mapping). On by default; set output.enfusion: false to skip.
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
+        # with features on, the forest outlines are written once, after the
+        # rivers (their water and bank trees are cut in)
+        will_features = bool(run_features or (profile.output or {}).get("features"))
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"),
-                               ndvi=ndvi)
+                               ndvi=ndvi, outlines=not will_features)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the
@@ -355,12 +358,16 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
                                density_class=density_class)
         report["features"] = frep
-        # the forest outlines were written before the rivers: cut the water out
-        # of them now, so no tree stands in a river
-        if (profile.output or {}).get("enfusion", True) and frep.get("counts", {}).get("river_splines"):
+        # the forest outlines, now with the river water and bank trees cut in
+        if (profile.output or {}).get("enfusion", True):
             from .enfusion import write_bundle_vegetation_outlines
-            write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
-                                             crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds))
+            from .enfusion import canopy_path
+            n = write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
+                                                 crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
+                                                 canopy=canopy_path(profile),
+                                                 land_km2=float(reg["land"].sum()) * area.cell_m ** 2 / 1e6)
+            if isinstance(report.get("handoff"), dict):
+                report["handoff"]["vegetation_outlines"] = n
 
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same

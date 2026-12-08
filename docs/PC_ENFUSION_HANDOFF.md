@@ -262,6 +262,15 @@ not the map, and the build prints it after every tile. A tile import deletes
 and settles only its own tile's entities. Big Sur village in four 1 km tiles
 peaked at 7.4 GB.
 
+If a build stops part way (Workbench crashes, the PC restarts), run the same
+command again with `-Resume`. Each step is written to
+`<addon>/<world>.build_progress.json` once it is saved in the world: the
+terrain heights, the heights and environment import, every tile, and the
+textures. A resumed run skips those and redoes the step that was cut off; a
+tile's import clears what that tile already had, so nothing doubles. If the
+bundle or the options changed since, `-Resume` stops instead of mixing two
+builds. Without `-Resume` the build starts over and removes the file.
+
 What the import adds that a new world lacks (values copied from Bohemia's
 EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,
 post-process stack, fog, camera manager, time-and-weather, ambient sounds,

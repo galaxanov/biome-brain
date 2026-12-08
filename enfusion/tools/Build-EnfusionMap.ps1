@@ -36,6 +36,15 @@
   Re-running is safe: imported roads and objects are replaced, environment
   entities already present are kept.
 
+  -Resume carries on a build that stopped (a Workbench crash, a closed window,
+  a reboot). Each step is recorded in <AddonDir>/<World>.build_progress.json
+  once it is saved in the world: the terrain heights, the heights and
+  environment import, each tile, and the textures. A resumed run skips those
+  and redoes the step that was cut off (a tile's import first deletes what that
+  tile already had, so a half-done tile is never doubled). The file also holds
+  a signature of the bundle and the options; if either changed, -Resume stops
+  and says so rather than mix two builds. Without -Resume a build starts over.
+
   If Workbench is already running on a different project, close it first: only
   the first Workbench binds the NET API port.
 
@@ -52,13 +61,15 @@ param(
     [switch] $NoObjects,
     [switch] $NoVegetation,
     [switch] $NoAutoApprove,
-    [int] $TileSize = 0
+    [int] $TileSize = 0,
+    [switch] $Resume
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
 $repo = Split-Path (Split-Path $tools)
 $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
+. (Join-Path $tools 'BuildProgress.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -83,6 +94,21 @@ if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
     & (Join-Path $tools 'New-BiomeBrainAddon.ps1') -AddonDir $AddonDir -Title $Title -World $World -Cells $cells
 }
 $AddonDir = (Resolve-Path $AddonDir).Path
+
+# progress: the steps already saved in the world (see -Resume)
+$progressPath = Join-Path $AddonDir "$World.build_progress.json"
+$signature = Get-BundleSignature $Bundle @{ World = $World; TileSize = $TileSize; Cells = $cells
+    NoRoads = [bool]$NoRoads; NoObjects = [bool]$NoObjects; NoVegetation = [bool]$NoVegetation }
+$script:done = @()
+if ($Resume) {
+    $script:done = @(Read-BuildProgress $progressPath $signature)
+    if ($script:done.Count) { Write-Host "resuming: already saved: $($script:done -join ', ')" }
+    else { Write-Host 'resuming: no saved progress for this bundle, starting from the beginning' }
+} elseif (Test-Path $progressPath) {
+    Remove-Item $progressPath -Force
+}
+function IsDone($step) { $script:done -contains $step }
+function MarkDone($step) { Add-BuildProgress $progressPath $signature $step; $script:done += $step }
 
 # 2. bundle and scripts into the addon
 Step 'copying bundle and scripts'
@@ -131,9 +157,13 @@ Get-ChildItem $ownRes -Recurse -File | Where-Object { $_.Extension -ne '.meta' }
 # 4a. heights: Workbench refuses terrain writes from scripts, so they go onto the
 # tile files directly while the world is closed (a small Bohemia test world is
 # opened meanwhile). The import below then verifies them against heightmap.asc.
-Step 'writing terrain heights'
-Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
-& (Join-Path $tools 'Write-TerrainHeights.ps1') -Asc (Join-Path $src 'heightmap.asc') -TerrainDir (Join-Path $AddonDir 'Terrain')
+if (IsDone 'heights') { Step 'terrain heights already written (resume)' }
+else {
+    Step 'writing terrain heights'
+    Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+    & (Join-Path $tools 'Write-TerrainHeights.ps1') -Asc (Join-Path $src 'heightmap.asc') -TerrainDir (Join-Path $AddonDir 'Terrain')
+    MarkDone 'heights'
+}
 
 # 4. import
 $worldRes = "$World.ent"
@@ -156,10 +186,22 @@ function WorkbenchGB {
 }
 try {
     if ($TileSize -le 0) {
-        Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } -TimeoutMs 3600000 | Write-Host
+        if (IsDone 'import') { Write-Host 'import already saved (resume)' }
+        else {
+            Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } -TimeoutMs 3600000 | Write-Host
+            Start-Sleep -Seconds 15          # let the road generators finish (see the tiles)
+            Call BB_Settle | Out-Null
+            Call BB_Save | Out-Null
+            MarkDone 'import'
+        }
     } else {
         # heights, environment and location once; then the features tile by tile
-        Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = $false; Objects = $false; Vegetation = $false } -TimeoutMs 3600000 | Write-Host
+        if (IsDone 'base') { Write-Host 'heights, environment and location already saved (resume)' }
+        else {
+            Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = $false; Objects = $false; Vegetation = $false } -TimeoutMs 3600000 | Write-Host
+            Call BB_Save | Out-Null
+            MarkDone 'base'
+        }
         $mapSize = [double]$cells * $hdr['cellsize']
         $n = [int][math]::Ceiling($mapSize / $TileSize)
         Write-Host "tiles: $n x $n of $TileSize m"
@@ -168,6 +210,7 @@ try {
                 $tag = "t${i}_${j}"
                 $x0 = $i * $TileSize; $z0 = $j * $TileSize
                 $x1 = [math]::Min($mapSize, $x0 + $TileSize); $z1 = [math]::Min($mapSize, $z0 + $TileSize)
+                if (IsDone $tag) { Write-Host "tile $tag already saved (resume)"; continue }
                 Step "tile $tag ($x0..$x1 m east, $z0..$z1 m north)"
                 $t = Get-Date
                 Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs 3600000 |
@@ -180,6 +223,7 @@ try {
                 Start-Sleep -Seconds 15
                 Call BB_Settle | Out-Null
                 Call BB_Save | Out-Null
+                MarkDone $tag
                 # reopening drops the import's undo history and generator caches
                 Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
                 Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
@@ -195,17 +239,21 @@ Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
 
 # 5. textures (world closed)
-Step 'writing satellite, normal maps and ground materials'
-Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
-$terrDir = Join-Path $AddonDir 'Terrain'
-$sat = Join-Path $src 'satellite_map.png'
-if (Test-Path $sat) { & (Join-Path $tools 'Write-SatelliteMap.ps1') -Png $sat -TerrainDir $terrDir }
-else { Write-Host 'no satellite_map.png in the bundle (skipped)' }
-& (Join-Path $tools 'Write-NormalMaps.ps1') -TerrainDir $terrDir
-$handoff = Join-Path $src 'handoff'
-if (Test-Path (Join-Path $handoff 'surface_layers.json')) { & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff $handoff }
-else { Write-Host 'no handoff/surface_layers.json in the bundle (surface materials skipped)' }
-Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
+if (IsDone 'textures') { Step 'satellite, normal maps and ground materials already written (resume)' }
+else {
+    Step 'writing satellite, normal maps and ground materials'
+    Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+    $terrDir = Join-Path $AddonDir 'Terrain'
+    $sat = Join-Path $src 'satellite_map.png'
+    if (Test-Path $sat) { & (Join-Path $tools 'Write-SatelliteMap.ps1') -Png $sat -TerrainDir $terrDir }
+    else { Write-Host 'no satellite_map.png in the bundle (skipped)' }
+    & (Join-Path $tools 'Write-NormalMaps.ps1') -TerrainDir $terrDir
+    $handoff = Join-Path $src 'handoff'
+    if (Test-Path (Join-Path $handoff 'surface_layers.json')) { & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff $handoff }
+    else { Write-Host 'no handoff/surface_layers.json in the bundle (surface materials skipped)' }
+    MarkDone 'textures'
+    Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
+}
 # The road generators reshape the ground again when the world is reloaded, so a
 # few objects near roads end up metres under it (Point Sur: 95 bushes, worst
 # 9.6 m down). Once reloaded the ground holds still, so settle again and save.

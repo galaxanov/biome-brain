@@ -325,7 +325,10 @@ def test_river_drawn_upstream_is_turned_to_flow_downhill(tmp_path):
     assert pts[0][1] > pts[-1][1] + 15                # and keeps its fall (not flat at the bottom)
 
 
-def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path):
+@pytest.mark.parametrize("tif_twin", [False, True])
+def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path, tif_twin):
+    # with a heightmap.tif beside the .asc (big maps) the carve reads and writes
+    # the GeoTIFF and streams the .asc from it; the result is the same
     import geopandas as gpd
     from biome_brain.bundle_trees import read_asc
     from biome_brain.rio import write_heightmap
@@ -338,7 +341,8 @@ def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path):
     dem = (20.0 - 0.01 * x + 0.3 * np.abs(z - 100.0)).astype("float32")
     dem[(np.abs(z - 100.0) < 4) & ((cols % 3) == 0)] += 0.5
     asc = tmp_path / "heightmap.asc"
-    write_heightmap(dem, area, str(asc))
+    tif = tmp_path / "heightmap.tif"
+    write_heightmap(dem, area, str(asc), tif_path=str(tif) if tif_twin else None)
     left, top = 600000.0, 4020000.0
     g = gpd.GeoDataFrame({"kind": ["river"], "name": ["Big Sur River"]},
                          geometry=[LineString([(left + 5, top - 100), (left + 195, top - 100)])],
@@ -363,6 +367,10 @@ def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path):
     # running it again changes nothing
     roadlayer.write_rivers_layer(g, area, dem, str(layer), carve_asc=str(asc))
     assert np.allclose(read_asc(str(asc)), carved, atol=0.006)
+    if tif_twin:
+        import rasterio
+        with rasterio.open(tif) as ds:
+            assert np.allclose(ds.read(1), carved, atol=0.006)
 
 
 def test_river_gets_a_pebble_bed_bars_and_boulders(tmp_path):
