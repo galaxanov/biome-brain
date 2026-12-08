@@ -1,42 +1,115 @@
-# PC handoff: the Enfusion / Workbench side
+# PC handoff: run the whole Biome Brain stack here
 
-This brief is for a Claude running on the **Windows PC**, where Arma Reforger
-Tools and the Enfusion World Editor are installed. The GIS **build** pipeline
-stays on the Mac (GDAL/PROJ, lidar, CALVEG, bathymetry caches). This machine
-owns everything **downstream of a built bundle**: importing it into the editor,
-testing it, and automating that import.
+This brief is for a **fresh Claude on the Windows PC** that does not yet know the
+plan. The decision (Harrison, 2026-12-06): **run everything on this PC** — the
+GIS build AND the Enfusion editor work — on one machine. Biome Brain is a
+cross-platform Python + GDAL CLI, so it runs on Windows; it had only been set up
+on the Mac out of convenience. The Mac is now just a backup.
 
-## Split of work
+**The end goal (north star):** a one-click **WorkbenchPlugin** that ships with
+Biome Brain, so any user installs it once and gets an "Import Biome Brain bundle"
+action inside the Enfusion World Editor — no Claude needed by the end user.
+Claude's job on this PC is to build and test that plugin against a live
+Workbench. See Part D.
 
-- **Mac:** runs `biome-brain run` / `run-full`, produces the map bundle, pushes
-  to GitHub and the NAS.
-- **PC (you):** pulls the bundle, imports it into the World Editor, play-tests,
-  and builds the import automation.
-- **Handoff path:** Mac -> GitHub + NAS -> PC. No shared live state; the repo,
-  the NAS, and these docs are the contract.
+The work splits into four parts: **A** set up the build stack, **B** build a map
+bundle, **C** import it into Enfusion by hand (to learn the exact clicks), **D**
+automate that import with the plugin.
 
-## Get set up
+---
 
-1. Clone the public repo: `git clone https://github.com/galaxanov/biome-brain`.
-   You do **not** need the Python GIS stack here unless you want to rebuild a
-   bundle; the Mac does that. You need the repo for the docs and the EnforceScript
-   you will write.
-2. Read, in order: `docs/ZERO_TO_MAP.md` (end to end), then
-   `docs/WORLD_EDITOR_IMPORT.md` (step by step, wiki-grounded), then the
-   `ENFUSION_IMPORT.md` inside whatever bundle you are importing (its exact grid
-   numbers and product checklist, auto-generated from `heightmap.asc`).
+## Part A - Set up the Biome Brain build stack on Windows
 
-## The current test bundle
+Biome Brain needs Python 3.11+ and **GDAL/PROJ**. GDAL is the only tricky dep on
+Windows; use conda-forge (most reliable).
 
-`map-coastal-full` (Point Sur, Big Sur). Built 2026-12-06 with the real seabed.
+```powershell
+# 1. Get the code (public repo)
+git clone https://github.com/galaxanov/biome-brain
+cd biome-brain
 
-- **On the NAS:** `Harrison/Claude Projects/arma-bigsur-map/biome-brain-test-maps/map-coastal-full/`
-- **On this PC (as of handoff):** `C:/Users/baile/Downloads/map-coastal-full/`
+# 2. GDAL/PROJ via conda-forge (install Miniforge first if needed)
+conda create -n biomebrain -c conda-forge python=3.11 gdal
+conda activate biomebrain
+
+# 3. Biome Brain + deps
+pip install -e .
+pip install -e ".[objects]"   # Overture building export (duckdb), cross-platform
+```
+
+Alternatives to conda for GDAL: OSGeo4W, or pip GDAL wheels (finicky). Prefer
+conda-forge. Verify: `python -c "from osgeo import gdal; print(gdal.__version__)"`.
+
+The machine-first command reference is `AGENTS.md`; the human walk-through is
+`docs/ZERO_TO_MAP.md`.
+
+---
+
+## Part B - Build a map bundle
+
+### Get the input data (NOT in the repo - it is gitignored)
+
+A curated ~230 MB input set for Point Sur lives on the NAS at
+`<NAS>/Claude Projects/arma-bigsur-map/biome-brain-inputs/` with its own
+`README.md`. Copy those four files to the PC. They are clipped to Point Sur and
+keep the layer/field names the `big-sur` profile expects:
+
+| File | What | Build box / role |
+|---|---|---|
+| `1_terrain-dem_pointsur-1m.tif` | USGS 1 m lidar DEM, 8 x 4 km | Terrain |
+| `2_vegetation-calveg.gpkg` | USFS CALVEG species polygons | Vegetation (CALVEG) |
+| `3_water-buildings-osm.gpkg` | Geofabrik OSM (2 layers) | Water + buildings (source: File) |
+| `4_roads-osm.gpkg` | Geofabrik OSM roads | Roads (source: File) |
+
+The full raw/cached `data/` on the Mac is ~7 GB (Geofabrik norcal extract, NAIP
+caches, etc.). Do NOT move all of that; the four curated files are enough to
+build Point Sur. Pull the big raw sources only if you build a different area.
+
+### Easiest build: the GUI (drag and drop)
+
+```powershell
+biome-brain gui        # open http://localhost:8713
+```
+Data origin: **My data**. Profile: **big-sur**. Drag each file above into its
+box. Build area: **Whole DEM**, or a ~2 km square centred E 602024, N 4017324
+(has buildings, water, roads, vegetation). A build from these four files is
+verified (CALVEG 78 polygons, 11 roads, 1 water, 11 buildings, real biomes).
+
+### Scriptable build: the CLI
+
+```powershell
+biome-brain run profiles/big-sur.yaml `
+  --dem 1_terrain-dem_pointsur-1m.tif `
+  --window 598000,4017000,600048,4019048 `
+  --out out\mymap --roads --objects --features
+```
+You must re-path the profile's `sources` to the Windows copies of the `.gpkg`
+files (the committed `big-sur.yaml` points `calveg` at a Mac NAS path and `osm`
+at `data/geofabrik/...`). For the satmap, set `sources.imagery.enabled: true`.
+The sea floor builds automatically for coastal windows; `--no-seabed` skips it.
+`biome-brain doctor profiles/big-sur.yaml --out out\mymap --json` checks a build.
+
+The bundle lands in `out\mymap\<profile>\`. Read its `ENFUSION_IMPORT.md` for the
+exact terrain grid numbers and the import checklist.
+
+---
+
+## Part C - Import a bundle into the Enfusion World Editor
+
+Follow `docs/ZERO_TO_MAP.md` (end to end) and `docs/WORLD_EDITOR_IMPORT.md`
+(step by step, wiki-grounded). Import order: terrain + height map -> satmap ->
+surfaces (Paint) -> roads -> objects. Doing this by hand once is required: it
+teaches the exact click-path the plugin must reproduce.
+
+### A ready-made test bundle
+
+`map-coastal-full` (Point Sur), built 2026-12-06 with the real seabed:
+- NAS: `<NAS>/Claude Projects/arma-bigsur-map/biome-brain-test-maps/map-coastal-full/`
 - Contents: `heightmap.asc` (land + graded seabed), `satellite_map.png` (NAIP),
   `roads.layer` (27 splines), `objects/*.csv` (36 buildings, 1277 fences,
   162 trees), `handoff/` (3 biome surfaces + masks), `ENFUSION_IMPORT.md`.
 
-**Grid facts for this bundle** (New Terrain dialog):
+**New Terrain dialog values for this bundle:**
 
 | Field | Value |
 |---|---|
@@ -47,69 +120,99 @@ testing it, and automating that import.
 | Height scale | 0.03125 (-> 2048 m vertical range) |
 | Zero height to entity coord | ~10 % |
 
-**Heightmap is verified correct:** seabed ramps smoothly from about -0.04 m at
-the shore to -32.68 m, 74 % of the map is graded sea floor, no flat plateau.
-Land tops out at +109 m. If the seabed imports flat, it is an import setting, not
-the data.
+**Heightmap verified correct:** seabed ramps smoothly from about -0.04 m at the
+shore to -32.68 m, 74 % of the map is graded sea floor, land tops at +109 m. If
+the seabed imports flat, it is an import setting, not the data.
 
-## Gotchas learned on 2026-12-06 (bake these into any wizard/plugin)
+### Gotchas learned on 2026-12-06 (bake these into the plugin)
 
 - **Create the terrain first.** A placed `GenericTerrainEntity` is an empty
   holder. Right-click it -> **Create new terrain** -> set grid -> Create. Until
-  then the Terrain Tool has nothing to edit and shows nothing. (Editor was
-  version 1.9.0.42.)
-- **Save the world before creating terrain** (`Ctrl+S`); terrain creation wants a
-  saved world.
-- **The Terrain Tool is a toolbar button**, the **mountains (two-peaks) icon**,
-  not a Window-menu entry. After clicking it, select the Terrain Tool tab to get
+  then the Terrain Tool shows nothing. (Editor was version 1.9.0.42.)
+- **Save the world before creating terrain** (`Ctrl+S`).
+- **The Terrain Tool is a toolbar button**, the **two-mountain-peaks icon**, not
+  a Window-menu entry. After clicking it, select the Terrain Tool tab to get
   Manage / Sculpt / Paint / Info & Diags.
-- **Resample heights: OFF** for `.asc`. The `.asc` is absolute metres; resampling
-  overrides the range and can flatten the seabed. (Resample ON is only for
-  relative PNG.)
+- **Resample heights: OFF** for `.asc` (absolute metres). Resample ON is only for
+  relative PNG and can flatten the seabed.
 - **Invert in Z** flips north-south only; it does nothing for flat seabed. Tick
   Invert X / Z only if the terrain imports mirrored.
-- **The water surface is always flat** (ocean plane at y = 0). It hides the
-  sloped sea floor beneath. To verify the seabed, hide the ocean or fly below the
-  surface, then look at the ground.
+- **The water surface is always flat** (ocean plane at y = 0); it hides the
+  sloped sea floor. To check the seabed, hide the ocean or fly below it.
 - **Double-click in the Hierarchy frames the camera** on the entity. On a large
   flat terrain this snaps the camera edge-on or below the plane, so the terrain
   looks like it vanished. It is a camera move, not deletion.
 - **Files must live inside the addon** for the Resource Browser to see them
   (satmap, surface masks, `roads.layer`, object CSVs). The height-map picker can
-  read from anywhere, but the rest cannot. Copy the bundle into
+  read from anywhere; the rest cannot. Copy the bundle into
   `<addon>/source/<map>/`.
-- **Roads:** load `roads.layer`, then drag a `RoadGeneratorEntity` onto each
-  spline as a **direct child**. Do **not** nest the generator in the `.layer`
-  file; it hangs the editor at 4 % on world load. After roads edit terrain,
-  `Manage -> Rebuild Height Map` (or Bake Selection).
-- **Prefab/material paths in the bundle are placeholders.** Swap them for real
-  resource paths from this Reforger install (`objects/prefab_mapping.json`,
-  `handoff/surface_layers.json`).
+- **Roads:** load `roads.layer`, drag a `RoadGeneratorEntity` onto each spline as
+  a **direct child**. Do not nest the generator in the file (hangs at 4 % on
+  load). After roads edit terrain, `Manage -> Rebuild Height Map` (or Bake).
+- **Prefab/material paths are placeholders** (`objects/prefab_mapping.json`,
+  `handoff/surface_layers.json`). Swap in real resource paths from this Reforger
+  install.
 
-## Open tasks
+---
 
-1. **Finish and verify the manual import** of `map-coastal-full`: confirm the
-   seabed slopes under the water (hide the ocean), then surfaces, roads, objects.
-   Report anything the Mac-side docs got wrong so we fix them.
-2. **Investigate headless / scripted import.** Two kinds of headless exist:
-   - Official CLI headless (`ArmaReforgerWorkbench*.exe`) for **compile / pack /
-     build-data** only. Not editor import.
-   - **WorkbenchPlugin (EnforceScript)** running inside Workbench, driven over a
-     local NET API (default `127.0.0.1:5775`). This is the path for automating
-     terrain/satmap/surface import. **First confirm the terrain editor ops are
-     exposed to the WorkbenchPlugin API** against Bohemia's official docs before
-     promising an auto-importer.
-   - Prior art (third-party, not official): community "enfusion-workbench-mcp"
-     projects install EnforceScript handlers under
-     `Scripts/WorkbenchGame/EnfusionMCP/` and control Workbench over that NET API.
-     Read them for the mechanism, do not trust them as a spec.
-3. **Build the import automation.** If terrain import is scriptable: generate an
-   EnforceScript WorkbenchPlugin that imports a bundle (height map -> satmap ->
-   surfaces -> roads) using the numbers from `ENFUSION_IMPORT.md`. If it is not:
-   build the interactive terminal walkthrough instead (bundle-aware, one step at
-   a time, branches into the gotchas above). The Mac side was mid-decision on
-   wizard-vs-plugin; this machine can actually test the plugin, so prefer it if
-   feasible.
+## Part D - The north star: the one-click import plugin
+
+Ship a **WorkbenchPlugin** so any user gets one-click import, no Claude needed.
+Claude-controlling-the-editor (Workbench NET API, EnforceScript handlers like the
+community enfusion-workbench-mcp projects, default `127.0.0.1:5775`) is a
+developer/power-user path, not what ships.
+
+### Open task 1 (gating): is terrain import scriptable?
+
+Everything depends on one answer: **does the Enfusion `WorkbenchPlugin` /
+EnforceScript API expose the terrain editor operations** (create terrain, import
+height map, import satellite map, import a surface mask)? Confirm against
+Bohemia's official docs (community.bistudio.com; Cloudflare-blocked, use the
+Wayback Machine) and the live editor on this PC **before** promising a one-click
+plugin. The community enfusion-workbench-mcp projects show the NET-API mechanism;
+trust the official docs for the API surface. (Separately, the official headless
+mode `ArmaReforgerWorkbench*.exe` does compile/pack/build-data only, not editor
+import.)
+
+### Open task 2: build the plugin (or the fallback)
+
+- If terrain import **is** scriptable: build the EnforceScript WorkbenchPlugin.
+- If **not**: build a hybrid - the plugin does satmap, surfaces, and objects (via
+  the Object Import Tool); the height map stays a short manual step backed by a
+  tight, bundle-aware terminal wizard.
+
+### Plugin design sketch (target to build toward)
+
+- **Install:** ships in the repo; the user drops it in their addon's
+  `Scripts/WorkbenchGame/`. Appears as a Workbench menu / toolbar action.
+- **Input:** point it at a bundle folder; it reads `ENFUSION_IMPORT.md` (or a
+  small machine-readable `manifest.json` the build side can add if parsing the
+  `.md` in EnforceScript is awkward) for the grid numbers and product list.
+- **Does, in order:** create terrain (grid 2048, cell 1 m, 4 blocks/tile, height
+  scale 0.03125, zero height ~10 %) -> import `heightmap.asc` (Resample OFF) ->
+  import `satellite_map.png` -> import each `handoff/surface_*.png` as a priority
+  mask -> load `roads.layer`. Objects stay on the Object Import Tool unless that
+  is scriptable too.
+- **Bake in the gotchas above** and **log each step**, so a failure is obvious.
+- If the build side should emit a machine-readable `manifest.json` for the plugin
+  to read, say so; that change is cheap to add.
+
+---
+
+## Repo, data, and backup
+
+- Code: public repo `galaxanov/biome-brain`. The PC is now the primary work
+  machine. GitHub is intentionally **not** carrying the PC Enfusion work yet
+  (Harrison: no PC Enfusion stuff on GitHub yet) - keep new commits local / on
+  the NAS until told otherwise.
+- Backup / Mac sync (optional now that the PC is primary): a shared NAS git
+  remote at `<NAS>/Claude Projects/biome-brain` with
+  `receive.denyCurrentBranch=updateInstead`. Point the PC's remote at the Windows
+  mount, e.g. `git remote add nas "Z:/Claude Projects/biome-brain"`, then
+  `git push nas master` / `git pull nas master`. Do NOT edit the NAS working
+  folder directly from two machines.
+- Input data: the curated four-file set at
+  `<NAS>/Claude Projects/arma-bigsur-map/biome-brain-inputs/`.
 
 ## Findings from the PC (2026-12-06, Workbench 1.9.0.42)
 
