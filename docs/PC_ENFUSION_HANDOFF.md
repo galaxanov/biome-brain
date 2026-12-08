@@ -201,8 +201,10 @@ For a big map add `-Cells <ncols> -CellSize 2` (the heightmap.asc header);
 a deeper real sea floor is clamped to -204.8 m (Bohemia's maps use the same
 floor). The offline steps were run on the 20,480 m / 2 m Point Sur bundle
 (2026-12-08): heights 109 s, satellite 15 s, normals 33 s, ground paint 184 s
-at 7.2 GB peak, 44,813 files, 6.8 GB. A 2 m terrain from the factory has not
-been opened in Workbench yet.
+at 7.2 GB peak, 44,813 files, 6.8 GB. A 2.56 km test tile of it at 2 m
+(1280 cells, 72,000 entities) loaded and imported in Workbench the same day:
+peak 9.8 GB, 3.2 GB dedicated GPU. The 20 km terrain itself has not been
+opened yet.
 
 - An addon is just `addon.gproj`. A world is an empty `.ent`, its `.meta`
   (GUID), and `<world>_Layers/default.layer` holding `GenericWorldEntity` and

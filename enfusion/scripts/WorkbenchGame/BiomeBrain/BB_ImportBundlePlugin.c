@@ -47,6 +47,8 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 	protected float m_fCell;
 	protected float m_fNoData;
 	protected ref array<float> m_aHeights;
+	// heights_check.txt: the five SelfCheck heights, in place of the whole grid
+	protected ref array<float> m_aCheckHeights;
 
 	// Headless mode (NET API, see BB_NetApi.c): no dialogs, messages collected here.
 	protected bool m_bHeadless;
@@ -109,6 +111,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 	protected bool DoImport()
 	{
 		m_aHeights = null; // re-read the file on every run
+		m_aCheckHeights = null;
 		string dir = m_sBundleDir.Trim();
 		dir.Replace("\\", "/");
 		if (dir.Length() > 0 && dir.Substring(dir.Length() - 1, 1) == "/")
@@ -242,7 +245,13 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		if (resX <= 0 || tilesX <= 0)
 			return Fail("No terrain found. Place a GenericTerrainEntity at 0,0,0, right-click it -> Create new terrain, save, then run this again.");
 
-		if (!m_aHeights && !ReadAsc(ascPath))
+		// A headless build wrote the heights with Write-TerrainHeights.ps1, which
+		// left the five points to check; parsing a 20 km heightmap.asc (780 MB)
+		// in script for them takes minutes and may not work at all.
+		string checkPath = ascPath;
+		checkPath.Replace("heightmap.asc", "heights_check.txt");
+		bool fromCheck = m_bHeadless && !m_bFlipX && !m_bFlipZ && ReadHeightsCheck(checkPath);
+		if (!fromCheck && !m_aHeights && !ReadAsc(ascPath))
 			return false;
 
 		// The editor reports VERTICES: N cells -> N + 1 vertices per side. Accept a
@@ -256,6 +265,14 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			PrintFormat("[BiomeBrain] terrain is %1 x %2 vertices, file %3 x %4: last north/east edge repeats the nearest sample", resX, resZ, m_iCols, m_iRows);
 		if (Math.AbsFloat(unit - m_fCell) > 0.001)
 			return Fail(string.Format("Cell size mismatch: terrain %1 m, heightmap.asc %2 m.", unit, m_fCell));
+
+		if (fromCheck)
+		{
+			Note("checking the terrain against heights_check.txt");
+			if (SelfCheck(api, bmin))
+				return true;
+			return Fail("The terrain does not match heights_check.txt. Close the world, run enfusion/tools/Write-TerrainHeights.ps1 on this terrain folder, reopen the world and import again.");
+		}
 
 		// Already written (e.g. by enfusion/tools/Write-TerrainHeights.ps1)? Then just verify.
 		if (SelfCheck(api, bmin, true))
@@ -362,7 +379,11 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			float wx = origin[0] + gxs[i] * m_fCell;
 			float wz = origin[2] + gzs[i] * m_fCell;
 			float got = api.GetTerrainSurfaceY(wx, wz); // world Y; terrain entity sits at Y = 0
-			float want = SampleGrid(gxs[i], gzs[i]);
+			float want;
+			if (m_aCheckHeights)
+				want = m_aCheckHeights[i];
+			else
+				want = SampleGrid(gxs[i], gzs[i]);
 			float err = Math.AbsFloat(got - want);
 			// -204.78125 m: the lowest height of an Enfusion terrain
 			if (want < -204.78125 && Math.AbsFloat(got + 204.78125) <= 0.5)
@@ -387,6 +408,45 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		else
 			Note("self-check passed: terrain matches heightmap.asc at corners and centre");
 		return ok;
+	}
+
+	//------------------------------------------------------------------------
+	//! heights_check.txt (see Write-TerrainHeights.ps1): the grid header and one
+	//! "height <metres> <gx> <gz>" line per SelfCheck point. False when there is
+	//! no usable file, and the caller reads heightmap.asc instead.
+	protected bool ReadHeightsCheck(string path)
+	{
+		if (!FileIO.FileExists(path))
+			return false;
+		FileHandle f = FileIO.OpenFile(path, FileMode.READ);
+		if (!f)
+			return false;
+		m_iCols = 0;
+		m_iRows = 0;
+		m_fCell = 0;
+		array<float> want = {};
+		string line;
+		array<string> tok = {};
+		while (f.ReadLine(line) >= 0)
+		{
+			tok.Clear();
+			line.Split(" ", tok, true);
+			if (tok.Count() < 2)
+				continue;
+			if (tok[0] == "ncols")
+				m_iCols = tok[1].ToInt();
+			else if (tok[0] == "nrows")
+				m_iRows = tok[1].ToInt();
+			else if (tok[0] == "cellsize")
+				m_fCell = tok[1].ToFloat();
+			else if (tok[0] == "height")
+				want.Insert(tok[1].ToFloat());
+		}
+		f.Close();
+		if (m_iCols <= 0 || m_iRows <= 0 || m_fCell <= 0 || want.Count() != 5)
+			return false;
+		m_aCheckHeights = want;
+		return true;
 	}
 
 	//------------------------------------------------------------------------

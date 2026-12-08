@@ -405,7 +405,7 @@ FOREST_MIN_SCALE = 0.02
 # than a server can carry, and then thins every area by the same factor.
 CANOPY_MIN_HEIGHT_M = 2.0
 CANOPY_SCALE_PER_COVER: dict = {}
-FOREST_TREES_PER_KM2_MAX = 15_000.0
+FOREST_TREES_PER_KM2_MAX = 6_000.0
 # Few, large generator areas. Workbench's memory grows with every forest
 # generator, whatever its size: Big Sur village's 514 tree areas (split by biome
 # and density class, median 600 m2) ran it out of memory with only 12,500 trees

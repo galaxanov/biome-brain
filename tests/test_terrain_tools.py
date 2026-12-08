@@ -64,6 +64,12 @@ def test_2m_terrain_clamps_the_sea_floor_and_paints(tmp_path):
     assert floats.min() == FLOOR and floats.max() == 50.0       # editor heights
     assert FLOOR + shorts.min() * 0.03125 == FLOOR              # game tiles agree
     assert (terr / ".Data" / "Terrain_0_layer.edds").stat().st_size > 256 * 256 * 4
+    # what the headless import checks instead of reading heightmap.asc: the file's
+    # own heights (not the clamped ones) at SW, SE, NW, NE and the centre
+    assert (tmp_path / "heights_check.txt").read_text().splitlines() == [
+        "ncols 128", "nrows 128", "cellsize 2",
+        "height -450 2 2", "height 50 125 2", "height -450 2 125",
+        "height 50 125 125", "height 50 64 64"]
 
 
 def test_open_png_reads_our_own_masks_past_pillows_guard(tmp_path, monkeypatch):

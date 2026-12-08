@@ -222,12 +222,15 @@ try {
                 # let the editor run, seat the objects on the final ground, then save.
                 Start-Sleep -Seconds 15
                 Call BB_Settle | Out-Null
+                $sw = [Diagnostics.Stopwatch]::StartNew()
                 Call BB_Save | Out-Null
+                $saveS = $sw.Elapsed.TotalSeconds
                 MarkDone $tag
                 # reopening drops the import's undo history and generator caches
+                $sw.Restart()
                 Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
                 Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
-                Write-Host ("memory: {0} GB after the import, {1} GB after save and reopen ({2:n0} s)" -f $after, (WorkbenchGB), ((Get-Date) - $t).TotalSeconds)
+                Write-Host ("memory: {0} GB after the import, {1} GB after save and reopen; save {2:n1} s, reopen {3:n1} s (tile {4:n0} s)" -f $after, (WorkbenchGB), $saveS, $sw.Elapsed.TotalSeconds, ((Get-Date) - $t).TotalSeconds)
             }
         }
     }
