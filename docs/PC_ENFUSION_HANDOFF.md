@@ -272,7 +272,19 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    `b_rubus_idaeus_0s`: the small, low variants, since coastal scrub is knee to
    waist high. Scrub areas get no brushland generator when scrub.csv is there
    (those generators mix in pine and birch; real coastal scrub has no trees).
-   Ground: scrub `Heather_01`, vegetated dunes `BeachGrass_01`.
+   River boulders (rocks.csv) `Granite_BeachStone_01`, `Granite_BeachStone_02`,
+   `Granite_Boulder_01`. Chaparral and coastal sage bushes `b_salix_cinerea_1w`,
+   `b_juniperus_communis_2w`, `b_corylus_avellana_1` (the widest mounds).
+   Forest generators: redwood `FG_Forest_Spruce_Tall_Cluster_1` (birch to
+   hornbeam, a tanoak and bay understory), montane
+   hardwood-conifer `FG_Forest_Spruce_Pine_Mix_50` (birch to hornbeam, larch
+   to pine), oak woodland and riparian `FG_Forest_Hornbeam`, conifer
+   `FG_Forest_PinusWeathered_1`; their birch is swapped for the forest's own
+   species, and riparian hornbeam for alder.
+   Ground: scrub `Heather_01`, chaparral Biome Brain's red soil `BB_RedSoil_01`
+   (tinted ForestClearing_Deciduous_01, copied into the addon's
+   `Terrains/BiomeBrain`; big-sur road beds too), vegetated dunes `BeachGrass_01`, riverbed and
+   gravel bars `Pebbles_01`.
 
 **Creating addon, world and terrain without the editor** (tested on
 `biome brain auto 1`, which loaded, imported and saved cleanly):
@@ -286,6 +298,16 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
 ./Invoke-Workbench.ps1 BB_Import @{ BundleDir = '.../map-coastal-full' }
 ./Invoke-Workbench.ps1 BB_Save
 ```
+
+For a big map add `-Cells <ncols> -CellSize 2` (the heightmap.asc header);
+`Build-EnfusionMap.ps1` does that itself. A terrain holds -204.8..1843.2 m, so
+a deeper real sea floor is clamped to -204.8 m (Bohemia's maps use the same
+floor). The offline steps were run on the 20,480 m / 2 m Point Sur bundle
+(2026-12-08): heights 109 s, satellite 15 s, normals 33 s, ground paint 184 s
+at 7.2 GB peak, 44,813 files, 6.8 GB. A 2.56 km test tile of it at 2 m
+(1280 cells, 72,000 entities) loaded and imported in Workbench the same day:
+peak 9.8 GB, 3.2 GB dedicated GPU. The 20 km terrain itself has not been
+opened yet.
 
 - An addon is just `addon.gproj`. A world is an empty `.ent`, its `.meta`
   (GUID), and `<world>_Layers/default.layer` holding `GenericWorldEntity` and
@@ -308,8 +330,12 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
 answers Ignore itself: `enfusion/tools/Close-LeakAssert.ps1` runs during the
 reload and presses Ignore on that box only (matched by its "Resources are
 leaking" text). Run it by hand if a manual reload is stuck on the box. The
-"Script Authorization Required" box after a Workbench restart is a security
-prompt and is left for you to answer. For compile checks, use
+"Script Authorization Required" box comes once per Workbench session, at the
+import plugin's first file read. During the import Build-EnfusionMap.ps1 runs
+`enfusion/tools/Approve-BiomeBrainScripts.ps1`, which answers Yes to All only
+when the box asks about a `Scripts/WorkbenchGame/BiomeBrain/BB_*.c` script
+using `FileIO`. A box about any other script is left for you. Pass
+`-NoAutoApprove` to answer it yourself. For compile checks, use
 `ValidateScripts`; a script error shows as "Can't compile WorkbenchGame" in
 the log, and BB_* calls then answer "Undefined API func".
 
@@ -339,6 +365,24 @@ objects after the road generators flatten the ground, saves, writes the satellit
 map, normal maps and ground materials with the world closed, and reopens the world framed on the map.
 Re-running is safe. The plugin's **Import bundle** does the same steps that need
 the editor (everything except the satellite map, normal maps and ground materials).
+
+For a big map add `-TileSize <metres>` (e.g. `-TileSize 1024`). Heights are
+written once; then each tile's roads, rivers, forest areas and objects are
+imported (each feature goes to the tile its first point is in, and its name
+gets an `@t<i>_<j>` tag), objects settled, the world saved and reopened. The
+reopen drops the import's undo history, so Workbench's memory follows the tile,
+not the map, and the build prints it after every tile. A tile import deletes
+and settles only its own tile's entities. Big Sur village in four 1 km tiles
+peaked at 7.4 GB.
+
+If a build stops part way (Workbench crashes, the PC restarts), run the same
+command again with `-Resume`. Each step is written to
+`<addon>/<world>.build_progress.json` once it is saved in the world: the
+terrain heights, the heights and environment import, every tile, and the
+textures. A resumed run skips those and redoes the step that was cut off; a
+tile's import clears what that tile already had, so nothing doubles. If the
+bundle or the options changed since, `-Resume` stops instead of mixing two
+builds. Without `-Resume` the build starts over and removes the file.
 
 What the import adds that a new world lacks (values copied from Bohemia's
 EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,

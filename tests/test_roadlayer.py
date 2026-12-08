@@ -157,3 +157,361 @@ def test_long_road_keeps_its_height_tolerance():
     assert np.abs(np.interp(x, xs, ys) - y).max() <= roadlayer.V_TOL_M + 1e-6
     chunks = roadlayer._chunk(out)
     assert all(len(c) <= roadlayer.MAX_SPLINE_POINTS for c in chunks)
+
+
+def test_side_hill_sawtooth_is_smoothed_and_capped():
+    # Point Sur's light-station road: the OSM line sits a few metres off the
+    # road, so every few samples read the slope beside it (5 m lower). The
+    # generator marks such jumps as invalid segments (red triangles).
+    x = np.arange(0, 200.1, 5.0)
+    y = np.full(x.shape, 70.0)
+    y[::4] -= 5.0                                    # spikes down the slope
+    pts = [{"x": float(a), "y": float(b), "z": 0.0} for a, b in zip(x, y)]
+    out = roadlayer._smooth_profile(pts, roadlayer.MAX_GRADE_ROAD)
+    ys = np.array([p["y"] for p in out])
+    assert np.abs(ys - 70.0).max() < 1.5             # the spikes are gone
+    assert (np.abs(np.diff(ys)) / 5.0).max() <= roadlayer.MAX_GRADE_ROAD + 1e-6
+    assert [p["x"] for p in out] == [p["x"] for p in pts]
+
+
+def test_grade_cap_depends_on_the_road_kind():
+    # a steady 40% climb: a trail keeps it, a vehicle road is held to 25%
+    x = np.arange(0, 100.1, 5.0)
+    pts = [{"x": float(a), "y": 0.4 * float(a), "z": 0.0} for a in x]
+    trail = np.array([p["y"] for p in roadlayer._smooth_profile(pts, roadlayer.MAX_GRADE_TRAIL)])
+    road = np.array([p["y"] for p in roadlayer._smooth_profile(pts, roadlayer.MAX_GRADE_ROAD)])
+    assert abs(trail[10] - 20.0) < 0.5               # mid-way, still on the slope
+    assert (np.abs(np.diff(road)) / 5.0).max() <= roadlayer.MAX_GRADE_ROAD + 1e-6
+
+
+def test_spline_segments_stay_even():
+    # an L-shaped road: 25 m then 300 m. Simplified, it is three corners, and a
+    # short segment beside a long one makes the editor's curve loop at the corner
+    pts = [{"x": 0.0, "y": 5.0, "z": float(z)} for z in np.arange(0, 25.1, 5.0)]
+    pts += [{"x": float(x), "y": 5.0, "z": 25.0} for x in np.arange(5.0, 300.1, 5.0)]
+    out = roadlayer._even_out(pts, roadlayer._simplify(pts))
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    seg = np.hypot(*np.diff(xz, axis=0).T)
+    assert seg.max() <= roadlayer.SPLINE_SEG_MAX_M + 1e-6
+    assert seg.min() >= roadlayer.SPLINE_SEG_MIN_M - 1e-6
+    assert (0.0, 25.0) in [tuple(r) for r in xz]          # the corner is kept
+    assert tuple(xz[0]) == (0.0, 0.0) and tuple(xz[-1]) == (300.0, 25.0)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_sharp_corner_is_rounded(sign):
+    # Road_4 at Point Sur: an OSM way that turns 90 degrees on one node; a 4 m
+    # asphalt mesh cannot, so its inner edge folded (12 invalid segments)
+    pts = [{"x": 0.0, "y": 5.0, "z": float(z)} for z in np.arange(0, 50.1, 5.0)]
+    pts += [{"x": sign * float(x), "y": 5.0, "z": 50.0} for x in np.arange(5.0, 50.1, 5.0)]
+    out = roadlayer._round_corners(pts, roadlayer._simplify(pts), 10.0)
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    assert not any((abs(x) < 1e-6 and abs(z - 50) < 1e-6) for x, z in xz)   # corner gone
+    # every point of the arc is 10 m from the centre (sign*10, 40)
+    arc = xz[(np.abs(xz[:, 0]) > 1e-6) & (xz[:, 1] < 50 - 1e-6)]
+    assert len(arc) >= 2
+    assert np.allclose(np.hypot(arc[:, 0] - sign * 10, arc[:, 1] - 40), 10.0, atol=1e-6)
+    seg = np.hypot(*np.diff(xz, axis=0).T)
+    assert seg.min() > 0.5 and (np.diff(xz[:, 1]) >= -1e-9).all()   # no loop back
+
+
+def test_rounded_corner_survives_simplify_and_even_out():
+    pts = [{"x": 0.0, "y": 5.0, "z": float(z)} for z in np.arange(0, 100.1, 5.0)]
+    pts += [{"x": float(x), "y": 5.0, "z": 100.0} for x in np.arange(5.0, 100.1, 5.0)]
+    pts = roadlayer._round_corners(pts, roadlayer._simplify(pts), 10.0)
+    out = roadlayer._even_out(pts, roadlayer._simplify(pts))
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    d = np.diff(xz, axis=0)
+    ang = np.degrees(np.abs(np.diff(np.unwrap(np.arctan2(d[:, 1], d[:, 0])))))
+    assert ang.max() <= 30.0 + 1e-6                  # no single sharp bend left
+
+
+def test_back_to_back_corners_share_no_point():
+    # the light-station footway: two sharp corners 5 m apart cut back to the
+    # same leg midpoint; a doubled point is a zero-length spline segment
+    pts = [{"x": 0.0, "y": 1.0, "z": 0.0}, {"x": 0.0, "y": 1.0, "z": 5.0},
+           {"x": 5.0, "y": 1.0, "z": 5.0}, {"x": 5.0, "y": 1.0, "z": 0.0}]
+    out = roadlayer._round_corners(pts, roadlayer._simplify(pts), 6.0)
+    xz = np.array([(p["x"], p["z"]) for p in out])
+    assert np.hypot(*np.diff(xz, axis=0).T).min() > 1e-3
+
+
+def test_doorstep_trails_are_left_out(tmp_path):
+    area = _area()
+    dem = np.full(area.shape, 12.0, "float32")
+    gdf = gpd.GeoDataFrame({"highway": ["footway", "footway", "service"]},
+                           geometry=[LineString([(600010, 4019950), (600019, 4019950)]),
+                                     LineString([(600010, 4019960), (600060, 4019960)]),
+                                     LineString([(600010, 4019970), (600019, 4019970)])],
+                           crs="EPSG:32610")
+    out = tmp_path / "roads.layer"
+    rep = roadlayer.write_roads_layer(gdf, area, dem, str(out))
+    text = out.read_text()
+    assert text.count("SplineShapeEntity Road_") == 2    # the 9 m footway is gone
+    assert "| footway |" in text or "// footway" in text
+    assert rep["skipped"] == 1
+
+
+def _river_points(text, name):
+    """(x, y, z) world points of one SplineShapeEntity in a .layer text."""
+    block = text.split(f"SplineShapeEntity {name} ")[1].split("\n}\n")[0]
+    o = [float(v) for v in block.split(" coords ")[1].split("\n")[0].split()]
+    pts = []
+    for line in block.splitlines():
+        if line.strip().startswith("Position "):
+            x, y, z = (float(v) for v in line.split()[1:4])
+            pts.append((o[0] + x, o[1] + y, o[2] + z))
+    return pts
+
+
+def test_river_follows_the_channel_bed_and_never_runs_uphill(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=100, cell=2.0)        # 200 m square
+    # valley falling west->east, a 3 m deep channel at north = 100 (row 50),
+    # and a 'bridge deck' bump 6 m high across the channel at x = 120
+    cols = np.arange(100)
+    dem = np.tile(50.0 - 0.1 * cols * 2.0, (100, 1)).astype("float32")
+    dem[49:51, :] -= 3.0
+    dem[:, 59:62] += 6.0
+    left, top = 600000.0, 4020000.0
+    # OSM line 3 m north of the real channel, drawn in flow direction (east)
+    line = LineString([(left + 5, top - 97), (left + 195, top - 97)])
+    g = gpd.GeoDataFrame({"kind": ["river"], "name": ["Big Sur River"]},
+                         geometry=[line], crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
+    assert rep["counts"]["splines"] == 1
+    text = (tmp_path / "rivers.layer").read_text()
+    assert "| Big Sur River | width: 8" in text
+    pts = _river_points(text, "River_1")
+    ys = [p[1] for p in pts]
+    assert all(b <= a + 1e-6 for a, b in zip(ys, ys[1:]))      # downhill only
+    # on the bed (valley - 3 m), not the bank the OSM line was drawn on
+    for x, y, _ in pts:
+        assert y <= 50.0 - 0.1 * x - 3.0 + 0.5
+    assert max(ys) < 47.5                                      # the bump is not followed
+
+
+def test_river_kinds_widths_and_short_pieces(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=100, cell=2.0)
+    dem = np.zeros((100, 100), "float32")
+    left, top = 600000.0, 4020000.0
+    g = gpd.GeoDataFrame(
+        {"kind": ["stream", "ditch", "stream"], "name": [None, None, None]},
+        geometry=[LineString([(left + 10, top - 50), (left + 190, top - 50)]),
+                  LineString([(left + 10, top - 80), (left + 190, top - 80)]),
+                  LineString([(left + 10, top - 120), (left + 25, top - 120)])],
+        crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
+    assert rep["counts"]["splines"] == 1 and rep["skipped"] == 2   # ditch, 15 m stub
+    # flat ground: the widest stream channel (5 m) plus the ribbon margin
+    assert "// stream | width: 7" in (tmp_path / "rivers.layer").read_text()
+    empty = roadlayer.write_rivers_layer(None, area, dem, str(tmp_path / "none.layer"))
+    assert empty["counts"]["splines"] == 0
+    assert "No rivers" in (tmp_path / "none.layer").read_text()
+
+
+def test_river_drawn_upstream_is_turned_to_flow_downhill(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=100, cell=2.0)
+    cols = np.arange(100)
+    dem = np.tile(50.0 - 0.1 * cols * 2.0, (100, 1)).astype("float32")   # falls east
+    left, top = 600000.0, 4020000.0
+    line = LineString([(left + 195, top - 100), (left + 5, top - 100)])   # drawn west
+    g = gpd.GeoDataFrame({"kind": ["stream"], "name": [None]}, geometry=[line], crs=area.crs)
+    roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "r.layer"))
+    pts = _river_points((tmp_path / "r.layer").read_text(), "River_1")
+    assert pts[0][0] < pts[-1][0]                     # now runs west -> east, downhill
+    assert pts[0][1] > pts[-1][1] + 15                # and keeps its fall (not flat at the bottom)
+
+
+@pytest.mark.parametrize("tif_twin", [False, True])
+def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path, tif_twin):
+    # with a heightmap.tif beside the .asc (big maps) the carve reads and writes
+    # the GeoTIFF and streams the .asc from it; the result is the same
+    import geopandas as gpd
+    from biome_brain.bundle_trees import read_asc
+    from biome_brain.rio import write_heightmap
+    area = _area(rows=100, cols=100, cell=2.0)                  # 200 m square
+    rows, cols = np.mgrid[0:100, 0:100]
+    z = (100 - rows - 0.5) * 2.0                                # local north of each cell
+    x = (cols + 0.5) * 2.0
+    # a valley along north = 100 m falling east, a bumpy bed (boulders and
+    # bars stand up to 0.5 m above the low line)
+    dem = (20.0 - 0.01 * x + 0.3 * np.abs(z - 100.0)).astype("float32")
+    dem[(np.abs(z - 100.0) < 4) & ((cols % 3) == 0)] += 0.5
+    asc = tmp_path / "heightmap.asc"
+    tif = tmp_path / "heightmap.tif"
+    write_heightmap(dem, area, str(asc), tif_path=str(tif) if tif_twin else None)
+    left, top = 600000.0, 4020000.0
+    g = gpd.GeoDataFrame({"kind": ["river"], "name": ["Big Sur River"]},
+                         geometry=[LineString([(left + 5, top - 100), (left + 195, top - 100)])],
+                         crs=area.crs)
+    layer = tmp_path / "rivers.layer"
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(layer), carve_asc=str(asc))
+    carved = read_asc(str(asc))
+    assert rep["carve"]["cells"] > 0
+    assert np.all(carved <= dem + 1e-3)                         # never raised
+    assert np.allclose(carved[np.abs(z - 100.0) > 20], dem[np.abs(z - 100.0) > 20], atol=0.01)
+    pts = _river_points(layer.read_text(), "River_1")
+    ribbon = float(layer.read_text().split("width: ")[1].split()[0])
+    for px, py, pz in pts[2:-2]:
+        water = py + roadlayer.RIVER_LEVEL_UP
+        c, r = int(px / 2.0), 99 - int(pz / 2.0)
+        assert carved[r, c] == pytest.approx(water - roadlayer.RIVER_DEPTH_M["river"], abs=0.35)
+        # the cut is under the water across its width (6 m here), inside the ribbon
+        for dz in (-2.5, 2.5):
+            rr = 99 - int((pz + dz) / 2.0)
+            assert carved[rr, c] < water
+    assert ribbon >= roadlayer.RIVER_CHANNEL_M["river"][0] + roadlayer.RIVER_RIBBON_MARGIN_M
+    # running it again changes nothing
+    roadlayer.write_rivers_layer(g, area, dem, str(layer), carve_asc=str(asc))
+    assert np.allclose(read_asc(str(asc)), carved, atol=0.006)
+    if tif_twin:
+        import rasterio
+        with rasterio.open(tif) as ds:
+            assert np.allclose(ds.read(1), carved, atol=0.006)
+
+
+def test_river_gets_a_pebble_bed_bars_and_boulders(tmp_path):
+    import json
+    import geopandas as gpd
+    from PIL import Image
+    area = _area(rows=100, cols=100, cell=2.0)                  # 200 m square
+    rows, cols = np.mgrid[0:100, 0:100]
+    z = (100 - rows - 0.5) * 2.0
+    x = (cols + 0.5) * 2.0
+    # a valley along north = 100 m: falls 1% in the west half, 5% (a riffle
+    # reach) in the east half; a flat gravel bar on its south side
+    fall = np.where(x < 100, 0.01 * x, 1.0 + 0.05 * (x - 100))
+    dem = (30.0 - fall + 0.6 * np.abs(z - 100.0)).astype("float32")
+    bar = (z > 86) & (z < 96)
+    dem[bar] = (30.0 - fall + 0.3)[bar]
+    handoff = tmp_path / "handoff"
+    handoff.mkdir()
+    Image.fromarray(np.full((100, 100), 255, "uint8"), mode="L").save(handoff / "surface_grass.png")
+    Image.fromarray(np.zeros((100, 100), "uint8"), mode="L").save(handoff / "surface_road_bed.png")
+    (handoff / "surface_layers.json").write_text(json.dumps({"layers": [
+        {"order": 0, "surface": "grass", "mask": "surface_grass.png", "gray": 100, "material_prefab": ""},
+        {"order": 1, "surface": "road_bed", "mask": "surface_road_bed.png", "gray": 150, "material_prefab": ""}]}))
+    left, top = 600000.0, 4020000.0
+    g = gpd.GeoDataFrame({"kind": ["river"], "name": ["Big Sur River"]},
+                         geometry=[LineString([(left + 5, top - 100), (left + 195, top - 100)])],
+                         crs=area.crs)
+    rocks = tmp_path / "objects" / "rocks.csv"
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"),
+                                       rocks_csv=str(rocks), handoff=str(handoff))
+    # the pebble layer sits under the road beds and covers the water and the bar
+    doc = json.loads((handoff / "surface_layers.json").read_text())
+    assert [lyr["surface"] for lyr in doc["layers"]] == ["grass", "riverbed", "road_bed"]
+    assert [lyr["order"] for lyr in doc["layers"]] == [0, 1, 2]
+    bed = np.array(Image.open(handoff / "surface_riverbed.png")) > 0
+    assert bed[np.abs(z - 100.0) < 2].all()                     # the water
+    assert bed[(z > 90) & (z < 96) & (x > 20) & (x < 180)].mean() > 0.9   # the bar
+    assert not bed[np.abs(z - 100.0) > 25].any()                # not the valley sides
+    assert rep["counts"]["riverbed_cells"] == int(bed.sum())
+    # boulders, more along the steep reach, all on the map
+    lines = rocks.read_text().splitlines()
+    assert rep["counts"]["rocks"] == len(lines) > 5
+    pos = [(float(ln.split()[1]), float(ln.split()[3])) for ln in lines]
+    assert all(ln.startswith('"PLACEHOLDER_ROCK_') for ln in lines)
+    assert all(0 < px < 200 and 70 < pz < 115 for px, pz in pos)
+    assert sum(px > 100 for px, _ in pos) > sum(px < 100 for px, _ in pos)
+    # running it again replaces the layer, it does not stack a second one
+    roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"),
+                                 rocks_csv=str(rocks), handoff=str(handoff))
+    doc = json.loads((handoff / "surface_layers.json").read_text())
+    assert [lyr["surface"] for lyr in doc["layers"]].count("riverbed") == 1
+
+
+def test_creek_drawn_up_the_gully_side_moves_to_the_floor_without_a_trench(tmp_path):
+    import geopandas as gpd
+    from biome_brain.bundle_trees import read_asc
+    from biome_brain.rio import write_heightmap
+    area = _area(rows=100, cols=100, cell=2.0)                  # 200 m square
+    rows, cols = np.mgrid[0:100, 0:100]
+    z = (100 - rows - 0.5) * 2.0
+    x = (cols + 0.5) * 2.0
+    # a V gully along north = 100 m (sides 50% steep) falling 3% east
+    dem = (40.0 - 0.03 * x + 0.5 * np.abs(z - 100.0)).astype("float32")
+    asc = tmp_path / "heightmap.asc"
+    write_heightmap(dem, area, str(asc))
+    left, top = 600000.0, 4020000.0
+    # the creek mapped 9 m up the north side: 4.5 m above the floor
+    g = gpd.GeoDataFrame({"kind": ["stream"], "name": ["Pfeiffer-Redwood Creek"]},
+                         geometry=[LineString([(left + 5, top - 91), (left + 195, top - 91)])],
+                         crs=area.crs)
+    layer = tmp_path / "rivers.layer"
+    roadlayer.write_rivers_layer(g, area, dem, str(layer), carve_asc=str(asc))
+    pts = _river_points(layer.read_text(), "River_1")
+    inner = [p for p in pts if 30 < p[0] < 170]
+    assert inner and all(abs(pz - 100.0) < 2.5 for _, _, pz in inner)   # on the floor
+    cut = dem - read_asc(str(asc))
+    assert cut.max() <= roadlayer.RIVER_DEPTH_M["stream"] + roadlayer.RIVER_MAX_CUT_M + 0.01
+    assert cut[np.abs(z - 91.0) < 1.5].max() < 1.0             # no trench along the mapped line
+
+
+def test_riparian_strip_lines_rivers_and_open_creeks_only(tmp_path):
+    # Bank trees along a river; along a creek only where no forest stands, so
+    # a creek under redwoods keeps its redwoods
+    import geopandas as gpd
+    from shapely.geometry import box
+    layer = tmp_path / "rivers.layer"
+    layer.write_text(
+        "SplineShapeEntity River_1 { // river | width: 12\n coords 0 0 50\n Points {\n"
+        "  ShapePoint sp_0 {\n   Position 0 0 0\n  }\n  ShapePoint sp_1 {\n   Position 200 0 0\n  }\n }\n}\n"
+        "SplineShapeEntity River_2 { // stream | width: 4\n coords 0 0 150\n Points {\n"
+        "  ShapePoint sp_0 {\n   Position 0 0 0\n  }\n  ShapePoint sp_1 {\n   Position 200 0 0\n  }\n }\n}\n")
+    L, B = 600000, 4000000
+    veg = gpd.GeoDataFrame({"forest_type": ["redwood", "scrub"]},
+                           geometry=[box(L + 100, B + 100, L + 200, B + 200),     # forest east
+                                     box(L, B + 100, L + 100, B + 200)],          # scrub west
+                           crs="EPSG:32610")
+    strip = roadlayer.riparian_strip(str(layer), veg, (L, B, L + 200, B + 200))
+    assert strip is not None
+    # river: water half-width (12 - 2) / 2 = 5 m + about 7 m of bank trees each
+    # side, never under 0.55 x 7 nor past 1.35 x 7, in a ragged edge
+    lo, hi = roadlayer.RIPARIAN_RAGGED
+    w = roadlayer.RIPARIAN_M["river"]
+    assert strip.contains(box(10, 50 - 5 - lo * w, 190, 50 + 5 + lo * w))
+    assert strip.intersection(box(10, 50 + 5 + hi * w + 0.1, 190, 99)).area < 1e-6
+    north = strip.intersection(box(10, 55, 190, 99))
+    assert 5.5 * 180 < north.area < 8.0 * 180                   # about 7 m on average
+    edge = [max(y for _, y in north.intersection(box(x, 55, x + 0.5, 99)).exterior.coords)
+            for x in range(20, 180, 10)]
+    assert max(edge) - min(edge) > 2.0                          # ragged, not a wall
+    # creek: (4 - 2) / 2 + about 6 m each side, under the scrub only
+    assert strip.contains(box(10, 150 - 3.5, 90, 150 + 3.5))
+    assert strip.intersection(box(110, 140, 190, 160)).area < 1.0
+    assert roadlayer.riparian_strip(str(tmp_path / "none.layer")) is None
+
+
+def test_riparian_strip_replaces_the_forest_it_lies_on(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    L, B = 600000, 4000000
+    veg = gpd.GeoDataFrame({"forest_type": ["deciduous"], "density_class": [2],
+                            "biome": ["coastal_oak_woodland"]},
+                           geometry=[box(L, B, L + 400, B + 400)], crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", (L, B, L + 400, B + 400), str(out),
+                                  tree_budget=0, riparian=box(0, 180, 400, 220))
+    text = out.read_text()
+    assert n >= 2 and "AREA riparian 3 valley_foothill_riparian" in text
+    assert "AREA deciduous" in text
+
+
+def test_river_stones_line_the_edges_and_stay_under_the_cap(monkeypatch):
+    area = _area(rows=100, cols=100, cell=2.0)                  # 200 m square
+    dem = np.full((100, 100), 30.0, "float32")
+    pts = [{"x": 5.0 + i, "y": 29.0, "z": 100.0} for i in range(0, 191, 10)]
+    channel = (pts, [12.0] * len(pts), 0.6, "river")
+    rocks = roadlayer.river_rocks([channel], area, dem)
+    # stones under the boulders' smallest scale can only be edge cobbles
+    small = [r for r in rocks if r["scale"] < roadlayer.RIVER_ROCK_SCALE["river"][0]]
+    assert len(small) > 10 and len(rocks) > 60                  # cobbles every 4 m, clusters every 7 m
+    assert all(4.8 - 1e-6 <= abs(r["z"] - 100.0) <= 6.0 + 1e-6 for r in small)  # at the water's edge
+    assert all(r["prefab"] != "PLACEHOLDER_ROCK_C" for r in small)            # no boulder as a cobble
+    monkeypatch.setattr(roadlayer, "RIVER_ROCK_MAX", 20)
+    assert len(roadlayer.river_rocks([channel], area, dem)) == 20

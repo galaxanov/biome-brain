@@ -25,6 +25,8 @@ dev = ["pytest>=8.0", "ruff>=0.5"]
 # Overture building footprints (object export gap-fill). Without it, object
 # export falls back to live OSM.
 objects = ["duckdb>=1.1"]
+# Canopy height from USGS 3DEP lidar point clouds (biome-brain lidar-canopy).
+lidar = ["laspy[lazrs]>=2.5"]
 
 [project.scripts]
 biome-brain = "biome_brain.cli:main"

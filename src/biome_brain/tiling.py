@@ -344,9 +344,14 @@ def _tile_landcover(reg, tile_area: TerrainArea, profile, vectors: dict) -> bool
         has_veg = True
 
     exc = profile.raw.get("exclude")
-    hard, under = exclude.build_exclude(tile_area, exc, features=vectors)
+    carve = {}
+    hard, under = exclude.build_exclude(tile_area, exc, features=vectors, collect=carve)
     reg["hard_clear"] = hard
     reg["understory_clear"] = under
+    if "road_bed" in carve:
+        reg["road_bed"] = carve["road_bed"]
+    if "building" in carve:
+        reg["buildings"] = carve["building"]      # footprint mask, for the preview
     return has_veg
 
 
@@ -443,14 +448,22 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
             has_veg = _tile_landcover(reg, ta, profile, vectors)
             biome_id = (build_landcover(reg, profile, cell) if has_veg
                         else build_biome_id(reg, profile, cell))
-            zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
-                              halo_m=halo_m, cell_m=cell)
+            if profile.refine:
+                from .refine import apply_refine
+                biome_id, _ = apply_refine(biome_id, reg, profile.biomes,
+                                           profile.refine, cell_m=cell)
             # NDVI per tile (windowed COG read) so the tiled run matches the
             # monolith when imagery is enabled; None -> canopy-only, as before.
             ndvi = None
             if imagery_on:
-                from .imagery import ndvi_grid
+                from .imagery import ndvi_grid, open_scrub_to_grass
                 ndvi = ndvi_grid(ta, cache_dir=icache, year=img.get("year"))
+                if img.get("open_scrub_to"):
+                    biome_id, _ = open_scrub_to_grass(
+                        biome_id, ndvi, profile.biomes, img["open_scrub_to"],
+                        ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=cell)
+            zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
+                              halo_m=halo_m, cell_m=cell)
             density, dclass = build_density(
                 reg, profile, biome_id, zone, cell, ndvi=ndvi,
                 ndvi_weight=img.get("weight", 0.4),

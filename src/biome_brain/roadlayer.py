@@ -30,6 +30,7 @@ import os
 import numpy as np
 
 from .area import TerrainArea
+from .rio import open_png
 
 # Workbench chokes on very long splines, so cap vertices and chunk the rest.
 MAX_SPLINE_POINTS = 200
@@ -43,6 +44,37 @@ V_TOL_M = 1.0
 # nodes instead of bridging them (Workbench's road generator then builds the
 # ground up to meet the spline: a raised bank over the road).
 DENSIFY_M = 5.0
+# OSM lines sit a few metres off the real road, so on a side-hill the 1 m DEM
+# under them reads the slope above or below it: Point Sur's light-station road
+# came out as a 4-6 m sawtooth (74% "grades"), which the road generator marks as
+# invalid segments (red triangles) and cuts into the ground as humps. The height
+# profile is de-spiked (running median), smoothed (running mean) and capped at a
+# grade a road of its kind can hold before the spline is simplified.
+PROFILE_MEDIAN_M = 10.0
+PROFILE_MEAN_M = 20.0
+MAX_GRADE_ROAD = 0.25
+MAX_GRADE_TRAIL = 0.50          # paths, footways and steps (RG_Trail*)
+# The editor fits a smooth curve through the spline points, so a short segment
+# beside a long one (simplification keeps only the corners: 3 m next to 290 m)
+# overshoots into a loop at the corner and the road mesh folds (invalid
+# segments). Points from the dense line are put back so no segment is longer.
+SPLINE_SEG_MAX_M = 12.0
+# ... and none shorter: at Point Sur every road with a spline segment under 4 m
+# had invalid segments, and every road without one had none.
+SPLINE_SEG_MIN_M = 4.0
+# OSM ways turn on a single node (a 90 degree hook at a junction); a road mesh
+# a few metres wide cannot, its inner edge folds. Corners sharper than
+# CORNER_MIN_DEG are rounded to an arc of CORNER_RADIUS_WIDTHS road widths
+# (never under CORNER_RADIUS_MIN_M).
+CORNER_MIN_DEG = 30.0
+CORNER_RADIUS_WIDTHS = 2.5
+CORNER_RADIUS_MIN_M = 6.0
+CORNER_ARC_STEP_M = 4.5
+# A foot trail shorter than this is a doorstep connector (Point Sur's light station:
+# a 9 m footway hooking 135 degrees); its mesh cannot bend that tight and adds
+# nothing to walk on, so it is left out.
+MIN_TRAIL_M = 20.0
+FOOT_TRAILS = {"footway", "path", "steps", "pedestrian", "bridleway"}
 
 ROAD_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Roads"
 
@@ -149,6 +181,52 @@ def _sample_dem(dem: np.ndarray, area: TerrainArea, east: float, north: float) -
     return 0.0
 
 
+def _smooth_profile(pts: list[dict], max_grade: float,
+                    median_m: float = PROFILE_MEDIAN_M,
+                    mean_m: float = PROFILE_MEAN_M) -> list[dict]:
+    """Heights along a densified line, de-spiked, smoothed and grade-capped.
+    Windows are measured along the line, so uneven vertex spacing is fine."""
+    n = len(pts)
+    if n < 3:
+        return pts
+    xz = np.array([(p["x"], p["z"]) for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
+    y = np.array([p["y"] for p in pts], float)
+
+    def window(i, half, at_least=1):
+        lo = int(np.searchsorted(s, s[i] - half, "left"))
+        hi = int(np.searchsorted(s, s[i] + half, "right"))
+        while hi - lo < min(at_least, n):           # the line's ends: reach inward
+            if lo > 0 and (hi >= n or i - lo <= hi - 1 - i):
+                lo -= 1
+            else:
+                hi += 1
+        return lo, hi
+
+    med = np.empty(n)
+    for i in range(n):
+        lo, hi = window(i, median_m / 2, at_least=5)
+        med[i] = np.median(y[lo:hi])
+    mean = np.empty(n)
+    for i in range(n):
+        lo, hi = window(i, mean_m / 2)
+        w = 1.0 - np.abs(s[lo:hi] - s[i]) / (mean_m / 2 + 1e-9)   # triangular
+        mean[i] = float(np.sum(w * med[lo:hi]) / np.sum(w))
+    # cap the grade: alternate forward and backward passes until both hold
+    y = mean
+    for _ in range(50):
+        before = y.copy()
+        for i in range(1, n):
+            d = (s[i] - s[i - 1]) * max_grade
+            y[i] = min(max(y[i], y[i - 1] - d), y[i - 1] + d)
+        for i in range(n - 2, -1, -1):
+            d = (s[i + 1] - s[i]) * max_grade
+            y[i] = min(max(y[i], y[i + 1] - d), y[i + 1] + d)
+        if np.allclose(before, y, atol=1e-3):
+            break
+    return [{**p, "y": float(v)} for p, v in zip(pts, y)]
+
+
 def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
               h_tol: float = H_TOL_M, v_tol: float = V_TOL_M) -> list[dict]:
     """Ramer-Douglas-Peucker on horizontal AND vertical error, so a vertex that
@@ -164,6 +242,9 @@ def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
     def rdp(points, ht, vt):
         if len(points) <= 2:
             return list(points)
+        for i in range(1, len(points) - 1):         # a rounded corner's arc stays whole
+            if points[i].get("keep"):
+                return rdp(points[:i + 1], ht, vt)[:-1] + rdp(points[i:], ht, vt)
         ax, ay, az = points[0]["x"], points[0]["y"], points[0]["z"]
         bx, by, bz = points[-1]["x"], points[-1]["y"], points[-1]["z"]
         dx, dz = bx - ax, bz - az
@@ -186,6 +267,105 @@ def _simplify(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS,
         return [points[0], points[-1]]
 
     return rdp(pts, h_tol, v_tol)
+
+
+def _round_corners(dense: list[dict], kept: list[dict], radius: float) -> list[dict]:
+    """Replace each sharp corner of the simplified line (`kept`, dicts of `dense`)
+    with an arc of `radius` through the dense line, heights read off the dense
+    profile by distance along the line. Returns a new dense list."""
+    pos = {id(p): i for i, p in enumerate(dense)}
+    try:
+        idx = [pos[id(p)] for p in kept]
+    except KeyError:
+        return dense
+    if len(idx) < 3:
+        return dense
+    s = np.concatenate([[0.0], np.cumsum([math.hypot(q["x"] - p["x"], q["z"] - p["z"])
+                                          for p, q in zip(dense, dense[1:])])])
+    ys = np.array([p["y"] for p in dense])
+    cuts = []                                    # (s_from, s_to, arc points)
+    for j in range(1, len(idx) - 1):
+        a, c, b = (dense[idx[j - 1]], dense[idx[j]], dense[idx[j + 1]])
+        u = np.array([c["x"] - a["x"], c["z"] - a["z"]]); lu = np.hypot(*u)
+        v = np.array([b["x"] - c["x"], b["z"] - c["z"]]); lv = np.hypot(*v)
+        if lu < 1e-6 or lv < 1e-6:
+            continue
+        u, v = u / lu, v / lv
+        turn = math.acos(max(-1.0, min(1.0, float(u @ v))))
+        if math.degrees(turn) < CORNER_MIN_DEG or turn > math.radians(170):
+            continue
+        # cut back along both legs, never past half a leg or the last cut
+        d = min(radius * math.tan(turn / 2), 0.5 * lu, 0.5 * lv)
+        sc = s[idx[j]]
+        if cuts and sc - d < cuts[-1][1]:
+            continue
+        r = d / math.tan(turn / 2)
+        cx, cz = c["x"], c["z"]
+        p0 = np.array([cx, cz]) - u * d
+        normal = np.array([-u[1], u[0]]) * (1 if (u[0] * v[1] - u[1] * v[0]) > 0 else -1)
+        centre = p0 + normal * r
+        a0 = math.atan2(*(p0 - centre)[::-1])
+        sweep = turn * (1 if (u[0] * v[1] - u[1] * v[0]) > 0 else -1)
+        n = max(2, math.floor(r * turn / CORNER_ARC_STEP_M))
+        arc = []
+        for k in range(n + 1):
+            t = a0 + sweep * k / n
+            px, pz = centre[0] + r * math.cos(t), centre[1] + r * math.sin(t)
+            arc.append({**c, "x": float(px), "z": float(pz), "keep": True,
+                        "y": float(np.interp(sc - d + 2 * d * k / n, s, ys))})
+        cuts.append((sc - d, sc + d, arc))
+    if not cuts:
+        return dense
+    out, k, done = [], 0, set()
+    for i, p in enumerate(dense):
+        while k < len(cuts) and s[i] > cuts[k][1]:
+            k += 1
+        if k < len(cuts) and s[i] >= cuts[k][0]:      # inside a cut: the arc instead
+            if k not in done:
+                out.extend(cuts[k][2])
+                done.add(k)
+            continue
+        out.append(p)
+    # two corners cut back to the same leg midpoint: one point there, not two
+    return [p for i, p in enumerate(out)
+            if i == 0 or math.hypot(p["x"] - out[i - 1]["x"], p["z"] - out[i - 1]["z"]) > 1e-3]
+
+
+def _even_out(dense: list[dict], kept: list[dict], max_seg: float = SPLINE_SEG_MAX_M) -> list[dict]:
+    """Put back dense points between simplified vertices so no spline segment is
+    longer than `max_seg` (spread evenly along each stretch). `kept` must be
+    the very dicts of `dense` that `_simplify` kept."""
+    pos = {id(p): i for i, p in enumerate(dense)}
+    try:
+        idx = [pos[id(p)] for p in kept]
+    except KeyError:
+        return kept
+    s = [0.0]
+    for p, q in zip(dense, dense[1:]):
+        s.append(s[-1] + math.hypot(q["x"] - p["x"], q["z"] - p["z"]))
+    chosen = [idx[0]]
+    for a, b in zip(idx, idx[1:]):
+        cur = a
+        while s[b] - s[cur] > max_seg + 1e-9:
+            left = s[b] - s[cur]
+            target = s[cur] + left / math.ceil(left / max_seg - 1e-9)
+            reach = [m for m in range(cur + 1, b) if s[m] - s[cur] <= max_seg + 1e-9]
+            if not reach:                       # a dense gap longer than max_seg
+                break
+            cur = min(reach, key=lambda m: abs(s[m] - target))
+            chosen.append(cur)
+        chosen.append(b)
+    # no segment under SPLINE_SEG_MIN_M: drop the later point (the line's last
+    # point stays; the one before it goes instead)
+    keep = [chosen[0]]
+    for i in chosen[1:]:
+        if s[i] - s[keep[-1]] >= SPLINE_SEG_MIN_M:
+            keep.append(i)
+    if keep[-1] != chosen[-1]:
+        if len(keep) > 1 and s[chosen[-1]] - s[keep[-1]] < SPLINE_SEG_MIN_M:
+            keep.pop()
+        keep.append(chosen[-1])
+    return [dense[i] for i in keep]
 
 
 def _chunk(pts: list[dict], max_pts: int = MAX_SPLINE_POINTS) -> list[list[dict]]:
@@ -271,7 +451,16 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 continue
             pts = [{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
                    for e, n in ((float(c[0]), float(c[1])) for c in coords)]
-            pts = _simplify(pts)
+            pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
+                                  else MAX_GRADE_ROAD)
+            if hw in FOOT_TRAILS and sum(
+                    math.hypot(q["x"] - p["x"], q["z"] - p["z"])
+                    for p, q in zip(pts, pts[1:])) < MIN_TRAIL_M:
+                report["skipped"] += 1
+                continue
+            radius = max(CORNER_RADIUS_MIN_M, CORNER_RADIUS_WIDTHS * float(tag["width"]))
+            pts = _round_corners(pts, _simplify(pts), radius)
+            pts = _even_out(pts, _simplify(pts))
             if len(pts) < 2:
                 report["skipped"] += 1
                 continue
@@ -318,4 +507,618 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         print(f"    roads.layer: {c['splines']} splines "
               f"({c['roads']} roads, {c['trails']} trails), "
               f"{report['chunked']} chunked, {report['skipped']} skipped")
+    return report
+
+
+# --------------------------------------------------------------------------- #
+# Rivers
+# --------------------------------------------------------------------------- #
+# OSM waterway kind -> water width (m). Ditches and drains are too small to
+# carry a water surface and are left out.
+RIVER_WIDTH_M = {"river": 8.0, "canal": 6.0, "stream": 3.0}
+# Spline Y is the channel bed: the lowest ground within this many metres of the
+# OSM line (mapped centre-lines wander a few metres off the real channel).
+RIVER_BED_SEARCH_M = 4.0
+# Creeks are mapped worse than rivers: Big Sur's ran up to 10 m up the side of
+# their gullies, and carving at the gully floor's level cut 3-11 m trenches.
+# Each stream point moves sideways onto the lowest ground within this reach
+# (a nearer low wins over a slightly lower one further off, so it does not
+# jump into the next gully), smoothed along the stream.
+RIVER_SNAP_M = {"river": 0.0, "canal": 0.0, "stream": 15.0}
+RIVER_SNAP_PREFER_NEAR = 0.05   # metres of height a metre of distance is worth
+RIVER_SNAP_SMOOTH = 5           # points in the running median and mean of the shift
+# Straightening and rounding the line afterwards pulls it a few metres back up
+# a narrow gully's side, so the final points snap once more, a short way.
+RIVER_SNAP_FINAL_M = {"river": 0.0, "canal": 0.0, "stream": 5.0}
+# Safety net under the cut: no cell goes deeper than this below the uncarved
+# ground plus the channel depth (where a line still runs over a bump, the water
+# goes under it rather than through a trench).
+RIVER_MAX_CUT_M = 1.5
+RIVER_MIN_M = 30.0            # shorter pieces (a clipped corner) are left out
+RIVER_PREFAB = ""             # "" = the plugin default, R_RiverMedium_01 (BB_Features.c)
+
+# Channel carving. The water ribbon sits RIVER_LEVEL_UP above the spline (the
+# generator's SplineOffsetUp), and a lidar bed is not flat: on Big Sur village
+# half the 8 m ribbon was under the banks and the river showed as a thin
+# strip. So the channel is cut into heightmap.asc: across a width measured from
+# the DEM (the span within RIVER_SPAN_UP_M of the water), clamped per kind,
+# smoothed along the river, RIVER_DEPTH_M deep in the middle and just under the
+# water at the edges, with banks blending back to the ground over RIVER_BANK_M.
+# The ribbon is made wider than the widest cut, so the banks trim it and the
+# water's width follows the real channel. Only lowering: a re-run gives the
+# same ground.
+RIVER_LEVEL_UP = 0.139                                    # R_RiverMedium_01 SplineOffsetUp
+RIVER_CHANNEL_M = {"river": (6.0, 16.0), "canal": (4.0, 8.0), "stream": (2.0, 5.0)}
+# shallow like the Big Sur River at the village (riffles, the bed seen everywhere)
+RIVER_DEPTH_M = {"river": 0.6, "canal": 0.8, "stream": 0.4}
+RIVER_SPAN_UP_M = 0.3          # Big Sur River: 7-19 m (median 16); at 0.6 m the gravel bars count too
+RIVER_EDGE_M = 0.1            # the cut's edge sits this far under the water
+RIVER_BANK_M = 5.0           # low, soft banks, not trench walls
+RIVER_RIBBON_MARGIN_M = 2.0
+RIVER_WIDTH_SMOOTH = 7        # points in the running median along the river
+# Pebble ground (handoff/surface_riverbed.png): the cut, plus on rivers the
+# gravel bars, low ground this far past the water and under RIVER_BAR_UP_M above it
+RIVER_BAR_M = {"river": 8.0, "canal": 0.0, "stream": 0.0}
+RIVER_BAR_UP_M = 0.8
+# Boulders (objects/rocks.csv), so the clear water shows a rocky bed as on the
+# Big Sur River at the village: big rounded granite in the water, many breaking
+# the surface, cobbles along the edges. A cluster (RIVER_ROCK_CLUSTER) every
+# RIVER_ROCK_EVERY_M along the channel, RIVER_ROCK_STEEP_X times as often where
+# it falls faster than RIVER_ROCK_STEEP_GRADE; a cobble every
+# RIVER_COBBLE_EVERY_M at the water's edge. Canals are dug channels and get
+# none. Every stone is an entity: at most RIVER_ROCK_MAX per map.
+RIVER_ROCK_EVERY_M = {"river": 7.0, "canal": 0.0, "stream": 20.0}
+RIVER_ROCK_CLUSTER = {"river": (1, 4), "canal": (1, 1), "stream": (1, 3)}
+RIVER_ROCK_STEEP_GRADE = 0.02
+RIVER_ROCK_STEEP_X = 3.0
+RIVER_ROCK_SCALE = {"river": (0.5, 1.2), "canal": (0.5, 1.0), "stream": (0.4, 0.9)}
+RIVER_ROCK_ON_BAR = 0.25      # share of a river's stones up on the gravel bars
+RIVER_COBBLE_EVERY_M = {"river": 4.0, "canal": 0.0, "stream": 0.0}
+RIVER_COBBLE_SCALE = (0.3, 0.6)
+RIVER_ROCK_MAX = 4000
+# Bank trees (vegetation_outlines 'riparian': alder and crack willow): about
+# this far beyond each side of the water, a thin broken line hugging the bank
+# as on the Big Sur River. Streams only where no forest stands already. The
+# outer edge is ragged: it wanders between RIPARIAN_RAGGED times the width.
+RIPARIAN_M = {"river": 7.0, "canal": 0.0, "stream": 6.0}
+RIPARIAN_RAGGED = (0.55, 1.35)
+RIVER_ROCKS = (("PLACEHOLDER_ROCK_A", 0.5), ("PLACEHOLDER_ROCK_B", 0.4),
+               ("PLACEHOLDER_ROCK_C", 0.10))     # C, the big boulder: now and then
+
+_RIVER_HEADER = (
+    "// Rivers layer for the Arma Reforger World Editor.\n"
+    "// One SplineShapeEntity per waterway, in local metres from the map SW\n"
+    "// corner (+X east, +Z north), points in flow direction. Y is the channel\n"
+    "// bed and never rises downstream. The Biome Brain Workbench plugin adds a\n"
+    "// river generator under each spline; `width:` is the water width in metres.\n"
+)
+
+
+def _snap_to_floor(pts: list[dict], area: TerrainArea, dem: np.ndarray, reach: float,
+                   smooth: int = RIVER_SNAP_SMOOTH) -> list[dict]:
+    """Move each point sideways (across the line) onto the lowest ground
+    within `reach`, the gully floor the mapped line missed; the shift is
+    smoothed along the line so the channel does not zigzag."""
+    if reach <= 0 or len(pts) < 3:
+        return pts
+    xy = np.array([[p["x"], p["z"]] for p in pts], float)
+    d = np.gradient(xy, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    nrm = np.stack([-d[:, 1], d[:, 0]], 1)
+    step = max(0.5, float(area.cell_m))
+    offs = np.arange(-reach, reach + step / 2, step)
+    shift = np.zeros(len(pts))
+    for i in range(len(pts)):
+        g = _sample(dem, area, xy[i, 0] + nrm[i, 0] * offs, xy[i, 1] + nrm[i, 1] * offs)
+        if np.all(np.isnan(g)):
+            continue
+        shift[i] = offs[int(np.nanargmin(g + RIVER_SNAP_PREFER_NEAR * np.abs(offs)))]
+    k = smooth // 2
+    shift = np.array([np.median(shift[max(0, i - k): i + k + 1]) for i in range(len(shift))])
+    shift = np.array([shift[max(0, i - k): i + k + 1].mean() for i in range(len(shift))])
+    shift[0] = shift[-1] = 0.0     # the ends stay put: they meet the map edge or another water
+    return [{**p, "x": float(xy[i, 0] + nrm[i, 0] * shift[i]),
+             "z": float(xy[i, 1] + nrm[i, 1] * shift[i])} for i, p in enumerate(pts)]
+
+
+def _bed_profile(pts: list[dict], area: TerrainArea, dem: np.ndarray) -> list[dict]:
+    """Y = the lowest ground near each point, then made to never rise
+    downstream (water cannot run uphill; a bridge deck or a culvert fill in the
+    DEM would otherwise dam the river)."""
+    inv = ~area.transform
+    rad = max(1, int(round(RIVER_BED_SEARCH_M / float(area.cell_m))))
+    left, bottom = area.bounds[0], area.bounds[1]
+    out = []
+    for p in pts:
+        col, row = inv * (p["x"] + left, p["z"] + bottom)
+        r, c = int(row), int(col)
+        r0, r1 = max(r - rad, 0), min(r + rad + 1, area.rows)
+        c0, c1 = max(c - rad, 0), min(c + rad + 1, area.cols)
+        win = dem[r0:r1, c0:c1] if r1 > r0 and c1 > c0 else np.empty(0)
+        ok = win[np.isfinite(win) & (win != area.nodata)] if win.size else win
+        out.append({**p, "y": float(ok.min()) if ok.size else p["y"]})
+    y = np.array([p["y"] for p in out], float)
+    # OSM draws waterways downstream, but not every mapper does: a line that
+    # climbs from its first tenth to its last runs backwards, and holding it
+    # downhill-only from the low end would sink the whole river underground
+    k = max(1, len(y) // 10)
+    if np.median(y[-k:]) > np.median(y[:k]):
+        out, y = out[::-1], y[::-1]
+    y = np.minimum.accumulate(y)
+    return [{**p, "y": float(v)} for p, v in zip(out, y)]
+
+
+def _sample(dem: np.ndarray, area: TerrainArea, x: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """DEM height at local x, z (metres from the SW corner), nearest cell;
+    NaN off the grid or on nodata."""
+    cell = float(area.cell_m)
+    c = np.floor(np.asarray(x) / cell).astype(int)
+    r = area.rows - 1 - np.floor(np.asarray(z) / cell).astype(int)
+    ok = (c >= 0) & (c < area.cols) & (r >= 0) & (r < area.rows)
+    out = np.full(np.shape(c), np.nan)
+    v = dem[r[ok], c[ok]].astype(float)
+    v[~np.isfinite(v) | (v == area.nodata)] = np.nan
+    out[ok] = v
+    return out
+
+
+def _channel_widths(pts: list[dict], area: TerrainArea, dem: np.ndarray, kind: str) -> np.ndarray:
+    """Channel width at each point: the unbroken span across the river where
+    the ground is within RIVER_SPAN_UP_M of the water, clamped to the kind's
+    range and smoothed along the river."""
+    lo, hi = RIVER_CHANNEL_M[kind]
+    xy = np.array([[p["x"], p["z"]] for p in pts], float)
+    d = np.gradient(xy, axis=0) if len(xy) > 1 else np.array([[1.0, 0.0]])
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    nrm = np.stack([-d[:, 1], d[:, 0]], 1)
+    step = max(0.5, float(area.cell_m))
+    offs = np.arange(-hi, hi + step / 2, step)
+    mid = len(offs) // 2
+    widths = np.empty(len(pts))
+    for i, p in enumerate(pts):
+        g = _sample(dem, area, p["x"] + nrm[i, 0] * offs, p["z"] + nrm[i, 1] * offs)
+        low = np.nan_to_num(g - (p["y"] + RIVER_LEVEL_UP), nan=1e9) < RIVER_SPAN_UP_M
+        a = b = mid
+        while a > 0 and low[a - 1]:
+            a -= 1
+        while b < len(offs) - 1 and low[b + 1]:
+            b += 1
+        widths[i] = (b - a + 1) * step
+    k = RIVER_WIDTH_SMOOTH // 2
+    smooth = np.array([np.median(widths[max(0, i - k): i + k + 1]) for i in range(len(widths))])
+    return np.clip(smooth, lo, hi)
+
+
+def _channel_segments(channels: list, area: TerrainArea, extra_m: float):
+    """Per channel segment, the grid window around it and each cell's place
+    relative to it. Yields (kind, depth, (r0, r1, c0, c1), dist, half, water):
+    distance from the centre line, the half width and the water level, all
+    interpolated along the segment. `extra_m` widens the window past the water."""
+    cell = float(area.cell_m)
+    for ch in channels:
+        pts, widths, depth = ch[:3]
+        kind = ch[3] if len(ch) > 3 else "river"
+        P = np.array([[p["x"], p["z"], p["y"] + RIVER_LEVEL_UP] for p in pts], float)
+        half = np.asarray(widths, float) / 2
+        for j in range(len(P) - 1):
+            (x0, z0, w0), (x1, z1, w1) = P[j], P[j + 1]
+            h0, h1 = half[j], half[j + 1]
+            reach = max(h0, h1) + extra_m
+            c0 = max(0, int((min(x0, x1) - reach) / cell)); c1 = min(area.cols, int((max(x0, x1) + reach) / cell) + 1)
+            zr0, zr1 = min(z0, z1) - reach, max(z0, z1) + reach
+            r0 = max(0, area.rows - 1 - int(zr1 / cell)); r1 = min(area.rows, area.rows - int(zr0 / cell))
+            if c1 <= c0 or r1 <= r0:
+                continue
+            cc, rr = np.meshgrid(np.arange(c0, c1), np.arange(r0, r1))
+            cx = (cc + 0.5) * cell
+            cz = (area.rows - rr - 0.5) * cell
+            sx, sz = x1 - x0, z1 - z0
+            L2 = sx * sx + sz * sz
+            t = np.clip(((cx - x0) * sx + (cz - z0) * sz) / L2, 0, 1) if L2 > 0 else np.zeros_like(cx)
+            dist = np.hypot(cx - (x0 + t * sx), cz - (z0 + t * sz))
+            yield (kind, depth, (r0, r1, c0, c1), dist,
+                   h0 + t * (h1 - h0), w0 + t * (w1 - w0))
+
+
+def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
+                   ground: np.ndarray, *, inplace: bool = False) -> np.ndarray:
+    """`ground` with every channel cut into it (see RIVER_CHANNEL_M). Each
+    channel is (pts with x, y, z in local metres, widths, depth[, kind]); `dem`
+    is the uncarved ground the banks blend back to. Only lowers cells. With
+    `inplace`, `ground` itself is cut (no full-map copy: a 16 km map is 268
+    million cells)."""
+    out = ground if inplace else ground.astype(float).copy()
+    for _kind, depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(channels, area, RIVER_BANK_M):
+        edge = w - RIVER_EDGE_M
+        bed = edge - (depth - RIVER_EDGE_M) * (1 - np.clip(dist / np.maximum(h, 1e-6), 0, 1) ** 2)
+        s = np.clip((dist - h) / RIVER_BANK_M, 0, 1)
+        orig = dem[r0:r1, c0:c1].astype(float)
+        bank = np.where(np.isfinite(orig), edge * (1 - s) + orig * s, np.inf)
+        tgt = np.where(dist <= h, bed, np.where(dist < h + RIVER_BANK_M, bank, np.inf))
+        tgt = np.maximum(tgt, np.where(np.isfinite(orig), orig - depth - RIVER_MAX_CUT_M, np.inf))
+        sub = out[r0:r1, c0:c1]
+        ok = np.isfinite(sub) & (sub != area.nodata) & (tgt < sub)
+        sub[ok] = tgt[ok]
+    return out
+
+
+def riverbed_mask(channels: list, area: TerrainArea, dem: np.ndarray) -> np.ndarray:
+    """Cells painted with river pebbles: every channel's cut (water plus a
+    metre of wet edge), and on rivers the gravel bars, the low ground within
+    RIVER_BAR_M of the water that stands under RIVER_BAR_UP_M above it (the
+    ground a winter flood scours bare)."""
+    mask = np.zeros(dem.shape, bool)
+    for kind, _depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(
+            channels, area, max(RIVER_BAR_M.values()) + 1.0):
+        sub = dist <= h + 1.0
+        bar = RIVER_BAR_M.get(kind, 0.0)
+        if bar > 0:
+            orig = dem[r0:r1, c0:c1].astype(float)
+            low = np.isfinite(orig) & (orig != area.nodata) & (orig <= w + RIVER_BAR_UP_M)
+            sub |= (dist <= h + bar) & low
+        mask[r0:r1, c0:c1] |= sub
+    return mask
+
+
+def river_rocks(channels: list, area: TerrainArea, dem: np.ndarray, *, seed: int = 7) -> list[dict]:
+    """Boulders for objects/rocks.csv: a few in each channel and, on rivers,
+    on the gravel bars beside it. A spot every RIVER_ROCK_EVERY_M along the
+    channel, RIVER_ROCK_STEEP_X times as often where it falls faster than
+    RIVER_ROCK_STEEP_GRADE (riffles and cascades); each spot a cluster of
+    RIVER_ROCK_CLUSTER, plus cobbles along a river's edges; at most
+    RIVER_ROCK_MAX. Rows use the PLACEHOLDER_ROCK_* keys mapped in
+    prefab_mapping.json."""
+    rng = np.random.default_rng(seed)
+    size = area.cols * float(area.cell_m)
+    looks = [k for k, _ in RIVER_ROCKS]
+    odds = np.array([p for _, p in RIVER_ROCKS], float)
+    odds /= odds.sum()
+    out = []
+    for ch in channels:
+        pts, widths, _depth = ch[:3]
+        kind = ch[3] if len(ch) > 3 else "river"
+        every = RIVER_ROCK_EVERY_M.get(kind, 0.0)
+        if every <= 0 or len(pts) < 2:
+            continue
+        xy = np.array([[p["x"], p["z"]] for p in pts], float)
+        y = np.array([p["y"] for p in pts], float)
+        seg = np.hypot(*np.diff(xy, axis=0).T)
+        s = np.concatenate([[0.0], np.cumsum(seg)])
+        if s[-1] <= 0:
+            continue
+        pos = rng.uniform(0, every / 2)
+        while pos < s[-1]:
+            j = min(int(np.searchsorted(s, pos, side="right")) - 1, len(seg) - 1)
+            f = (pos - s[j]) / max(seg[j], 1e-9)
+            px, pz = xy[j] + f * (xy[j + 1] - xy[j])
+            water = y[j] + f * (y[j + 1] - y[j]) + RIVER_LEVEL_UP
+            d = (xy[j + 1] - xy[j]) / max(seg[j], 1e-9)
+            nx, nz = -d[1], d[0]
+            half = (widths[j] + f * (widths[j + 1] - widths[j])) / 2
+            # fall over the next and last 20 m along the channel
+            a, b = np.interp([pos - 20, pos + 20], s, y)
+            steep = (a - b) / 40.0 > RIVER_ROCK_STEEP_GRADE
+            lo_n, hi_n = RIVER_ROCK_CLUSTER.get(kind, (1, 3))
+            for _ in range(int(rng.integers(lo_n, hi_n + 1))):
+                on_bar = RIVER_BAR_M.get(kind, 0.0) > 0 and rng.random() < RIVER_ROCK_ON_BAR
+                if on_bar:
+                    off = rng.choice([-1, 1]) * (half + rng.uniform(0.5, RIVER_BAR_M[kind]))
+                else:
+                    off = rng.uniform(-0.8, 0.8) * half
+                along = rng.uniform(-3, 3)
+                rx, rz = px + nx * off + d[0] * along, pz + nz * off + d[1] * along
+                if not (1.0 < rx < size - 1.0 and 1.0 < rz < size - 1.0):
+                    continue
+                g = float(_sample(dem, area, np.array([rx]), np.array([rz]))[0])
+                if on_bar and not (np.isfinite(g) and g <= water + RIVER_BAR_UP_M):
+                    continue        # not a bar here: a bank or a cliff
+                look = looks[int(rng.choice(len(looks), p=odds))]
+                lo, hi = RIVER_ROCK_SCALE[kind]
+                out.append({"prefab": look, "kind": "rock", "x": rx, "z": rz,
+                            "y": water if not np.isfinite(g) else min(g, water),
+                            "yaw": float(rng.uniform(0, 360)),
+                            "scale": round(float(rng.uniform(lo, hi)), 2)})
+            pos += every / (RIVER_ROCK_STEEP_X if steep else 1.0) * rng.uniform(0.6, 1.4)
+        out += _edge_cobbles(xy, y, widths, s, seg, kind, area, dem, size, rng)
+    if len(out) > RIVER_ROCK_MAX:               # keep the entity count bounded
+        keep = np.sort(rng.choice(len(out), RIVER_ROCK_MAX, replace=False))
+        out = [out[i] for i in keep]
+    return out
+
+
+def _edge_cobbles(xy, y, widths, s, seg, kind, area, dem, size, rng) -> list[dict]:
+    """Small water-worn stones along both edges of a river's water."""
+    every = RIVER_COBBLE_EVERY_M.get(kind, 0.0)
+    if every <= 0:
+        return []
+    looks = [k for k, _ in RIVER_ROCKS[:2]]      # the beach stones, not the boulder
+    out = []
+    pos = rng.uniform(0, every)
+    while pos < s[-1]:
+        j = min(int(np.searchsorted(s, pos, side="right")) - 1, len(seg) - 1)
+        f = (pos - s[j]) / max(seg[j], 1e-9)
+        px, pz = xy[j] + f * (xy[j + 1] - xy[j])
+        water = y[j] + f * (y[j + 1] - y[j]) + RIVER_LEVEL_UP
+        d = (xy[j + 1] - xy[j]) / max(seg[j], 1e-9)
+        half = (widths[j] + f * (widths[j + 1] - widths[j])) / 2
+        off = rng.choice([-1, 1]) * (half - rng.uniform(0.0, 1.2))
+        rx, rz = px - d[1] * off, pz + d[0] * off
+        if 1.0 < rx < size - 1.0 and 1.0 < rz < size - 1.0:
+            g = float(_sample(dem, area, np.array([rx]), np.array([rz]))[0])
+            lo, hi = RIVER_COBBLE_SCALE
+            out.append({"prefab": looks[int(rng.integers(len(looks)))], "kind": "rock",
+                        "x": rx, "z": rz,
+                        "y": water if not np.isfinite(g) else min(g, water),
+                        "yaw": float(rng.uniform(0, 360)),
+                        "scale": round(float(rng.uniform(lo, hi)), 2)})
+        pos += every * rng.uniform(0.5, 1.5)
+    return out
+
+
+def write_riverbed_surface(mask: np.ndarray, handoff: str) -> bool:
+    """Add the riverbed to a bundle's terrain paint: handoff/surface_riverbed.png
+    and a 'riverbed' layer in surface_layers.json, over rock and under the road
+    beds. False (nothing written) without a surface_layers.json or a mask of
+    another size. Running it again replaces the layer."""
+    import json
+    from PIL import Image
+    path = os.path.join(handoff, "surface_layers.json")
+    if not os.path.exists(path) or not mask.any():
+        return False
+    with open(path) as f:
+        doc = json.load(f)
+    layers = [lyr for lyr in doc.get("layers", []) if lyr.get("surface") != "riverbed"]
+    first = next((lyr for lyr in layers if os.path.exists(os.path.join(handoff, lyr["mask"]))), None)
+    if first is not None:
+        with open_png(os.path.join(handoff, first["mask"])) as im:
+            if im.size != (mask.shape[1], mask.shape[0]):
+                return False
+    Image.fromarray(np.where(mask, 255, 0).astype("uint8"), mode="L").save(
+        os.path.join(handoff, "surface_riverbed.png"))
+    at = next((i for i, lyr in enumerate(layers) if lyr.get("surface") == "road_bed"), len(layers))
+    layers.insert(at, {"order": 0, "surface": "riverbed", "mask": "surface_riverbed.png",
+                       "gray": 170, "material_prefab": ""})
+    for i, lyr in enumerate(layers):
+        lyr["order"] = i
+    doc["layers"] = layers
+    with open(path, "w") as f:
+        json.dump(doc, f, indent=2)
+    return True
+
+
+def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river", "// canal")):
+    """The water of a rivers.layer as one polygon in local metres (SW corner =
+    0,0): each river and canal spline (not streams: a creek runs under the
+    canopy) buffered by half its `width:` plus margin_m. None if the
+    file is missing or has no rivers. Forest outlines are cut by it, so no
+    tree stands in the water."""
+    import re
+    import shapely
+    from shapely.geometry import LineString
+    if not os.path.exists(layer_path):
+        return None
+    with open(layer_path) as f:
+        text = f.read()
+    parts = []
+    for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
+        head = block.split("\n", 1)[0]
+        m = re.search(r"width: ([\d.]+)", head)
+        o = re.search(r"coords ([-\d. ]+)", block)
+        if not (m and o) or not any(k in head for k in kinds):
+            continue
+        ox, _oy, oz = (float(v) for v in o.group(1).split())
+        pts = [(ox + float(a), oz + float(c)) for a, _b, c in
+               (ln.split()[1:4] for ln in block.splitlines() if ln.strip().startswith("Position "))]
+        if len(pts) >= 2:
+            parts.append(LineString(pts).buffer(float(m.group(1)) / 2 + margin_m))
+    return shapely.unary_union(parts) if parts else None
+
+
+def _ragged_strip(line, half: float, width: float, rng):
+    """The water (`half` each side of `line`) plus bank trees `width` beyond it
+    on average: a solid core of RIPARIAN_RAGGED[0] x width, then overlapping
+    discs along each bank whose outer edge wanders out to RIPARIAN_RAGGED[1]
+    x width, so the strip ends in a broken, uneven line rather than a wall."""
+    import shapely
+    from shapely.geometry import Point
+    lo, hi = RIPARIAN_RAGGED
+    parts = [line.buffer(half + width * lo)]
+    step = max(3.0, width * 0.8)
+    length = line.length
+    d = 0.0
+    while d <= length:
+        p = line.interpolate(d)
+        a, b = line.interpolate(max(0.0, d - 0.5)), line.interpolate(min(length, d + 0.5))
+        tx, ty = b.x - a.x, b.y - a.y
+        n = float(np.hypot(tx, ty))
+        if n > 0:
+            nx, ny = -ty / n, tx / n
+            for side in (1.0, -1.0):
+                reach = width * rng.uniform(lo, hi)        # outer edge, beyond the water
+                r = width * rng.uniform(0.35, 0.6)
+                c = side * (half + reach - r)
+                parts.append(Point(p.x + nx * c, p.y + ny * c).buffer(r, quad_segs=4))
+        d += step
+    return shapely.unary_union(parts)
+
+
+def riparian_strip(layer_path: str, veg=None, bounds=None):
+    """The bank trees of a rivers.layer as one polygon in local metres (SW
+    corner = 0,0): about RIPARIAN_M[kind] beyond each side of the water (the
+    spline's `width:` / 2), with a ragged outer edge (_ragged_strip). Along streams only where no tree forest grows
+    already (`veg`, the forest polygons in the map CRS with `bounds`): a creek
+    under redwoods keeps its redwoods. None without rivers."""
+    import re
+    import shapely
+    from shapely.geometry import LineString
+    if not os.path.exists(layer_path):
+        return None
+    with open(layer_path) as f:
+        text = f.read()
+    by_kind = {}
+    for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
+        head = block.split("\n", 1)[0]
+        m = re.search(r"width: ([\d.]+)", head)
+        o = re.search(r"coords ([-\d. ]+)", block)
+        k = re.search(r"// (\w+)", head)
+        if not (m and o and k) or RIPARIAN_M.get(k.group(1), 0) <= 0:
+            continue
+        ox, _oy, oz = (float(v) for v in o.group(1).split())
+        pts = [(ox + float(a), oz + float(c)) for a, _b, c in
+               (ln.split()[1:4] for ln in block.splitlines() if ln.strip().startswith("Position "))]
+        if len(pts) >= 2:
+            half = float(m.group(1)) / 2 - RIVER_RIBBON_MARGIN_M / 2   # the water, not the ribbon
+            rng = np.random.default_rng(int(abs(ox * 31.0 + oz * 17.0)) % (2 ** 32))
+            by_kind.setdefault(k.group(1), []).append(
+                _ragged_strip(LineString(pts), half, RIPARIAN_M[k.group(1)], rng))
+    if not by_kind:
+        return None
+    parts = by_kind.get("river", []) + by_kind.get("canal", [])
+    streams = shapely.unary_union(by_kind.get("stream", [])) if by_kind.get("stream") else None
+    if streams is not None and veg is not None and len(veg) and bounds is not None:
+        from shapely import affinity
+        from .enfusion import TREE_FOREST_TYPES
+        ft = veg["forest_type"].fillna("").astype(str) if "forest_type" in veg.columns else None
+        trees = [g for g, f in zip(veg.geometry, ft if ft is not None else [""] * len(veg))
+                 if g is not None and f in TREE_FOREST_TYPES and f != "riparian"]
+        if trees:
+            forest = affinity.translate(shapely.unary_union([shapely.make_valid(g) for g in trees]),
+                                        xoff=-bounds[0], yoff=-bounds[1])
+            streams = streams.difference(forest)
+    if streams is not None and not streams.is_empty:
+        parts.append(streams)
+    out = shapely.unary_union(parts) if parts else None
+    return None if out is None or out.is_empty else out
+
+
+def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
+                       *, debug: bool = False, carve_asc: str | None = None,
+                       rocks_csv: str | None = None, handoff: str | None = None) -> dict:
+    """Write `rivers.layer` from waterway LINES in the grid CRS (a `kind` column
+    holds the OSM waterway value). With `carve_asc` (the bundle's
+    heightmap.asc), the channels are also cut into it (carve_channels) and its
+    heightmap.tif twin rewritten. With `rocks_csv`, boulders in and beside the
+    channels (river_rocks); with `handoff` (a bundle's handoff folder), the
+    pebble riverbed is added to its terrain paint (write_riverbed_surface).
+    Returns a report dict."""
+    report = {"counts": {"rivers": 0, "splines": 0}, "files": {}, "skipped": 0}
+    channels = []
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    entities: list[str] = []
+    if lines_gdf is not None and len(lines_gdf):
+        import shapely
+        from shapely.geometry import box
+        left, bottom, right, top = area.bounds
+        inside = box(left, bottom, right, top)
+        idx = 0
+        for _, row in lines_gdf.iterrows():
+            kind = str(row.get("kind", "") or "")
+            width = RIVER_WIDTH_M.get(kind)
+            geom = row.geometry
+            if width is None or geom is None or geom.is_empty:
+                report["skipped"] += 1
+                continue
+            name = row.get("name")
+            name = name if isinstance(name, str) and name.strip() else ""
+            geom = shapely.segmentize(geom.intersection(inside), DENSIFY_M)
+            for coords in _iter_lines(geom):
+                pts = [{"x": float(c[0]) - left, "y": 0.0, "z": float(c[1]) - bottom}
+                       for c in coords]
+                if len(pts) < 2 or sum(math.hypot(q["x"] - p["x"], q["z"] - p["z"])
+                                       for p, q in zip(pts, pts[1:])) < RIVER_MIN_M:
+                    report["skipped"] += 1
+                    continue
+                pts = _snap_to_floor(pts, area, dem, RIVER_SNAP_M.get(kind, 0.0))
+                pts = _bed_profile(pts, area, dem)
+                radius = max(CORNER_RADIUS_MIN_M, CORNER_RADIUS_WIDTHS * width)
+                pts = _round_corners(pts, _simplify(pts), radius)
+                pts = _even_out(pts, _simplify(pts))
+                if len(pts) < 2:
+                    report["skipped"] += 1
+                    continue
+                if RIVER_SNAP_FINAL_M.get(kind, 0.0) > 0:
+                    pts = _bed_profile(_snap_to_floor(pts, area, dem, RIVER_SNAP_FINAL_M[kind],
+                                                      smooth=3), area, dem)
+                widths = _channel_widths(pts, area, dem, kind)
+                channels.append((pts, widths, RIVER_DEPTH_M[kind], kind))
+                start = 0
+                for chunk in _chunk(pts):
+                    idx += 1
+                    o = chunk[0]
+                    # the ribbon covers the widest cut in this piece; banks trim it
+                    cw = widths[start:start + len(chunk)]
+                    start += len(chunk) - 1           # chunks share their end point
+                    ribbon = math.ceil(float(cw.max()) + RIVER_RIBBON_MARGIN_M)
+                    body = [f"SplineShapeEntity River_{idx} {{ // {kind}"
+                            + (f" | {name}" if name else "")
+                            + f" | width: {ribbon:g}"
+                            + (f" | fq: {RIVER_PREFAB}" if RIVER_PREFAB else ""),
+                            f' coords {o["x"]:.3f} {o["y"]:.3f} {o["z"]:.3f}',
+                            " Points {"]
+                    for j, p in enumerate(chunk):
+                        body.append(f"  ShapePoint sp_{j} {{\n"
+                                    f'   Position {p["x"] - o["x"]:.3f} '
+                                    f'{p["y"] - o["y"]:.3f} {p["z"] - o["z"]:.3f}\n'
+                                    f"  }}")
+                    body += [" }", "}"]
+                    entities.append("\n".join(body))
+                    report["counts"]["splines"] += 1
+                report["counts"]["rivers"] += 1
+    with open(out_path, "w") as f:
+        f.write(_RIVER_HEADER + ("\n" + "\n".join(entities) + "\n" if entities
+                                 else "// No rivers or streams in this area.\n"))
+    report["files"]["rivers.layer"] = os.path.basename(out_path)
+    if carve_asc and channels and os.path.exists(carve_asc):
+        tif = os.path.splitext(carve_asc)[0] + ".tif"
+        if os.path.exists(tif):
+            # the GeoTIFF twin: read in float32 (a large map's .asc is gigabytes
+            # of text), carve in place, write it back and stream the .asc from it
+            import rasterio
+            from .rio import write_asc_from_tif
+            with rasterio.open(tif) as ds:
+                ground = ds.read(1).astype("float32")
+                tnd = ds.nodata
+            if tnd is not None:
+                ground[ground == tnd] = area.nodata
+            ground[~np.isfinite(ground)] = area.nodata
+            if ground.shape == dem.shape:
+                before = ground.copy()
+                carve_channels(channels, area, dem, ground, inplace=True)
+                np.subtract(before, ground, out=before)
+                report["carve"] = {"cells": int((before > 0.005).sum()),
+                                   "deepest_m": round(float(before.max()), 2)}
+                del before
+                with rasterio.open(tif, "r+") as ds:
+                    ds.write(np.where(ground == area.nodata, ds.nodata if ds.nodata is not None
+                                      else area.nodata, ground).astype("float32"), 1)
+                write_asc_from_tif(tif, carve_asc)
+        else:
+            from .bundle_trees import read_asc
+            from .rio import write_heightmap
+            ground = read_asc(carve_asc).astype(float)
+            ground[~np.isfinite(ground)] = area.nodata
+            if ground.shape == dem.shape:
+                carved = carve_channels(channels, area, dem, ground)
+                cut = ground - carved
+                report["carve"] = {"cells": int((cut > 0.005).sum()),
+                                   "deepest_m": round(float(cut.max()), 2)}
+                write_heightmap(carved, area, carve_asc)
+    if rocks_csv:
+        from .objects import write_object_csv
+        rocks = river_rocks(channels, area, dem)
+        write_object_csv(rocks, rocks_csv)
+        report["counts"]["rocks"] = len(rocks)
+        report["files"]["rocks.csv"] = os.path.basename(rocks_csv)
+    if handoff and channels:
+        bed = riverbed_mask(channels, area, dem)
+        if write_riverbed_surface(bed, handoff):
+            report["counts"]["riverbed_cells"] = int(bed.sum())
+    if debug:
+        c = report["counts"]
+        print(f"    rivers.layer: {c['splines']} splines ({c['rivers']} waterways), "
+              f"{report['skipped']} skipped"
+              + (f"; carved {report['carve']['cells']} cells, deepest "
+                 f"{report['carve']['deepest_m']} m" if "carve" in report else "")
+              + (f"; {c['rocks']} boulders" if "rocks" in c else "")
+              + (f"; {c['riverbed_cells']} pebble cells" if "riverbed_cells" in c else ""))
     return report

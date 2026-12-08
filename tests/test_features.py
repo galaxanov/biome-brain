@@ -267,3 +267,71 @@ def test_open_ground_gets_a_light_bush_scatter():
     assert all(b["x"] >= 100 and not 150 <= b["x"] < 152 for b in grass)
     assert all(b["z"] < 150 for b in grass)          # z north: the forest is the top rows
     assert len(dunes) > len(grass)                   # dunes 7 m apart, grassland 16 m
+
+
+def test_bushes_keep_off_trails_and_road_beds():
+    # trails are only in understory_clear (hard_clear is canopy cuts): bushes
+    # planted on a footway grew through the trail mesh
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import scrub_instances
+    area = SimpleNamespace(cell_m=1.0, rows=40, cols=60)
+    biome = np.full((40, 60), 3, "int32")
+    under = np.zeros((40, 60), bool); under[:, 20:23] = True    # a footway
+    bed = np.zeros((40, 60), bool); bed[:, 40:44] = True        # a service road
+    reg = {"land": np.ones((40, 60), bool), "slope_deg": np.zeros((40, 60), "float32"),
+           "dem": np.full((40, 60), 5.0, "float32"), "understory_clear": under,
+           "road_bed": bed}
+    out = scrub_instances(biome, np.full((40, 60), 3, "uint8"), area, reg, {3})
+    xs = np.array([b["x"] for b in out])
+    assert len(xs) and not ((xs >= 20) & (xs < 23)).any() and not ((xs >= 40) & (xs < 44)).any()
+
+
+def test_scrub_fill_thins_evenly_past_the_bush_budget():
+    # Big Sur village asked for 374,000 bushes and ran Workbench out of memory:
+    # past the budget the spacing widens, and dense ground stays denser
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import scrub_instances
+    area = SimpleNamespace(cell_m=1.0, rows=200, cols=200)
+    biome = np.full((200, 200), 3, "int32")
+    dclass = np.full((200, 200), 1, "uint8"); dclass[:100, :] = 3   # north dense
+    reg = {"land": np.ones((200, 200), bool), "slope_deg": np.zeros((200, 200), "float32"),
+           "dem": np.zeros((200, 200), "float32")}
+    full = scrub_instances(biome, dclass, area, reg, {3}, max_count=0)
+    capped = scrub_instances(biome, dclass, area, reg, {3}, max_count=2000)
+    assert len(full) > 6000 and len(capped) <= 2000 and len(capped) > 1600
+    zs = np.array([b["z"] for b in capped])
+    assert (zs >= 100).sum() > 1.5 * (zs < 100).sum()
+    xs = np.array([b["x"] for b in capped])
+    # spread over the whole map, not clipped to one corner
+    assert xs.min() < 20 and xs.max() > 180 and zs.min() < 20 and zs.max() > 180
+
+
+def test_chaparral_takes_wide_mounds_and_keeps_the_shared_cap():
+    # Chaparral is a closed thicket: big mounded bushes, spaced to their size,
+    # so the same bush budget covers far more ground than the small ones
+    import numpy as np
+    from types import SimpleNamespace
+    from biome_brain.features import scrub_instances, scrub_style, _scrub_codes
+    assert scrub_style("mixed_chaparral") == "chaparral"
+    assert scrub_style("coastal_sage_scrub") == "coastal"
+    assert scrub_style("north_coastal_scrub") == "coastal"
+    assert scrub_style("sagebrush_steppe") == "scrub"
+    biomes = [SimpleNamespace(code=3, kind="scrub", key="mixed_chaparral", claims={}),
+              SimpleNamespace(code=5, kind="scrub", key="creosote_bush_scrub", claims={})]
+    assert _scrub_codes(biomes) == {3: "chaparral", 5: "scrub"}
+    area = SimpleNamespace(cell_m=1.0, rows=200, cols=200)
+    biome = np.full((200, 200), 3, "int32"); biome[:, 100:] = 5    # chaparral west, desert east
+    reg = {"land": np.ones((200, 200), bool), "slope_deg": np.zeros((200, 200), "float32"),
+           "dem": np.zeros((200, 200), "float32")}
+    out = scrub_instances(biome, None, area, reg, {3: "chaparral", 5: "scrub"}, max_count=0)
+    west = [b for b in out if b["x"] < 100]; east = [b for b in out if b["x"] >= 100]
+    assert all(b["prefab"].startswith("PLACEHOLDER_CHAPARRAL_") for b in west)
+    assert all(b["prefab"].startswith("PLACEHOLDER_BUSH_") for b in east)
+    assert all(0.85 <= b["scale"] <= 1.25 for b in west)
+    assert len(east) > 4 * len(west)               # 2.2 m vs 5.5 m apart
+    capped = scrub_instances(biome, None, area, reg, {3: "chaparral", 5: "scrub"},
+                             max_count=1500)
+    cw = sum(b["x"] < 100 for b in capped); ce = len(capped) - cw
+    assert len(capped) <= 1500 and ce > 4 * cw     # one factor thins both styles

@@ -22,8 +22,28 @@
      world, re-seats objects once more (the reload reshapes the ground under
      roads again), saves, and puts the camera on the map.
 
+  Workbench asks "Script Authorization Required" the first time the import
+  plugin reads the bundle's files in a Workbench session. While the import
+  runs, Approve-BiomeBrainScripts.ps1 answers Yes to All on that box, and only
+  when it asks about Biome Brain's own scripts using FileIO. Pass
+  -NoAutoApprove to answer it yourself.
+
+  -TileSize <metres> imports a big map one tile at a time: heights first, then
+  each tile's roads, rivers, forests and objects, saving and reopening the
+  world after every tile so Workbench's memory follows the tile, not the map.
+  Workbench's memory after each tile is printed.
+
   Re-running is safe: imported roads and objects are replaced, environment
   entities already present are kept.
+
+  -Resume carries on a build that stopped (a Workbench crash, a closed window,
+  a reboot). Each step is recorded in <AddonDir>/<World>.build_progress.json
+  once it is saved in the world: the terrain heights, the heights and
+  environment import, each tile, and the textures. A resumed run skips those
+  and redoes the step that was cut off (a tile's import first deletes what that
+  tile already had, so a half-done tile is never doubled). The file also holds
+  a signature of the bundle and the options; if either changed, -Resume stops
+  and says so rather than mix two builds. Without -Resume a build starts over.
 
   If Workbench is already running on a different project, close it first: only
   the first Workbench binds the NET API port.
@@ -39,17 +59,21 @@ param(
     [string] $World = 'world',
     [switch] $NoRoads,
     [switch] $NoObjects,
-    [switch] $NoVegetation
+    [switch] $NoVegetation,
+    [switch] $NoAutoApprove,
+    [int] $TileSize = 0,
+    [switch] $Resume
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
 $repo = Split-Path (Split-Path $tools)
 $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
+. (Join-Path $tools 'BuildProgress.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
-function Call($fn, $params = @{}) {
-    $r = & $wb $fn $params
+function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
+    $r = & $wb $fn $params -TimeoutMs $TimeoutMs
     if ($r.ErrorCode -ne 'Ok') { throw "$fn failed: $($r.ErrorCode) $($r.Response)" }
     $res = ($r.Response | ConvertFrom-Json).Result
     if ($res -match '^(ERROR|no World Editor)') { throw "$fn : $res" }
@@ -66,10 +90,25 @@ if (-not $Title) { $Title = Split-Path $AddonDir -Leaf }
 
 # 1. addon, world, terrain
 if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
-    Step "creating addon '$Title' ($cells x $cells m terrain)"
-    & (Join-Path $tools 'New-BiomeBrainAddon.ps1') -AddonDir $AddonDir -Title $Title -World $World -Cells $cells
+    Step "creating addon '$Title' ($cells x $cells cells of $($hdr['cellsize']) m)"
+    & (Join-Path $tools 'New-BiomeBrainAddon.ps1') -AddonDir $AddonDir -Title $Title -World $World -Cells $cells -CellSize $hdr['cellsize']
 }
 $AddonDir = (Resolve-Path $AddonDir).Path
+
+# progress: the steps already saved in the world (see -Resume)
+$progressPath = Join-Path $AddonDir "$World.build_progress.json"
+$signature = Get-BundleSignature $Bundle @{ World = $World; TileSize = $TileSize; Cells = $cells
+    NoRoads = [bool]$NoRoads; NoObjects = [bool]$NoObjects; NoVegetation = [bool]$NoVegetation }
+$script:done = @()
+if ($Resume) {
+    $script:done = @(Read-BuildProgress $progressPath $signature)
+    if ($script:done.Count) { Write-Host "resuming: already saved: $($script:done -join ', ')" }
+    else { Write-Host 'resuming: no saved progress for this bundle, starting from the beginning' }
+} elseif (Test-Path $progressPath) {
+    Remove-Item $progressPath -Force
+}
+function IsDone($step) { $script:done -contains $step }
+function MarkDone($step) { Add-BuildProgress $progressPath $signature $step; $script:done += $step }
 
 # 2. bundle and scripts into the addon
 Step 'copying bundle and scripts'
@@ -84,6 +123,10 @@ $before = Get-ChildItem $scriptDst -Filter *.c -ErrorAction SilentlyContinue | %
 Copy-Item (Join-Path $repo 'enfusion/scripts/WorkbenchGame/BiomeBrain/*.c') $scriptDst -Force
 $after = Get-ChildItem $scriptDst -Filter *.c | % { (Get-FileHash $_.FullName).Hash }
 $scriptsChanged = [bool](Compare-Object @($before) @($after))
+# Biome Brain's own resources (tinted ground, clear river water), with their
+# .meta so their GUIDs hold
+$ownRes = Join-Path $repo 'enfusion/addon'
+Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
 
 # 3. Workbench
 if (-not (NetApiUp)) {
@@ -105,13 +148,22 @@ if (-not (NetApiUp)) {
 if ((& $wb BB_Status).ErrorCode -ne 'Ok') {
     throw "Workbench is running but has no Biome Brain API. Either it is open on another project (close it and run this again), or the scripts failed to compile (look for 'BiomeBrain' errors in Workbench's console.log)."
 }
+# a Workbench already running has not seen those resource files yet
+Get-ChildItem $ownRes -Recurse -File | Where-Object { $_.Extension -ne '.meta' } | ForEach-Object {
+    $abs = Join-Path $AddonDir $_.FullName.Substring($ownRes.Length + 1)
+    try { & $wb BB_RegisterResource @{ AbsPath = $abs } | Out-Null } catch { }
+}
 
 # 4a. heights: Workbench refuses terrain writes from scripts, so they go onto the
 # tile files directly while the world is closed (a small Bohemia test world is
 # opened meanwhile). The import below then verifies them against heightmap.asc.
-Step 'writing terrain heights'
-Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
-& (Join-Path $tools 'Write-TerrainHeights.ps1') -Asc (Join-Path $src 'heightmap.asc') -TerrainDir (Join-Path $AddonDir 'Terrain')
+if (IsDone 'heights') { Step 'terrain heights already written (resume)' }
+else {
+    Step 'writing terrain heights'
+    Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+    & (Join-Path $tools 'Write-TerrainHeights.ps1') -Asc (Join-Path $src 'heightmap.asc') -TerrainDir (Join-Path $AddonDir 'Terrain')
+    MarkDone 'heights'
+}
 
 # 4. import
 $worldRes = "$World.ent"
@@ -122,29 +174,114 @@ $outlines = Join-Path $src 'handoff/vegetation_outlines.txt'
 if (-not $NoVegetation -and -not (Test-Path $outlines) -and (Test-Path (Join-Path $src 'handoff/biome_forests.geojson'))) {
     Write-Host "no handoff/vegetation_outlines.txt: run 'biome-brain enfusion <bundle> --write' to add forests and scrub (skipped)"
 }
-Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } | Write-Host
+# A forested map places a few hundred thousand trees (Big Sur village: 205,000
+# plus 40,000 bushes, about 15 minutes), so the import gets an hour, not ten minutes.
+# The import's first file read stops on "Script Authorization Required" (once
+# per Workbench session). A watcher answers it for Biome Brain's own scripts.
+$approve = $null
+if (-not $NoAutoApprove) { $approve = Start-Job -FilePath (Join-Path $tools 'Approve-BiomeBrainScripts.ps1') -ArgumentList 86400 }
+function WorkbenchGB {
+    $p = Get-Process ArmaReforgerWorkbench* -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+    if ($p) { [math]::Round($p.PrivateMemorySize64 / 1GB, 1) } else { 0 }
+}
+try {
+    if ($TileSize -le 0) {
+        if (IsDone 'import') { Write-Host 'import already saved (resume)' }
+        else {
+            Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } -TimeoutMs 3600000 | Write-Host
+            Start-Sleep -Seconds 15          # let the road generators finish (see the tiles)
+            Call BB_Settle | Out-Null
+            Call BB_Save | Out-Null
+            MarkDone 'import'
+        }
+    } else {
+        # heights, environment and location once; then the features tile by tile
+        if (IsDone 'base') { Write-Host 'heights, environment and location already saved (resume)' }
+        else {
+            Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = $false; Objects = $false; Vegetation = $false } -TimeoutMs 3600000 | Write-Host
+            Call BB_Save | Out-Null
+            MarkDone 'base'
+        }
+        $mapSize = [double]$cells * $hdr['cellsize']
+        $n = [int][math]::Ceiling($mapSize / $TileSize)
+        Write-Host "tiles: $n x $n of $TileSize m"
+        for ($j = 0; $j -lt $n; $j++) {
+            for ($i = 0; $i -lt $n; $i++) {
+                $tag = "t${i}_${j}"
+                $x0 = $i * $TileSize; $z0 = $j * $TileSize
+                $x1 = [math]::Min($mapSize, $x0 + $TileSize); $z1 = [math]::Min($mapSize, $z0 + $TileSize)
+                if (IsDone $tag) { Write-Host "tile $tag already saved (resume)"; continue }
+                Step "tile $tag ($x0..$x1 m east, $z0..$z1 m north)"
+                $t = Get-Date
+                Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs 3600000 |
+                    ForEach-Object { ($_ -split "`n") | Where-Object { $_ -match '^(OK: )?(tile|roads:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } } | Write-Host
+                $after = WorkbenchGB
+                # Road generators reshape the ground on the GPU for a while after
+                # they are made. Saving the terrain meanwhile ends in "GPU error!"
+                # (Big Sur village, tile 2: 49 roads, saved 8 s after import). So
+                # let the editor run, seat the objects on the final ground, then save.
+                Start-Sleep -Seconds 15
+                Call BB_Settle | Out-Null
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                Call BB_Save | Out-Null
+                $saveS = $sw.Elapsed.TotalSeconds
+                MarkDone $tag
+                # reopening drops the import's undo history and generator caches
+                $sw.Restart()
+                Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+                Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
+                Write-Host ("memory: {0} GB after the import, {1} GB after save and reopen; save {2:n1} s, reopen {3:n1} s (tile {4:n0} s)" -f $after, (WorkbenchGB), $saveS, $sw.Elapsed.TotalSeconds, ((Get-Date) - $t).TotalSeconds)
+            }
+        }
+    }
+} finally {
+    if ($approve) { Stop-Job $approve; Receive-Job $approve | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $approve -Force }
+}
 Step 're-seating objects on the final ground'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
 
 # 5. textures (world closed)
-Step 'writing satellite, normal maps and ground materials'
-Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
-$terrDir = Join-Path $AddonDir 'Terrain'
-$sat = Join-Path $src 'satellite_map.png'
-if (Test-Path $sat) { & (Join-Path $tools 'Write-SatelliteMap.ps1') -Png $sat -TerrainDir $terrDir }
-else { Write-Host 'no satellite_map.png in the bundle (skipped)' }
-& (Join-Path $tools 'Write-NormalMaps.ps1') -TerrainDir $terrDir
-$handoff = Join-Path $src 'handoff'
-if (Test-Path (Join-Path $handoff 'surface_layers.json')) { & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff $handoff }
-else { Write-Host 'no handoff/surface_layers.json in the bundle (surface materials skipped)' }
-Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
+if (IsDone 'textures') { Step 'satellite, normal maps and ground materials already written (resume)' }
+else {
+    Step 'writing satellite, normal maps and ground materials'
+    Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+    $terrDir = Join-Path $AddonDir 'Terrain'
+    $sat = Join-Path $src 'satellite_map.png'
+    if (Test-Path $sat) { & (Join-Path $tools 'Write-SatelliteMap.ps1') -Png $sat -TerrainDir $terrDir }
+    else { Write-Host 'no satellite_map.png in the bundle (skipped)' }
+    & (Join-Path $tools 'Write-NormalMaps.ps1') -TerrainDir $terrDir
+    $handoff = Join-Path $src 'handoff'
+    if (Test-Path (Join-Path $handoff 'surface_layers.json')) { & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff $handoff }
+    else { Write-Host 'no handoff/surface_layers.json in the bundle (surface materials skipped)' }
+    MarkDone 'textures'
+    Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
+}
 # The road generators reshape the ground again when the world is reloaded, so a
 # few objects near roads end up metres under it (Point Sur: 95 bushes, worst
 # 9.6 m down). Once reloaded the ground holds still, so settle again and save.
 Step 're-seating objects after the reload'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
+
+# A forest generator sits on its outline's origin. A non-zero coords inside one
+# is an offset from the outline, and its trees grow that far off the ground
+# (a detached-and-reattached generator once kept the outline's world position:
+# Big Sur village's forests floated 60-600 m up).
+$offsets = 0
+foreach ($layer in Get-ChildItem (Join-Path $AddonDir "${World}_Layers") -Filter *.layer -ErrorAction SilentlyContinue) {
+    $inGen = $false
+    foreach ($line in [IO.File]::ReadLines($layer.FullName)) {
+        if ($line -match '^\s*ForestGeneratorEntity\b') { $inGen = $true; continue }
+        if (-not $inGen) { continue }
+        if ($line -match '^\s*coords\s+(\S+)\s+(\S+)\s+(\S+)') {
+            if ([math]::Abs([double]$Matches[1]) + [math]::Abs([double]$Matches[2]) + [math]::Abs([double]$Matches[3]) -gt 0.01) { $offsets++ }
+            $inGen = $false
+        } elseif ($line -notmatch '^\s*Flags\b') { $inGen = $false }
+    }
+}
+if ($offsets) { Write-Warning "$offsets forest generator(s) are offset from their outline; their trees are off the ground. Re-import the vegetation." }
+else { Write-Host 'forest generators: all on their outlines' }
 
 # frame the map: from the south-east corner, looking at the middle
 $size = [double]$cells * $hdr['cellsize']

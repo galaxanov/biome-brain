@@ -171,6 +171,8 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
     reg["understory_clear"] = under
     if "building" in carve:
         reg["buildings"] = carve["building"]      # footprint mask, for the preview
+    if "road_bed" in carve:
+        reg["road_bed"] = carve["road_bed"]       # road surfaces, painted bare ground
     return has_veg
 
 
@@ -218,13 +220,15 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         biome_id = build_landcover(reg, profile, area.cell_m)
     else:
         biome_id = build_biome_id(reg, profile, area.cell_m)
+    if profile.refine:
+        # terrain re-classing inside mapped polygons (e.g. redwood canyons)
+        from .refine import apply_refine
+        biome_id, moved = apply_refine(biome_id, reg, profile.biomes, profile.refine,
+                                       cell_m=area.cell_m)
+        if debug:
+            for k, n in moved.items():
+                print(f"    refine: {n * area.cell_m ** 2 / 1e4:.1f} ha to {k}")
     t["biome_id"] = time.time() - t0
-
-    t0 = time.time()
-    halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
-    zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
-                      halo_m=halo_m, cell_m=area.cell_m)
-    t["zone"] = time.time() - t0
 
     # Phase 3b: optional NAIP imagery (NDVI refine + gap carve). Soft — skipped
     # if disabled or unreachable; density then runs on the CALVEG canopy alone.
@@ -232,13 +236,27 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     img = profile.sources.get("imagery") or {}
     if img.get("enabled"):
         t0 = time.time()
-        from .imagery import ndvi_grid
+        from .imagery import ndvi_grid, open_scrub_to_grass
         icache = img.get("cache_dir") or os.path.join(
             os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
         ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"))
+        if img.get("open_scrub_to"):
+            # dry-grass openings inside mapped scrub become grassland
+            biome_id, opened = open_scrub_to_grass(
+                biome_id, ndvi, profile.biomes, img["open_scrub_to"],
+                ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=area.cell_m)
+            if debug and ndvi is not None:
+                print(f"    naip: {opened.mean() * 100:.1f}% of the map opened from scrub "
+                      f"to {img['open_scrub_to']}")
         t["imagery"] = time.time() - t0
         if debug:
             print(f"    naip ndvi: {'none' if ndvi is None else 'ok'}")
+
+    t0 = time.time()
+    halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
+    zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
+                      halo_m=halo_m, cell_m=area.cell_m)
+    t["zone"] = time.time() - t0
 
     t0 = time.time()
     density, density_class = build_density(
@@ -310,9 +328,12 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # prefab mapping). On by default; set output.enfusion: false to skip.
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
+        # with features on, the forest outlines are written once, after the
+        # rivers (their water and bank trees are cut in)
+        will_features = bool(run_features or (profile.output or {}).get("features"))
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"),
-                               ndvi=ndvi)
+                               ndvi=ndvi, outlines=not will_features)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the
@@ -337,6 +358,16 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
                                density_class=density_class)
         report["features"] = frep
+        # the forest outlines, now with the river water and bank trees cut in
+        if (profile.output or {}).get("enfusion", True):
+            from .enfusion import write_bundle_vegetation_outlines
+            from .enfusion import canopy_path
+            n = write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
+                                                 crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
+                                                 canopy=canopy_path(profile),
+                                                 land_km2=float(reg["land"].sum()) * area.cell_m ** 2 / 1e6)
+            if isinstance(report.get("handoff"), dict):
+                report["handoff"]["vegetation_outlines"] = n
 
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same

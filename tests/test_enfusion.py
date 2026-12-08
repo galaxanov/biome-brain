@@ -46,7 +46,7 @@ def _area():
 def test_forest_type_and_surface_maps(tmp_path):
     prof = _prof(tmp_path)
     by = {b.key: b for b in prof.biomes}
-    assert E.forest_type_for(by["redwood"]) == "coniferous"
+    assert E.forest_type_for(by["redwood"]) == "redwood"      # tall spruce in the plugin
     assert E.forest_type_for(by["coastal_scrub"]) == "scrub"
     assert E.forest_type_for(by["annual_grassland"]) is None   # grass -> no veg spline
     assert E.surface_for(by["redwood"]) == "pine_floor"
@@ -97,7 +97,7 @@ def test_vegetation_features_woody_only(tmp_path):
     assert "annual_grassland" not in biomes        # grass has no forest_type
     # generator-readable keys present
     row = veg[veg["biome"] == "redwood"].iloc[0]
-    assert row["leaf_type"] == "needleleaved" and row["forest_type"] == "coniferous"
+    assert row["leaf_type"] == "needleleaved" and row["forest_type"] == "redwood"
 
 
 def test_surface_masks_encoding(tmp_path):
@@ -157,6 +157,13 @@ def test_surface_layers_paint_order_and_empty_prefabs():
     assert all(lyr["mask"] == f"surface_{lyr['surface']}.png" for lyr in stack["layers"])
 
 
+def test_profile_surface_materials_fill_their_layers_only():
+    red = "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"
+    stack = E.build_surface_layers({"grass": 1, "road_bed": 1}, {"road_bed": red, "sand": "x"})
+    got = {lyr["surface"]: lyr["material_prefab"] for lyr in stack["layers"]}
+    assert got == {"grass": "", "road_bed": red}      # no layer for an absent surface
+
+
 def test_export_enfusion_writes_surface_layers(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
@@ -182,8 +189,8 @@ def test_export_enfusion_writes_all(tmp_path):
     assert (out / "enfusion_mapping.json").exists()
     assert any(p.name.startswith("surface_") for p in out.iterdir())
     mapping = json.loads((out / "enfusion_mapping.json").read_text())
-    assert "coniferous" in mapping["forest_types"]
-    assert mapping["forest_types"]["coniferous"]["fg_prefab"] == ""   # user fills
+    assert "redwood" in mapping["forest_types"]
+    assert mapping["forest_types"]["redwood"]["fg_prefab"] == ""   # user fills
     assert rep["vegetation_polygons"] >= 2
 
 
@@ -197,14 +204,14 @@ def test_export_enfusion_keeps_user_fg_prefab_and_writes_outlines(tmp_path):
     E.export_enfusion(reg, bid, dclass, area, prof, str(out))
     mp = out / "enfusion_mapping.json"
     mapping = json.loads(mp.read_text())
-    mapping["forest_types"]["coniferous"]["fg_prefab"] = "{ABC}Prefabs/FG_Mine.et"
+    mapping["forest_types"]["redwood"]["fg_prefab"] = "{ABC}Prefabs/FG_Mine.et"
     mp.write_text(json.dumps(mapping))
     rep = E.export_enfusion(reg, bid, dclass, area, prof, str(out))   # re-run
     again = json.loads(mp.read_text())
-    assert again["forest_types"]["coniferous"]["fg_prefab"] == "{ABC}Prefabs/FG_Mine.et"
+    assert again["forest_types"]["redwood"]["fg_prefab"] == "{ABC}Prefabs/FG_Mine.et"
     outlines = (out / E.VEG_OUTLINES).read_text()
     assert rep["vegetation_outlines"] >= 1
-    assert "AREA coniferous" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines
+    assert "AREA redwood" in outlines and "{ABC}Prefabs/FG_Mine.et" in outlines
 
 
 def test_scrub_turns_to_rock_only_on_steeper_ground(tmp_path):
@@ -261,3 +268,232 @@ def test_built_up_land_is_grass(tmp_path):
     masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
     assert (masks["grass"][:, :40] == 255).all()
     assert not masks["grass"][:, 40:].any()          # no biome, not built up: untouched
+
+
+def test_road_beds_are_bare_ground_on_top(tmp_path):
+    # terrain grass clutter grew through the road meshes: the road surface is
+    # painted its own bare class, last, and taken out of every other class
+    prof = _prof(tmp_path)
+    bid = np.full((100, 100), 3, np.uint8)            # grass everywhere
+    slope = np.zeros((100, 100), "float32"); slope[:, 50:] = 45.0   # rock east
+    bed = np.zeros((100, 100), bool); bed[40:44, :] = True          # a road across
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope, "road_bed": bed}
+    masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
+    assert (masks["road_bed"][40:44, :] == 255).all()
+    assert not masks["grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
+    order = [l["surface"] for l in E.build_surface_layers(masks)["layers"]]
+    assert order[-1] == "road_bed"
+
+
+def test_forest_density_is_scaled_to_the_tree_budget():
+    # Big Sur village: 261 ha of forest at full density crashed Workbench
+    from biome_brain.enfusion import forest_density_scale, expected_forest_trees
+    areas = [("coniferous", 3, 1_500_000.0), ("deciduous", 1, 1_000_000.0),
+             ("scrub", 3, 900_000.0)]
+    s = forest_density_scale(areas, budget=60_000)
+    assert s[2] == 1.0                                  # scrub is not trees
+    assert abs(s[1] / s[0] - 0.5) < 0.02                # sparse ground stays sparser
+    assert 59_000 < expected_forest_trees(areas, s) < 61_000
+    # a budget below what the generators plant at any scale: the floor holds
+    tiny = forest_density_scale(areas, budget=1_000)
+    assert tiny[:2] == [0.02, 0.02]
+    # a small forest is under budget: only the density-class share applies
+    assert forest_density_scale([("coniferous", 3, 100_000.0),
+                                 ("coniferous", 1, 100_000.0)]) == [1.0, 0.5]
+
+
+def test_redwoods_keep_their_density_under_the_budget():
+    # redwood stands are closed canopy: the oak and pine around them are
+    # thinned more so the redwoods stay dense, and the total still meets it
+    from biome_brain.enfusion import forest_density_scale, expected_forest_trees
+    areas = [("redwood", 3, 240_000.0), ("deciduous", 2, 990_000.0),
+             ("mixed", 2, 1_300_000.0), ("riparian", 3, 40_000.0)]
+    s = forest_density_scale(areas, budget=60_000)
+    assert s[0] == 1.0 and s[1] == s[2] and s[0] > 2 * s[1]
+    assert s[2] < s[3] < s[0]
+    assert 59_000 < expected_forest_trees(areas, s) < 61_000
+
+
+def test_vegetation_outlines_carry_the_density_scale(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["coniferous", "scrub"], "density_class": [3, 2],
+         "biome": ["redwood", "coastal_scrub"]},
+        geometry=[box(600000, 4019000, 601000, 4020000), box(601000, 4019000, 601500, 4019500)],
+        crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", (600000, 4018000, 602000, 4020000),
+                                  str(out), tree_budget=40_000)
+    assert n == 2
+    lines = [l for l in out.read_text().splitlines() if l.startswith("AREA ")]
+    # 100 ha * 800 = 80,000 at full; 40,000 = 80,000 * (0.25 + 0.75 * s) -> s = 1/3
+    assert lines[0] == "AREA coniferous 3 redwood - 0.8"
+    assert lines[1] == "AREA scrub 2 coastal_scrub - 1"
+
+
+def test_forest_areas_merge_by_type_and_keep_their_clearings(tmp_path):
+    # Workbench's memory grows per generator: hundreds of small areas of one
+    # forest type (split by biome and density class) become a few big ones,
+    # cut so that no generator fills a clearing
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    L, B = 600000, 4018000
+    tiles, dcs, biomes = [], [], []
+    for i in range(10):                       # a 300 x 100 m band of 30 m tiles
+        for j in range(3):
+            x, y = L + 100 + i * 30, B + 100 + j * 33.4
+            tiles.append(box(x, y, x + 30, y + 33.4))
+            dcs.append(3 if i < 5 else 1)
+            biomes.append("redwood" if i < 7 else "montane_hardwood")
+    gdf = gpd.GeoDataFrame({"forest_type": "coniferous", "density_class": dcs,
+                            "biome": biomes}, geometry=tiles, crs="EPSG:32610")
+    clearing = box(L + 230, B + 130, L + 260, B + 170)       # 1200 m2 meadow
+    gdf["geometry"] = gdf.geometry.difference(clearing)
+    tiny = gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3],
+                             "biome": ["redwood"]},
+                            geometry=[box(L + 900, B + 900, L + 920, B + 920)],
+                            crs="EPSG:32610")                  # 400 m2: dropped
+    out = tmp_path / "v.txt"
+    n = write_vegetation_outlines(gpd.pd.concat([gdf, tiny]), "EPSG:32610",
+                                  (L, B, L + 2000, B + 2000), str(out), tree_budget=0)
+    assert 2 <= n <= 4                         # 30 tiles + 1 patch -> a few pieces
+    text = out.read_text()
+    assert text.count("AREA coniferous") == n and "redwood" in text
+    from shapely.geometry import Polygon
+    pieces, pts = [], None
+    for line in text.splitlines():
+        t = line.split()
+        if t and t[0] == "AREA":
+            pts = []
+        elif t and t[0] == "END":
+            pieces.append(Polygon(pts))
+        elif t and not t[0].startswith("#"):
+            pts.append((float(t[0]) + L, float(t[1]) + B))
+    assert abs(sum(p.area for p in pieces) - (300 * 100.2 - 1200)) < 300
+    assert all(p.intersection(clearing).area < 50 for p in pieces)   # meadow stays open
+
+
+def test_small_tree_patches_fold_into_the_forest_around_them(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import _fold_small_patches
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["mixed", "coniferous", "coniferous", "scrub", "deciduous"],
+         "density_class": [3, 3, 3, 2, 2],
+         "biome": ["montane", "redwood", "redwood", "coastal_scrub", "oak"]},
+        geometry=[box(x, y, x + 400, y + 400),                 # 16 ha of mixed
+                  box(x + 400, y + 100, x + 480, y + 200),     # 0.8 ha sliver touching it
+                  box(x + 1000, y, x + 1080, y + 100),         # 0.8 ha on its own
+                  box(x, y + 400, x + 300, y + 700),           # scrub touching the mixed
+                  box(x + 300, y + 700, x + 380, y + 780)],    # 0.64 ha oak touching only scrub
+        crs="EPSG:32610")
+    out = list(_fold_small_patches(veg)["forest_type"])
+    assert out == ["mixed", "mixed", "coniferous", "scrub", "deciduous"]
+
+
+def test_river_water_is_cut_out_of_the_forest_outlines(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import Point, box
+    from biome_brain.enfusion import write_vegetation_outlines
+    from biome_brain.roadlayer import river_channels
+    layer = tmp_path / "rivers.layer"
+    layer.write_text("SplineShapeEntity River_1 { // river | Big Sur River | width: 18\n"
+                     " coords 0 50 200\n Points {\n"
+                     "  ShapePoint sp_0 {\n   Position 0 0 0\n  }\n"
+                     "  ShapePoint sp_1 {\n   Position 400 0 0\n  }\n }\n}\n")
+    water = river_channels(str(layer))
+    assert water.contains(Point(100, 200)) and water.contains(Point(100, 209.5))
+    assert not water.contains(Point(100, 211))
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3], "biome": ["redwood"]},
+                           geometry=[box(x, y, x + 400, y + 400)], crs="EPSG:32610")
+    out = tmp_path / "veg.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 400, y + 400), str(out), clear=water)
+    assert n == 2                                         # north and south banks
+    for line in out.read_text().splitlines():
+        if line[:1].isdigit():
+            _, pz = (float(v) for v in line.split())
+            assert not (190.5 < pz < 209.5)               # no outline in the water
+
+
+def _chm(path, bounds, cover_of):
+    """A canopy-height GeoTIFF (lidar format) where cover_of(x, y) says which
+    cells carry crowns."""
+    import rasterio
+    from rasterio.transform import from_origin
+    left, bottom, right, top = bounds
+    cols, rows = int(right - left), int(top - bottom)
+    y, x = np.mgrid[0:rows, 0:cols]
+    a = np.where(cover_of(left + x + 0.5, top - y - 0.5), 30, 0).astype("uint8")   # 15 m crowns
+    with rasterio.open(path, "w", driver="GTiff", width=cols, height=rows, count=1,
+                       dtype="uint8", crs="EPSG:32610", nodata=255,
+                       transform=from_origin(left, top, 1, 1)) as ds:
+        ds.write(a, 1)
+
+
+def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_path, monkeypatch):
+    # real tree density: each area's scale is its lidar canopy cover, not its
+    # share of a per-map budget; the per-km2 ceiling thins every area alike
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain import enfusion
+    from biome_brain.enfusion import write_vegetation_outlines
+    bounds = (600000, 4018000, 602000, 4020000)
+    chm = tmp_path / "chm.tif"
+    # west half: crowns on every other 10 m column (50%); east half: 90% cover
+    _chm(str(chm), bounds, lambda x, y: np.where(x < 601000, ((x - 600000) // 10) % 2 == 0,
+                                                  (x % 10) < 9))
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["redwood", "deciduous"], "density_class": [3, 1],
+         "biome": ["redwood", "coastal_oak_woodland"]},
+        geometry=[box(600000, 4018000, 601000, 4019000), box(601000, 4018000, 602000, 4019000)],
+        crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 1e9)       # no ceiling
+    write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
+    scales = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
+              if l.startswith("AREA ")}
+    assert scales["redwood"] == pytest.approx(0.5, abs=0.02)
+    assert scales["deciduous"] == pytest.approx(0.9, abs=0.02)
+    # a ceiling of 14,000 trees per km2 over the 4 km2 map: the full 140 ha
+    # (0.5 + 0.9) * 100 ha * 500 = 70,000 trees > 56,000 -> both thinned by 0.8
+    monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 14_000.0)
+    write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
+    capped = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
+              if l.startswith("AREA ")}
+    assert capped["redwood"] / scales["redwood"] == pytest.approx(0.8, abs=0.02)
+    assert capped["deciduous"] / scales["deciduous"] == pytest.approx(0.8, abs=0.02)
+
+
+def test_union_retries_on_a_grid_when_geos_gives_up(monkeypatch):
+    import shapely
+    from shapely.errors import GEOSException
+    from shapely.geometry import box
+    from biome_brain import enfusion
+    real = shapely.unary_union
+    calls = []
+
+    def flaky(geoms, **kw):
+        calls.append(kw)
+        if "grid_size" not in kw:
+            raise GEOSException("TopologyException: unable to assign free hole to a shell")
+        return real(geoms, **kw)
+
+    monkeypatch.setattr(shapely, "unary_union", flaky)
+    u = enfusion._union([box(0, 0, 2, 2), box(1, 1, 3, 3)])
+    assert u.area == 7.0 and calls[-1] == {"grid_size": 0.01}
+
+
+def test_close_merges_near_patches_with_square_corners():
+    import shapely
+    from shapely.geometry import box
+    from biome_brain import enfusion
+    m = enfusion._close([box(0, 0, 10, 10), box(12, 0, 22, 10)], 1.5)   # 2 m apart
+    assert m.geom_type == "Polygon" and m.area == 220.0                 # gap filled, no bulge
+    assert shapely.get_num_coordinates(m) <= 9                          # corners stay square
+    far = enfusion._close([box(0, 0, 10, 10), box(14, 0, 24, 10)], 1.5)  # 4 m apart
+    assert far.geom_type == "MultiPolygon"

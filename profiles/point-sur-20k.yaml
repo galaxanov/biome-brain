@@ -1,0 +1,394 @@
+# Big Sur, California — flagship profile for Biome Brain.
+#
+# Phase 2 (land-cover), FULL CALVEG fidelity: one biome per CWHR vegetation type
+# present in the 32 km footprint (21 types). CALVEG (USFS R5 EVeg, CWHR_TYPE) is
+# the definite species source (`claims`); OSM + terrain `when:` arbitrate gaps.
+# Biome defs authored + verified by a multi-agent pass against central-coast
+# botany; species mixes are first-pass and tunable. prefab: null until Reforger
+# Forest Generator assets exist (~2027).
+#
+# CWHR codes verified present in S_USA.EVMid_R05_CentralCoast.gdb (2026-12-02);
+# DFR absent (dropped). Non-vegetation codes (MAR/URB/BAR/LAC/RIV) are exclusions.
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: point-sur-20k
+version: 2
+credit: "Config model adapted from GameRealisticMap (Julien Etelain), MIT"
+seed: 1337
+
+area:
+  crs: EPSG:26910
+  window: data/point-sur/window/pointsur_8x4km.tif
+  cell_m: 1.0
+  margin_m: 300
+
+# Full-map AOI for the tiled 1 m production run (`biome-brain run-full`). A
+# 39936 m square (= 19968 faces x 2 m = 156 x 128, engine-legal) centered on
+# Point Sur lighthouse (E 598607, N 4018492). The western half is open Pacific
+# (nodata -> ocean); intended, for a coastal map with a real seabed. The size is
+# snapped to Enfusion's 128-face / 256 m terrain rule. See docs/TILING.md.
+aoi:
+  crs: EPSG:26910
+  bounds_utm: [589520, 4009520, 610000, 4030000]   # 20480 m square at 2 m (10240 cells = 80 x 128), the lidar + DEM download; Point Sur ~1.2 km SW of centre
+  cell_m: 2.0
+  # Source DEM for the full run: the 20 USGS 1 m lidar tiles, mosaicked per
+  # window on the fly (no 4 GB merge; seabed is a separate heightmap job).
+  dem_tiles: "data/point-sur/dem/*.tif"
+
+tiling:
+  core_px: 4096          # core block size; 32000/4096 -> 8x8 = 64 tiles
+  margin_px: 384         # >= tpi_canyon 300 px + smooth; makes cores seam-exact
+  coarse_m: 8.0          # resolution of the global ocean / dist_coast scaffold
+  persist_derivatives: false   # full 1 m derivative rasters (4 GB each) off by default
+
+sources:
+  canopy: {path: data/point-sur/canopy/chm_2018_1m.tif}   # lidar canopy height (lidar-canopy)
+  dem: {path: data/point-sur/window/pointsur_8x4km.tif, nodata: -999999}
+  calveg:
+    path: data/calveg/S_USA.EVMid_R05_CentralCoast.gdb
+    layer: EVMid_R05_CentralCoast
+    type_field: CWHR_TYPE
+    cover_field: TOTAL_TREE_CFA
+    exclude: [URB, MAR, LAC, RIV, BAR, WAT, EST]   # non-vegetation -> no biome
+  # Roads + trails. Feeds both the vegetation carve and the roads.layer export.
+  # Map-agnostic, pluggable source:
+  #   geofabrik - auto-download the smallest Geofabrik OSM extract covering the
+  #               AOI, cache it, read offline. Best trail coverage (OSM has the
+  #               Big Sur / Ventana Wilderness hiking network; TIGER does not).
+  #   tiger     - US Census TIGER/Line, a free per-county .zip. Good public
+  #               roads, almost no trails.
+  #   file      - any shapefile/GeoJSON you supply (a Geofabrik extract works for
+  #               ANY country; national mapping data too).
+  #   overpass  - live OSM query (works anywhere, but Overpass throttles hard).
+  # Every source normalises to an OSM-style `highway` value, so carve widths and
+  # road prefabs are shared. Big Sur sits entirely in Monterey County (06053).
+  roads:
+    source: geofabrik
+    # tiger: {year: 2024, counties: ["06053"]}       # US public roads, no trails
+    # file: {path: roads.shp, class_field: fclass}   # Geofabrik fclass == OSM highway
+  # OSM infrastructure to carve (water + buildings). Roads come from sources.roads
+  # above, so OSM supplies only water + buildings here. Two delivery sources:
+  #   source: file     -> a local Geofabrik extract. Fast, no throttle, offline,
+  #                       reproducible. Same OSM data as Overpass. DEFAULT.
+  #   source: overpass -> live OSM query. Current to the minute, but throttled and
+  #                       mirror-flaky. Use via `--osm-source overpass`.
+  # The Geofabrik GPKG (norcal, covers Monterey) is read bbox-filtered, so the 2 GB
+  # file never loads in full. Get an extract for your region at download.geofabrik.de.
+  osm:
+    source: geofabrik
+    layers: [water, building]
+    cache_days: 30
+    cache_dir: data/point-sur/osm_cache        # used by the overpass path
+    file:
+      water:    {path: data/geofabrik/norcal/norcal.gpkg, layer: gis_osm_water_a_free,     keep: polygon}
+      building: {path: data/geofabrik/norcal/norcal.gpkg, layer: gis_osm_buildings_a_free, keep: polygon}
+  # Phase 3b NAIP imagery (NDVI canopy refine + gap carve). OFF by default so the
+  # default run and the test suite stay offline/hermetic. Set enabled: true to
+  # pull NAIP via Planetary Computer (windowed COG reads, cached). ~100 s first run.
+  imagery:
+    enabled: true
+    year: 2024
+    weight: 0.4          # NDVI share of the blended canopy factor
+    veg_ndvi_min: 0.15   # below this inside a biome -> carved gap
+    gap_factor: 0.0      # density multiplier in carved gaps (0 = clear)
+    # Summer-dry grass openings inside mapped chaparral / coastal scrub (NDVI
+    # under open_ndvi_max over 200 m2+) become this grass biome: CALVEG maps
+    # whole scrub hillsides, but the real slopes are grass with shrub patches.
+    open_scrub_to: annual_grassland
+    open_ndvi_max: 0.15
+    cache_dir: data/point-sur/naip_cache
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  # sea_level_m: USGS lidar encodes near-shore water as a ~0.7 m constant (not
+  # nodata); treat ocean-connected finite cells <= 1 m as water so that band is
+  # not vegetated into an offshore ribbon. Gated on ocean-connectivity -> inland
+  # low spots stay land. Big Sur's coast is cliffs, so no real land is this low.
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 20000, sea_level_m: 1.0}
+  fog: {top_m: 450, fade_m: 150, reach_m: 6000}
+  moisture: {fog: 0.4, canyon: 0.3, shade: 0.2, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 350
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  alkali_heath:            {label: Alkali heath, layer: grass, spacing_radius_m: 0.3}
+  arroyo_willow:           {label: Arroyo willow, layer: tree, spacing_radius_m: 3.0}
+  baltic_rush:             {label: Baltic rush, layer: grass, spacing_radius_m: 0.3}
+  bigberry_manzanita:      {label: Bigberry manzanita, layer: shrub, spacing_radius_m: 1.0}
+  black_sage:              {label: Black sage, layer: shrub, spacing_radius_m: 1.0}
+  blue_gum_eucalyptus:     {label: Blue gum (Tasmanian blue gum), layer: tree, spacing_radius_m: 3.0}
+  blue_oak:                {label: Blue oak, layer: tree, spacing_radius_m: 3.0}
+  blue_wildrye:            {label: Blue wildrye, layer: grass, spacing_radius_m: 0.3}
+  buckbrush_ceanothus:     {label: Buckbrush, layer: grass, spacing_radius_m: 0.3}
+  bush_monkeyflower:       {label: Bush monkeyflower, layer: shrub, spacing_radius_m: 1.0}
+  california_bay:          {label: California bay laurel, layer: tree, spacing_radius_m: 3.0}
+  california_brome:        {label: California brome, layer: grass, spacing_radius_m: 0.3}
+  california_buckeye:      {label: California buckeye, layer: tree, spacing_radius_m: 3.0}
+  california_coffeeberry:  {label: California coffeeberry, layer: shrub, spacing_radius_m: 1.0}
+  california_oatgrass:     {label: California oatgrass, layer: grass, spacing_radius_m: 0.3}
+  california_poppy:        {label: California poppy, layer: grass, spacing_radius_m: 0.3}
+  canyon_live_oak:         {label: Canyon live oak, layer: tree, spacing_radius_m: 3.0}
+  chamise:                 {label: Chamise, layer: shrub, spacing_radius_m: 1.0}
+  coast_live_oak:          {label: Coast live oak, layer: tree, spacing_radius_m: 3.0}
+  coastal_sage:            {label: California sagebrush, layer: shrub, spacing_radius_m: 1.0}
+  common_rush:             {label: Common rush, layer: grass, spacing_radius_m: 0.3}
+  coulter_pine:            {label: Coulter pine, layer: tree, spacing_radius_m: 3.0}
+  cover_crop_grass:        {label: Interrow cover-crop grass, layer: grass, spacing_radius_m: 0.3}
+  coyote_brush:            {label: Coyote brush, layer: grass, spacing_radius_m: 0.3}
+  creeping_bentgrass:      {label: Creeping bentgrass, layer: grass, spacing_radius_m: 0.3}
+  creeping_spikerush:      {label: Creeping spikerush, layer: grass, spacing_radius_m: 0.3}
+  domestic_apple:          {label: Apple, layer: tree, spacing_radius_m: 3.0}
+  douglas_fir:             {label: Douglas-fir, layer: tree, spacing_radius_m: 3.0}
+  english_walnut:          {label: English walnut, layer: tree, spacing_radius_m: 3.0}
+  fleshy_jaumea:           {label: Fleshy jaumea, layer: grass, spacing_radius_m: 0.3}
+  fremont_cottonwood:      {label: Fremont cottonwood, layer: tree, spacing_radius_m: 3.0}
+  gowen_cypress:           {label: Gowen cypress, layer: tree, spacing_radius_m: 3.0}
+  gray_pine:               {label: Gray pine, layer: tree, spacing_radius_m: 3.0}
+  incense_cedar:           {label: Incense cedar, layer: tree, spacing_radius_m: 3.0}
+  italian_ryegrass:        {label: Italian ryegrass, layer: grass, spacing_radius_m: 0.3}
+  madrone:                 {label: Pacific madrone, layer: tree, spacing_radius_m: 3.0}
+  meadow_barley:           {label: Meadow barley, layer: grass, spacing_radius_m: 0.3}
+  monterey_cypress:        {label: Monterey cypress, layer: tree, spacing_radius_m: 3.0}
+  monterey_pine:           {label: Monterey pine, layer: tree, spacing_radius_m: 3.0}
+  orchardgrass:            {label: Orchardgrass, layer: grass, spacing_radius_m: 0.3}
+  pacific_cordgrass:       {label: Pacific cordgrass, layer: grass, spacing_radius_m: 0.3}
+  perennial_ryegrass:      {label: Perennial ryegrass, layer: grass, spacing_radius_m: 0.3}
+  pickleweed:              {label: Pacific pickleweed, layer: grass, spacing_radius_m: 0.3}
+  poison_oak:              {label: Pacific poison oak, layer: shrub, spacing_radius_m: 1.0}
+  ponderosa_pine:          {label: Ponderosa pine, layer: tree, spacing_radius_m: 3.0}
+  purple_needlegrass:      {label: Purple needlegrass, layer: grass, spacing_radius_m: 0.3}
+  red_alder:               {label: Red alder, layer: tree, spacing_radius_m: 3.0}
+  redstem_filaree:         {label: Redstem filaree, layer: grass, spacing_radius_m: 0.3}
+  redwood:                 {label: Coast redwood, layer: tree, spacing_radius_m: 3.0}
+  ripgut_brome:            {label: Ripgut brome, layer: grass, spacing_radius_m: 0.3}
+  saltgrass:               {label: Saltgrass, layer: grass, spacing_radius_m: 0.3}
+  santa_lucia_fir:         {label: Santa Lucia fir, layer: tree, spacing_radius_m: 3.0}
+  scrub_oak:               {label: Scrub oak, layer: shrub, spacing_radius_m: 1.0}
+  sedge:                   {label: Sedge, layer: grass, spacing_radius_m: 0.3}
+  soft_chess:              {label: Soft chess, layer: grass, spacing_radius_m: 0.3}
+  tall_fescue:             {label: Tall fescue, layer: grass, spacing_radius_m: 0.3}
+  tanoak:                  {label: Tanoak, layer: tree, spacing_radius_m: 3.0}
+  toyon:                   {label: Toyon, layer: shrub, spacing_radius_m: 1.0}
+  valley_oak:              {label: Valley oak, layer: tree, spacing_radius_m: 3.0}
+  western_sycamore:        {label: Western sycamore, layer: tree, spacing_radius_m: 3.0}
+  white_clover:            {label: White clover, layer: grass, spacing_radius_m: 0.3}
+  wild_oats:               {label: Wild oat, layer: grass, spacing_radius_m: 0.3}
+  wine_grape:              {label: Wine grape, layer: shrub, spacing_radius_m: 1.0}
+
+# One biome per CWHR vegetation type. Declaration order = weight non-increasing.
+# claims = definite CALVEG codes; candidates/when = gap-fill arbitration (only
+# where a biome opts in with a when:). Claim-only biomes have when: null.
+biomes:
+  redwood:
+    kind: forest
+    weight: 1.0
+    color: [30, 55, 40]
+    claims:     {calveg: [RDW]}
+    candidates: {osm: [forest]}
+    when: "tpi_canyon < -4 and elev < 450 and fog > 0.55"
+    mix: [{species: redwood, weight: 0.6}, {species: tanoak, weight: 0.2}, {species: douglas_fir, weight: 0.12}, {species: california_bay, weight: 0.08}]
+
+  montane_hardwood:
+    kind: forest
+    weight: 0.955
+    color: [80, 105, 65]
+    claims:     {calveg: [MHW]}
+    candidates: {osm: [forest]}
+    when: "elev > 150 and northness > 0.0 and slope_deg < 35"
+    mix: [{species: tanoak, weight: 0.4}, {species: canyon_live_oak, weight: 0.3}, {species: coast_live_oak, weight: 0.15}, {species: madrone, weight: 0.1}, {species: california_bay, weight: 0.05}]
+
+  blue_oak_woodland:
+    kind: forest
+    weight: 0.91
+    color: [155, 165, 115]
+    claims:     {calveg: [BOW]}
+    candidates: {osm: [forest]}
+    when: "elev > 100 and northness < -0.1 and moisture < 0.4 and slope_deg < 30"
+    mix: [{species: blue_oak, weight: 0.7}, {species: coast_live_oak, weight: 0.15}, {species: gray_pine, weight: 0.1}, {species: toyon, weight: 0.05}]
+
+  coastal_oak_woodland:
+    kind: forest
+    weight: 0.865
+    color: [110, 125, 60]
+    claims:     {calveg: [COW]}
+    candidates: {osm: [forest]}
+    when: "slope_deg < 30 and elev > 30 and elev < 700 and dist_coast_m < 9000"
+    mix: [{species: coast_live_oak, weight: 0.65}, {species: california_bay, weight: 0.15}, {species: california_buckeye, weight: 0.1}, {species: toyon, weight: 0.1}]
+
+  mixed_chaparral:
+    kind: scrub
+    weight: 0.82
+    color: [196, 150, 92]
+    claims:     {calveg: [MCH]}
+    candidates: {osm: [scrub, heath]}
+    when: "slope_deg >= 18 and northness < -0.1 and elev > 120"
+    mix: [{species: chamise, weight: 0.35}, {species: scrub_oak, weight: 0.2}, {species: coast_live_oak, weight: 0.15}, {species: bigberry_manzanita, weight: 0.12}, {species: buckbrush_ceanothus, weight: 0.1}, {species: toyon, weight: 0.08}]
+
+  coastal_scrub:
+    kind: scrub
+    weight: 0.775
+    color: [150, 160, 126]
+    claims:     {calveg: [CSC]}
+    candidates: {osm: [scrub]}
+    when: "dist_coast_m < 1500 and elev < 300"
+    mix: [{species: coastal_sage, weight: 0.3}, {species: coyote_brush, weight: 0.28}, {species: black_sage, weight: 0.14}, {species: bush_monkeyflower, weight: 0.12}, {species: california_coffeeberry, weight: 0.09}, {species: poison_oak, weight: 0.07}]
+
+  closed_cone_pine_cypress:
+    kind: forest
+    weight: 0.73
+    color: [45, 95, 80]
+    claims:     {calveg: [CPC]}
+    when: null
+    mix: [{species: monterey_pine, weight: 0.55}, {species: monterey_cypress, weight: 0.3}, {species: gowen_cypress, weight: 0.1}, {species: coast_live_oak, weight: 0.05}]
+
+  montane_hardwood_conifer:
+    kind: forest
+    weight: 0.685
+    color: [60, 80, 45]
+    claims:     {calveg: [MHC]}
+    when: null
+    mix: [{species: tanoak, weight: 0.2}, {species: coast_live_oak, weight: 0.15}, {species: redwood, weight: 0.15}, {species: coulter_pine, weight: 0.15}, {species: california_bay, weight: 0.15}, {species: monterey_pine, weight: 0.1}, {species: madrone, weight: 0.1}]
+
+  santa_lucia_mixed_conifer:
+    kind: forest
+    weight: 0.64
+    color: [40, 70, 58]
+    claims:     {calveg: [SMC]}
+    when: null
+    mix: [{species: santa_lucia_fir, weight: 0.4}, {species: coulter_pine, weight: 0.3}, {species: canyon_live_oak, weight: 0.1}, {species: incense_cedar, weight: 0.1}, {species: ponderosa_pine, weight: 0.1}]
+
+  ponderosa_pine:
+    kind: forest
+    weight: 0.595
+    color: [55, 90, 50]
+    claims:     {calveg: [PPN]}
+    when: null
+    mix: [{species: ponderosa_pine, weight: 0.8}, {species: coulter_pine, weight: 0.1}, {species: canyon_live_oak, weight: 0.1}]
+
+  valley_oak_woodland:
+    kind: forest
+    weight: 0.55
+    color: [125, 145, 85]
+    claims:     {calveg: [VOW]}
+    when: null
+    mix: [{species: valley_oak, weight: 0.8}, {species: coast_live_oak, weight: 0.15}, {species: california_bay, weight: 0.05}]
+
+  chamise_redshank_chaparral:
+    kind: scrub
+    weight: 0.505
+    color: [210, 128, 74]
+    claims:     {calveg: [CRC]}
+    when: null
+    mix: [{species: chamise, weight: 0.6}, {species: bigberry_manzanita, weight: 0.15}, {species: buckbrush_ceanothus, weight: 0.13}, {species: black_sage, weight: 0.12}]
+
+  valley_foothill_riparian:
+    kind: water_edge
+    weight: 0.46
+    color: [85, 150, 135]
+    claims:     {calveg: [VRI]}
+    when: null
+    mix: [{species: arroyo_willow, weight: 0.35}, {species: fremont_cottonwood, weight: 0.25}, {species: western_sycamore, weight: 0.2}, {species: red_alder, weight: 0.1}, {species: coast_live_oak, weight: 0.1}]
+
+  saline_emergent_wetland:
+    kind: water_edge
+    weight: 0.415
+    color: [118, 148, 128]
+    claims:     {calveg: [SEW]}
+    when: null
+    mix: [{species: pickleweed, weight: 0.45}, {species: pacific_cordgrass, weight: 0.2}, {species: saltgrass, weight: 0.2}, {species: fleshy_jaumea, weight: 0.1}, {species: alkali_heath, weight: 0.05}]
+
+  wet_meadow:
+    kind: water_edge
+    weight: 0.37
+    color: [108, 162, 138]
+    claims:     {calveg: [WTM]}
+    when: null
+    mix: [{species: sedge, weight: 0.35}, {species: common_rush, weight: 0.25}, {species: creeping_spikerush, weight: 0.15}, {species: creeping_bentgrass, weight: 0.15}, {species: baltic_rush, weight: 0.1}]
+
+  eucalyptus:
+    kind: forest
+    weight: 0.325
+    color: [145, 160, 125]
+    claims:     {calveg: [EUC]}
+    when: null
+    mix: [{species: blue_gum_eucalyptus, weight: 1}]
+
+  vineyard:
+    kind: scrub
+    weight: 0.28
+    color: [140, 96, 150]
+    claims:     {calveg: [VIN]}
+    when: null
+    mix: [{species: wine_grape, weight: 0.85}, {species: cover_crop_grass, weight: 0.15}]
+
+  deciduous_orchard:
+    kind: grass
+    weight: 0.235
+    color: [175, 185, 130]
+    claims:     {calveg: [DOR]}
+    when: null
+    mix: [{species: domestic_apple, weight: 0.6}, {species: english_walnut, weight: 0.4}]
+
+  perennial_grassland:
+    kind: grass
+    weight: 0.19
+    color: [168, 164, 102]
+    claims:     {calveg: [PGS]}
+    when: null
+    mix: [{species: purple_needlegrass, weight: 0.4}, {species: california_oatgrass, weight: 0.2}, {species: blue_wildrye, weight: 0.16}, {species: california_brome, weight: 0.14}, {species: meadow_barley, weight: 0.1}]
+
+  pasture:
+    kind: grass
+    weight: 0.145
+    color: [146, 176, 96]
+    claims:     {calveg: [PAS]}
+    when: null
+    mix: [{species: perennial_ryegrass, weight: 0.35}, {species: orchardgrass, weight: 0.25}, {species: tall_fescue, weight: 0.2}, {species: white_clover, weight: 0.2}]
+
+  annual_grassland:
+    kind: grass
+    weight: 0.0
+    color: [201, 183, 118]
+    claims:     {calveg: [AGS]}
+    candidates: {osm: [grassland, meadow]}
+    when: "slope_deg < 30 and moisture < 0.45 and insolation > 0.45"
+    mix: [{species: wild_oats, weight: 0.28}, {species: ripgut_brome, weight: 0.2}, {species: soft_chess, weight: 0.16}, {species: italian_ryegrass, weight: 0.14}, {species: redstem_filaree, weight: 0.12}, {species: california_poppy, weight: 0.1}]
+
+fallback: {biome: annual_grassland}
+# Terrain re-classing after land cover (CALVEG claims included). CALVEG maps
+# hardwood-conifer and oak per polygon, but their canyon floors and shady lower
+# sides are redwood (Pine Ridge Trail, Pfeiffer Big Sur: redwood down every
+# creek). On the village lidar, mapped redwood sits at tpi_canyon median -19.5,
+# the hardwood-conifer and oak around it at -6.7.
+refine:
+  - to: redwood
+    from: [montane_hardwood_conifer, montane_hardwood, coastal_oak_woodland]
+    when: "tpi_canyon < -15 and northness > -0.2"
+    min_m2: 2000
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  # Phase 3a density: factor < class_breaks[0] -> sparse(1), < [1] -> medium(2), else dense(3).
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  # Phase 4 zone: outward apron (m) around woody core, thinned by density halo_factor.
+  zone: {halo_m: 12.0}
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true        # Phase 5 handoff: biome_forests.geojson + surface masks + mapping
+  # Ground material per surface ("{GUID}path.emat"); surfaces left out take
+  # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
+  # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
+  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too.
+  surface_materials:
+    road_bed: "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"

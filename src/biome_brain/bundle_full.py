@@ -1,0 +1,238 @@
+"""The Enfusion bundle for a map too big for one-window `run`.
+
+`run-full` works tile by tile and writes the masks (biome_id, density_class,
+zone), the stitched forest polygons and the DEM. A 16 km map is 268 million
+cells: the terrain derivatives `run` holds for the whole window (about 15
+float rasters) would need some 25 GB. The exports that make the rest of the
+bundle (ground paint, satellite map, objects, bushes, rivers, roads) need far
+less: the DEM, its slope and distance to the coast, the land-cover rasters
+and the masks. `bundle_full` loads just those for the whole map and calls the
+same exports `run` does, so a big map's bundle matches a small one's. With the
+masks in uint8 and the DEM in float32 it peaks near 15 GB at 16 km.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import numpy as np
+
+from . import rio
+from .area import TerrainArea
+
+
+def _read(path: str, dtype=None):
+    import rasterio
+    with rasterio.open(path) as ds:
+        a = ds.read(1)
+        nd = ds.nodata
+    return (a.astype(dtype) if dtype else a), nd
+
+
+def slope_in_strips(dem: np.ndarray, cell_m: float, rows: int = 2048) -> np.ndarray:
+    """Slope in degrees (float32) as terrain.slope_aspect computes it, a strip of
+    rows at a time so the gradient temporaries stay small."""
+    out = np.empty(dem.shape, "float32")
+    n = dem.shape[0]
+    for r0 in range(0, n, rows):
+        a, b = max(0, r0 - 1), min(n, r0 + rows + 1)
+        dz_r, dz_c = np.gradient(dem[a:b].astype("float32"), cell_m)
+        s = np.degrees(np.arctan(np.hypot(dz_c, dz_r))).astype("float32")
+        out[r0:min(n, r0 + rows)] = s[r0 - a:r0 - a + min(rows, n - r0)]
+    return out
+
+
+def dist_coast(sources, area: TerrainArea, params, coarse_m: float = 2.0) -> np.ndarray:
+    """Distance to the sea (m) on the full grid, from a `coarse_m` ocean mask
+    (the dune and sand bands need metres, not the 8 m run-full scaffold)."""
+    from .tiling import coarse_scaffold
+    _ocean, dist, ca = coarse_scaffold(sources, area, coarse_m, params)
+    k = int(round(coarse_m / area.cell_m))
+    full = np.repeat(np.repeat(dist, k, axis=0), k, axis=1)[:area.rows, :area.cols]
+    return np.ascontiguousarray(full, dtype="float32")
+
+
+def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
+                run_features: bool = True, run_roads: bool = True,
+                objects_source: str = "auto", seabed: bool = True,
+                use_osm: bool = True, debug: bool = False) -> int:
+    from .terrain import TerrainParams, ocean_land_masks
+    from .tiling import full_area, open_sources, prefetch_vectors, _tile_landcover
+
+    t_all = time.time()
+    t = {}
+    area = full_area(profile)
+    full_dir = os.path.join(out_root, f"{profile.name}_full")
+    out_dir = os.path.join(out_root, profile.name)
+    os.makedirs(out_dir, exist_ok=True)
+    for f in ("biome_id.tif", "density_class.tif", "zone.tif", "heightmap.tif",
+              "biome_forests.geojson"):
+        if not os.path.exists(os.path.join(full_dir, f)):
+            print(f"error: {full_dir}/{f} missing: run `biome-brain run-full` first")
+            return 1
+    print(f"  bundle : {area.cols}x{area.rows} m from {full_dir}")
+
+    # --- masks and terrain ---------------------------------------------------
+    t0 = time.time()
+    biome_id, _ = _read(os.path.join(full_dir, "biome_id.tif"))
+    density_class, _ = _read(os.path.join(full_dir, "density_class.tif"))
+    zone, _ = _read(os.path.join(full_dir, "zone.tif"))
+    dem_raw, dem_nd = _read(os.path.join(full_dir, "heightmap.tif"), "float32")
+    if dem_nd is not None and dem_nd != area.nodata:
+        dem_raw[dem_raw == dem_nd] = area.nodata
+    params = TerrainParams.from_profile(profile.raw)
+    ocean, land, nod = ocean_land_masks(dem_raw, area.nodata, area.cell_m,
+                                        params.min_ocean_area_m2, params.sea_level_m)
+    # no-data cells sit at sea level (the sea, a few lidar holes): the exports
+    # only read heights on land, and the heightmap takes the seabed below
+    dem = dem_raw
+    dem[nod] = max(0.0, params.sea_level_m)
+    del dem_raw
+    sources = open_sources((profile.raw.get("aoi") or {}).get("dem_tiles"))
+    try:
+        reg = {"dem": dem, "elev": dem, "land": land, "ocean": ocean,
+               "slope_deg": slope_in_strips(dem, area.cell_m),
+               "dist_coast_m": dist_coast(sources, area, params)}
+    finally:
+        for s in sources:
+            s.close()
+    t["terrain"] = time.time() - t0
+    print(f"  terrain: land {100 * land.mean():.1f}%  ocean {100 * ocean.mean():.1f}%  "
+          f"({t['terrain']:.0f}s)")
+
+    # --- land cover (CALVEG, OSM, carve masks) -------------------------------
+    t0 = time.time()
+    osm_cfg = profile.sources.get("osm", {}) or {}
+    cache_dir = osm_cfg.get("cache_dir") or os.path.join("data", "osm_cache")
+    vectors = prefetch_vectors(profile, area, cache_dir, osm_cfg.get("cache_days", 30),
+                               debug=debug, use_osm=use_osm)
+    _tile_landcover(reg, area, profile, vectors)
+    for k in ("calveg_polyid", "calveg_canopy", "understory_clear"):
+        reg.pop(k, None)                                  # not read by the exports
+    t["landcover"] = time.time() - t0
+
+    # --- imagery --------------------------------------------------------------
+    img = profile.sources.get("imagery") or {}
+    ndvi = rgb_grid = None
+    report = {}
+    if img.get("enabled"):
+        t0 = time.time()
+        from .imagery import ndvi_grid, satellite_rgb, satmap_grid
+        icache = img.get("cache_dir") or os.path.join("data", "naip_cache")
+        ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"), max_tiles=64)
+        sat_area = satmap_grid(area, max_px=int(img.get("satmap_max_px", 8192)))
+        rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"), max_tiles=64)
+        if rgb is not None:
+            rio.write_png(os.path.join(out_dir, "satellite_map.png"), rgb)
+            from PIL import Image
+            rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
+                (area.cols, area.rows), Image.NEAREST))
+            report["satellite_map"] = {"file": "satellite_map.png",
+                                       "px": [sat_area.cols, sat_area.rows],
+                                       "cell_m": round(sat_area.cell_m, 3)}
+            del rgb
+        t["imagery"] = time.time() - t0
+        print(f"  imagery: NDVI {'ok' if ndvi is not None else 'none'}, satellite "
+              f"{'ok' if rgb_grid is not None else 'none'} ({t['imagery']:.0f}s)")
+
+    # --- heightmap (with a real sea floor) and the phase-1 rasters -----------
+    t0 = time.time()
+    hm = dem
+    if seabed and (profile.output or {}).get("seabed", True) and ocean.any():
+        try:
+            from .build_dem import seabed_from_dem
+            from .terrain import fill_nodata
+            sb, filled = seabed_from_dem(area, dem, area.nodata, ocean=ocean,
+                                         cache_dir=os.path.join("data", "seabed_cache"),
+                                         log=(print if debug else (lambda *a: None)))
+            if filled.any():
+                hole = ~np.isfinite(sb) | (sb == area.nodata)
+                if hole.any():
+                    sb = fill_nodata(sb, hole)
+                hm = sb
+                print(f"  seabed : real sea floor on {int(filled.sum())} ocean cells")
+        except Exception as e:                         # network/data failure: flat sea
+            print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
+    tif = os.path.join(out_dir, "heightmap.tif")
+    rio.write_gtiff(tif, np.asarray(hm, "float32"), area, nodata=area.nodata, dtype="float32")
+    if hm is not dem:
+        del hm
+    rio.write_asc_from_tif(tif, os.path.join(out_dir, "heightmap.asc"))
+    import shutil
+    for f in ("biome_id.tif", "density_class.tif", "zone.tif", "preview.png"):
+        src = os.path.join(full_dir, f)
+        if os.path.exists(src):
+            shutil.copyfile(src, os.path.join(out_dir, f))
+    cell_a = area.cell_m ** 2
+    counts = np.bincount(biome_id.reshape(-1), minlength=256)
+    nland = max(1, int(land.sum()))
+    report.update({
+        "profile": profile.name, "phase": 1, "crs": f"EPSG:{area.crs.to_epsg()}",
+        "area": {"rows": area.rows, "cols": area.cols, "cell_m": area.cell_m,
+                 "bounds": [round(b, 2) for b in area.bounds]},
+        "land_cells": int(land.sum()), "ocean_cells": int(ocean.sum()),
+        "biomes": {s.key: {"code": s.code, "cells": int(counts[s.code]),
+                           "area_m2": round(int(counts[s.code]) * cell_a, 1),
+                           "area_pct_land": round(100 * int(counts[s.code]) / nland, 2),
+                           "splines": 0} for s in profile.biomes},
+    })
+    t["heightmap"] = time.time() - t0
+
+    # --- Enfusion handoff: ground paint, vegetation outlines, mapping --------
+    t0 = time.time()
+    import geopandas as gpd
+    from .enfusion import export_enfusion
+    veg = gpd.read_file(os.path.join(full_dir, "biome_forests.geojson")).to_crs(area.crs)
+    # with features on, the forest outlines are written once, after the rivers
+    # (their water and bank trees are cut in), not twice
+    report["handoff"] = export_enfusion(reg, biome_id, density_class, area, profile,
+                                        os.path.join(out_dir, "handoff"), ndvi=ndvi, veg=veg,
+                                        outlines=not run_features)
+    del veg
+    t["handoff"] = time.time() - t0
+    print(f"  handoff: {len(report['handoff']['surface_masks'])} ground masks ({t['handoff']:.0f}s)")
+
+    odir = os.path.join(out_dir, "objects")
+    if run_objects:
+        t0 = time.time()
+        from .objects import export_objects
+        report["objects"] = export_objects(reg, area, profile, odir, source=objects_source,
+                                           cache_dir=cache_dir, debug=debug)
+        t["objects"] = time.time() - t0
+    if run_features:
+        t0 = time.time()
+        from .features import export_features
+        frep = export_features(reg, area, profile, odir, cache_dir=cache_dir, debug=debug,
+                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
+                               density_class=density_class)
+        report["features"] = frep
+        t["features"] = time.time() - t0
+        t0 = time.time()
+        from .enfusion import canopy_path, write_bundle_vegetation_outlines
+        report["handoff"]["vegetation_outlines"] = write_bundle_vegetation_outlines(
+            out_dir, crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
+            canopy=canopy_path(profile), land_km2=float(land.sum()) * area.cell_m ** 2 / 1e6)
+        t["forests"] = time.time() - t0
+    print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
+    if run_roads:
+        t0 = time.time()
+        from .roads import load_roads
+        from .roadlayer import write_roads_layer
+        rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
+        report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
+                                            ref_csv_path=os.path.join(odir, "roads_reference.csv"),
+                                            debug=debug)
+        t["roads"] = time.time() - t0
+
+    with open(os.path.join(out_dir, "report.json"), "w") as f:
+        json.dump(report, f, indent=2, default=str)
+    from .manifest import write_manifest
+    write_manifest(out_dir, report, profile, area, reg, dem_source="run-full")
+    from .enfusion_import import write_sheet
+    write_sheet(out_dir)
+    print("  timings: " + "  ".join(f"{k}={v:.0f}s" for k, v in t.items())
+          + f"  TOTAL={time.time() - t_all:.0f}s")
+    print(f"  out    : {os.path.abspath(out_dir)}")
+    return 0

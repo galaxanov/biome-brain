@@ -29,7 +29,7 @@ reads, plus Biome Brain enrichment:
 |---|---|
 | `leaf_type` | `needleleaved` / `broadleaved` / `mixed`. The generator maps this to coniferous / deciduous / mixed |
 | `type` | `forest` or `scrub`. The generator maps `scrub` to the scrub forest type |
-| `forest_type` | our resolved type (coniferous / deciduous / mixed / scrub) |
+| `forest_type` | our resolved type (coniferous / deciduous / mixed / redwood / riparian / scrub). `redwood` and `riparian` are tree forests for the Workbench plugin (tall spruce; alder and crack willow); their `leaf_type` stays needleleaved / broadleaved for OSM-style readers |
 | `biome` | the Biome Brain biome key (e.g. `redwood`) |
 | `cwhr` | the CALVEG CWHR code (e.g. `RDW`) |
 | `density_class` | 1 sparse / 2 medium / 3 dense (from the canopy + NDVI prior) |

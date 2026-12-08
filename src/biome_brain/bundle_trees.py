@@ -24,7 +24,7 @@ from .features import (DEFAULT_TREE_PREFAB, TREE_MIN_GAP_M, crown_instances, dro
                        find_tree_crowns)
 from .objects import write_object_csv
 
-TREE_FOREST_TYPES = ("coniferous", "deciduous", "mixed")
+from .enfusion import TREE_FOREST_TYPES
 
 
 def bundle_area(manifest: dict) -> TerrainArea:

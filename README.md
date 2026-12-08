@@ -137,6 +137,43 @@ aligned to its longest wall.*
 same `objects/` folder:
 - `water.geojson`: lake / reservoir / river-bank polygons (with `name`/`kind`).
 - `rivers.geojson`: waterway centre-lines (river / stream / canal) for splines.
+  The bundle also gets `rivers.layer`: one spline per river, stream or canal
+  in flow direction, on the channel bed (the lowest ground within 4 m of the
+  mapped line) and never rising downstream, so a bridge deck in the heightmap
+  does not dam it. The channel is also cut into `heightmap.asc`: across the
+  width the lidar shows (ground within 0.3 m of the water, 6-16 m for rivers,
+  4-8 m for canals, 2-5 m for streams, smoothed along the river), 0.6 m deep in
+  the middle for rivers (0.4 m for streams; shallow like the Big Sur River at
+  the village), with low banks blending back over 5 m. Creeks are often mapped a few metres up their gully's side, so each
+  stream is first moved sideways onto the lowest ground within 15 m (and once
+  more, within 5 m, after its corners are rounded), and no cell is cut more
+  than 1.5 m below the ground plus the channel depth: where a creek still runs
+  over a road fill or down a cascade, its water goes under the ground there
+  instead of through a trench (Big Sur village: deepest cut 14 m before, 2.5 m
+  now). The Workbench plugin puts Reforger's `R_RiverMedium_01` generator under
+  each spline, a little wider than the widest cut, so the banks trim the
+  water and its width follows the real channel (Big Sur River: 8-18 m of
+  water, where an uncarved 8 m ribbon was half under the banks). Its water is
+  Biome Brain's clear river (`Terrains/BiomeBrain/BB_RiverClear_01.emat`):
+  Reforger's river surface turns opaque olive 1 m down, this one shows the
+  golden gravel bed and its boulders through a faint warm tint. Carving
+  only lowers ground, so a re-run gives the same terrain. The river and canal
+  water (plus 1 m) is cut out of the forest outlines, so no tree stands in it;
+  streams are left under the canopy. The river runs over **pebbles**: the cut,
+  plus the gravel bars beside a river (low ground up to 8 m past the water and
+  under 0.8 m above it), is painted golden-brown gravel (`BB_RiverBed_01`,
+  Reforger's `Pebbles_01` tinted warm)
+  (`handoff/surface_riverbed.png`, the `riverbed` layer, over rock and under
+  the road beds). The generator's wet banks are on.
+- `rocks.csv`: **river boulders**, a cluster of 1-4 every 7 m along a river
+  (1-3 every 20 m along a stream, none in canals), three times as often where
+  the channel falls faster than 2% (riffles); a quarter of a river's land on
+  its gravel bars, plus a cobble every 4 m at its water's edge. At most 4,000
+  per map (`RIVER_ROCK_MAX`), each an entity. Rows are `PLACEHOLDER_ROCK_A/B/C` (`rock_a/b/c` in
+  `prefab_mapping.json`; left as placeholders they are Reforger's
+  `Granite_BeachStone_01/02` and, one in ten, `Granite_Boulder_01`), scaled 0.5-1.2, many
+  breaking the surface (0.4-0.9 in streams, cobbles 0.3-0.6), and set 0.25 m
+  into the gravel.
 - `locations.geojson` + `locations.csv`: named places and landmarks (town /
   hamlet / peak / bay …) as points, with world X/Z/Y for map markers.
 - `trees.csv`: **lone trees**, individual trees standing in open ground, not in
@@ -145,10 +182,52 @@ same `objects/` folder:
   (isolated canopy blobs the map never recorded).
 - `scrub.csv`: **scrub bushes**, one row per bush filling the scrub biomes
   (coastal sage, chaparral). Reforger's brushland generators leave scrub almost
-  bare and mix in pines, so the bushes are placed one by one, 1.8–2.8 m apart
-  by density class, and the scrub areas get no generator.
+  bare and mix in pines, so the bushes are placed one by one, and the scrub
+  areas get no generator. Chaparral is a closed, head-high thicket, so it takes
+  Reforger's widest mounded shrubs (`PLACEHOLDER_CHAPARRAL_A/B/C`: wide grey
+  willow, spreading juniper, hazel) 4.5–7 m apart; coastal sage scrub takes the
+  same mounds at half size, 4–5.8 m apart (patchy, with grass between); other scrub (desert, sagebrush)
+  keeps small bushes 1.8–2.8 m apart. A wide bush covers several times the
+  ground for the same entity count. Chaparral ground is Biome Brain's own red
+  soil (`Terrains/BiomeBrain/BB_RedSoil_01.emat`, shipped in `enfusion/addon`
+  and copied into the addon when used): Reforger's forest-clearing ground
+  tinted to the red-brown of Santa Lucia trails and road cuts (USDA 5YR-7.5YR
+  subsoils). The stock dirts read grey-yellow and mountain grass olive.
   It also dots the vegetated dunes with low bushes and stands the odd single
-  bush in grassland, as on the real coast.
+  bush in grassland, as on the real coast. Each bush is its own World Editor
+  entity, so a map holds at most 40,000 (`SCRUB_MAX_BUSHES`): past that the
+  spacing widens evenly over the whole map.
+
+**Tree budget.** Reforger's forest generators plant about 1,000 trees a
+hectare. Big Sur village (260 ha of forest) grew 205,000 trees and Workbench
+ran out of GPU memory, and every one is a static entity each player loads on
+joining. So `handoff/vegetation_outlines.txt` gives each forest area a density
+scale that keeps a map near 60,000 trees (`FOREST_TREE_BUDGET`), with sparse
+ground thinned more than dense ground, and the plugin scales the generator's
+densities to match. Redwood stands are closed canopy, so redwood keeps 2.5
+times the share of other forest and riparian 1.5 times (`FOREST_TYPE_WEIGHT`);
+the oak and pine woodland around them gives up the difference. On large merged areas a generator plants about 500 trees
+a hectare per unit of scale (`FOREST_TREES_PER_HA`); the rebuilt village
+planted 58,170. Workbench's memory also grows with every generator, so the
+areas of one forest type are merged into a few large ones, cut apart at every
+clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
+793 areas down to 74). A tree patch under 2 ha that touches a bigger patch of
+another tree type is planted by that neighbour instead, so the village has 38
+forest generators.
+
+**Californian species.** Every Reforger forest generator mixes in silver
+birch, which California has none of. The plugin swaps each birch for a tree of
+the forest's own kind at the same size (hornbeam in oak woodland, pine among
+pines). Montane hardwood-conifer is conifer-led, as on the Pine Ridge Trail:
+the spruce-pine stand (Douglas-fir and ridge pines), its birch turned to
+hornbeam for tanoak and madrone. Redwood forest uses the tall spruce stand.
+A profile's `refine:` rules re-class ground after land cover: `big-sur` turns
+the canyon floors and shady lower sides of its hardwood-conifer and oak
+polygons (`tpi_canyon < -15`) into redwood, as along every Big Sur creek. Rivers get a thin, broken line of bank trees (alder and crack willow, about
+7 m each side with a ragged edge; 6 m along creeks that run through open
+ground), cut out of the forest it lies on, so it replaces trees rather than
+adding them. Redwood stands keep a broadleaf understory (hornbeam standing in
+for tanoak and bay), so they blend into the bank trees.
 
 ![The full object and feature handoff for Monterey](docs/img/object-export-monterey.png)
 
@@ -159,16 +238,26 @@ road centre-lines, waterways, lone trees, and named places as map markers.*
 section to pull NAIP imagery (NDVI) as an upstream refiner: it sharpens canopy
 density, carves clearings, and feeds the lone-tree detector. Off = terrain +
 land cover alone. It never changes which *species* a biome is. It changes only
-how much, and where the odd field tree stands.
+how much, and where the odd field tree stands. One exception, set per profile:
+`sources.imagery.open_scrub_to: annual_grassland` (on in `big-sur`) turns the
+summer-dry grass openings inside mapped chaparral and coastal scrub into
+grassland. CALVEG paints whole scrub hillsides, but on the Big Sur coast about
+a fifth of that ground is open grass (NAIP NDVI under 0.15), which used to be
+filled with bushes.
 
 **Surface layers.** The Enfusion handoff (`<profile>/handoff/`) writes the
 surface masks plus `surface_layers.json`. This is an ordered, importable terrain
 material-layer stack (base first, hard surfaces on top). Each
-`material_prefab` is empty for you to fill from your Reforger install. Scrub and chaparral get their own `scrub` class, and land with no
+`material_prefab` comes from the profile's `output.surface_materials` (one
+`"{GUID}path.emat"` per surface name, e.g. `road_bed`; `big-sur` puts its road
+and trail beds on the red soil); an empty one takes `Write-SurfaceLayers.ps1`'s
+default for the surface. Scrub and chaparral get their own `scrub` class, and land with no
 biome just behind the beach becomes `dune` (with satellite imagery, only where
 it is not bare sand). Built-up land with no biome (CALVEG `URB`, OSM urban) is
-`grass`, never dune. `Write-SurfaceLayers.ps1` paints them with Reforger's
-`Heather_01` and `BeachGrass_01`.
+`grass`, never dune. Every road and trail bed, at its road prefab's width,
+is `road_bed`, painted last with `Dirt_01` so terrain grass does not grow
+through the road meshes. `Write-SurfaceLayers.ps1` paints scrub and dune
+with Reforger's `Heather_01` and `BeachGrass_01`.
 
 ### Scripting (no GUI)
 
@@ -268,6 +357,7 @@ tools above do that already.
 - [ ] Imagery slot (NAIP NDVI / canopy density)
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
+- [ ] Large maps: tile-by-tile Workbench import, shrubs as ground clutter, per-km² budgets measured from Everon (see `docs/ROADMAP.md` P6)
 
 ## Contributing
 

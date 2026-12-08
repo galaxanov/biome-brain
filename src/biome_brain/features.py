@@ -22,6 +22,7 @@ Config model adapted from GameRealisticMap (Julien Etelain), MIT.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 from . import osm
@@ -85,8 +86,10 @@ def _write_geojson(gdf, cols, path):
     return path
 
 
-def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False):
-    """Write water.geojson (polygons) + rivers.geojson (lines). Report dict."""
+def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
+                 dem=None):
+    """Write water.geojson (polygons) + rivers.geojson (lines). Report dict.
+    With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir."""
     rep = {"counts": {}, "files": {}}
 
     polys = osm.fetch_features(area, WATER_POLY_TAGS, name="water_poly",
@@ -115,6 +118,22 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False):
     rep["counts"]["waterways"] = 0 if lines is None else len(lines)
     rep["files"]["rivers_geojson"] = _write_geojson(
         lines, ["name", "kind"], os.path.join(out_dir, "rivers.geojson"))
+    if dem is not None:
+        from .roadlayer import write_rivers_layer
+        bundle = os.path.dirname(os.path.abspath(out_dir))
+        rrep = write_rivers_layer(lines, area, dem, os.path.join(bundle, "rivers.layer"),
+                                  debug=debug, carve_asc=os.path.join(bundle, "heightmap.asc"),
+                                  rocks_csv=os.path.join(out_dir, "rocks.csv"),
+                                  handoff=os.path.join(bundle, "handoff"))
+        rep["counts"]["river_splines"] = rrep["counts"]["splines"]
+        if "carve" in rrep:
+            rep["counts"]["river_carved_cells"] = rrep["carve"]["cells"]
+        for k in ("rocks", "riverbed_cells"):
+            if k in rrep["counts"]:
+                rep["counts"][f"river_{k}"] = rrep["counts"][k]
+        if "rocks.csv" in rrep["files"]:
+            rep["files"]["rocks_csv"] = rrep["files"]["rocks.csv"]
+        rep["files"]["rivers_layer"] = rrep["files"]["rivers.layer"]
     return rep
 
 
@@ -182,9 +201,8 @@ def _woody_codes(biomes) -> set:
 def _tree_type_codes(biomes) -> set:
     """Biome codes the forest generator fills with TREES (not scrub). Satellite
     crowns inside these are left to the generator so trees are not doubled."""
-    from .enfusion import forest_type_for
-    return {b.code for b in biomes
-            if forest_type_for(b) in ("coniferous", "deciduous", "mixed")}
+    from .enfusion import TREE_FOREST_TYPES, forest_type_for
+    return {b.code for b in biomes if forest_type_for(b) in TREE_FOREST_TYPES}
 
 
 def find_tree_crowns(ndvi, rgb, land, cell_m, *, exclude=None, ndvi_min=0.2,
@@ -384,10 +402,44 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
 # Spacing (metres between bushes) by density class 0..3.
 SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
+# Every bush is its own World Editor entity. Big Sur village (a quarter of it
+# chaparral) asked for 374,000 and Workbench ran out of memory past 125,000
+# (27 GB). Above this many the spacing widens evenly over the whole map.
+SCRUB_MAX_BUSHES = 40_000
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
 # shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
 SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
                 ("PLACEHOLDER_BUSH_C", 0.20))
+# Chaparral is a closed thicket of head-high evergreen shrubs, so those biomes
+# take Reforger's big mounded bushes (placeholders the plugin maps to wide grey
+# willow, spreading juniper and hazel) rather than the small ones: at the same
+# bush count a wide bush covers several times the ground. Coastal sage scrub is
+# the same mounds at half size, but patchy, with dry grass between (scouting
+# photos of the Big Sur coast), so it is spaced wider and leaves more of the
+# bush budget to the chaparral. Style per biome key -> (looks, spacing by
+# density class, size range); a map's mix of styles thins by one factor under
+# SCRUB_MAX_BUSHES. Big Sur village: chaparral about 75% covered, coastal sage
+# about a third.
+CHAPARRAL_BUSHES = (("PLACEHOLDER_CHAPARRAL_A", 0.45), ("PLACEHOLDER_CHAPARRAL_B", 0.35),
+                    ("PLACEHOLDER_CHAPARRAL_C", 0.20))
+SCRUB_STYLES = {
+    "chaparral": (CHAPARRAL_BUSHES, {0: 6.0, 1: 7.0, 2: 5.5, 3: 4.5}, (0.85, 1.25)),
+    "coastal": (CHAPARRAL_BUSHES, {0: 5.0, 1: 5.8, 2: 4.6, 3: 4.0}, (0.5, 0.7)),
+    "scrub": (SCRUB_BUSHES, SCRUB_SPACING_M, (0.8, 1.3)),
+}
+
+
+def scrub_style(key: str) -> str:
+    """'chaparral', 'coastal' (coastal and north-coastal sage scrub) or 'scrub'
+    (everything else: desert, sagebrush, krummholz keep the small bushes)."""
+    k = (key or "").lower()
+    if "chaparral" in k:
+        return "chaparral"
+    if "coastal" in k and "scrub" in k:
+        return "coastal"
+    return "scrub"
+
+
 # Open ground is not bare either: low shrubs dot the vegetated dunes, and the odd
 # coyote brush stands in coastal grassland. (spacing m, share of grid spots
 # kept, size range)
@@ -395,14 +447,16 @@ DUNE_BUSHES = (7.0, 0.45, (0.5, 0.9))
 GRASSLAND_BUSHES = (16.0, 0.35, (0.7, 1.1))
 
 
-def _scrub_codes(biomes) -> set:
+def _scrub_codes(biomes) -> dict:
+    """{biome code: scrub style} for the scrub biomes."""
     from .enfusion import forest_type_for
-    return {b.code for b in biomes if forest_type_for(b) == "scrub"}
+    return {b.code: scrub_style(b.key) for b in biomes if forest_type_for(b) == "scrub"}
 
 
 def _bush_ground(reg, mask):
-    """mask limited to land, off cliffs (SCRUB_MAX_SLOPE_DEG) and off roads,
-    buildings and water carved into hard_clear."""
+    """mask limited to land, off cliffs (SCRUB_MAX_SLOPE_DEG) and off everything
+    the understory is cleared from: roads, trails, building setbacks and water
+    (understory_clear holds hard_clear plus the trails, which hard_clear lacks)."""
     import numpy as np
     land = reg.get("land")
     if land is not None:
@@ -410,15 +464,16 @@ def _bush_ground(reg, mask):
     slope = reg.get("slope_deg")
     if slope is not None:
         mask = mask & (np.nan_to_num(slope, nan=90.0) < SCRUB_MAX_SLOPE_DEG)
-    hard = reg.get("hard_clear")
-    if hard is not None and hard.shape == mask.shape:
-        mask = mask & ~hard.astype(bool)
+    for key in ("understory_clear", "hard_clear", "road_bed"):
+        clear = reg.get(key)
+        if clear is not None and clear.shape == mask.shape:
+            mask = mask & ~clear.astype(bool)
     return mask
 
 
-def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3)):
+def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3), looks=SCRUB_BUSHES):
     """Bushes on a jittered grid `spacing` m apart over the True cells of `mask`,
-    keeping that share of the grid spots. Random look (SCRUB_BUSHES share), yaw
+    keeping that share of the grid spots. Random look (by `looks` share), yaw
     and size. World Editor CSV rows, in local metres (SW corner = 0,0)."""
     import numpy as np
     if not mask.any():
@@ -439,8 +494,8 @@ def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3)):
     row = ((h_m - pz) / cell).astype(int).clip(0, area.rows - 1)
     on = mask[row, col]
     px, pz, row, col = px[on], pz[on], row[on], col[on]
-    keys = [k for k, _ in SCRUB_BUSHES]
-    share = np.array([w for _, w in SCRUB_BUSHES], "float64")
+    keys = [k for k, _ in looks]
+    share = np.array([w for _, w in looks], "float64")
     look = rng.choice(len(keys), size=px.size, p=share / share.sum())
     yaw = rng.uniform(0, 360, px.size)
     scale = rng.uniform(size[0], size[1], px.size)
@@ -451,19 +506,45 @@ def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3)):
              "scale": round(float(scale[i]), 2)} for i in range(px.size)]
 
 
-def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0):
-    """Bushes filling the scrub-biome cells, SCRUB_SPACING_M apart by density
-    class. Returns World Editor CSV rows."""
+def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
+                    max_count=SCRUB_MAX_BUSHES):
+    """Bushes filling the scrub-biome cells in each biome's style (SCRUB_STYLES:
+    looks, spacing by density class, size). `scrub_codes` maps biome code ->
+    style (a plain set of codes means 'scrub'). Above max_count bushes every
+    spacing grows by the same factor, so the fill thins evenly and density
+    classes and styles keep their contrast. Returns World Editor CSV rows."""
     import numpy as np
     if biome_id is None or not scrub_codes:
         return []
+    if not isinstance(scrub_codes, dict):
+        scrub_codes = {c: "scrub" for c in scrub_codes}
+    parts = []                         # (mask, spacing, size, looks)
+    for style in sorted(set(scrub_codes.values())):
+        looks, spacing, size = SCRUB_STYLES[style]
+        codes = [c for c, s in scrub_codes.items() if s == style]
+        mask = _bush_ground(reg, np.isin(biome_id, codes))
+        if not mask.any():
+            continue
+        if density_class is None:
+            parts.append((mask, spacing[2], size, looks))
+        else:
+            parts += [(mask & (density_class == cls), sp, size, looks)
+                      for cls, sp in spacing.items()]
+    if not parts:
+        return []
+    cell2 = float(area.cell_m) ** 2
+    # expected count: covered area / spacing^2 per part
+    expect = sum(float(m.sum()) * cell2 / (sp * sp) for m, sp, _, _ in parts)
+    grow = 1.0
+    if max_count and expect > max_count:
+        grow = math.sqrt(expect / max_count)
     rng = np.random.default_rng(seed)
-    mask = _bush_ground(reg, np.isin(biome_id, list(scrub_codes)))
-    if density_class is None:
-        return _scatter(mask, SCRUB_SPACING_M[2], area, reg, rng)
     out = []
-    for cls, sp in SCRUB_SPACING_M.items():
-        out += _scatter(mask & (density_class == cls), sp, area, reg, rng)
+    for m, sp, size, looks in parts:
+        out += _scatter(m, sp * grow, area, reg, rng, size=size, looks=looks)
+    if max_count and len(out) > max_count:   # jitter/edges can overshoot a little
+        keep = np.sort(rng.choice(len(out), max_count, replace=False))
+        out = [out[i] for i in keep]
     return out
 
 
@@ -510,7 +591,8 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     satellite tree detector on top of OSM trees; `rgb` (true colour on the
     same grid) lets it find every crown, not just small isolated blobs."""
     os.makedirs(out_dir, exist_ok=True)
-    water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug)
+    water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
+                         dem=reg.get("dem"))
     locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
