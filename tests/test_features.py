@@ -421,3 +421,19 @@ def test_ndvi_only_trees_stay_off_the_road_bed_too():
     biome = np.ones((n, n), "uint8")
     got = F.detect_canopy_trees(ndvi, biome, area, {"road_bed": road}, set())
     assert len(got) == 1 and got[0]["x"] < 10
+
+
+def test_lone_trees_capped_per_map_mapped_trees_first():
+    # 2 m crown detection finds ~16,000 lone trees on the 20 km map; every one
+    # is an entity each client loads, so trees.csv holds at most LONE_TREE_MAX
+    mapped = [{"x": float(i), "z": 0.0} for i in range(100)]
+    found = [{"x": float(i % 200) * 10, "z": float(i // 200) * 10} for i in range(16_000)]
+    keep, sat = F.cap_lone_trees(mapped, found, max_count=6_000)
+    assert keep == mapped and len(sat) == 5_900
+    zs = np.array([t["z"] for t in sat])
+    assert zs.min() < 50 and zs.max() > 750          # thinned evenly, not cut off
+    keep, sat = F.cap_lone_trees(mapped, found[:10], max_count=6_000)
+    assert keep == mapped and sat == found[:10]      # under the cap: untouched
+    keep, sat = F.cap_lone_trees(mapped, found, max_count=50)
+    assert len(keep) == 50 and sat == []
+    assert F.LONE_TREE_MAX == 6_000

@@ -349,6 +349,20 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
 
 
 TREE_MIN_GAP_M = 3.0      # a crown this close to a mapped tree is that tree
+# Every lone tree is its own World Editor entity that every client loads on
+# join. Crown detection on 2 m cells finds ~16,000 on the 20 km map; this caps
+# the whole of trees.csv (mapped OSM trees kept first, satellite crowns thinned
+# evenly to fit).
+LONE_TREE_MAX = 6_000
+
+
+def cap_lone_trees(mapped: list, found: list, max_count: int = LONE_TREE_MAX):
+    """(mapped, found) thinned so together they hold at most max_count trees.
+    The mapped (OSM) trees are kept whole while they fit; the satellite crowns
+    in `found` are thinned evenly (_thin) to the room left."""
+    if len(mapped) > max_count:
+        return _thin(mapped, max_count), []
+    return mapped, _thin(found, max_count - len(mapped))
 
 
 def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
@@ -398,7 +412,11 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
         canopy = detect_canopy_trees(ndvi, biome_id, area, reg, woody, prefab=prefab,
                                      rgb=rgb, tree_codes=trees_only)
         canopy = drop_near(canopy, inst)
+    n_found = len(canopy)
+    inst, canopy = cap_lone_trees(inst, canopy)
     rep["sources"]["satellite_canopy"] = len(canopy)
+    if len(canopy) < n_found:
+        rep["sources"]["satellite_canopy_found"] = n_found
 
     # The mapped trees alone, so `biome-brain trees` can redo the imagery part
     # later without mistaking these crowns for mapped trees.
