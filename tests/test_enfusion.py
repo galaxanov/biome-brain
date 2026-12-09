@@ -528,3 +528,24 @@ def test_a_short_road_inside_the_forest_is_not_filled_in(tmp_path):
     pieces = [p for _, p in _outlines(out, x, y)]
     assert sum(p.intersection(box(x + 71, y + 101, x + 129, y + 104)).area for p in pieces) < 1
     assert sum(p.area for p in pieces) == pytest.approx(200 * 200 - 300, abs=20)
+
+
+def test_outline_rings_snapped_before_writing_never_pinch():
+    # Two notches 0.006 m apart: valid as computed, but written at 2 decimals
+    # they touch, and the plugin gets a pinched (invalid) ring. Snapping to
+    # 0.01 m in local metres splits it into its valid halves instead.
+    from shapely.geometry import LinearRing, Polygon
+    left, bottom = 600000.0, 4000000.0
+    ring = LinearRing([(left + x, bottom + y) for x, y in
+                       [(0, 0), (5, 4.997), (10, 0), (10, 10), (5, 5.003), (0, 10)]])
+    assert Polygon(ring).is_valid
+    rounded = Polygon([(round(x - left, 2), round(y - bottom, 2)) for x, y in ring.coords])
+    assert not rounded.is_valid                       # what used to be written
+    parts = E._snapped_rings(ring, left, bottom)
+    assert len(parts) == 2
+    for p in parts:
+        pts = [(round(x, 2), round(y, 2)) for x, y in p.exterior.coords]
+        assert Polygon(pts).is_valid and max(x for x, _ in pts) <= 10.0
+    # a sliver thinner than the grid collapses and is dropped
+    sliver = LinearRing([(left, bottom), (left + 10, bottom), (left + 10, bottom + 0.001)])
+    assert E._snapped_rings(sliver, left, bottom) == []

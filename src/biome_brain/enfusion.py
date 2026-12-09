@@ -536,10 +536,12 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
             min_clearing_m2=VEG_MIN_CLEARING_M2, simplify_m=simplify_m,
             clear=to_map(clear), riparian=to_map(riparian), roads=to_map(roads)):
         # the outline is already simplified: this only drops the cuts' extra points
-        pts = list(piece.exterior.simplify(0.5).coords)[:-1]
-        if len(pts) >= 3:
+        # (snapped to the written precision in local metres, see _snapped_rings)
+        for local in _snapped_rings(piece.exterior.simplify(0.5), left, bottom):
+            pts = list(local.exterior.coords)[:-1]
             blocks.append((ft, dc, share, biome, (fg_prefabs or {}).get(ft) or "-",
-                           piece.area, pts, piece))
+                           local.area, pts,
+                           affinity.translate(local, xoff=left, yoff=bottom)))
     if canopy and os.path.exists(canopy) and blocks:
         covers = canopy_cover([b[7] for b in blocks], canopy)
         km2 = land_km2 if land_km2 is not None else (right - left) * (top - bottom) / 1e6
@@ -558,9 +560,29 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
         for (ft, dc, _, biome, prefab, _, pts, _), s in zip(blocks, scales):
             f.write(f"AREA {ft} {dc} {biome} {prefab} {s:g}\n")
             for x, y in pts:
-                f.write(f"{x - left:.2f} {y - bottom:.2f}\n")
+                f.write(f"{x:.2f} {y:.2f}\n")
             f.write("END\n")
     return len(blocks)
+
+
+OUTLINE_GRID_M = 0.01     # outlines are written at 2 decimals of local metres
+
+
+def _snapped_rings(ring, left: float, bottom: float) -> list:
+    """The outline `ring` (map metres) as valid polygons in local metres, snapped
+    to OUTLINE_GRID_M. Rounding to the written 2 decimals can pinch a ring
+    that was valid before (2 of 6,075 on the 20 km map), so snap first: a
+    pinched ring splits into its valid parts, a collapsed one is dropped."""
+    import shapely
+    from shapely import affinity
+    from shapely.geometry import Polygon
+    if ring is None or len(ring.coords) < 4:
+        return []
+    local = affinity.translate(Polygon(ring), xoff=-left, yoff=-bottom)
+    snapped = shapely.set_precision(shapely.make_valid(local), OUTLINE_GRID_M)
+    return [p for p in shapely.get_parts(snapped)
+            if isinstance(p, Polygon) and not p.is_empty and p.area > 0
+            and len(p.exterior.coords) >= 4]
 
 
 def _fg_prefabs(mapping: dict) -> dict:
