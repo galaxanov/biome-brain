@@ -242,6 +242,9 @@ def dune_mask(biome_id, reg, ndvi=None):
     return m
 
 
+ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not rock
+
+
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
                         ndvi=None):
@@ -274,6 +277,11 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         limit = np.where(np.isin(biome_id, scrub_codes), scrub_rock_slope_deg,
                          rock_slope_deg)
         rock = land & (slope >= limit)
+        # ...but only where the satellite shows no plants: Big Sur's steep
+        # slopes are mostly green (sage, chaparral, redwood). Cells with no
+        # NDVI keep the slope-only rule.
+        if ndvi is not None and ndvi.shape == biome_id.shape:
+            rock &= ~(np.isfinite(ndvi) & (ndvi >= ROCK_NDVI_MAX))
         for name, m in masks.items():
             m[rock] = 0                       # steep cells leave their ground class
         _add("rock", rock)

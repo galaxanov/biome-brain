@@ -549,3 +549,25 @@ def test_outline_rings_snapped_before_writing_never_pinch():
     # a sliver thinner than the grid collapses and is dropped
     sliver = LinearRing([(left, bottom), (left + 10, bottom), (left + 10, bottom + 0.001)])
     assert E._snapped_rings(sliver, left, bottom) == []
+
+
+def test_rock_paint_only_where_steep_and_bare(tmp_path):
+    # Big Sur's steep slopes are mostly plants: steep ground is painted rock
+    # only where NAIP NDVI shows no greenery; with no NDVI the slope decides
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)
+    slope = np.zeros((100, 100), "float32"); slope[:3, :] = 45.0   # three steep rows
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
+    ndvi = np.full((100, 100), 0.5, "float32")
+    ndvi[0, :] = 0.05                     # bare cliff
+    ndvi[1, :] = 0.6                      # sage on a cliff
+    ndvi[2, :] = np.nan                   # no imagery here
+    ndvi[50, :] = 0.05                    # bare but flat
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0,
+                                  ndvi=ndvi)
+    assert masks["rock"][0].all() and masks["pine_floor"][0].max() == 0
+    assert masks["rock"][1].max() == 0 and masks["pine_floor"][1].all()
+    assert masks["rock"][2].all()                 # missing NDVI: slope-only rule
+    assert masks["rock"][50].max() == 0           # flat ground is never rock
+    assert E.ROCK_NDVI_MAX == pytest.approx(0.2)
