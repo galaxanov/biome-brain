@@ -865,7 +865,7 @@
           <input class="txt" id="wbTitle" maxlength="80" placeholder="shown in the game">
         </div>
         <div class="field">
-          <label class="lbl" for="wbTile">Tile size (m)<span class="info r" tabindex="0" role="button" aria-label="About tile size">i<span class="tip">Big maps are built in square pieces this many metres wide, saving between pieces so Workbench memory stays low. 1024 is right for maps over 4 km (a 20 km map took about 3.5 hours, Workbench peak 12 GB). 0 builds it in one piece, fine for small maps. Allowed: 0, or 256 to 8192.</span></span></label>
+          <label class="lbl" for="wbTile">Tile size (m)<span class="info r" tabindex="0" role="button" aria-label="About tile size">i<span class="tip">Big maps are built in square pieces this many metres wide, saving between pieces so Workbench memory stays low. 1024 is right for maps over 4 km (a 20 km map peaks near 12 GB in Workbench; empty sea tiles are passed over, and the build pauses by itself if memory gets too high). 0 builds it in one piece, fine for small maps. Allowed: 0, or 256 to 8192.</span></span></label>
           <input class="txt" id="wbTile" inputmode="numeric" placeholder="0">
           <div class="hint" id="wbTileHint"></div>
         </div>
@@ -2792,6 +2792,7 @@
     [/^importing/i, "Importing heights, sky, sea and weather"],
     [/^tile\s+t\d+_\d+/i, "Importing roads, rivers, forests and objects, piece by piece"],
     [/^re-seating/i, "Settling objects on the ground"],
+    [/^pausing/i, "Paused to free memory"],
     [/satellite|normal maps|ground materials/i, "Writing satellite image, normals and ground paint"]];
   const MEM_WARN_GB = 10;
   const pg = {};
@@ -2822,6 +2823,8 @@
         const g = m[1].match(/([\d.]+)\s*GB after the import/i); if (g) pg.wbMemGB = +g[1];
         const t = m[1].match(/\(tile\s+([\d.]+)\s*s\)/i); if (t) pg.wbSecs.push(+t[1]);
       }
+      // an empty tile (open sea) is passed over in a second or two
+      else if ((m = s.match(/^empty:.*\(tile\s+([\d.]+)\s*s\)/i))) pg.wbSecs.push(+m[1]);
       else if ((m = s.match(/^==\s*done\b/i))) { pg.wbStep = "done"; }
       else if ((m = s.match(/^==\s*(.+)$/))) pg.wbStep = m[1];
       else return;
@@ -2885,10 +2888,13 @@
     el.stSub.classList.toggle("hidden", !sub); el.stSub.textContent = sub;
     el.stDetail.classList.toggle("hidden", !detail); el.stDetail.textContent = detail;
     setTimeLine(el.stTime, pg.done, left);
-    // memory only when it is high enough to matter
+    // memory only when it matters: a pause by the build's memory guard, or high use
+    const paused = pg.kind === "workbench_build" && !pg.done && /^pausing/i.test(pg.wbStep);
     const high = pg.kind === "workbench_build" && !pg.done && pg.wbMemGB >= MEM_WARN_GB;
-    el.stMem.classList.toggle("hidden", !high);
-    el.stMem.textContent = high ? `Workbench is using ${pg.wbMemGB} GB. If the PC runs short of memory, close other programs; a smaller tile size uses less.` : "";
+    el.stMem.classList.toggle("hidden", !(paused || high));
+    el.stMem.textContent = paused
+      ? "Memory got high, so the build saved and reopened the world to free it, and waits until it is safe (up to 15 minutes). Closing other programs helps. If it stays high the build stops with everything saved; then tick Resume."
+      : high ? `Workbench is using ${pg.wbMemGB} GB. The build pauses by itself if memory gets too high; closing other programs helps.` : "";
   }
   function finishProg(ok) {
     pg.done = true; pg.ok = ok;

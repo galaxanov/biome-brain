@@ -29,9 +29,25 @@
   -NoAutoApprove to answer it yourself.
 
   -TileSize <metres> imports a big map one tile at a time: heights first, then
-  each tile's roads, rivers, forests and objects, saving and reopening the
-  world after every tile so Workbench's memory follows the tile, not the map.
-  Workbench's memory after each tile is printed.
+  each tile's roads, rivers, forests and objects. A tile with nothing in it
+  (open sea) is passed over: no wait, no save. A tile that made roads or
+  rivers waits 15 s for their generators to finish reshaping the ground before
+  it is saved; other tiles save at once. The world is reopened (which frees the
+  import's undo history and generator caches) only once Workbench's memory has
+  grown by -ReopenGrowthGB (2) since the last reopen, or after
+  -ReopenEveryTiles (10) tiles. Workbench's memory after each tile is printed.
+  On the 20 km Point Sur map the old way (wait, save and reopen after every
+  tile) took 3.5 h, of which about 30 min was importing.
+
+  Memory guard: before each tile, Workbench's memory and the PC's free memory
+  are checked. Past the limit (Workbench over -MaxWorkbenchGB, default 60% of
+  the PC's memory, or under -MinFreeGB free, default 3 GB) the world is saved
+  and reopened, which frees Workbench's memory. If it is still past the limit
+  the build pauses, checking every 30 s for up to -MemoryPauseMinutes (15),
+  in case something else on the PC is holding memory. If it never recovers the
+  build stops cleanly with everything saved: close other programs and run it
+  again with -Resume. (A tile's import is one Workbench call, so the check runs
+  between tiles; a smaller -TileSize lowers the peak inside one.)
 
   -Update rebuilds a world that already holds a Biome Brain import, as often as
   you like: change the profile or the data, make a new bundle, run with
@@ -83,7 +99,17 @@ param(
     [switch] $NoAutoApprove,
     [int] $TileSize = 0,
     [switch] $Resume,
-    [switch] $Update
+    [switch] $Update,
+    # a tiled build reopens the world (dropping undo history and generator
+    # caches) once Workbench has grown this much since the last reopen, or
+    # after this many tiles, whichever comes first
+    [double] $ReopenGrowthGB = 2,
+    [int] $ReopenEveryTiles = 10,
+    # memory guard between tiles: Workbench may use at most this much (0 =
+    # 60% of the PC's memory) and the PC must keep this much free
+    [double] $MaxWorkbenchGB = 0,
+    [double] $MinFreeGB = 3,
+    [int] $MemoryPauseMinutes = 15
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -243,6 +269,31 @@ if (-not $NoVegetation -and -not (Test-Path $outlines) -and (Test-Path (Join-Pat
 # per Workbench session). A watcher answers it for Biome Brain's own scripts.
 $approve = $null
 if (-not $NoAutoApprove) { $approve = Start-Job -FilePath (Join-Path $tools 'Approve-BiomeBrainScripts.ps1') -ArgumentList 86400 }
+# Memory: Workbench's private memory and the PC's free physical memory, in GB.
+function Get-MemoryState {
+    $os = Get-CimInstance Win32_OperatingSystem
+    @{ Workbench = WorkbenchGB
+       Free = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
+       Total = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1) }
+}
+function Test-MemorySafe($m, [double] $MaxWb, [double] $MinFree) {
+    ($m.Workbench -le $MaxWb) -and ($m.Free -ge $MinFree)
+}
+
+# What a tile import changed, from its report lines: things made or placed,
+# things removed (a resumed tile), and how many of them reshape the ground.
+function Get-TileChanges([string[]] $Lines) {
+    $c = @{ Total = 0; Shapers = 0 }
+    foreach ($l in $Lines) {
+        foreach ($m in [regex]::Matches($l, '(?:(\d+) splines created|(\d+) areas with forest generators|-> (\d+) placed|removed (\d+))')) {
+            $n = 0
+            foreach ($g in 1..4) { if ($m.Groups[$g].Success) { $n = [int]$m.Groups[$g].Value } }
+            $c.Total += $n
+            if ($l -match '^(roads|rivers):') { $c.Shapers += $n }
+        }
+    }
+    $c
+}
 function WorkbenchGB {
     $p = Get-Process ArmaReforgerWorkbench* -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
     if ($p) { [math]::Round($p.PrivateMemorySize64 / 1GB, 1) } else { 0 }
@@ -265,35 +316,81 @@ try {
             Call BB_Save | Out-Null
             MarkDone 'base'
         }
+        $mem0 = Get-MemoryState
+        $maxWb = if ($MaxWorkbenchGB -gt 0) { $MaxWorkbenchGB } else { [math]::Round(0.6 * $mem0.Total, 1) }
+        Write-Host ("memory guard: Workbench at most {0} GB, at least {1} GB free (PC has {2} GB)" -f $maxWb, $MinFreeGB, $mem0.Total)
+        # Before a tile: past the limit, save and reopen the world (that frees
+        # Workbench's memory); still past it, pause; never recovering, stop with
+        # everything saved so -Resume can finish.
+        function Wait-MemorySafe {
+            $m = Get-MemoryState
+            if (Test-MemorySafe $m $maxWb $MinFreeGB) { return }
+            Step ("pausing: memory high (Workbench {0} GB, {1} GB free); saving and reopening the world to free it" -f $m.Workbench, $m.Free)
+            Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null      # saves the world first
+            Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
+            $script:memBase = WorkbenchGB; $script:sinceReopen = 0
+            $until = (Get-Date).AddMinutes($MemoryPauseMinutes); $said = Get-Date
+            while ($true) {
+                $m = Get-MemoryState
+                if (Test-MemorySafe $m $maxWb $MinFreeGB) {
+                    Write-Host ("paused: memory back to safe (Workbench {0} GB, {1} GB free); carrying on" -f $m.Workbench, $m.Free)
+                    return
+                }
+                if ((Get-Date) -ge $until) {
+                    throw ("Stopped to protect the PC: Workbench uses {0} GB and only {1} GB is free after {2} min. Everything so far is saved. Close other programs and run again with -Resume (or a smaller -TileSize)." -f $m.Workbench, $m.Free, $MemoryPauseMinutes)
+                }
+                if (((Get-Date) - $said).TotalSeconds -ge 120) {
+                    Write-Host ("paused: still waiting for memory (Workbench {0} GB, {1} GB free)" -f $m.Workbench, $m.Free); $said = Get-Date
+                }
+                Start-Sleep -Seconds 30
+            }
+        }
         $mapSize = [double]$cells * $hdr['cellsize']
         $n = [int][math]::Ceiling($mapSize / $TileSize)
         Write-Host "tiles: $n x $n of $TileSize m"
+        $script:memBase = WorkbenchGB; $script:sinceReopen = 0
         for ($j = 0; $j -lt $n; $j++) {
             for ($i = 0; $i -lt $n; $i++) {
                 $tag = "t${i}_${j}"
                 $x0 = $i * $TileSize; $z0 = $j * $TileSize
                 $x1 = [math]::Min($mapSize, $x0 + $TileSize); $z1 = [math]::Min($mapSize, $z0 + $TileSize)
                 if (IsDone $tag) { Write-Host "tile $tag already saved (resume)"; continue }
+                Wait-MemorySafe
                 Step "tile $tag ($x0..$x1 m east, $z0..$z1 m north)"
                 $t = Get-Date
-                Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs 3600000 |
-                    ForEach-Object { ($_ -split "`n") | Where-Object { $_ -match '^(OK: )?(tile|roads:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } } | Write-Host
+                $report = @((Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs 3600000) -split "`n")
+                $report | Where-Object { $_ -match '^(OK: )?(tile|roads:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } | Write-Host
+                $made = Get-TileChanges $report
+                if ($made.Total -eq 0) {
+                    # open sea or an empty corner: nothing was made or removed,
+                    # so there is nothing to wait for, settle or save
+                    MarkDone $tag
+                    Write-Host ("empty: nothing to place here, no save needed (tile {0:n0} s)" -f ((Get-Date) - $t).TotalSeconds)
+                    continue
+                }
                 $after = WorkbenchGB
-                # Road generators reshape the ground on the GPU for a while after
-                # they are made. Saving the terrain meanwhile ends in "GPU error!"
-                # (Big Sur village, tile 2: 49 roads, saved 8 s after import). So
-                # let the editor run, seat the objects on the final ground, then save.
-                Start-Sleep -Seconds 15
+                # Road (and river) generators reshape the ground on the GPU for a
+                # while after they are made. Saving the terrain meanwhile ends in
+                # "GPU error!" (Big Sur village, tile 2: 49 roads, saved 8 s after
+                # import). So after those, let the editor run before the save.
+                if ($made.Shapers -gt 0) { Start-Sleep -Seconds 15 }
                 Call BB_Settle | Out-Null
                 $sw = [Diagnostics.Stopwatch]::StartNew()
                 Call BB_Save | Out-Null
                 $saveS = $sw.Elapsed.TotalSeconds
                 MarkDone $tag
-                # reopening drops the import's undo history and generator caches
-                $sw.Restart()
-                Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
-                Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
-                Write-Host ("memory: {0} GB after the import, {1} GB after save and reopen; save {2:n1} s, reopen {3:n1} s (tile {4:n0} s)" -f $after, (WorkbenchGB), $saveS, $sw.Elapsed.TotalSeconds, ((Get-Date) - $t).TotalSeconds)
+                # reopening drops the import's undo history and generator caches;
+                # only worth its 10-30 s once memory has grown or a while has passed
+                $script:sinceReopen++
+                if (($after - $script:memBase) -ge $ReopenGrowthGB -or $script:sinceReopen -ge $ReopenEveryTiles) {
+                    $sw.Restart()
+                    Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
+                    Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
+                    $script:memBase = WorkbenchGB; $script:sinceReopen = 0
+                    Write-Host ("memory: {0} GB after the import, {1} GB after save and reopen; save {2:n1} s, reopen {3:n1} s (tile {4:n0} s)" -f $after, $script:memBase, $saveS, $sw.Elapsed.TotalSeconds, ((Get-Date) - $t).TotalSeconds)
+                } else {
+                    Write-Host ("memory: {0} GB after the import, kept open; save {1:n1} s (tile {2:n0} s)" -f $after, $saveS, ((Get-Date) - $t).TotalSeconds)
+                }
             }
         }
     }

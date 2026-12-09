@@ -170,3 +170,91 @@ def test_build_into_an_imported_world_points_to_update(tmp_path):
 def _build_again(tmp_path, *args):
     shutil.rmtree(tmp_path / "bundle")
     return _build(tmp_path, *args)
+
+
+def _tile_changes(lines):
+    """Run Build-EnfusionMap.ps1's Get-TileChanges on a tile report."""
+    import json
+    import re
+    src = open(BUILD, encoding="utf-8").read()
+    fn = re.search(r"^function Get-TileChanges.*?^}", src, re.S | re.M).group(0)
+    arr = "@(" + ",".join("'" + ln.replace("'", "''") + "'" for ln in lines) + ")"
+    r = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-Command",
+                        fn + f"\n$c = Get-TileChanges {arr}; '{{0}} {{1}}' -f $c.Total, $c.Shapers"],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    total, shapers = r.stdout.split()
+    return int(total), int(shapers)
+
+
+# real tile reports from the 20 km Point Sur build (2026-12-09)
+OCEAN = ["OK: tile t0_0: 0..1024 m east, 0..1024 m north",
+         "roads: 0 splines created, 0 road generators attached, 0 failed; 690 in other tiles",
+         "rivers: 0 splines created, 0 river generators attached; 419 in other tiles",
+         "vegetation: 0 areas with forest generators (), 0 failed; 2670 in other tiles; 3420 scrub areas left to scrub.csv bushes",
+         "objects: buildings.csv -> 0 placed, 376 in other tiles",
+         "objects: walls.csv -> 0 placed, 9 skipped (no prefab mapped for PLACEHOLDER_WALL in prefab_mapping.json)",
+         "objects: scrub.csv -> 0 placed, 39930 in other tiles",
+         "objects: settled 0 onto the ground (largest correction 0 m, measured at the entity origin)"]
+
+
+def test_an_empty_tile_needs_no_wait_or_save():
+    assert _tile_changes(OCEAN) == (0, 0)
+
+
+def test_forest_tile_saves_without_the_road_wait_and_road_tile_waits():
+    forest = [ln.replace("vegetation: 0 areas", "vegetation: 2 areas")
+                .replace("scrub.csv -> 0 placed", "scrub.csv -> 658 placed") for ln in OCEAN]
+    assert _tile_changes(forest) == (660, 0)
+    road = forest + ["roads: 4 splines created, 4 road generators attached, 0 failed; 686 in other tiles",
+                     "rivers: 3 splines created, 2 river generators attached; 416 in other tiles"]
+    assert _tile_changes(road) == (667, 7)
+    resumed = OCEAN + ["roads: removed 5 roads from a previous import"]
+    assert _tile_changes(resumed) == (5, 5)              # a removal must be saved too
+
+
+def _guard(readings, pause_min, extra=""):
+    """Run Build-EnfusionMap.ps1's memory guard (Wait-MemorySafe) with Workbench
+    calls stubbed and memory readings fed in order: [(workbench GB, free GB)]."""
+    import re
+    src = open(BUILD, encoding="utf-8").read()
+    fns = re.search(r"^function Test-MemorySafe.*?^}", src, re.S | re.M).group(0)
+    wait = re.search(r"^( +)function Wait-MemorySafe \{.*?^\1\}", src, re.S | re.M).group(0)
+    feed = ",".join(f"@{{Workbench={w};Free={f};Total=32}}" for w, f in readings)
+    script = f"""
+$script:calls = @(); $script:i = 0; $script:feed = @({feed})
+function Call($fn, $p) {{ $script:calls += $fn + ':' + $p.WorldPath; 'ok' }}
+function Step($m) {{ Write-Output ('STEP ' + $m) }}
+function WorkbenchGB {{ 1 }}
+function Start-Sleep {{ }}
+function Get-MemoryState {{ $m = $script:feed[[math]::Min($script:i, $script:feed.Count - 1)]; $script:i++; $m }}
+{fns}
+$maxWb = 19; $MinFreeGB = 3; $MemoryPauseMinutes = {pause_min}
+$scratchWorld = 'scratch.ent'; $worldRes = 'w.ent'
+{wait}
+{extra}
+try {{ Wait-MemorySafe; Write-Output 'RETURNED' }} catch {{ Write-Output ('THREW ' + $_.Exception.Message) }}
+Write-Output ('CALLS ' + ($script:calls -join ','))
+"""
+    r = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-Command", script],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_memory_guard_does_nothing_when_memory_is_fine():
+    out = _guard([(8, 20)], 15)
+    assert "RETURNED" in out and "STEP" not in out and "CALLS \n" in out + "\n"
+
+
+def test_memory_guard_reopens_the_world_then_carries_on():
+    out = _guard([(21, 10), (6, 20)], 15)                # too big, fine after the reopen
+    assert "STEP pausing: memory high" in out and "RETURNED" in out
+    assert "CALLS BB_OpenWorld:scratch.ent,BB_OpenWorld:w.ent" in out
+
+
+def test_memory_guard_waits_for_free_memory_then_stops_safely():
+    out = _guard([(8, 1.5), (8, 1.5), (8, 2), (8, 5)], 15)   # another program held RAM, then let go
+    assert "RETURNED" in out and "memory back to safe" in out
+    out = _guard([(8, 1.0)], 0)                          # never recovers: clean stop, not a crash
+    assert "THREW Stopped to protect the PC" in out and "-Resume" in out

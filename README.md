@@ -325,9 +325,18 @@ no Object Import Tool step.
     -AddonDir "$env:USERPROFILE/BiomeBrain/addons/point sur" -World pointsur -TileSize 1024
 ```
 
-- `-TileSize <metres>` imports a big map one tile at a time, saving and
-  reopening the world after each, so Workbench's memory follows the tile, not
-  the map (20 km at `-TileSize 1024`: 3.5 hours, 12 GB peak).
+- `-TileSize <metres>` imports a big map one tile at a time, so Workbench's
+  memory follows the tile, not the map. Empty tiles (open sea) are passed
+  over, only tiles with roads or rivers wait for their generators before the
+  save, and the world is reopened only when memory has grown (`-ReopenGrowthGB
+  2`, `-ReopenEveryTiles 10`). The 20 km map took 3.5 hours (12 GB peak)
+  before this; most of that was waiting, and about 1 to 1.25 hours is
+  expected now. A 2.56 km tile builds in about 3 minutes.
+- Memory guard: before each tile the script checks Workbench's memory and the
+  PC's free memory (`-MaxWorkbenchGB`, default 60% of RAM; `-MinFreeGB 3`).
+  Past the limit it saves and reopens the world, then pauses up to
+  `-MemoryPauseMinutes 15`; if memory never recovers it stops with everything
+  saved, for `-Resume`.
 - `-Update` rebuilds a world that already holds a Biome Brain import. Without
   it such a world is refused (importing over an old import crashed Workbench).
   It parks Workbench on an empty test world, takes the old import out of the

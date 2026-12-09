@@ -159,7 +159,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    ```
    Imports terrain, satellite, ground paint, roads, rivers, forests and objects
    (no manual generator or Object Import Tool step). `-TileSize 1024` for big
-   maps (20 km: 3.5 h, 12 GB peak). A world that already holds an import
+   maps (20 km: 3.5 h, 12 GB peak, before empty tiles were skipped and
+   reopens cut; a memory guard pauses or stops cleanly between tiles). A world that already holds an import
    (`BB_Road_`/`BB_River_`/`BB_Veg_`/`BB_Obj_` in `<World>_Layers/*.layer`) is
    refused unless `-Update` (strips the old import from the closed world's
    layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
