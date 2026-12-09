@@ -532,8 +532,8 @@ class BB_FeatureImporter
 					if (wtok.Count() > 0)
 						width = wtok[0].ToFloat();
 				}
-				// A creek reach holds water only where it runs gently: those carry
-				// `water: <m>`, the water width. Steep reaches stay dry rocky gullies.
+				// A creek reach holds water only when it carries `water: <m>`, the
+				// water width (every creek by default); unmarked reaches stay dry.
 				if (t.Contains("// stream"))
 				{
 					int wa = t.IndexOf("water: ");

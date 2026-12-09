@@ -356,7 +356,7 @@ def _creek(profile, step=5.0):
 def test_creek_is_wet_where_gentle_and_dry_where_steep():
     x = np.arange(0, 405, 5.0)
     y = np.where(x < 200, 100 - 0.2 * x, 60 - 0.02 * (x - 200))   # 20 % then 2 %
-    runs = roadlayer._wet_runs(_creek(y))
+    runs = roadlayer._wet_runs(_creek(y), max_grade=0.10)
     assert [w for _a, _b, w in runs] == [False, True]
     (a0, b0, _), (a1, b1, _) = runs
     assert a0 == 0 and b1 == len(x) - 1 and b0 == a1          # they share a point
@@ -369,7 +369,15 @@ def test_a_short_gentle_step_in_a_steep_gully_stays_dry():
     flat = (x >= 240) & (x < 270)                                # a 30 m bench
     y = np.where(x >= 240, y + 0.23 * np.minimum(x - 240, 30), y)
     assert flat.any()
-    assert [w for _a, _b, w in roadlayer._wet_runs(_creek(y))] == [False]
+    assert [w for _a, _b, w in roadlayer._wet_runs(_creek(y), max_grade=0.10)] == [False]
+
+
+def test_every_creek_is_wet_by_default_steep_gullies_too():
+    # dry gullies looked wrong; a steep reach may look like a slide or a fall
+    assert roadlayer.STREAM_WET_MAX_GRADE is None
+    x = np.arange(0, 405, 5.0)
+    y = np.where(x < 200, 100 - 0.35 * x, 30 - 0.02 * (x - 200))   # 35 % then 2 %
+    assert roadlayer._wet_runs(_creek(y)) == [(0, len(x) - 1, True)]
 
 
 def test_creek_water_is_one_to_three_metres_from_the_channel():
@@ -378,7 +386,7 @@ def test_creek_water_is_one_to_three_metres_from_the_channel():
     assert roadlayer._stream_water_m(np.array([5.0, 5.0])) == 3.0
 
 
-def test_steep_creek_reaches_get_no_water_mark(tmp_path):
+def _steep_then_gentle_creek(tmp_path):
     import geopandas as gpd
     area = _area(rows=100, cols=200, cell=2.0)
     left, top = 600000.0, 4020000.0
@@ -392,6 +400,18 @@ def test_steep_creek_reaches_get_no_water_mark(tmp_path):
     rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
     heads = [ln for ln in (tmp_path / "rivers.layer").read_text().splitlines()
              if ln.startswith("SplineShapeEntity")]
+    return rep, heads
+
+
+def test_steep_creek_reaches_get_water_by_default(tmp_path):
+    rep, heads = _steep_then_gentle_creek(tmp_path)
+    assert heads and all("water:" in h for h in heads)
+    assert rep["counts"]["wet_stream_m"] >= 370               # the whole ~390 m creek
+
+
+def test_steep_creek_reaches_stay_dry_with_a_grade_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(roadlayer, "STREAM_WET_MAX_GRADE", 0.10)
+    rep, heads = _steep_then_gentle_creek(tmp_path)
     assert len(heads) == 2
     assert "water:" not in heads[0] and "water:" in heads[1]
     assert 150 <= rep["counts"]["wet_stream_m"] <= 260

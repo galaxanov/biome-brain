@@ -535,10 +535,12 @@ RIVER_SNAP_FINAL_M = {"river": 0.0, "canal": 0.0, "stream": 5.0}
 # goes under it rather than through a trench).
 RIVER_MAX_CUT_M = 1.5
 RIVER_MIN_M = 30.0            # shorter pieces (a clipped corner) are left out
-# Creeks hold water only where they run gently: a reach steeper than
-# STREAM_WET_MAX_GRADE (measured over STREAM_GRADE_SPAN_M) stays a dry rocky
-# gully, as a flat water ribbon down a steep gully looks like a water slide.
-# Reaches shorter than STREAM_MIN_RUN_M take their neighbours' state. A wet
+# Every creek holds water, steep gullies included (the user, 2026-12-09: a
+# ribbon down a steep reach may look like a water slide or a waterfall; dry
+# gullies looked wrong). STREAM_WET_MAX_GRADE (measured over
+# STREAM_GRADE_SPAN_M) can bring back dry rocky gullies: reaches steeper than
+# it stay dry, and reaches shorter than STREAM_MIN_RUN_M take their
+# neighbours' state. None = no limit. A wet
 # reach's header carries `water: <m>`, the water ribbon's width: the creek's
 # width (STREAM_WATER_SHARE of the lidar channel, held to STREAM_WATER_M) plus
 # STREAM_RIBBON_MARGIN_M; `width:` stays the forest/bank ribbon.
@@ -554,7 +556,7 @@ TRACE_REL_M = 0.5
 TRACE_PULL = 1.0
 TRACE_SMOOTH_M = 8.0
 TRACE_MAX_DETOUR = 2.0        # a trace longer than this x the mapped line is a wrong turn
-STREAM_WET_MAX_GRADE = 0.10
+STREAM_WET_MAX_GRADE = None  # was 0.10 (10 %) until 2026-12-09
 STREAM_GRADE_SPAN_M = 50.0
 STREAM_MIN_RUN_M = 60.0
 STREAM_WATER_M = (1.0, 3.0)
@@ -621,8 +623,8 @@ _RIVER_HEADER = (
     "// corner (+X east, +Z north), points in flow direction. Y is the channel\n"
     "// bed and never rises downstream. The Biome Brain Workbench plugin adds a\n"
     "// river generator under each river and canal spline, and under each creek\n"
-    "// reach marked `water: <m>` (the water width; unmarked creek reaches are\n"
-    "// steep and stay dry). `width:` is the ribbon, the widest cut plus 2 m.\n"
+    "// reach marked `water: <m>` (the water width; an unmarked creek reach\n"
+    "// stays dry). `width:` is the ribbon, the widest cut plus 2 m.\n"
 )
 
 
@@ -823,17 +825,20 @@ def _sample(dem: np.ndarray, area: TerrainArea, x: np.ndarray, z: np.ndarray) ->
     return out
 
 
-def _wet_runs(pts: list[dict], *, max_grade: float = STREAM_WET_MAX_GRADE,
+def _wet_runs(pts: list[dict], *, max_grade: float | None = STREAM_WET_MAX_GRADE,
               span_m: float = STREAM_GRADE_SPAN_M,
               min_run_m: float = STREAM_MIN_RUN_M) -> list[tuple[int, int, bool]]:
     """A creek split into reaches by how steeply its bed falls: (first, last,
     wet) point indices, neighbours sharing their boundary point. Each segment's
     grade is the bed's fall over span_m around it; a segment is wet under
     max_grade. Reaches shorter than min_run_m merge into the reach before them
-    (the first into the one after)."""
+    (the first into the one after). max_grade None: one wet reach, the whole
+    creek."""
     n = len(pts)
     if n < 2:
         return [(0, max(0, n - 1), False)]
+    if max_grade is None:
+        return [(0, n - 1, True)]
     xz = np.array([[p["x"], p["z"]] for p in pts], float)
     y = np.array([p["y"] for p in pts], float)
     s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
@@ -1300,7 +1305,8 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                     pts = _creek_bed(pts, area, dem)
                 widths = _channel_widths(pts, area, dem, kind)
                 # creeks: wet reaches and dry ones; rivers and canals are all water
-                reaches = _wet_runs(pts) if kind == "stream" else [(0, len(pts) - 1, True)]
+                reaches = (_wet_runs(pts, max_grade=STREAM_WET_MAX_GRADE) if kind == "stream"
+                           else [(0, len(pts) - 1, True)])
                 pieces = []                            # (points, channel widths, wet, water m)
                 for first, last, wet in reaches:
                     rw = widths[first:last + 1]
