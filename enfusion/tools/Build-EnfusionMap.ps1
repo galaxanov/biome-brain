@@ -33,12 +33,23 @@
   world after every tile so Workbench's memory follows the tile, not the map.
   Workbench's memory after each tile is printed.
 
-  A world that already holds a Biome Brain import is refused: build into a new
-  -AddonDir (and -World) instead. Building into such a world again crashed
-  Workbench ("Assertion failed: GPU error!", then device removed) at the first
-  tile's save four times out of four (Point Sur, 2026-12-08), and once left the
-  world file empty, while the same bundle built cleanly into a new world.
-  -Resume is still allowed: it finishes a build of the same bundle.
+  -Update rebuilds a world that already holds a Biome Brain import, as often as
+  you like: change the profile or the data, make a new bundle, run with
+  -Update. It first parks Workbench on an empty test world (saving the open
+  world), then takes the old import out of the world's .layer files with the
+  world closed (Remove-BiomeBrainImport.ps1, which backs the layers up), and
+  builds as if the world were new. Your own entities, layers and environment
+  edits stay; edits made TO imported entities (a moved road point, a reshaped
+  forest) and hand-sculpted terrain or hand-painted ground do not, since the
+  heights and ground materials are rewritten from the bundle.
+
+  Without -Update, a world that already holds an import is refused. Simply
+  importing again crashed Workbench ("Assertion failed: GPU error!", then
+  device removed) at the first tile's save four times out of four (Point Sur,
+  2026-12-08): opening the world set the old road generators reshaping the
+  ground on the GPU while the save ran. -Update never opens the world with the
+  old roads in it. -Resume is still allowed: it finishes a build of the same
+  bundle (also one that -Update started).
 
   -Resume carries on a build that stopped (a Workbench crash, a closed window,
   a reboot). Each step is recorded in <AddonDir>/<World>.build_progress.json
@@ -47,11 +58,15 @@
   and redoes the step that was cut off (a tile's import first deletes what that
   tile already had, so a half-done tile is never doubled). The file also holds
   a signature of the bundle and the options; if either changed, -Resume stops
-  and says so rather than mix two builds. Without -Resume a build starts over,
-  and only into a world with no import yet.
+  and says so rather than mix two builds. Without -Resume a build starts over:
+  into a world with no import yet, or with -Update into one that has one.
 
   If Workbench is already running on a different project, close it first: only
   the first Workbench binds the NET API port.
+
+.EXAMPLE
+  ./Build-EnfusionMap.ps1 -Bundle ./out/point-sur-20k -AddonDir "C:/Users/me/BiomeBrain/addons/point sur" -World pointsur -TileSize 1024 -Update
+  Rebuilds an imported world from a new bundle, keeping your own entities.
 
 .EXAMPLE
   ./Build-EnfusionMap.ps1 -Bundle C:/Users/me/Downloads/map-coastal-full `
@@ -67,7 +82,8 @@ param(
     [switch] $NoVegetation,
     [switch] $NoAutoApprove,
     [int] $TileSize = 0,
-    [switch] $Resume
+    [switch] $Resume,
+    [switch] $Update
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -112,15 +128,17 @@ if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
 }
 $AddonDir = (Resolve-Path $AddonDir).Path
 
-# A world that already holds an import is not built into again (see the
-# description): -Resume carries on its own build, anything else needs a new addon.
+# A world that already holds an import is not simply imported into again (see
+# the description): -Update takes the old import out first, -Resume carries on
+# its own build.
+if ($Update -and $Resume) { throw '-Update and -Resume do not go together: -Resume finishes a build (an -Update one too) that stopped.' }
+$imported = $null
 if (-not $Resume) {
     $imported = Get-ChildItem (Join-Path $AddonDir "${World}_Layers") -Filter *.layer -ErrorAction SilentlyContinue |
         Where-Object { Select-String -Path $_.FullName -Pattern 'BB_(Road|River|Veg|Obj)_' -List -Quiet }
-    if ($imported) {
-        throw ("$World in '$AddonDir' already holds a Biome Brain import. Building into it again has crashed " +
-            "Workbench (GPU error at the first save), so this build stops. Build into a new -AddonDir " +
-            "(and -World), or pass -Resume to finish a build of this same bundle that stopped.")
+    if ($imported -and -not $Update) {
+        throw ("$World in '$AddonDir' already holds a Biome Brain import. Run again with -Update to replace it " +
+            "(your own entities stay), or -Resume to finish a build of this same bundle that stopped.")
     }
 }
 
@@ -181,6 +199,15 @@ if ((& $wb BB_Status).ErrorCode -ne 'Ok') {
 Get-ChildItem $ownRes -Recurse -File | Where-Object { $_.Extension -ne '.meta' } | ForEach-Object {
     $abs = Join-Path $AddonDir $_.FullName.Substring($ownRes.Length + 1)
     try { & $wb BB_RegisterResource @{ AbsPath = $abs } | Out-Null } catch { }
+}
+
+# -Update: with the world closed (Workbench on the empty test world, the open
+# world saved first), take the old import out of its layer files, so the old
+# road generators never wake up. From here on it is a build into a new world.
+if ($imported) {
+    Step 'taking the old import out of the world (-Update)'
+    Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Write-Host
+    & (Join-Path $tools 'Remove-BiomeBrainImport.ps1') -AddonDir $AddonDir -World $World | Out-Host
 }
 
 # The diag build stops on a modal "Enfusion engine / Assertion failed" box
