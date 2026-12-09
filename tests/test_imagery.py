@@ -129,3 +129,45 @@ def test_dry_grass_openings_in_scrub_become_grassland():
     assert opened.sum() == (out == 3).sum()
     same, none = open_scrub_to_grass(bid, None, biomes, "annual_grassland")
     assert same is bid and not none.any()
+
+
+def test_flat_lidar_water_above_sea_level_is_sea_but_beaches_stay_land():
+    # Point Sur: one lidar tile writes its water as a dead-flat 1.14 m, above the
+    # 1.0 m sea level; it read as land 14 cm above the water (a pale flat in game)
+    from biome_brain.terrain import ocean_land_masks
+    nd = -999999.0
+    dem = np.full((60, 80), nd, "float32")              # no-return sea on the west
+    dem[:, 20:40] = 1.14                                # flat water fill
+    dem[:, 40:50] = np.linspace(1.2, 3.0, 10)[None, :]  # a sloping beach
+    dem[:, 50:] = 30.0                                  # cliffs, land
+    ocean0, land0, _ = ocean_land_masks(dem, nd, 2.0, 100.0, sea_level_m=1.0)
+    assert land0[:, 20:40].all()                        # the old rule kept it as land
+    ocean, land, _ = ocean_land_masks(dem, nd, 2.0, 100.0, sea_level_m=1.0,
+                                      flat_water_max_m=1.6)
+    assert ocean[:, :40].all() and not land[:, 20:40].any()
+    assert land[:, 40:].all()                           # the beach slopes: still land
+    lake = dem.copy(); lake[:, :50] = 30.0; lake[20:30, 60:70] = 1.14   # inland flat
+    _o, l2, _ = ocean_land_masks(lake, nd, 2.0, 100.0, sea_level_m=1.0, flat_water_max_m=1.6)
+    assert l2[20:30, 60:70].all()                       # not ocean-connected: land
+
+
+def test_clean_satellite_colours_sea_floor_and_takes_surf_off_the_cliffs():
+    rgb = np.zeros((40, 60, 3), "uint8")
+    rgb[:, :20] = (230, 235, 240)                       # sun glint on the sea
+    rgb[:, 20:30] = (20, 60, 140)                       # deep blue pass
+    rgb[:, 30:] = (110, 120, 70)                        # green land
+    rgb[:, 30:33] = (240, 240, 240)                     # surf on the cliff foot
+    rgb[:, 33:35] = (30, 80, 150)                       # water on land (photo shift)
+    rgb[10:12, 50:52] = (245, 245, 245)                 # a white roof inland
+    h = np.full((40, 60), 50.0, "float32")
+    h[:, :30] = np.linspace(-120, -1, 30)[None, :]      # sea floor rising to the shore
+    out, rep = I.clean_satellite(rgb, h, 1.0, 2.5)
+    assert rep["sea_px"] == 40 * 30
+    # sea: one depth palette, glint and the blue pass gone, shallows lighter
+    assert tuple(out[5, 0]) == tuple(I.SEAFLOOR_RGB[-1]) or out[5, 0].max() < 60
+    assert out[5, 29].mean() > out[5, 0].mean()
+    assert not ((out[:, :30].min(-1) > 185).any())
+    # shore: surf and water replaced by the nearest land colour
+    assert (out[:, 30:35] == (110, 120, 70)).all()
+    # inland white roof (over 40 m from the sea) kept
+    assert tuple(out[10, 50]) == (245, 245, 245)

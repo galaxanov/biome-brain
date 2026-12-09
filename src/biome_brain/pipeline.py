@@ -315,12 +315,16 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"))
         if rgb is not None:
             rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
+            from .imagery import clean_satellite_png
+            from .terrain import TerrainParams
+            _sc = clean_satellite_png(os.path.join(out_root, profile.name),
+                                      sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
             from PIL import Image
             rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
                 (area.cols, area.rows), Image.BOX))
             report["satellite_map"] = {"file": "satellite_map.png",
                                        "px": [sat_area.cols, sat_area.rows],
-                                       "cell_m": round(sat_area.cell_m, 3)}
+                                       "cell_m": round(sat_area.cell_m, 3), **(_sc or {})}
             if debug:
                 print(f"    satellite_map: NAIP true colour "
                       f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")

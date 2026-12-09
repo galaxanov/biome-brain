@@ -129,7 +129,8 @@ def coarse_scaffold(sources, area: TerrainArea, coarse_m: float, p: TerrainParam
                      cell_m=coarse_m, rows=rows, cols=cols, nodata=area.nodata)
     dem = read_window(sources, ca, area.nodata)
     ocean, _land, _nod = ocean_land_masks(dem, area.nodata, coarse_m,
-                                          p.min_ocean_area_m2, p.sea_level_m)
+                                          p.min_ocean_area_m2, p.sea_level_m,
+                                          p.flat_water_max_m)
     if ocean.any():
         dist = (distance_transform_edt(~ocean) * coarse_m).astype("float32")
     else:

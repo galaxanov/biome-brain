@@ -106,7 +106,9 @@ terrain:
   # nodata); treat ocean-connected finite cells <= 1 m as water so that band is
   # not vegetated into an offshore ribbon. Gated on ocean-connectivity -> inland
   # low spots stay land. Big Sur's coast is cliffs, so no real land is this low.
-  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 20000, sea_level_m: 1.0}
+  # flat_water_max_m: some tiles write water as a dead-flat 1.14 m; dead-flat
+  # ocean-connected cells up to this height are water too (beaches slope).
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 20000, sea_level_m: 1.0, flat_water_max_m: 1.6}
   fog: {top_m: 450, fade_m: 150, reach_m: 6000}
   moisture: {fog: 0.4, canyon: 0.3, shade: 0.2, stream: 0.1}
   insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]

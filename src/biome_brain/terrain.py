@@ -35,6 +35,7 @@ class TerrainParams:
     flat_slope_deg: float = 2.0
     min_ocean_area_m2: float = 20000.0
     sea_level_m: float = 0.0   # >0: ocean-connected finite cells <= this are water, not land
+    flat_water_max_m: float = 0.0  # >0: also dead-flat ocean-connected cells up to this height
     insolation_sun: tuple = ((90, 30), (135, 55), (180, 70), (225, 55), (270, 30))
 
     @classmethod
@@ -57,6 +58,7 @@ class TerrainParams:
             w_shade=mo.get("shade", 0.2), w_stream=mo.get("stream", 0.1),
             min_ocean_area_m2=ocean.get("min_area_m2", 20000.0),
             sea_level_m=float(ocean.get("sea_level_m", 0.0)),
+            flat_water_max_m=float(ocean.get("flat_water_max_m", 0.0)),
             stream_weight=float(drain.get("stream_weight", 1.0)),
         )
         if sun:
@@ -64,8 +66,37 @@ class TerrainParams:
         return cls(**kw)
 
 
+FLAT_WATER_RANGE_M = 0.02     # a 3x3 block varying less than this is a water surface
+
+
+def water_fill_low(dem_raw, nodata, sea_level_m=0.0, flat_water_max_m=0.0):
+    """Finite cells that are lidar water fill rather than ground: at or below
+    `sea_level_m`, or (with `flat_water_max_m` > 0) up to that height and dead
+    flat (3x3 range under FLAT_WATER_RANGE_M). Lidar products write water as a
+    constant that differs between tiles: Point Sur has ~0.7 m in one tile and
+    1.14 m in another, 2.7 km2 of sea that read as flat land 14 cm above the
+    water. Real shore (beach, rock) slopes, so the flatness test leaves it land.
+    Callers still gate on ocean connectivity."""
+    finite = np.isfinite(dem_raw) & (dem_raw != nodata)
+    low = finite & (dem_raw <= sea_level_m) if sea_level_m > 0.0 else np.zeros(dem_raw.shape, bool)
+    if flat_water_max_m > 0.0:
+        from scipy.ndimage import maximum_filter, minimum_filter
+        cand = finite & (dem_raw <= flat_water_max_m)
+        if cand.any():
+            # no-data neighbours count as the nearest finite height, so the edge
+            # of a water band next to no-return sea still reads as flat
+            filled = fill_nodata(dem_raw, ~finite)
+            rng = maximum_filter(filled, 3, mode="nearest") - minimum_filter(filled, 3, mode="nearest")
+            core = cand & (rng < FLAT_WATER_RANGE_M)
+            # the water band's last cell touches the shore, so its block is not
+            # flat: take in neighbours at the same height as the water next to them
+            near = maximum_filter(np.where(core, filled, -1e9), 3, mode="nearest")
+            low |= core | (cand & (np.abs(filled - near) < FLAT_WATER_RANGE_M))
+    return low
+
+
 def ocean_land_masks(dem_raw, nodata, cell_m, min_ocean_area_m2=20000.0,
-                     sea_level_m=0.0):
+                     sea_level_m=0.0, flat_water_max_m=0.0):
     """Split a DEM into (ocean, land, nodata_mask).
 
     Ocean is the border-connected `wet` region above a minimum area. `wet` is the
@@ -77,9 +108,8 @@ def ocean_land_masks(dem_raw, nodata, cell_m, min_ocean_area_m2=20000.0,
     """
     nodata_mask = (dem_raw == nodata) | ~np.isfinite(dem_raw)
     wet = nodata_mask
-    if sea_level_m > 0.0:
-        low = np.isfinite(dem_raw) & (dem_raw != nodata) & (dem_raw <= sea_level_m)
-        wet = nodata_mask | low
+    if sea_level_m > 0.0 or flat_water_max_m > 0.0:
+        wet = nodata_mask | water_fill_low(dem_raw, nodata, sea_level_m, flat_water_max_m)
     lbl, _ = label(wet)  # 4-connectivity default
     border = np.unique(np.concatenate([lbl[0, :], lbl[-1, :], lbl[:, 0], lbl[:, -1]]))
     min_px = min_ocean_area_m2 / (cell_m ** 2)
@@ -153,14 +183,15 @@ def build_terrain(area: TerrainArea, dem_raw, nodata, p: TerrainParams, phase: i
         # but only where the whole-map scaffold already calls this ocean — so the
         # 1 m coastline stays crisp and no inland low spot is eaten.
         wet = nodata_mask
-        if p.sea_level_m > 0.0:
-            low = np.isfinite(dem_raw) & (dem_raw != nodata) & (dem_raw <= p.sea_level_m)
+        if p.sea_level_m > 0.0 or p.flat_water_max_m > 0.0:
+            low = water_fill_low(dem_raw, nodata, p.sea_level_m, p.flat_water_max_m)
             wet = nodata_mask | (ocean_override & low)
         ocean = ocean_override & wet
         land = ~nodata_mask & ~ocean
     else:
         ocean, land, nodata_mask = ocean_land_masks(dem_raw, nodata, cell,
-                                                    p.min_ocean_area_m2, p.sea_level_m)
+                                                    p.min_ocean_area_m2, p.sea_level_m,
+                                                    p.flat_water_max_m)
     dem = fill_nodata(dem_raw, nodata_mask)
     reg["dem"] = dem
     reg["elev"] = dem                       # alias; same array

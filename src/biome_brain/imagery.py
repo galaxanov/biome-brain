@@ -344,3 +344,72 @@ def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
     out = biome_id.copy()
     out[open_] = grass.code
     return out, open_
+
+
+# --------------------------------------------------------------------------- #
+# Satellite map clean-up: sea floor and shore
+# --------------------------------------------------------------------------- #
+# NAIP over the sea is a patchwork of passes: sun glint (near white), deep
+# blue, and black where no pass covers it. Enfusion's ocean shows the terrain's
+# satellite colour through the water, so that patchwork showed as pale patches.
+# Sea cells get a sea-floor colour by depth instead (sand in the shallows,
+# darkening offshore), and land cells next to the sea that show water or surf
+# (the photo's coastline is not the lidar's) take the nearest real land colour,
+# so cliffs no longer carry white surf and blue water up their faces.
+SEAFLOOR_STOPS_M = (0.0, 2.0, 8.0, 30.0, 120.0)
+SEAFLOOR_RGB = ((170, 160, 128), (120, 118, 96), (62, 78, 82), (34, 50, 64), (20, 32, 46))
+SHORE_FIX_M = 40.0          # land this close to the sea is checked for water and surf
+
+
+def clean_satellite(rgb, heights, sea_level_m: float, px_m: float):
+    """rgb (HxWx3 uint8) with sea and shore fixed; `heights` (HxW, metres) are
+    the terrain heights on the same grid, NaN where unknown (treated as sea)."""
+    import numpy as np
+    from scipy import ndimage
+    sea = ~(heights >= sea_level_m)                     # NaN -> sea
+    out = rgb.copy()
+    depth = np.clip(sea_level_m - np.nan_to_num(heights, nan=sea_level_m - 200.0), 0, None)
+    for k in range(3):
+        col = np.interp(depth[sea], SEAFLOOR_STOPS_M, [c[k] for c in SEAFLOOR_RGB])
+        out[..., k][sea] = col.astype("uint8")
+    v = rgb.astype("int16")
+    r, g, b = v[..., 0], v[..., 1], v[..., 2]
+    mx, mn = v.max(-1), v.min(-1)
+    looks_wet = (b > r + 18) & (b >= g)                 # open water
+    surf = (mn >= 185) & (mx - mn <= 35)                # white foam
+    nodata = mx < 12                                    # no photo here
+    near = ndimage.distance_transform_edt(~sea) * px_m <= SHORE_FIX_M
+    bad = ~sea & ((near & (looks_wet | surf)) | nodata)
+    if bad.any():
+        good = ~sea & ~bad
+        if good.any():
+            idx = ndimage.distance_transform_edt(~good, return_distances=False,
+                                                 return_indices=True)
+            out[bad] = rgb[idx[0][bad], idx[1][bad]]
+    return out, {"sea_px": int(sea.sum()), "shore_fixed_px": int(bad.sum())}
+
+
+def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | None:
+    """Rewrite <bundle>/satellite_map.png with clean_satellite, using the
+    bundle's heightmap.tif (with its sea floor) resampled to the image. None
+    when the bundle has no satellite map or heightmap."""
+    import numpy as np
+    import rasterio
+    from rasterio.enums import Resampling
+    from PIL import Image
+    png = os.path.join(bundle_dir, "satellite_map.png")
+    tif = os.path.join(bundle_dir, "heightmap.tif")
+    if not (os.path.exists(png) and os.path.exists(tif)):
+        return None
+    from . import rio
+    with rio.open_png(png) as im:
+        rgb = np.asarray(im.convert("RGB"))
+    with rasterio.open(tif) as src:
+        h = src.read(1, out_shape=rgb.shape[:2], resampling=Resampling.bilinear).astype("float32")
+        if src.nodata is not None:
+            h[h <= src.nodata + 1] = np.nan
+        px_m = src.res[0] * src.width / rgb.shape[1]
+    out, rep = clean_satellite(rgb, h, sea_level_m, px_m)
+    del rgb, h
+    Image.fromarray(out, "RGB").save(png)
+    return rep

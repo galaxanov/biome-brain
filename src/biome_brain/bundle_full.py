@@ -94,7 +94,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         dem_raw[dem_raw == dem_nd] = area.nodata
     params = TerrainParams.from_profile(profile.raw)
     ocean, land, nod = ocean_land_masks(dem_raw, area.nodata, area.cell_m,
-                                        params.min_ocean_area_m2, params.sea_level_m)
+                                        params.min_ocean_area_m2, params.sea_level_m,
+                                        params.flat_water_max_m)
     # no-data cells sit at sea level (the sea, a few lidar holes): the exports
     # only read heights on land, and the heightmap takes the seabed below
     dem = dem_raw
@@ -171,6 +172,15 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     if hm is not dem:
         del hm
     rio.write_asc_from_tif(tif, os.path.join(out_dir, "heightmap.asc"))
+    if report.get("satellite_map"):
+        # the satellite map was written before the sea floor existed: give the
+        # sea a sea-floor colour and take surf and water off the cliffs now
+        from .imagery import clean_satellite_png
+        sc = clean_satellite_png(out_dir, sea_level_m=params.sea_level_m)
+        if sc:
+            report["satellite_map"].update(sc)
+            print(f"  satmap : sea floor coloured on {sc['sea_px']} px, "
+                  f"{sc['shore_fixed_px']} shore px cleaned")
     import shutil
     for f in ("biome_id.tif", "density_class.tif", "zone.tif", "preview.png"):
         src = os.path.join(full_dir, f)
