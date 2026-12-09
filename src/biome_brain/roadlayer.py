@@ -886,6 +886,41 @@ def write_riverbed_surface(mask: np.ndarray, handoff: str) -> bool:
     return True
 
 
+def _layer_splines(layer_path: str):
+    """(header line, [(x, z), ...] in local metres) of each spline in a .layer;
+    nothing when the file is missing."""
+    import re
+    if not os.path.exists(layer_path):
+        return
+    with open(layer_path) as f:
+        text = f.read()
+    for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
+        o = re.search(r"coords ([-\d. ]+)", block)
+        if not o:
+            continue
+        ox, _oy, oz = (float(v) for v in o.group(1).split())
+        pts = [(ox + float(a), oz + float(c)) for a, _b, c in
+               (ln.split()[1:4] for ln in block.splitlines() if ln.strip().startswith("Position "))]
+        if len(pts) >= 2:
+            yield block.split("\n", 1)[0], pts
+
+
+def road_corridors(layer_path: str, *, margin_m: float = 1.0):
+    """The roads and trails of a roads.layer as one polygon in local metres: each
+    spline buffered by half its highway width plus margin_m. None if the file
+    is missing or has no roads. Forest outlines are cut by it, so no tree stands
+    on a road; the margin is small so that trees still crowd the verge."""
+    import re
+    import shapely
+    from shapely.geometry import LineString
+    parts = []
+    for head, pts in _layer_splines(layer_path):
+        m = re.search(r"// (\S+) \| prefab", head)
+        tag = tag_for_highway(m.group(1) if m else "")
+        parts.append(LineString(pts).buffer(float(tag["width"]) / 2 + margin_m))
+    return shapely.unary_union(parts) if parts else None
+
+
 def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river", "// canal")):
     """The water of a rivers.layer as one polygon in local metres (SW corner =
     0,0): each river and canal spline (not streams: a creek runs under the
@@ -895,21 +930,10 @@ def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river",
     import re
     import shapely
     from shapely.geometry import LineString
-    if not os.path.exists(layer_path):
-        return None
-    with open(layer_path) as f:
-        text = f.read()
     parts = []
-    for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
-        head = block.split("\n", 1)[0]
+    for head, pts in _layer_splines(layer_path):
         m = re.search(r"width: ([\d.]+)", head)
-        o = re.search(r"coords ([-\d. ]+)", block)
-        if not (m and o) or not any(k in head for k in kinds):
-            continue
-        ox, _oy, oz = (float(v) for v in o.group(1).split())
-        pts = [(ox + float(a), oz + float(c)) for a, _b, c in
-               (ln.split()[1:4] for ln in block.splitlines() if ln.strip().startswith("Position "))]
-        if len(pts) >= 2:
+        if m and any(k in head for k in kinds):
             parts.append(LineString(pts).buffer(float(m.group(1)) / 2 + margin_m))
     return shapely.unary_union(parts) if parts else None
 

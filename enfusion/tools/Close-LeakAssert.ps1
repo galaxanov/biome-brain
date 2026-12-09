@@ -15,16 +15,26 @@
   in particular not "Script Authorization Required", which is a security prompt
   for the user to answer.
 
+  -Match widens it to other assertion boxes: Build-EnfusionMap.ps1 passes
+  'Assertion failed' for the whole build, so an engine assert (such as the
+  diag build's "GPU error!" box, whose Abort button can sit off screen) never
+  leaves a build waiting on a box nobody can see. Each box it ignores is
+  printed with its text.
+
 .PARAMETER WaitSeconds
   Keep watching this long (0 = check once). Used by Build-EnfusionMap.ps1 while
-  a reload runs.
+  a reload runs, and for the whole build.
+
+.PARAMETER Match
+  Text the box must contain (any one of them). Default: the leak report only.
 
 .OUTPUTS
   The number of boxes closed.
 #>
 param(
     [double] $WaitSeconds = 0,
-    [double] $PollSeconds = 0.5
+    [double] $PollSeconds = 0.5,
+    [string[]] $Match = @('Resources are leaking')
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -53,10 +63,12 @@ function Close-Once {
     $title = New-Object Windows.Automation.PropertyCondition($A::NameProperty, 'Enfusion engine')
     foreach ($win in $A::RootElement.FindAll($TS::Children, $title)) {
         if ($pids -notcontains $win.Current.ProcessId) { continue }
-        # the box's message must be the leak report, nothing else
-        $texts = $win.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-            ForEach-Object { $_.Current.Name }
-        if (-not ($texts -match 'Resources are leaking')) { continue }
+        # the box's message must contain one of the -Match texts, nothing else
+        $texts = @($win.FindAll($TS::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { $_.Current.Name })
+        $hit = $false
+        foreach ($m in $Match) { if ($texts -match [regex]::Escape($m)) { $hit = $true } }
+        if (-not $hit) { continue }
         # A classic Win32 message box (#32770): UI Automation reports its buttons
         # as panes of class "Button", so match the class, and press it with
         # BM_CLICK on its window handle (posted, so this never blocks).
@@ -69,7 +81,8 @@ function Close-Once {
         if ($h -eq [IntPtr]::Zero) { continue }
         [void][BBWin32]::PostMessage($h, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
         $closed++
-        Write-Host 'closed a "Resources are leaking" box (Ignore)'
+        $msg = ($texts | Where-Object { $_ -and $_ -notmatch '^(Abort|Retry|Ignore|Enfusion engine)$' }) -join ' | '
+        Write-Host "pressed Ignore on an Enfusion engine box: $msg"
     }
     $closed
 }

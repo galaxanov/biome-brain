@@ -33,8 +33,12 @@
   world after every tile so Workbench's memory follows the tile, not the map.
   Workbench's memory after each tile is printed.
 
-  Re-running is safe: imported roads and objects are replaced, environment
-  entities already present are kept.
+  A world that already holds a Biome Brain import is refused: build into a new
+  -AddonDir (and -World) instead. Building into such a world again crashed
+  Workbench ("Assertion failed: GPU error!", then device removed) at the first
+  tile's save four times out of four (Point Sur, 2026-12-08), and once left the
+  world file empty, while the same bundle built cleanly into a new world.
+  -Resume is still allowed: it finishes a build of the same bundle.
 
   -Resume carries on a build that stopped (a Workbench crash, a closed window,
   a reboot). Each step is recorded in <AddonDir>/<World>.build_progress.json
@@ -43,7 +47,8 @@
   and redoes the step that was cut off (a tile's import first deletes what that
   tile already had, so a half-done tile is never doubled). The file also holds
   a signature of the bundle and the options; if either changed, -Resume stops
-  and says so rather than mix two builds. Without -Resume a build starts over.
+  and says so rather than mix two builds. Without -Resume a build starts over,
+  and only into a world with no import yet.
 
   If Workbench is already running on a different project, close it first: only
   the first Workbench binds the NET API port.
@@ -79,6 +84,18 @@ function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
     if ($res -match '^(ERROR|no World Editor)') { throw "$fn : $res" }
     $res
 }
+# the assert watcher (started before the heights step) stops with the build,
+# also when it fails: a script's trap covers the whole script
+$script:asserts = $null
+function Stop-AssertWatch {
+    if ($script:asserts) {
+        Stop-Job $script:asserts
+        Receive-Job $script:asserts | Where-Object { $_ -is [string] } | Write-Host
+        Remove-Job $script:asserts -Force
+        $script:asserts = $null
+    }
+}
+trap { Stop-AssertWatch; break }
 function NetApiUp { try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 5775); $c.Close(); $true } catch { $false } }
 
 $Bundle = (Resolve-Path $Bundle).Path
@@ -94,6 +111,18 @@ if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
     & (Join-Path $tools 'New-BiomeBrainAddon.ps1') -AddonDir $AddonDir -Title $Title -World $World -Cells $cells -CellSize $hdr['cellsize']
 }
 $AddonDir = (Resolve-Path $AddonDir).Path
+
+# A world that already holds an import is not built into again (see the
+# description): -Resume carries on its own build, anything else needs a new addon.
+if (-not $Resume) {
+    $imported = Get-ChildItem (Join-Path $AddonDir "${World}_Layers") -Filter *.layer -ErrorAction SilentlyContinue |
+        Where-Object { Select-String -Path $_.FullName -Pattern 'BB_(Road|River|Veg|Obj)_' -List -Quiet }
+    if ($imported) {
+        throw ("$World in '$AddonDir' already holds a Biome Brain import. Building into it again has crashed " +
+            "Workbench (GPU error at the first save), so this build stops. Build into a new -AddonDir " +
+            "(and -World), or pass -Resume to finish a build of this same bundle that stopped.")
+    }
+}
 
 # progress: the steps already saved in the world (see -Resume)
 $progressPath = Join-Path $AddonDir "$World.build_progress.json"
@@ -153,6 +182,13 @@ Get-ChildItem $ownRes -Recurse -File | Where-Object { $_.Extension -ne '.meta' }
     $abs = Join-Path $AddonDir $_.FullName.Substring($ownRes.Length + 1)
     try { & $wb BB_RegisterResource @{ AbsPath = $abs } | Out-Null } catch { }
 }
+
+# The diag build stops on a modal "Enfusion engine / Assertion failed" box
+# (Abort / Retry / Ignore) for engine asserts such as "GPU error!", and the box
+# can open with its buttons off screen. For the rest of the build a watcher
+# presses Ignore on any such box and the build log says which. It never
+# touches "Script Authorization Required" (a different window).
+$script:asserts = Start-Job -FilePath (Join-Path $tools 'Close-LeakAssert.ps1') -ArgumentList 86400, 0.5, @('Assertion failed', 'Resources are leaking')
 
 # 4a. heights: Workbench refuses terrain writes from scripts, so they go onto the
 # tile files directly while the world is closed (a small Bohemia test world is
@@ -286,4 +322,5 @@ else { Write-Host 'forest generators: all on their outlines' }
 # frame the map: from the south-east corner, looking at the middle
 $size = [double]$cells * $hdr['cellsize']
 Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null
+Stop-AssertWatch
 Step "done: $worldRes in '$Title' is ready in the World Editor"

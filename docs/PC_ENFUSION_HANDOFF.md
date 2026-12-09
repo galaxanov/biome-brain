@@ -363,7 +363,10 @@ Creates the addon, world and terrain if needed, starts Workbench, then over the
 NET API imports heights, roads, objects, the environment and the location, re-seats
 objects after the road generators flatten the ground, saves, writes the satellite
 map, normal maps and ground materials with the world closed, and reopens the world framed on the map.
-Re-running is safe. The plugin's **Import bundle** does the same steps that need
+A world that already holds an import is refused: build into a new addon and world.
+Building into such a world again crashed Workbench (`GPU error!`) at the first
+save every time on Point Sur (2026-12-08), while new worlds built cleanly. The
+plugin's **Import bundle** does the same steps that need
 the editor (everything except the satellite map, normal maps and ground materials).
 
 For a big map add `-TileSize <metres>` (e.g. `-TileSize 1024`). Heights are
@@ -382,7 +385,8 @@ terrain heights, the heights and environment import, every tile, and the
 textures. A resumed run skips those and redoes the step that was cut off; a
 tile's import clears what that tile already had, so nothing doubles. If the
 bundle or the options changed since, `-Resume` stops instead of mixing two
-builds. Without `-Resume` the build starts over and removes the file.
+builds. Without `-Resume` the build starts over, and only into a world with no
+import yet.
 
 What the import adds that a new world lacks (values copied from Bohemia's
 EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,

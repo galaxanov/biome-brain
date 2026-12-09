@@ -234,7 +234,10 @@ def find_tree_crowns(ndvi, rgb, land, cell_m, *, exclude=None, ndvi_min=0.2,
         crown &= lum < around - contrast
     if exclude is not None:
         crown &= ~exclude
-    crown = ndimage.binary_opening(crown, np.ones((2, 2), bool))
+    # drop single-pixel speckle; on 2 m cells a 2x2 opening would take out every
+    # crown under about 8 m, so there the min_crown_m2 test below does it
+    if cell_m <= 1.0:
+        crown = ndimage.binary_opening(crown, np.ones((2, 2), bool))
     lab, n = ndimage.label(crown, np.ones((3, 3), bool))
     if n == 0:
         return np.array([], int), np.array([], int), np.array([], "float32")
@@ -247,9 +250,10 @@ def find_tree_crowns(ndvi, rgb, land, cell_m, *, exclude=None, ndvi_min=0.2,
     keep &= core < dark_max - core_margin
     keep[0] = False
     crown = keep[lab]
-    depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(crown), 1.0)
+    depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(crown), 1.0 / cell_m)
     win = max(3, int(round(spacing_m / cell_m)) | 1)
-    peaks = crown & (depth == ndimage.maximum_filter(depth, size=win)) & (depth >= 0.8)
+    peaks = (crown & (depth == ndimage.maximum_filter(depth, size=win))
+             & (depth * cell_m >= 0.8))     # 0.8 m inside the crown
     # flat-topped maxima give a cluster of equal pixels: keep one per cluster
     plab, pn = ndimage.label(peaks, np.ones((3, 3), bool))
     if pn == 0:
@@ -300,9 +304,18 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
     land = reg.get("land")
     if ndvi is None or biome_id is None:
         return []
+    # no tree on a road: crowns overhanging one are real, their trunks are not
+    bed = reg.get("road_bed")
+    if bed is not None and bed.shape == ndvi.shape:
+        from scipy import ndimage
+        bed = ndimage.binary_dilation(np.asarray(bed, bool))
+    else:
+        bed = None
     if rgb is not None:
         lm = land if land is not None else np.ones(ndvi.shape, bool)
         excl = np.isin(biome_id, list(tree_codes)) if tree_codes else None
+        if bed is not None:
+            excl = bed if excl is None else excl | bed
         r, c, rad = find_tree_crowns(ndvi, rgb, lm, area.cell_m, exclude=excl)
         ground = reg.get("dem")
         if ground is None:
@@ -313,6 +326,8 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
         hot &= land
     woody = np.isin(biome_id, list(woody_codes)) if woody_codes else np.zeros_like(hot)
     open_hot = hot & ~woody
+    if bed is not None:
+        open_hot &= ~bed
     if not open_hot.any():
         return []
 
@@ -404,8 +419,11 @@ SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
 # Every bush is its own World Editor entity. Big Sur village (a quarter of it
 # chaparral) asked for 374,000 and Workbench ran out of memory past 125,000
-# (27 GB). Above this many the spacing widens evenly over the whole map.
+# (27 GB). It caps every bush on a map (multiplayer servers hold each one):
+# dunes and grassland get at most OPEN_GROUND_MAX_SHARE of it, and the scrub
+# fill takes the rest, widening its spacing evenly when it asks for more.
 SCRUB_MAX_BUSHES = 40_000
+OPEN_GROUND_MAX_SHARE = 0.10
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
 # shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
 SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
@@ -566,16 +584,30 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1):
     return dunes, grass
 
 
+def _thin(rows: list, count: int, seed: int = 2) -> list:
+    """`count` of `rows`, picked evenly at random (all of them when fewer)."""
+    import numpy as np
+    if len(rows) <= count:
+        return rows
+    keep = np.sort(np.random.default_rng(seed).choice(len(rows), count, replace=False))
+    return [rows[i] for i in keep]
+
+
 def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
-                 avoid=None, ndvi=None) -> dict:
+                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES) -> dict:
     """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
     the dune and grassland scatter (open_ground_instances), kept clear of the
-    trees in `avoid`."""
+    trees in `avoid`. At most max_count bushes in all, the scrub fill first."""
     scrub, dunes, grass = [], [], []
     if profile is not None and biome_id is not None:
-        scrub = scrub_instances(biome_id, density_class, area, reg,
-                                _scrub_codes(profile.biomes))
         dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi)
+        open_max = int(max_count * OPEN_GROUND_MAX_SHARE)
+        if len(dunes) + len(grass) > open_max:
+            n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))
+            dunes, grass = _thin(dunes, n_dunes), _thin(grass, open_max - n_dunes)
+        scrub = scrub_instances(biome_id, density_class, area, reg,
+                                _scrub_codes(profile.biomes),
+                                max_count=max_count - len(dunes) - len(grass))
         scrub, dunes, grass = (drop_near(x, avoid or [], 2.5) for x in (scrub, dunes, grass))
     path = write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub.csv"))
     return {"counts": {"scrub_bushes": len(scrub), "dune_bushes": len(dunes),

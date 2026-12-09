@@ -335,3 +335,89 @@ def test_chaparral_takes_wide_mounds_and_keeps_the_shared_cap():
                              max_count=1500)
     cw = sum(b["x"] < 100 for b in capped); ce = len(capped) - cw
     assert len(capped) <= 1500 and ce > 4 * cw     # one factor thins both styles
+
+
+@pytest.mark.parametrize("cell", [1.0, 2.0])
+@pytest.mark.parametrize("crown_m", [5, 6, 8])
+def test_find_tree_crowns_sees_small_crowns_on_2m_cells(cell, crown_m):
+    """36 lone dark crowns on pale grass, imaged as the mean of 0.5 m pixels."""
+    fine = int(240 / 0.5)
+    yy, xx = np.mgrid[0:fine, 0:fine] * 0.5 + 0.25
+    lum = np.full((fine, fine), 160.0)
+    rng = np.random.default_rng(1)
+    for i in range(6):
+        for j in range(6):
+            cy, cx = 20 + 40 * i + rng.uniform(-3, 3), 20 + 40 * j + rng.uniform(-3, 3)
+            lum[(yy - cy) ** 2 + (xx - cx) ** 2 <= (crown_m / 2) ** 2] = 60.0
+    k = int(cell / 0.5)
+    n = fine // k
+    lum = lum.reshape(n, k, n, k).mean((1, 3))
+    rgb = np.repeat(lum[..., None], 3, axis=2).astype("uint8")
+    ndvi = np.where(lum < 130, 0.6, 0.05)
+    rows, cols, _r = F.find_tree_crowns(ndvi, rgb, np.ones((n, n), bool), cell, dark_max=120)
+    assert len(rows) == 36
+
+
+def test_export_scrub_caps_every_bush_and_favours_the_scrub_fill(tmp_path, monkeypatch):
+    def rows(kind, n):
+        return [{"prefab": kind, "kind": "scrub", "x": float(i), "z": 0.0, "y": 0.0,
+                 "yaw": 0.0, "scale": 1.0} for i in range(n)]
+
+    asked = {}
+
+    def fake_scrub(*a, max_count, **kw):
+        asked["max"] = max_count
+        return rows("scrub", max_count)
+
+    monkeypatch.setattr(F, "scrub_instances", fake_scrub)
+    monkeypatch.setattr(F, "open_ground_instances",
+                        lambda *a, **kw: (rows("dune", 300), rows("grass", 2700)))
+    monkeypatch.setattr(F, "_scrub_codes", lambda biomes: {})
+    monkeypatch.setattr(F, "write_object_csv", lambda out, path: path)
+    profile = type("P", (), {"biomes": []})()
+    rep = F.export_scrub({}, None, str(tmp_path), profile=profile, biome_id=1, max_count=1000)
+    assert rep["counts"] == {"scrub_bushes": 900, "dune_bushes": 10, "grassland_bushes": 90}
+
+
+def test_satellite_trees_stay_off_the_road_bed():
+    from affine import Affine
+    ndvi, rgb, land = _crown_scene()
+    area = type("A", (), {"cell_m": 1.0, "rows": land.shape[0], "cols": land.shape[1],
+                          "bounds": (0.0, 0.0, land.shape[1] * 1.0, land.shape[0] * 1.0),
+                          "transform": Affine(1, 0, 0, 0, -1, land.shape[0])})()
+    biome = np.ones(land.shape, "uint8")
+    road = np.zeros(land.shape, bool)
+    road[:, 18:23] = True                                   # across the crown at col 20
+    seen = {}
+    real = F.find_tree_crowns
+
+    def spy(*a, **kw):
+        seen["exclude"] = kw["exclude"]
+        out = real(*a, **kw)
+        seen["cols"] = out[1]
+        return out
+
+    F.find_tree_crowns = spy
+    try:
+        F.detect_canopy_trees(ndvi, biome, area, {"land": land, "road_bed": road}, set(), rgb=rgb)
+    finally:
+        F.find_tree_crowns = real
+    assert seen["exclude"][:, 17:24].all()                  # the bed plus a cell each side
+    assert not seen["exclude"][:, :16].any()
+    assert not any(17 <= c <= 23 for c in seen["cols"])
+
+
+def test_ndvi_only_trees_stay_off_the_road_bed_too():
+    """Without true colour each small green blob is a tree: none on a road."""
+    from affine import Affine
+    n = 40
+    area = type("A", (), {"cell_m": 1.0, "rows": n, "cols": n, "bounds": (0.0, 0.0, n, n),
+                          "transform": Affine(1, 0, 0, 0, -1, n)})()
+    ndvi = np.zeros((n, n), "float32")
+    ndvi[5:9, 5:9] = 0.8                                    # a tree in a field
+    ndvi[20:24, 18:22] = 0.8                                # green on the road
+    road = np.zeros((n, n), bool)
+    road[:, 17:23] = True
+    biome = np.ones((n, n), "uint8")
+    got = F.detect_canopy_trees(ndvi, biome, area, {"road_bed": road}, set())
+    assert len(got) == 1 and got[0]["x"] < 10

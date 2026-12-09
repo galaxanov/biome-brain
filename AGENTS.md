@@ -72,21 +72,24 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    that). Chaparral and coastal sage scrub biomes take big mounded bushes
    instead (`PLACEHOLDER_CHAPARRAL_A/B/C`, mapped by `chaparral_a/b/c`;
    4.5–7 m apart, coastal sage at half size 4–5.8 m apart). It also holds a light scatter of low bushes on
-   vegetated dunes and single bushes across grass biomes. Objects, fences and
+   vegetated dunes and single bushes across grass biomes. The 40,000 counts
+   every bush: dunes and grass get at most a tenth of it. Objects, fences and
    roads are clipped to the map square. `--features` also writes
    `<profile>/rivers.layer`: one spline per river/stream/canal in flow
    direction, Y on the channel bed and never rising downstream, and cuts each
    channel into `heightmap.asc` (width from the lidar, 0.6 m deep for rivers;
    streams first snap onto their gully floor, and no cut goes over 1.5 m past
    the channel depth);
-   the Workbench plugin adds an `R_RiverMedium_01` generator under each, as
+   the Workbench plugin adds an `R_RiverMedium_01` generator under each river
+   and canal (streams stay dry gullies), as
    wide as the spline's `width:` (a little over the widest cut), with wet
    banks and Biome Brain's clear water (`BB_RiverClear_01`, copied into the
    addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
    (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
    holds boulders in and beside the channels (`PLACEHOLDER_ROCK_A/B/C`, mapped
    by `rock_a/b/c`; denser where the channel falls over 2%).
-   Forest areas in `handoff/vegetation_outlines.txt` are merged per forest
+   Forest areas in `handoff/vegetation_outlines.txt` are cut back from the
+   roads of `roads.layer` (half the road width plus 1 m), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
    tree type they touch) and carry a density scale that keeps a
    map near 60,000 trees (redwood and riparian are thinned least,

@@ -515,3 +515,63 @@ def test_river_stones_line_the_edges_and_stay_under_the_cap(monkeypatch):
     assert all(r["prefab"] != "PLACEHOLDER_ROCK_C" for r in small)            # no boulder as a cobble
     monkeypatch.setattr(roadlayer, "RIVER_ROCK_MAX", 20)
     assert len(roadlayer.river_rocks([channel], area, dem)) == 20
+
+
+def test_forest_outlines_are_cut_back_from_roads(tmp_path):
+    """Merging closes narrow gaps, so roads have to be cut out afterwards."""
+    import geopandas as gpd
+    from shapely.geometry import Polygon, box
+    from biome_brain.enfusion import write_vegetation_outlines
+
+    layer = tmp_path / "roads.layer"
+    layer.write_text(
+        "SplineShapeEntity Road_1 { // trunk | prefab: RG_Road_Asphalt_E_02\n"
+        " coords 0.000 0.000 100.000\n Points {\n"
+        "  ShapePoint sp_0 {\n   Position 0.000 0.000 0.000\n  }\n"
+        "  ShapePoint sp_1 {\n   Position 200.000 0.000 0.000\n  }\n }\n}\n")
+    roads = roadlayer.road_corridors(str(layer))
+    assert roads.bounds[3] - 100 == pytest.approx(6.0)     # 10 m road + 1 m
+
+    left, bottom = 600000.0, 4000000.0
+    veg = gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3], "biome": ["x"]},
+                           geometry=[box(left, bottom, left + 200, bottom + 200)], crs="EPSG:32610")
+    out = tmp_path / "veg.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", [left, bottom, left + 200, bottom + 200],
+                                  str(out), roads=roads)
+    assert n == 2                                          # one each side
+    for block in out.read_text().split("\nAREA ")[1:]:      # not the header comment
+        ring = [tuple(map(float, ln.split())) for ln in block.splitlines()[1:] if ln != "END"]
+        assert not Polygon(ring).intersects(box(0, 95, 200, 105))
+        assert Polygon(ring).distance(box(0, 95, 200, 105)) < 1.5     # up to the verge
+
+
+def test_forest_rewrite_reuses_the_build_canopy_and_land_area(tmp_path):
+    from biome_brain.enfusion import _forest_inputs, _record_forest_inputs
+    assert _forest_inputs(str(tmp_path)) == (None, None)
+    _record_forest_inputs(str(tmp_path), str(tmp_path / "chm.tif"), 4.5)
+    assert _forest_inputs(str(tmp_path)) == (str(tmp_path / "chm.tif"), 4.5)
+
+
+def test_bundle_rewrite_passes_the_recorded_inputs_on(tmp_path, monkeypatch):
+    """`biome-brain enfusion <bundle> --write` gives neither input: the build's are used."""
+    import json
+    import os
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain import enfusion
+
+    left, bottom = 600000.0, 4000000.0
+    hoff = tmp_path / "handoff"
+    hoff.mkdir()
+    gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3], "biome": ["x"]},
+                     geometry=[box(left, bottom, left + 200, bottom + 200)],
+                     crs="EPSG:32610").to_file(hoff / "biome_forests.geojson", driver="GeoJSON")
+    (tmp_path / "manifest.json").write_text(json.dumps(
+        {"crs": "EPSG:32610", "grid": {"bounds": [left, bottom, left + 200, bottom + 200]}}))
+    seen = []
+    monkeypatch.setattr(enfusion, "write_vegetation_outlines",
+                        lambda *a, **k: seen.append((k["canopy"], k["land_km2"])) or 1)
+
+    enfusion.write_bundle_vegetation_outlines(str(tmp_path), canopy="chm.tif", land_km2=4.5)
+    enfusion.write_bundle_vegetation_outlines(str(tmp_path))
+    assert seen[1] == (os.path.abspath("chm.tif"), 4.5)

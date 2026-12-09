@@ -376,24 +376,59 @@ def test_forest_areas_merge_by_type_and_keep_their_clearings(tmp_path):
     assert all(p.intersection(clearing).area < 50 for p in pieces)   # meadow stays open
 
 
+def _outlines(path, left, bottom):
+    """(forest type, polygon in map metres) of each block of an outlines file."""
+    from shapely.geometry import Polygon
+    out = []
+    for block in path.read_text().split("\nAREA ")[1:]:
+        lines = block.splitlines()
+        ring = [(float(a) + left, float(b) + bottom)
+                for a, b in (ln.split() for ln in lines[1:] if ln != "END")]
+        out.append((lines[0].split()[0], Polygon(ring)))
+    return out
+
+
 def test_small_tree_patches_fold_into_the_forest_around_them(tmp_path):
     import geopandas as gpd
     from shapely.geometry import box
-    from biome_brain.enfusion import _fold_small_patches
+    from biome_brain.enfusion import write_vegetation_outlines
     x, y = 600000, 4019000
+    patches = [box(x, y, x + 400, y + 400),                 # 16 ha of mixed
+               box(x + 400, y + 100, x + 480, y + 200),     # 0.8 ha sliver touching it
+               box(x + 1000, y, x + 1080, y + 100),         # 0.8 ha on its own
+               box(x, y + 400, x + 300, y + 700),           # scrub touching the mixed
+               box(x + 300, y + 700, x + 380, y + 780)]     # 0.64 ha oak touching only scrub
     veg = gpd.GeoDataFrame(
         {"forest_type": ["mixed", "coniferous", "coniferous", "scrub", "deciduous"],
          "density_class": [3, 3, 3, 2, 2],
          "biome": ["montane", "redwood", "redwood", "coastal_scrub", "oak"]},
-        geometry=[box(x, y, x + 400, y + 400),                 # 16 ha of mixed
-                  box(x + 400, y + 100, x + 480, y + 200),     # 0.8 ha sliver touching it
-                  box(x + 1000, y, x + 1080, y + 100),         # 0.8 ha on its own
-                  box(x, y + 400, x + 300, y + 700),           # scrub touching the mixed
-                  box(x + 300, y + 700, x + 380, y + 780)],    # 0.64 ha oak touching only scrub
-        crs="EPSG:32610")
-    out = list(_fold_small_patches(veg)["forest_type"])
-    assert out == ["mixed", "mixed", "coniferous", "scrub", "deciduous"]
+        geometry=patches, crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 2000, y + 2000), str(out))
+    areas = _outlines(out, x, y)
 
+    def type_at(patch):
+        return [ft for ft, p in areas if p.contains(patch.centroid)]
+
+    assert [type_at(p) for p in patches] == [["mixed"], ["mixed"], ["coniferous"],
+                                             ["scrub"], ["deciduous"]]
+
+
+def test_one_cell_gaps_close_and_small_clearings_fill(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    x, y = 600000, 4019000
+    stand = box(x, y, x + 100, y + 100).difference(box(x + 40, y + 40, x + 60, y + 60))  # 400 m2
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["mixed"] * 3, "density_class": [3] * 3, "biome": ["montane"] * 3},
+        geometry=[stand, box(x + 102, y, x + 200, y + 100),     # 2 m east: one area
+                  box(x + 206, y, x + 300, y + 100)],           # 6 m further: its own
+        crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    assert write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 400, y + 400), str(out)) == 2
+    sizes = sorted(p.area for _, p in _outlines(out, x, y))
+    assert sizes == pytest.approx([9400, 20000], abs=50)
 
 def test_river_water_is_cut_out_of_the_forest_outlines(tmp_path):
     import geopandas as gpd
@@ -469,31 +504,27 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
     assert capped["deciduous"] / scales["deciduous"] == pytest.approx(0.8, abs=0.02)
 
 
-def test_union_retries_on_a_grid_when_geos_gives_up(monkeypatch):
+def test_huge_polygons_are_split_for_the_rasterizer_without_losing_ground():
     import shapely
-    from shapely.errors import GEOSException
+    from shapely.geometry import Point
+    from biome_brain.forestmerge import _split
+    big = Point(0, 0).buffer(500, quad_segs=2000).difference(Point(50, 0).buffer(100, quad_segs=500))
+    parts = list(_split(big, limit=200))
+    assert len(parts) > 10 and max(shapely.get_num_coordinates(p) for p in parts) <= 200
+    assert sum(p.area for p in parts) == pytest.approx(big.area)
+
+
+def test_a_short_road_inside_the_forest_is_not_filled_in(tmp_path):
+    # its 300 m2 is under the clearing size, but trees must not grow on it
+    import geopandas as gpd
     from shapely.geometry import box
-    from biome_brain import enfusion
-    real = shapely.unary_union
-    calls = []
-
-    def flaky(geoms, **kw):
-        calls.append(kw)
-        if "grid_size" not in kw:
-            raise GEOSException("TopologyException: unable to assign free hole to a shell")
-        return real(geoms, **kw)
-
-    monkeypatch.setattr(shapely, "unary_union", flaky)
-    u = enfusion._union([box(0, 0, 2, 2), box(1, 1, 3, 3)])
-    assert u.area == 7.0 and calls[-1] == {"grid_size": 0.01}
-
-
-def test_close_merges_near_patches_with_square_corners():
-    import shapely
-    from shapely.geometry import box
-    from biome_brain import enfusion
-    m = enfusion._close([box(0, 0, 10, 10), box(12, 0, 22, 10)], 1.5)   # 2 m apart
-    assert m.geom_type == "Polygon" and m.area == 220.0                 # gap filled, no bulge
-    assert shapely.get_num_coordinates(m) <= 9                          # corners stay square
-    far = enfusion._close([box(0, 0, 10, 10), box(14, 0, 24, 10)], 1.5)  # 4 m apart
-    assert far.geom_type == "MultiPolygon"
+    from biome_brain.enfusion import write_vegetation_outlines
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame({"forest_type": ["mixed"], "density_class": [3], "biome": ["montane"]},
+                           geometry=[box(x, y, x + 200, y + 200)], crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 200, y + 200), str(out),
+                              roads=box(70, 100, 130, 105))
+    pieces = [p for _, p in _outlines(out, x, y)]
+    assert sum(p.intersection(box(x + 71, y + 101, x + 129, y + 104)).area for p in pieces) < 1
+    assert sum(p.area for p in pieces) == pytest.approx(200 * 200 - 300, abs=20)

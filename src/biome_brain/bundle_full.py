@@ -31,16 +31,26 @@ def _read(path: str, dtype=None):
     return (a.astype(dtype) if dtype else a), nd
 
 
-def slope_in_strips(dem: np.ndarray, cell_m: float, rows: int = 2048) -> np.ndarray:
-    """Slope in degrees (float32) as terrain.slope_aspect computes it, a strip of
-    rows at a time so the gradient temporaries stay small."""
+def slope_in_strips(dem: np.ndarray, cell_m: float, rows: int = 2048, *,
+                    smooth_m: float = 0.0, land: np.ndarray | None = None) -> np.ndarray:
+    """Slope in degrees (float32) as terrain.build_terrain computes it (DEM
+    smoothed by `smooth_m`, flat off `land`), a strip of rows at a time so the
+    temporaries stay small."""
+    from scipy.ndimage import gaussian_filter
     out = np.empty(dem.shape, "float32")
     n = dem.shape[0]
+    sigma = smooth_m / cell_m
+    halo = int(np.ceil(4 * sigma)) + 1          # the filter's reach plus the gradient's
     for r0 in range(0, n, rows):
-        a, b = max(0, r0 - 1), min(n, r0 + rows + 1)
-        dz_r, dz_c = np.gradient(dem[a:b].astype("float32"), cell_m)
+        a, b = max(0, r0 - halo), min(n, r0 + rows + halo)
+        strip = dem[a:b].astype("float32")
+        if sigma > 0:
+            strip = gaussian_filter(strip, sigma=sigma, mode="nearest")
+        dz_r, dz_c = np.gradient(strip, cell_m)
         s = np.degrees(np.arctan(np.hypot(dz_c, dz_r))).astype("float32")
         out[r0:min(n, r0 + rows)] = s[r0 - a:r0 - a + min(rows, n - r0)]
+    if land is not None:
+        out[~land] = 0.0
     return out
 
 
@@ -93,7 +103,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     sources = open_sources((profile.raw.get("aoi") or {}).get("dem_tiles"))
     try:
         reg = {"dem": dem, "elev": dem, "land": land, "ocean": ocean,
-               "slope_deg": slope_in_strips(dem, area.cell_m),
+               "slope_deg": slope_in_strips(dem, area.cell_m, smooth_m=params.smooth_m,
+                                            land=land),
                "dist_coast_m": dist_coast(sources, area, params)}
     finally:
         for s in sources:
@@ -109,7 +120,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     vectors = prefetch_vectors(profile, area, cache_dir, osm_cfg.get("cache_days", 30),
                                debug=debug, use_osm=use_osm)
     _tile_landcover(reg, area, profile, vectors)
-    for k in ("calveg_polyid", "calveg_canopy", "understory_clear"):
+    for k in ("calveg_polyid", "calveg_canopy"):
         reg.pop(k, None)                                  # not read by the exports
     t["landcover"] = time.time() - t0
 
@@ -189,7 +200,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     # (their water and bank trees are cut in), not twice
     report["handoff"] = export_enfusion(reg, biome_id, density_class, area, profile,
                                         os.path.join(out_dir, "handoff"), ndvi=ndvi, veg=veg,
-                                        outlines=not run_features)
+                                        outlines=not (run_features or run_roads))
     del veg
     t["handoff"] = time.time() - t0
     print(f"  handoff: {len(report['handoff']['surface_masks'])} ground masks ({t['handoff']:.0f}s)")
@@ -209,13 +220,6 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                density_class=density_class)
         report["features"] = frep
         t["features"] = time.time() - t0
-        t0 = time.time()
-        from .enfusion import canopy_path, write_bundle_vegetation_outlines
-        report["handoff"]["vegetation_outlines"] = write_bundle_vegetation_outlines(
-            out_dir, crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
-            canopy=canopy_path(profile), land_km2=float(land.sum()) * area.cell_m ** 2 / 1e6)
-        t["forests"] = time.time() - t0
-    print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
     if run_roads:
         t0 = time.time()
         from .roads import load_roads
@@ -225,6 +229,15 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                             ref_csv_path=os.path.join(odir, "roads_reference.csv"),
                                             debug=debug)
         t["roads"] = time.time() - t0
+    # the forest outlines, once the river water, bank trees and roads are known
+    if run_features or run_roads:
+        t0 = time.time()
+        from .enfusion import canopy_path, write_bundle_vegetation_outlines
+        report["handoff"]["vegetation_outlines"] = write_bundle_vegetation_outlines(
+            out_dir, crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
+            canopy=canopy_path(profile), land_km2=float(land.sum()) * area.cell_m ** 2 / 1e6)
+        t["forests"] = time.time() - t0
+    print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
 
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

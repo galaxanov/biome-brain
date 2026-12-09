@@ -522,6 +522,10 @@ class BB_FeatureImporter
 				int fq = t.IndexOf("fq: ");
 				if (fq >= 0)
 					prefab = t.Substring(fq + 4, t.Length() - fq - 4).Trim();
+				// Big Sur's creeks are dry rocky gullies most of the year: only
+				// rivers and canals get water
+				if (t.Contains("// stream"))
+					prefab = "";
 				width = 3;
 				int wi = t.IndexOf("width: ");
 				if (wi >= 0)
@@ -605,10 +609,7 @@ class BB_FeatureImporter
 			m_API.SetVariableValue(spline, path, "Position", string.Format("%1 %2 %3", local[0], local[1], local[2]));
 		}
 		if (prefab.IsEmpty())
-		{
-			Note("rivers: no river generator prefab; " + name + " is a spline only");
-			return true;
-		}
+			return true;   // a spline only (a dry creek)
 		IEntitySource gen = m_API.CreateEntity(prefab, "", layerId, spline, vector.Zero, vector.Zero);
 		if (!gen)
 		{

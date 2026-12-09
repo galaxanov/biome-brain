@@ -409,11 +409,10 @@ FOREST_TREES_PER_KM2_MAX = 6_000.0
 # Few, large generator areas. Workbench's memory grows with every forest
 # generator, whatever its size: Big Sur village's 514 tree areas (split by biome
 # and density class, median 600 m2) ran it out of memory with only 12,500 trees
-# planted. So areas of one forest type are merged (closing gaps under
-# VEG_MERGE_GAP_M), patches under VEG_MIN_AREA_M2 are dropped, and a merged
-# area is cut into hole-free pieces at every clearing of VEG_MIN_CLEARING_M2 or
-# more (a generator fills one outline, holes and all). Village: 793 -> ~95.
-VEG_MERGE_GAP_M = 1.5
+# planted. So areas of one forest type are merged (forestmerge.py, closing
+# one-cell gaps), patches under VEG_MIN_AREA_M2 are dropped, and a merged area is
+# cut into hole-free pieces at every clearing of VEG_MIN_CLEARING_M2 or more (a
+# generator fills one outline, holes and all). Village: 793 -> ~95.
 VEG_MIN_AREA_M2 = 1000.0
 VEG_MIN_CLEARING_M2 = 500.0
 # A patch of one tree type under this size that touches a larger patch of
@@ -484,114 +483,17 @@ def canopy_cover(polys, chm_path: str, min_height_m: float = CANOPY_MIN_HEIGHT_M
     return out
 
 
-def _hole_free(poly, min_hole_m2: float, depth: int = 0) -> list:
-    """Cut a polygon into pieces with no hole of min_hole_m2 or more, by
-    splitting it across its biggest hole until none is left. Smaller holes are
-    dropped (filled)."""
-    from shapely.geometry import Polygon, box
-    holes = [Polygon(h) for h in poly.interiors if Polygon(h).area >= min_hole_m2]
-    if not holes or depth > 60:
-        return [Polygon(poly.exterior)]
-    c = max(holes, key=lambda h: h.area).centroid
-    x0, y0, x1, y1 = poly.bounds
-    if x1 - x0 >= y1 - y0:          # cut the short way across
-        halves = (box(x0 - 1, y0 - 1, c.x, y1 + 1), box(c.x, y0 - 1, x1 + 1, y1 + 1))
-    else:
-        halves = (box(x0 - 1, y0 - 1, x1 + 1, c.y), box(x0 - 1, c.y, x1 + 1, y1 + 1))
-    out = []
-    for half in halves:
-        g = poly.intersection(half)
-        for p in getattr(g, "geoms", [g]):
-            if p.geom_type == "Polygon" and p.area > 0:
-                out += _hole_free(p, min_hole_m2, depth + 1)
-    return out
-
-
 def expected_forest_trees(areas, scales) -> float:
     """Trees the forest generators are expected to plant at these scales."""
     return sum(a / 10_000.0 * FOREST_TREES_PER_HA * s
                for (ft, _, a), s in zip(areas, scales) if ft != "scrub")
 
 
-def _union(geoms):
-    """unary_union, retried on a 1 cm grid when GEOS meets a topology it cannot
-    resolve (a big map's thousands of buffered forest polygons can)."""
-    import shapely
-    from shapely.errors import GEOSException
-    try:
-        return shapely.unary_union(geoms)
-    except GEOSException:
-        return shapely.unary_union(shapely.set_precision(geoms, 0.01), grid_size=0.01)
-
-
-def _close(geoms, gap: float):
-    """Merge polygons less than 2 * gap apart: grow each by gap, union, shrink
-    back. Square (mitre) corners: the polygons are traced from the raster, so
-    their edges are a staircase, and round corners would put an arc on every
-    step (11x the points and 8x the time on a 20 km map, for under 1% of
-    area)."""
-    grown = [g.buffer(gap, join_style="mitre") for g in geoms]
-    return _union(grown).buffer(-gap, join_style="mitre")
-
-
-def _fold_small_patches(veg, small_m2: float = VEG_FOLD_M2, gap: float = VEG_MERGE_GAP_M,
-                        rounds: int = 4):
-    """Relabel the forest_type of small tree patches to the larger tree type
-    they share the most ground with (see VEG_FOLD_M2). `veg` is in a metric
-    CRS; returns a copy."""
-    import shapely
-    from shapely.strtree import STRtree
-    from .export import _polygon_parts
-    if small_m2 <= 0 or veg is None or not len(veg) or "forest_type" not in veg.columns:
-        return veg
-    veg = veg.copy()
-    ft_col = veg["forest_type"].fillna("").astype(str)
-    is_tree = (ft_col != "") & (ft_col != "scrub")
-    if not is_tree.any():
-        return veg
-    sindex = veg.sindex
-    for _ in range(rounds):
-        ft_col = veg["forest_type"].fillna("").astype(str)
-        patches = []                       # (forest_type, polygon)
-        for ft in sorted(set(ft_col[is_tree])):
-            geoms = [g for g in veg.geometry[(ft_col == ft) & is_tree] if g is not None]
-            merged = _close([shapely.make_valid(g) for g in geoms], gap)
-            patches += [(ft, p) for p in _polygon_parts(merged)]
-        if len(patches) < 2:
-            break
-        tree = STRtree([p for _, p in patches])
-        relabel = {}                       # row position -> new forest type
-        for ft, p in patches:
-            if p.area >= small_m2:
-                continue
-            reach = p.buffer(gap + 0.5)
-            best, shared = None, 0.0
-            for j in tree.query(reach):
-                ft2, p2 = patches[int(j)]
-                if ft2 == ft or p2.area <= p.area:
-                    continue
-                a = reach.intersection(p2).area
-                if a > shared:
-                    best, shared = ft2, a
-            if best is None:
-                continue
-            for i in sindex.query(p, predicate="intersects"):
-                i = int(i)
-                if is_tree.iloc[i] and ft_col.iloc[i] == ft and i not in relabel:
-                    relabel[i] = best
-        if not relabel:
-            break
-        col = veg.columns.get_loc("forest_type")
-        for i, ft2 in relabel.items():
-            veg.iat[i, col] = ft2
-    return veg
-
-
 def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: float = 2.0,
                               fg_prefabs: dict | None = None,
                               tree_budget: float = FOREST_TREE_BUDGET,
                               clear=None, riparian=None, canopy: str | None = None,
-                              land_km2: float | None = None) -> int:
+                              land_km2: float | None = None, roads=None) -> int:
     """The vegetation polygons as plain outlines in map metres, for the Workbench
     plugin (it has no GeoJSON or projection support). One block per outer ring:
 
@@ -602,7 +504,7 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
 
     Small tree patches are folded into the tree type around them
     (VEG_FOLD_M2), areas of one forest type are merged and cut into hole-free pieces at the
-    clearings (see VEG_MERGE_GAP_M), clipped to the map and simplified; the
+    clearings (see forestmerge.py), clipped to the map and simplified; the
     density class and biome written are the piece's largest. `fg_prefabs` maps forest_type -> prefab when
     the user filled them in enfusion_mapping.json; '-' lets the plugin choose.
     The density scale (forest_density_scale) multiplies the generator's tree
@@ -613,90 +515,31 @@ def write_vegetation_outlines(veg, crs, bounds, out_path: str, *, simplify_m: fl
     adding to it (the tree budget covers them). With `canopy` (a lidar
     canopy-height GeoTIFF in `crs`) each tree area's density is its real
     canopy cover, held under FOREST_TREES_PER_KM2_MAX per km2 of `land_km2`
-    (default: the whole map square) instead of `tree_budget`. Returns the
-    number of areas written."""
-    import shapely
-    from shapely.geometry import box
-    from .export import _polygon_parts
+    (default: the whole map square) instead of `tree_budget`. `roads` (local
+    metres, roadlayer.road_corridors) is cut out after the merging, which would
+    otherwise close over the gap a road leaves. Returns the number of areas
+    written."""
+    from shapely import affinity
+    from .forestmerge import merge_forests
 
     left, bottom, right, top = bounds
-    clip = box(left, bottom, right, top)
+
+    def to_map(g):
+        return None if g is None or g.is_empty else affinity.translate(g, xoff=left, yoff=bottom)
+
     if veg is not None and len(veg):
         veg = veg.to_crs(crs) if veg.crs is not None else veg.set_crs(4326).to_crs(crs)
-        veg = _fold_small_patches(veg.reset_index(drop=True))
-        if clear is not None and not clear.is_empty:
-            from shapely import affinity
-            cut = affinity.translate(clear, xoff=left, yoff=bottom)
-            veg = veg.copy()
-            veg["geometry"] = [g.difference(cut) if g is not None and g.intersects(cut) else g
-                               for g in veg.geometry]
-            veg = veg[~veg.geometry.is_empty]
-    if riparian is not None and not riparian.is_empty:
-        import geopandas as gpd
-        from shapely import affinity
-        strip = affinity.translate(riparian, xoff=left, yoff=bottom).intersection(clip)
-        if clear is not None and not clear.is_empty:
-            strip = strip.difference(affinity.translate(clear, xoff=left, yoff=bottom))
-        if not strip.is_empty:
-            row = gpd.GeoDataFrame({"forest_type": ["riparian"], "density_class": [3],
-                                    "biome": ["valley_foothill_riparian"]},
-                                   geometry=[strip], crs=crs)
-            if veg is not None and len(veg):
-                veg = veg.copy()
-                veg["geometry"] = [g.difference(strip) if g is not None and g.intersects(strip) else g
-                                   for g in veg.geometry]
-                veg = veg[~veg.geometry.is_empty]
-                import pandas as pd
-                veg = gpd.GeoDataFrame(pd.concat([veg, row], ignore_index=True), crs=crs)
-            else:
-                veg = row
-    blocks = []          # (ft, density_class, class share, biome, prefab, area_m2, pts)
-    if veg is not None and len(veg) and "forest_type" in veg.columns:
-        from shapely.strtree import STRtree
-        for ft, grp in veg.groupby(veg["forest_type"].fillna("").astype(str), sort=True):
-            if not ft:
-                continue
-            prefab = (fg_prefabs or {}).get(ft) or "-"
-            src = []                                  # (geometry, density class, biome)
-            for geom, (_, row) in zip(grp.geometry, grp.iterrows()):
-                if geom is None:
-                    continue
-                g = shapely.make_valid(geom).intersection(clip)
-                if g.is_empty:
-                    continue
-                dc = row.get("density_class")
-                dc = int(dc) if dc is not None and dc == dc else 0
-                src.append((g, dc, row.get("biome") or "-"))
-            if not src:
-                continue
-            tree = STRtree([g for g, _, _ in src])
-            merged = _close([g for g, _, _ in src], VEG_MERGE_GAP_M).intersection(clip)
-            for poly in _polygon_parts(merged):
-                if poly.area < VEG_MIN_AREA_M2:
-                    continue
-                for piece in _hole_free(poly, VEG_MIN_CLEARING_M2):
-                    if piece.area < VEG_MIN_CLEARING_M2:
-                        continue
-                    w = share = 0.0
-                    by_class, by_biome = {}, {}
-                    for i in tree.query(piece):
-                        g, dc, biome = src[int(i)]
-                        a = g.intersection(piece).area
-                        if a <= 0:
-                            continue
-                        w += a
-                        share += a * DENSITY_CLASS_SCALE.get(dc, 0.75)
-                        by_class[dc] = by_class.get(dc, 0.0) + a
-                        by_biome[biome] = by_biome.get(biome, 0.0) + a
-                    if w <= 0:
-                        continue
-                    ring = piece.exterior.simplify(simplify_m)
-                    pts = list(ring.coords)[:-1]
-                    if len(pts) < 3:
-                        continue
-                    blocks.append((ft, max(by_class, key=by_class.get), share / w,
-                                   max(by_biome, key=by_biome.get), prefab, piece.area, pts,
-                                   piece))
+    blocks = []          # (ft, density_class, class share, biome, prefab, area_m2, pts, polygon)
+    for ft, dc, share, biome, piece in merge_forests(
+            veg, bounds, class_scale=DENSITY_CLASS_SCALE, tree_types=TREE_FOREST_TYPES,
+            fold_m2=VEG_FOLD_M2, min_area_m2=VEG_MIN_AREA_M2,
+            min_clearing_m2=VEG_MIN_CLEARING_M2, simplify_m=simplify_m,
+            clear=to_map(clear), riparian=to_map(riparian), roads=to_map(roads)):
+        # the outline is already simplified: this only drops the cuts' extra points
+        pts = list(piece.exterior.simplify(0.5).coords)[:-1]
+        if len(pts) >= 3:
+            blocks.append((ft, dc, share, biome, (fg_prefabs or {}).get(ft) or "-",
+                           piece.area, pts, piece))
     if canopy and os.path.exists(canopy) and blocks:
         covers = canopy_cover([b[7] for b in blocks], canopy)
         km2 = land_km2 if land_km2 is not None else (right - left) * (top - bottom) / 1e6
@@ -741,6 +584,24 @@ def _keep_user_prefabs(mapping: dict, path: str) -> None:
             spec["fg_prefab"] = old[ft]
 
 
+FOREST_INPUTS = "forest_inputs.json"
+
+
+def _record_forest_inputs(hoff: str, canopy: str | None, land_km2: float | None) -> None:
+    with open(os.path.join(hoff, FOREST_INPUTS), "w") as f:
+        json.dump({"canopy": os.path.abspath(canopy) if canopy else None,
+                   "land_km2": land_km2}, f)
+
+
+def _forest_inputs(hoff: str) -> tuple[str | None, float | None]:
+    try:
+        with open(os.path.join(hoff, FOREST_INPUTS)) as f:
+            d = json.load(f)
+        return d.get("canopy"), d.get("land_km2")
+    except (OSError, ValueError, AttributeError):
+        return None, None
+
+
 def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                                      canopy: str | None = None,
                                      land_km2: float | None = None) -> int | None:
@@ -763,13 +624,25 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         with open(mp) as f:
             mapping = json.load(f)
     veg = gpd.read_file(src)
-    from .roadlayer import river_channels, riparian_strip
+    # a later rewrite (`biome-brain enfusion <bundle> --write`) is given neither,
+    # so reuse what the build used rather than fall back to the per-map budget
+    if canopy is None and land_km2 is None:
+        canopy, land_km2 = _forest_inputs(hoff)
+    else:
+        _record_forest_inputs(hoff, canopy, land_km2)
+    if canopy and os.path.exists(canopy):
+        print(f"  forest density: lidar canopy ({canopy})")
+    else:
+        print(f"  forest density: {FOREST_TREE_BUDGET:,.0f}-tree map budget (no lidar canopy"
+              + (f": {canopy} is missing)" if canopy else ")"))
+    from .roadlayer import river_channels, riparian_strip, road_corridors
     layer = os.path.join(bundle_dir, "rivers.layer")
     return write_vegetation_outlines(veg, crs, bounds, os.path.join(hoff, VEG_OUTLINES),
                                      fg_prefabs=_fg_prefabs(mapping),
                                      clear=river_channels(layer),
                                      riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
-                                     canopy=canopy, land_km2=land_km2)
+                                     canopy=canopy, land_km2=land_km2,
+                                     roads=road_corridors(os.path.join(bundle_dir, "roads.layer")))
 
 
 def canopy_path(profile) -> str | None:
@@ -816,6 +689,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     land_km2 = float(reg["land"].sum()) * area.cell_m ** 2 / 1e6
     n_outlines = None
     if outlines:
+        _record_forest_inputs(out_dir, canopy, land_km2)
         n_outlines = write_vegetation_outlines(veg, area.crs, area.bounds,
                                                os.path.join(out_dir, VEG_OUTLINES),
                                                fg_prefabs=_fg_prefabs(mapping),
