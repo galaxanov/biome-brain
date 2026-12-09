@@ -522,10 +522,6 @@ class BB_FeatureImporter
 				int fq = t.IndexOf("fq: ");
 				if (fq >= 0)
 					prefab = t.Substring(fq + 4, t.Length() - fq - 4).Trim();
-				// Big Sur's creeks are dry rocky gullies most of the year: only
-				// rivers and canals get water
-				if (t.Contains("// stream"))
-					prefab = "";
 				width = 3;
 				int wi = t.IndexOf("width: ");
 				if (wi >= 0)
@@ -535,6 +531,22 @@ class BB_FeatureImporter
 					rest.Split(" ", wtok, true);
 					if (wtok.Count() > 0)
 						width = wtok[0].ToFloat();
+				}
+				// A creek reach holds water only where it runs gently: those carry
+				// `water: <m>`, the water width. Steep reaches stay dry rocky gullies.
+				if (t.Contains("// stream"))
+				{
+					int wa = t.IndexOf("water: ");
+					if (wa < 0)
+						prefab = "";
+					else
+					{
+						string wrest = t.Substring(wa + 7, t.Length() - wa - 7);
+						array<string> watok = {};
+						wrest.Split(" ", watok, true);
+						if (watok.Count() > 0)
+							width = watok[0].ToFloat();
+					}
 				}
 			}
 			else if (inEntity && t.StartsWith("coords "))

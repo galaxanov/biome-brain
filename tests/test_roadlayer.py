@@ -304,11 +304,97 @@ def test_river_kinds_widths_and_short_pieces(tmp_path):
         crs=area.crs)
     rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
     assert rep["counts"]["splines"] == 1 and rep["skipped"] == 2   # ditch, 15 m stub
-    # flat ground: the widest stream channel (5 m) plus the ribbon margin
-    assert "// stream | width: 7" in (tmp_path / "rivers.layer").read_text()
+    # flat ground: the widest stream channel (5 m) plus the 2 m bank margin;
+    # a flat creek holds water across its whole channel, its water ribbon 1 m
+    # wider than the channel so the banks hide its edges
+    assert "// stream | width: 7 | water: 6" in (tmp_path / "rivers.layer").read_text()
     empty = roadlayer.write_rivers_layer(None, area, dem, str(tmp_path / "none.layer"))
     assert empty["counts"]["splines"] == 0
     assert "No rivers" in (tmp_path / "none.layer").read_text()
+
+
+def _winding_valley(rows=150, cols=300, cell=2.0, amp=12.0, wave=120.0):
+    """Ground falling east, with a V valley whose floor winds about z = rows."""
+    area = _area(rows=rows, cols=cols, cell=cell)
+    x = (np.arange(cols) + 0.5) * cell
+    z = (rows - np.arange(rows) - 0.5) * cell
+    X, Z = np.meshgrid(x, z)
+    floor = rows * cell / 2 + amp * np.sin(2 * np.pi * X / wave)
+    dem = (0.02 * (cols * cell - X) + 0.3 * np.abs(Z - floor)).astype("float32")
+    centre = lambda xs: rows * cell / 2 + amp * np.sin(2 * np.pi * np.asarray(xs) / wave)
+    return area, dem, centre
+
+
+def test_a_straight_mapped_creek_is_traced_along_its_winding_floor():
+    area, dem, centre = _winding_valley()
+    mid = 150.0
+    pts = [{"x": float(x), "y": 0.0, "z": mid} for x in np.arange(6.0, 595.0, 5.0)]
+    traced = roadlayer._trace_channel(pts, area, dem, 20.0)
+    assert traced is not pts
+    xs = np.array([p["x"] for p in traced]); zs = np.array([p["z"] for p in traced])
+    inner = (xs > 30) & (xs < 570)                      # the ends stay on the mapped ends
+    off = np.abs(zs[inner] - centre(xs[inner]))
+    assert np.mean(off) < 2.5 and np.max(off) < 6.0     # the straight line was 12 m off
+    assert (traced[0]["x"], traced[0]["z"]) == (pts[0]["x"], pts[0]["z"])
+    assert (traced[-1]["x"], traced[-1]["z"]) == (pts[-1]["x"], pts[-1]["z"])
+    gaps = np.hypot(np.diff(xs), np.diff(zs))
+    assert gaps.max() <= roadlayer.DENSIFY_M + 0.01
+
+
+def test_tracing_leaves_a_line_without_a_corridor_alone():
+    area, dem, _ = _winding_valley()
+    pts = [{"x": float(x), "y": 0.0, "z": 150.0} for x in np.arange(6.0, 595.0, 5.0)]
+    assert roadlayer._trace_channel(pts, area, dem, 0.0) is pts          # canals
+    off_grid = [{"x": -50.0, "y": 0.0, "z": 150.0}] + pts[1:]
+    assert roadlayer._trace_channel(off_grid, area, dem, 20.0) is off_grid
+
+
+def _creek(profile, step=5.0):
+    return [{"x": i * step, "y": float(y), "z": 0.0} for i, y in enumerate(profile)]
+
+
+def test_creek_is_wet_where_gentle_and_dry_where_steep():
+    x = np.arange(0, 405, 5.0)
+    y = np.where(x < 200, 100 - 0.2 * x, 60 - 0.02 * (x - 200))   # 20 % then 2 %
+    runs = roadlayer._wet_runs(_creek(y))
+    assert [w for _a, _b, w in runs] == [False, True]
+    (a0, b0, _), (a1, b1, _) = runs
+    assert a0 == 0 and b1 == len(x) - 1 and b0 == a1          # they share a point
+    assert 170 <= x[b0] <= 230                                  # the break is near the knee
+
+
+def test_a_short_gentle_step_in_a_steep_gully_stays_dry():
+    x = np.arange(0, 505, 5.0)
+    y = 200 - 0.25 * x
+    flat = (x >= 240) & (x < 270)                                # a 30 m bench
+    y = np.where(x >= 240, y + 0.23 * np.minimum(x - 240, 30), y)
+    assert flat.any()
+    assert [w for _a, _b, w in roadlayer._wet_runs(_creek(y))] == [False]
+
+
+def test_creek_water_is_one_to_three_metres_from_the_channel():
+    assert roadlayer._stream_water_m(np.array([2.0, 2.0])) == 1.0
+    assert roadlayer._stream_water_m(np.array([3.5, 3.5])) == 2.0
+    assert roadlayer._stream_water_m(np.array([5.0, 5.0])) == 3.0
+
+
+def test_steep_creek_reaches_get_no_water_mark(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=200, cell=2.0)
+    left, top = 600000.0, 4020000.0
+    cols = np.arange(200) * 2.0 + 1.0
+    # falls 25 % over the first 160 m east, then 1 %: water flows east
+    ground = np.where(cols < 160, 100 - 0.25 * cols, 60 - 0.01 * (cols - 160))
+    dem = np.tile(ground.astype("float32"), (100, 1))
+    g = gpd.GeoDataFrame({"kind": ["stream"], "name": [None]},
+                         geometry=[LineString([(left + 4, top - 100), (left + 396, top - 100)])],
+                         crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
+    heads = [ln for ln in (tmp_path / "rivers.layer").read_text().splitlines()
+             if ln.startswith("SplineShapeEntity")]
+    assert len(heads) == 2
+    assert "water:" not in heads[0] and "water:" in heads[1]
+    assert 150 <= rep["counts"]["wet_stream_m"] <= 260
 
 
 def test_river_drawn_upstream_is_turned_to_flow_downhill(tmp_path):

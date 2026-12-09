@@ -81,8 +81,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    streams first snap onto their gully floor, and no cut goes over 1.5 m past
    the channel depth);
    the Workbench plugin adds an `R_RiverMedium_01` generator under each river
-   and canal (streams stay dry gullies), as
-   wide as the spline's `width:` (a little over the widest cut), with wet
+   and canal, as wide as the spline's `width:` (a little over the widest cut),
+   and under each creek reach gentler than 10% (over 50 m), marked
+   `water: <m>` and that wide: 60% of the lidar channel, 1 to 3 m. Steeper
+   creek reaches stay dry rocky gullies. All of them get wet
    banks and Biome Brain's clear water (`BB_RiverClear_01`, copied into the
    addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
    (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`

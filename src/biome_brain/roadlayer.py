@@ -535,6 +535,36 @@ RIVER_SNAP_FINAL_M = {"river": 0.0, "canal": 0.0, "stream": 5.0}
 # goes under it rather than through a trench).
 RIVER_MAX_CUT_M = 1.5
 RIVER_MIN_M = 30.0            # shorter pieces (a clipped corner) are left out
+# Creeks hold water only where they run gently: a reach steeper than
+# STREAM_WET_MAX_GRADE (measured over STREAM_GRADE_SPAN_M) stays a dry rocky
+# gully, as a flat water ribbon down a steep gully looks like a water slide.
+# Reaches shorter than STREAM_MIN_RUN_M take their neighbours' state. A wet
+# reach's header carries `water: <m>`, the water ribbon's width: the creek's
+# width (STREAM_WATER_SHARE of the lidar channel, held to STREAM_WATER_M) plus
+# STREAM_RIBBON_MARGIN_M; `width:` stays the forest/bank ribbon.
+# Mapped waterway lines are drawn coarsely: long straight runs across real
+# bends. Each is re-traced as the cheapest path through the ground within
+# TRACE_CORRIDOR_M of it, so it follows the actual channel bottom in the lidar
+# (meanders included, under canopy too). A cell costs 1 on the channel bed,
+# plus (height above the bed / TRACE_REL_M)^2, plus TRACE_PULL x (distance from
+# the mapped line / corridor)^2 so a wide flat floor keeps to the mapped side.
+# The path is smoothed over TRACE_SMOOTH_M; its ends stay on the mapped ends.
+TRACE_CORRIDOR_M = {"river": 40.0, "canal": 0.0, "stream": 20.0}
+TRACE_REL_M = 0.5
+TRACE_PULL = 1.0
+TRACE_SMOOTH_M = 8.0
+TRACE_MAX_DETOUR = 2.0        # a trace longer than this x the mapped line is a wrong turn
+STREAM_WET_MAX_GRADE = 0.10
+STREAM_GRADE_SPAN_M = 50.0
+STREAM_MIN_RUN_M = 60.0
+STREAM_WATER_M = (1.0, 3.0)
+STREAM_WATER_SHARE = 0.6
+# A wet creek reach is carved to its water width (never under one grid cell)
+# and STREAM_WET_DEPTH_M deep, and its water ribbon is STREAM_RIBBON_MARGIN_M
+# wider than that cut so the banks hide its edges: a ribbon narrower than its
+# channel hangs in the air over it.
+STREAM_WET_DEPTH_M = 0.25
+STREAM_RIBBON_MARGIN_M = 1.0
 RIVER_PREFAB = ""             # "" = the plugin default, R_RiverMedium_01 (BB_Features.c)
 
 # Channel carving. The water ribbon sits RIVER_LEVEL_UP above the spline (the
@@ -590,7 +620,9 @@ _RIVER_HEADER = (
     "// One SplineShapeEntity per waterway, in local metres from the map SW\n"
     "// corner (+X east, +Z north), points in flow direction. Y is the channel\n"
     "// bed and never rises downstream. The Biome Brain Workbench plugin adds a\n"
-    "// river generator under each spline; `width:` is the water width in metres.\n"
+    "// river generator under each river and canal spline, and under each creek\n"
+    "// reach marked `water: <m>` (the water width; unmarked creek reaches are\n"
+    "// steep and stay dry). `width:` is the ribbon, the widest cut plus 2 m.\n"
 )
 
 
@@ -619,6 +651,135 @@ def _snap_to_floor(pts: list[dict], area: TerrainArea, dem: np.ndarray, reach: f
     shift[0] = shift[-1] = 0.0     # the ends stay put: they meet the map edge or another water
     return [{**p, "x": float(xy[i, 0] + nrm[i, 0] * shift[i]),
              "z": float(xy[i, 1] + nrm[i, 1] * shift[i])} for i, p in enumerate(pts)]
+
+
+def _trace_channel(pts: list[dict], area: TerrainArea, dem: np.ndarray,
+                   corridor_m: float) -> list[dict]:
+    """The waterway re-traced along the channel bottom in `dem`: the cheapest
+    8-connected path between the mapped ends through the cells within
+    corridor_m of the mapped line (see TRACE_CORRIDOR_M), smoothed and
+    resampled every DENSIFY_M. Returns the points unchanged when there is no
+    corridor, the ends are off the grid, or the trace is a wrong turn."""
+    if corridor_m <= 0 or len(pts) < 3:
+        return pts
+    import rasterio.features
+    from affine import Affine
+    from scipy.ndimage import median_filter
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    from scipy.spatial import cKDTree
+    from shapely.geometry import LineString
+
+    cell = float(area.cell_m)
+    xy = np.array([[p["x"], p["z"]] for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    length = float(s[-1])
+    if length < 3 * cell:
+        return pts
+    ss = np.arange(0.0, length + cell / 4, cell / 2)
+    line = np.column_stack([np.interp(ss, s, xy[:, 0]), np.interp(ss, s, xy[:, 1])])
+    # the corridor, as grid cells
+    c0 = max(0, int((line[:, 0].min() - corridor_m) // cell))
+    c1 = min(area.cols, int((line[:, 0].max() + corridor_m) // cell) + 1)
+    r0 = max(0, area.rows - 1 - int((line[:, 1].max() + corridor_m) // cell))
+    r1 = min(area.rows, area.rows - int((line[:, 1].min() - corridor_m) // cell))
+    if c1 - c0 < 3 or r1 - r0 < 3:
+        return pts
+    tr = Affine(cell, 0, c0 * cell, 0, -cell, (area.rows - r0) * cell)
+    mask = rasterio.features.rasterize([LineString(line).buffer(corridor_m)],
+                                       out_shape=(r1 - r0, c1 - c0), transform=tr,
+                                       fill=0, default_value=1, dtype="uint8").astype(bool)
+    win = dem[r0:r1, c0:c1].astype(float)
+    mask &= np.isfinite(win) & (win != area.nodata)
+    rr, cc = np.nonzero(mask)
+    if len(rr) < 3:
+        return pts
+    h = win[rr, cc]
+    cx, cz = (c0 + cc + 0.5) * cell, (area.rows - (r0 + rr) - 0.5) * cell
+    dist, near = cKDTree(line).query(np.column_stack([cx, cz]))
+    # the bed along the line: the lowest ground across the corridor at each
+    # station, then a running median so one pit does not set a whole reach
+    bed = np.full(len(line), np.inf)
+    np.minimum.at(bed, near, h)
+    ok = np.isfinite(bed)
+    if not ok.any():
+        return pts
+    bed = np.interp(np.arange(len(line)), np.nonzero(ok)[0], bed[ok])
+    bed = median_filter(bed, size=max(3, int(round(10.0 / (cell / 2)))), mode="nearest")
+    rel = np.maximum(h - bed[near], 0.0)
+    cost = 1.0 + (rel / TRACE_REL_M) ** 2 + TRACE_PULL * (dist / corridor_m) ** 2
+    # 8-connected graph over the corridor cells
+    idx = np.full(mask.shape, -1, int)
+    idx[rr, cc] = np.arange(len(rr))
+    a_list, b_list, w_list = [], [], []
+    pairs = ((idx[:, :-1], idx[:, 1:], 1.0),                 # east
+             (idx[:-1, :], idx[1:, :], 1.0),                 # south
+             (idx[:-1, :-1], idx[1:, 1:], math.sqrt(2)),     # south-east
+             (idx[:-1, 1:], idx[1:, :-1], math.sqrt(2)))     # south-west
+    for src, dst, step in pairs:
+        both = (src >= 0) & (dst >= 0)
+        a, b = src[both], dst[both]
+        a_list.append(a); b_list.append(b)
+        w_list.append((cost[a] + cost[b]) / 2 * cell * step)
+    a = np.concatenate(a_list); b = np.concatenate(b_list); w = np.concatenate(w_list)
+    graph = coo_matrix((w, (a, b)), shape=(len(rr), len(rr))).tocsr()
+
+    def node(x, z):
+        c, r = int(x // cell) - c0, area.rows - 1 - int(z // cell) - r0
+        return idx[r, c] if 0 <= r < idx.shape[0] and 0 <= c < idx.shape[1] else -1
+    start, end = node(*xy[0]), node(*xy[-1])
+    if start < 0 or end < 0:
+        return pts
+    d, pred = dijkstra(graph, directed=False, indices=start, return_predecessors=True)
+    if not np.isfinite(d[end]):
+        return pts
+    path = [end]
+    while path[-1] != start:
+        path.append(pred[path[-1]])
+    path = path[::-1]
+    P = np.column_stack([cx[path], cz[path]])
+    P[0], P[-1] = xy[0], xy[-1]                   # the ends stay on the mapped ends
+    k = max(1, int(round(TRACE_SMOOTH_M / cell / 2)))
+    if len(P) > 2 * k + 2:
+        sm = np.array([P[max(0, i - k): i + k + 1].mean(axis=0) for i in range(len(P))])
+        sm[0], sm[-1] = P[0], P[-1]
+        P = sm
+    ps = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))])
+    if ps[-1] > TRACE_MAX_DETOUR * length:
+        return pts
+    n = max(2, int(math.ceil(ps[-1] / DENSIFY_M)) + 1)
+    q = np.linspace(0.0, ps[-1], n)
+    X, Z = np.interp(q, ps, P[:, 0]), np.interp(q, ps, P[:, 1])
+    y0 = pts[0]["y"]
+    return [{**pts[0], "x": float(x), "y": y0, "z": float(z)} for x, z in zip(X, Z)]
+
+
+def _downhill_fit(y: np.ndarray) -> np.ndarray:
+    """The closest never-rising profile to `y` in least squares (pool adjacent
+    violators): it cuts the humps and fills the dips by equal measure, where a
+    running minimum only ever cuts."""
+    blocks = []                                   # [mean, weight]
+    for v in y:
+        blocks.append([float(v), 1])
+        while len(blocks) > 1 and blocks[-2][0] < blocks[-1][0]:
+            m2, w2 = blocks.pop()
+            m1, w1 = blocks.pop()
+            blocks.append([(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2])
+    return np.concatenate([np.full(w, m) for m, w in blocks])
+
+
+def _creek_bed(pts: list[dict], area: TerrainArea, dem: np.ndarray) -> list[dict]:
+    """A creek's bed on its traced centre line: the ground there fitted to a
+    never-rising profile (_downhill_fit), so the water runs on unbroken where
+    a running minimum would leave humps above it (dry spots) after a pit."""
+    if len(pts) < 3:
+        return pts
+    g = _sample(dem, area, np.array([p["x"] for p in pts]), np.array([p["z"] for p in pts]))
+    y = np.array([p["y"] for p in pts], float)
+    g = np.where(np.isfinite(g), g, y)
+    if g[-1] > g[0]:                              # keep the flow direction _bed_profile chose
+        return pts
+    return [{**p, "y": float(v)} for p, v in zip(pts, _downhill_fit(g))]
 
 
 def _bed_profile(pts: list[dict], area: TerrainArea, dem: np.ndarray) -> list[dict]:
@@ -660,6 +821,60 @@ def _sample(dem: np.ndarray, area: TerrainArea, x: np.ndarray, z: np.ndarray) ->
     v[~np.isfinite(v) | (v == area.nodata)] = np.nan
     out[ok] = v
     return out
+
+
+def _wet_runs(pts: list[dict], *, max_grade: float = STREAM_WET_MAX_GRADE,
+              span_m: float = STREAM_GRADE_SPAN_M,
+              min_run_m: float = STREAM_MIN_RUN_M) -> list[tuple[int, int, bool]]:
+    """A creek split into reaches by how steeply its bed falls: (first, last,
+    wet) point indices, neighbours sharing their boundary point. Each segment's
+    grade is the bed's fall over span_m around it; a segment is wet under
+    max_grade. Reaches shorter than min_run_m merge into the reach before them
+    (the first into the one after)."""
+    n = len(pts)
+    if n < 2:
+        return [(0, max(0, n - 1), False)]
+    xz = np.array([[p["x"], p["z"]] for p in pts], float)
+    y = np.array([p["y"] for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
+    mid = (s[:-1] + s[1:]) / 2
+    a = np.interp(mid - span_m / 2, s, y)
+    b = np.interp(mid + span_m / 2, s, y)
+    run = np.minimum(mid + span_m / 2, s[-1]) - np.maximum(mid - span_m / 2, 0.0)
+    wet = (a - b) / np.maximum(run, 1e-6) < max_grade
+    runs = []                                  # [first segment, last segment, wet]
+    for j, w in enumerate(wet):
+        if runs and runs[-1][2] == w:
+            runs[-1][1] = j
+        else:
+            runs.append([j, j, bool(w)])
+    def length(r):
+        return s[r[1] + 1] - s[r[0]]
+    merged = True
+    while merged and len(runs) > 1:
+        merged = False
+        for i, r in enumerate(runs):
+            if length(r) < min_run_m:
+                k = i - 1 if i > 0 else i + 1
+                lo, hi = sorted((i, k))
+                runs[lo] = [runs[lo][0], runs[hi][1], runs[k][2]]
+                del runs[hi]
+                # join with a same-state neighbour the merge now touches
+                for m in (lo - 1, lo):
+                    if 0 <= m < len(runs) - 1 and runs[m][2] == runs[m + 1][2]:
+                        runs[m] = [runs[m][0], runs[m + 1][1], runs[m][2]]
+                        del runs[m + 1]
+                merged = True
+                break
+    return [(r[0], r[1] + 1, r[2]) for r in runs]
+
+
+def _stream_water_m(channel_widths) -> float:
+    """Water width of a wet creek reach from its lidar channel width, in 0.5 m
+    steps within STREAM_WATER_M."""
+    lo, hi = STREAM_WATER_M
+    w = STREAM_WATER_SHARE * float(np.median(channel_widths))
+    return float(np.clip(round(w * 2) / 2, lo, hi))
 
 
 def _channel_widths(pts: list[dict], area: TerrainArea, dem: np.ndarray, kind: str) -> np.ndarray:
@@ -724,11 +939,22 @@ def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
                    ground: np.ndarray, *, inplace: bool = False) -> np.ndarray:
     """`ground` with every channel cut into it (see RIVER_CHANNEL_M). Each
     channel is (pts with x, y, z in local metres, widths, depth[, kind]); `dem`
-    is the uncarved ground the banks blend back to. Only lowers cells. With
-    `inplace`, `ground` itself is cut (no full-map copy: a 16 km map is 268
-    million cells)."""
+    is the uncarved ground the banks blend back to. Lowers cells, except
+    beside a wet creek (depth STREAM_WET_DEPTH_M): its fitted water level can
+    stand over a dip, so the banks there are first raised to just above the
+    water for STREAM_RIBBON_MARGIN_M past the cut, so its water never hangs in
+    the air. With `inplace`, `ground` itself is cut (no full-map copy: a 16 km
+    map is 268 million cells)."""
     out = ground if inplace else ground.astype(float).copy()
-    for _kind, depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(channels, area, RIVER_BANK_M):
+    wet = [c for c in channels if len(c) > 3 and c[3] == "stream" and c[2] == STREAM_WET_DEPTH_M]
+    ring_m = STREAM_RIBBON_MARGIN_M + float(area.cell_m)     # at least one cell wide
+    for _kind, _depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(wet, area, ring_m):
+        sub = out[r0:r1, c0:c1]
+        lift = w + 0.05
+        ring = (dist > h) & (dist <= h + ring_m) & np.isfinite(sub) & \
+            (sub != area.nodata) & (sub < lift)
+        sub[ring] = lift[ring]
+    for kind, depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(channels, area, RIVER_BANK_M):
         edge = w - RIVER_EDGE_M
         bed = edge - (depth - RIVER_EDGE_M) * (1 - np.clip(dist / np.maximum(h, 1e-6), 0, 1) ** 2)
         s = np.clip((dist - h) / RIVER_BANK_M, 0, 1)
@@ -736,6 +962,8 @@ def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
         bank = np.where(np.isfinite(orig), edge * (1 - s) + orig * s, np.inf)
         tgt = np.where(dist <= h, bed, np.where(dist < h + RIVER_BANK_M, bank, np.inf))
         tgt = np.maximum(tgt, np.where(np.isfinite(orig), orig - depth - RIVER_MAX_CUT_M, np.inf))
+        if kind == "stream" and depth == STREAM_WET_DEPTH_M:
+            tgt = np.where((dist > h) & (dist <= h + ring_m), np.inf, tgt)   # the raised banks stay
         sub = out[r0:r1, c0:c1]
         ok = np.isfinite(sub) & (sub != area.nodata) & (tgt < sub)
         sub[ok] = tgt[ok]
@@ -1052,7 +1280,12 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                                        for p, q in zip(pts, pts[1:])) < RIVER_MIN_M:
                     report["skipped"] += 1
                     continue
-                pts = _snap_to_floor(pts, area, dem, RIVER_SNAP_M.get(kind, 0.0))
+                traced = _trace_channel(pts, area, dem, TRACE_CORRIDOR_M.get(kind, 0.0))
+                if traced is not pts:
+                    report["counts"]["traced"] = report["counts"].get("traced", 0) + 1
+                    pts = traced                      # already on the channel bottom
+                else:
+                    pts = _snap_to_floor(pts, area, dem, RIVER_SNAP_M.get(kind, 0.0))
                 pts = _bed_profile(pts, area, dem)
                 radius = max(CORNER_RADIUS_MIN_M, CORNER_RADIUS_WIDTHS * width)
                 pts = _round_corners(pts, _simplify(pts), radius)
@@ -1063,19 +1296,40 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                 if RIVER_SNAP_FINAL_M.get(kind, 0.0) > 0:
                     pts = _bed_profile(_snap_to_floor(pts, area, dem, RIVER_SNAP_FINAL_M[kind],
                                                       smooth=3), area, dem)
+                if kind == "stream":
+                    pts = _creek_bed(pts, area, dem)
                 widths = _channel_widths(pts, area, dem, kind)
-                channels.append((pts, widths, RIVER_DEPTH_M[kind], kind))
-                start = 0
-                for chunk in _chunk(pts):
+                # creeks: wet reaches and dry ones; rivers and canals are all water
+                reaches = _wet_runs(pts) if kind == "stream" else [(0, len(pts) - 1, True)]
+                pieces = []                            # (points, channel widths, wet, water m)
+                for first, last, wet in reaches:
+                    rw = widths[first:last + 1]
+                    depth = RIVER_DEPTH_M[kind]
+                    water_m = 0.0
+                    if kind == "stream" and wet:
+                        # the water fills the whole lidar channel; its ribbon a
+                        # margin wider so the banks hide its edges
+                        rw = np.maximum(rw, float(area.cell_m))
+                        depth = STREAM_WET_DEPTH_M
+                        water_m = 1.0
+                    channels.append((pts[first:last + 1], rw, depth, kind))
+                    start = 0
+                    for chunk in _chunk(pts[first:last + 1]):
+                        pieces.append((chunk, rw[start:start + len(chunk)], wet, water_m))
+                        start += len(chunk) - 1        # chunks share their end point
+                for chunk, cw, wet, water_m in pieces:
                     idx += 1
                     o = chunk[0]
                     # the ribbon covers the widest cut in this piece; banks trim it
-                    cw = widths[start:start + len(chunk)]
-                    start += len(chunk) - 1           # chunks share their end point
                     ribbon = math.ceil(float(cw.max()) + RIVER_RIBBON_MARGIN_M)
+                    water = ""
+                    if water_m > 0:
+                        water = f" | water: {math.ceil(float(cw.max()) * 2) / 2 + STREAM_RIBBON_MARGIN_M:g}"
+                        report["counts"]["wet_stream_m"] = report["counts"].get("wet_stream_m", 0) + round(
+                            sum(math.hypot(q["x"] - p["x"], q["z"] - p["z"]) for p, q in zip(chunk, chunk[1:])))
                     body = [f"SplineShapeEntity River_{idx} {{ // {kind}"
                             + (f" | {name}" if name else "")
-                            + f" | width: {ribbon:g}"
+                            + f" | width: {ribbon:g}" + water
                             + (f" | fq: {RIVER_PREFAB}" if RIVER_PREFAB else ""),
                             f' coords {o["x"]:.3f} {o["y"]:.3f} {o["z"]:.3f}',
                             " Points {"]
