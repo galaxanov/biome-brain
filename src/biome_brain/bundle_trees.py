@@ -20,8 +20,8 @@ import shutil
 import numpy as np
 
 from .area import TerrainArea
-from .features import (DEFAULT_TREE_PREFAB, TREE_MIN_GAP_M, crown_instances, drop_near,
-                       find_tree_crowns)
+from .features import (DEFAULT_TREE_PREFAB, TREE_MIN_GAP_M, cap_lone_trees,
+                       crown_instances, drop_near, find_tree_crowns)
 from .objects import write_object_csv
 
 from .enfusion import TREE_FOREST_TYPES
@@ -87,6 +87,35 @@ def _tree_outlines(bundle: str, area: TerrainArea) -> np.ndarray | None:
                                        dtype="uint8").astype(bool)
 
 
+def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
+    """Cells no tree may stand on: the painted road bed
+    (handoff/surface_road_bed.png) grown by one cell, as features.py's
+    detect_canopy_trees does, plus every road and trail of roads.layer at its
+    highway width (roadlayer.road_corridors), in case the paint is missing."""
+    from scipy import ndimage
+    mask = None
+    bed_png = os.path.join(bundle, "handoff", "surface_road_bed.png")
+    if os.path.exists(bed_png):
+        from PIL import Image
+        bed = np.asarray(Image.open(bed_png).convert("L")) > 0
+        if bed.shape == area.shape and bed.any():
+            mask = ndimage.binary_dilation(bed)
+    layer = os.path.join(bundle, "roads.layer")
+    if os.path.exists(layer):
+        import rasterio.features
+        from rasterio.transform import from_origin
+        from .roadlayer import road_corridors
+        roads = road_corridors(layer, margin_m=0.0)
+        if roads is not None and not roads.is_empty:
+            # roads.layer is in local metres: SW corner = 0,0, Z north
+            local = from_origin(0.0, area.rows * area.cell_m, area.cell_m, area.cell_m)
+            r = rasterio.features.rasterize([(roads, 1)], out_shape=area.shape,
+                                            transform=local, dtype="uint8",
+                                            all_touched=True).astype(bool)
+            mask = r if mask is None else mask | r
+    return mask
+
+
 def _read_rows(path: str) -> list[dict]:
     rows = []
     if not os.path.exists(path):
@@ -135,6 +164,9 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
             raise RuntimeError("could not read NAIP NDVI for this area (network?)")
 
     exclude = _tree_outlines(bundle, area)
+    roads = _road_mask(bundle, area)
+    if roads is not None:
+        exclude = roads if exclude is None else exclude | roads
     rows, cols, radius = find_tree_crowns(ndvi, rgb, land, area.cell_m,
                                           exclude=exclude, dark_max=dark_max)
 
@@ -154,6 +186,7 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
 
     found = crown_instances(rows, cols, radius, area, np.nan_to_num(ground), prefab=prefab)
     found = drop_near(found, osm, min_gap_m)
+    osm, found = cap_lone_trees(osm, found)
     for t in osm:
         t.setdefault("kind", "tree")
     write_object_csv(osm + found, trees_csv)

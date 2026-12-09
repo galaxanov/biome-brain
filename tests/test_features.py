@@ -437,3 +437,51 @@ def test_lone_trees_capped_per_map_mapped_trees_first():
     keep, sat = F.cap_lone_trees(mapped, found, max_count=50)
     assert len(keep) == 50 and sat == []
     assert F.LONE_TREE_MAX == 6_000
+
+
+def test_bundle_trees_stay_off_roads(tmp_path, monkeypatch):
+    # `biome-brain trees` re-finds crowns from imagery: it must keep them off
+    # the road bed and the roads.layer corridors, as the pipeline export does
+    import json
+    from PIL import Image
+    from biome_brain import bundle_trees as BT
+    rows = cols = 100                                   # 200 m at 2 m cells
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "crs": "EPSG:32610", "sea_level_m": 0.0,
+        "grid": {"bounds": [600000, 4000000, 600200, 4000200], "cell_m": 2.0,
+                 "rows": rows, "cols": cols}}))
+    with open(tmp_path / "heightmap.asc", "w") as f:
+        f.write(f"ncols {cols}\nnrows {rows}\nxllcorner 0\nyllcorner 0\n"
+                "cellsize 2\nNODATA_value -9999\n")
+        for _ in range(rows):
+            f.write(" ".join(["10"] * cols) + "\n")
+    Image.new("RGB", (cols, rows), (40, 80, 40)).save(tmp_path / "satellite_map.png")
+    (tmp_path / "handoff").mkdir()
+    bed = np.zeros((rows, cols), "uint8"); bed[:, 20] = 255     # a N-S track at x 40 m
+    Image.fromarray(bed).save(tmp_path / "handoff" / "surface_road_bed.png")
+    (tmp_path / "roads.layer").write_text(                       # E-W road at z = 100 m
+        "SplineShapeEntity Road_1 { // trunk | prefab: RG_Road_Asphalt_E_02\n"
+        " coords 0.000 0.000 100.000\n Points {\n"
+        "  ShapePoint sp_0 {\n   Position 0.000 0.000 0.000\n  }\n"
+        "  ShapePoint sp_1 {\n   Position 200.000 0.000 0.000\n  }\n }\n}\n")
+    tif = tmp_path / "ndvi.tif"
+    with rasterio.open(tif, "w", driver="GTiff", width=cols, height=rows, count=1,
+                       dtype="float32", crs="EPSG:32610",
+                       transform=from_origin(600000, 4000200, 2, 2)) as dst:
+        dst.write(np.full((1, rows, cols), 0.7, "float32"))
+    seen = {}
+
+    def fake_crowns(ndvi, rgb, land, cell_m, *, exclude=None, dark_max=None):
+        seen["exclude"] = exclude
+        r, c = np.nonzero(land & ~(exclude if exclude is not None else False))
+        return r, c, np.full(len(r), 2.0)
+
+    monkeypatch.setattr(BT, "find_tree_crowns", fake_crowns)
+    BT.refresh_bundle_trees(str(tmp_path), ndvi_path=str(tif))
+    ex = seen["exclude"]
+    assert ex[:, 19:22].all()                          # road bed, grown one cell
+    assert ex[rows - 1 - 50, :].all()                  # roads.layer, row of z = 100 m
+    assert not ex[10, 60]                              # open ground stays open
+    trees = BT._read_rows(str(tmp_path / "objects" / "trees.csv"))
+    assert trees and len(trees) <= F.LONE_TREE_MAX
+    assert not any(abs(t["z"] - 100.0) < 4.0 or abs(t["x"] - 41.0) < 2.0 for t in trees)
