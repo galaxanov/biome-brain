@@ -5,11 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Biome Brain</title>
 <link rel="icon" type="image/png" href="icon.png">
-<!-- Leaflet (Fetch mode only; Fetch is online by nature) -->
+<!-- Leaflet map (the only thing loaded from the internet). Offline, the page
+     still works: the maps are replaced by a message and typed coordinates. -->
+<!-- media="print" + onload: the stylesheet never holds up the page when
+     unpkg is blocked or slow. -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""
+      media="print" onload="this.media='all'">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""
+        onerror="window.__leafletFailed = true"></script>
 <style>
   :root {
     --bg: #f4f5f7; --bg2: #e9ebf0;
@@ -332,6 +337,83 @@
   .search-row button { all:unset; cursor:pointer; padding:10px 14px; border-radius:11px;
                        background: color-mix(in srgb, var(--accent) 18%, transparent);
                        color: var(--accent); font-weight:560; font-size:.88rem; text-align:center; }
+  .map-off { margin-top:10px; font-size:.8rem; line-height:1.45; color:var(--ink-dim);
+             border:1px dashed var(--line); border-radius:12px; padding:14px; }
+
+  /* What-to-make switcher + locked forms while a run is active */
+  .seg.four { grid-template-columns: repeat(4, 1fr); }
+  fieldset.pane, fieldset.lockable { border:0; padding:0; margin:0; min-width:0; }
+  fieldset:disabled .drop, fieldset:disabled .switch, fieldset:disabled .src-folder,
+  fieldset:disabled .chip button { opacity:.55; pointer-events:none; }
+  fieldset:disabled select, fieldset:disabled input.txt { opacity:.6; cursor:not-allowed; }
+  .notice { font-size:.82rem; line-height:1.45; border-radius:11px; padding:10px 13px;
+            margin:0 0 14px; border:1px solid var(--line); white-space:pre-line; }
+  .notice.err { border-color: color-mix(in srgb, #e5533c 45%, var(--line));
+                background: color-mix(in srgb, #e5533c 10%, transparent); color:#8a2a1a; }
+  .notice.ok { border-color: color-mix(in srgb, #39b36a 45%, var(--line));
+               background: color-mix(in srgb, #39b36a 10%, transparent); color:#1d5e37; }
+  .notice.info { border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+                 background: color-mix(in srgb, var(--accent) 8%, transparent); color:var(--ink); }
+  .run.ghost { background:transparent; color:var(--accent);
+               border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .run.ghost:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .run.small { font-size:.9rem; padding:10px 14px; margin-top:9px; }
+  .busy-note { font-size:.76rem; color:var(--ink-dim); margin-top:8px; text-align:center; }
+  .mini-btn { all:unset; cursor:pointer; font-size:.74rem; font-weight:540; color:var(--accent);
+              border:1px solid var(--line); border-radius:8px; padding:4px 10px;
+              background:var(--surface-solid); text-transform:none; letter-spacing:0; white-space:nowrap; }
+  .mini-btn:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid)); }
+  .mini-btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:9px; }
+  .check { display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.86rem;
+           font-weight:540; margin:0 0 7px; }
+  .check input { width:auto; margin:0; }
+  .pdesc { font-size:.78rem; color:var(--ink-dim); margin-top:3px; line-height:1.45; }
+  .tool { border-top:1px solid var(--line); padding-top:13px; }
+  .tool-title { font-weight:640; font-size:.92rem; }
+  .wb-state { font-size:.8rem; line-height:1.45; border-radius:11px; padding:10px 12px; margin-bottom:9px;
+              background: color-mix(in srgb, var(--accent) 8%, transparent); border:1px solid var(--line); }
+  .console-head .spacer { flex:1; }
+  .console-head .run-lbl { text-transform:none; letter-spacing:0; font-weight:560; color:var(--ink);
+                           overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:40%; }
+  .log-path { font-size:.72rem; color:var(--ink-dim); margin-top:8px; word-break:break-all; }
+  .status-card .st-title { margin:2px 0 6px; font-size:1.02rem; text-transform:none; letter-spacing:0; }
+  .status-card .st-title:empty { display:none; }
+  .st-outcome { font-weight:650; font-size:.95rem; margin:6px 0 4px; }
+  .st-sub { color:var(--ink-dim); }
+  .st-stats { display:flex; flex-wrap:wrap; gap:6px 14px; margin:8px 0; font-size:.85rem; }
+  .st-stats b { font-weight:650; }
+  .st-last { margin-top:12px; padding:7px 10px; border-radius:9px; background:var(--console-bg);
+             color:var(--console-ink); font-family: ui-monospace, "SF Mono", Menlo, monospace;
+             font-size:.75rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .log-fold { margin-top:10px; }
+  .log-fold > summary { cursor:pointer; font-size:.82rem; color:var(--ink-dim); font-weight:600; }
+  .hist { position:relative; }
+  .hist > summary { list-style:none; cursor:pointer; text-transform:none; letter-spacing:0; }
+  .hist > summary::-webkit-details-marker { display:none; }
+  .hist-pop { position:absolute; right:0; top:calc(100% + 6px); z-index:30; width:min(360px, 86vw);
+              max-height:60vh; overflow:auto; background:var(--card, var(--surface)); border:1px solid var(--line);
+              border-radius:12px; box-shadow: var(--shadow); padding:10px; text-transform:none; letter-spacing:0; }
+  .result { display:none; }
+  .result.show { display:block; }
+  .runs-list { display:flex; flex-direction:column; gap:6px; }
+  .run-item { all:unset; cursor:pointer; display:grid; grid-template-columns:10px 1fr; column-gap:10px;
+              padding:8px 11px; border-radius:10px; border:1px solid var(--line); background:var(--surface-solid); }
+  .run-item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .run-item.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .run-item .dot { align-self:center; }
+  .run-item .ri-l { font-size:.85rem; font-weight:560; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .run-item .ri-m { grid-column:2; font-size:.72rem; color:var(--ink-dim); }
+  .pbar { height:9px; border-radius:999px; background:var(--line); overflow:hidden; margin:9px 0 5px; }
+  .pbar > i { display:block; height:100%; width:0; background:var(--accent); transition: width .4s ease; }
+  .kv { font-size:.85rem; margin-top:4px; line-height:1.45; }
+  .kv .k { color:var(--ink-dim); }
+  .doc-row { display:grid; grid-template-columns:20px 1fr; gap:8px; font-size:.84rem; padding:6px 0;
+             border-bottom:1px solid var(--line); }
+  .doc-row .y { color:#39b36a; font-weight:700; } .doc-row .n { color:#c0442f; font-weight:700; }
+  .doc-row .nm { font-weight:600; } .doc-row .h { color:var(--ink-dim); font-size:.78rem; }
+  .doc-next code, .task-path code { display:block; margin-top:6px; font-size:.8rem; word-break:break-all;
+             background:var(--surface-solid); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
 </style>
 </head>
 <body>
@@ -346,9 +428,24 @@
 
 <main>
   <!-- Controls -->
-  <section class="card" aria-label="Build controls">
+  <section class="card" aria-label="Build controls" id="controls">
     <h2>Build</h2>
 
+    <div class="warn-banner hidden" id="serverWarn" style="margin-bottom:12px"></div>
+
+    <div class="field">
+      <label class="lbl">What to make<span class="info" tabindex="0" role="button" aria-label="About what to make">i<span class="tip">Small map builds one square in one go (best up to about 8 km). Big map builds a profile's whole area tile by tile at full detail, then the Enfusion bundle (for 16 to 20 km maps). Bundle tools fix up a bundle you already built, or check a profile. Workbench turns a bundle into a world in Arma Reforger Workbench.</span></span></label>
+      <div class="seg four" id="modeSeg">
+        <button type="button" data-mode="small" class="on">Small map</button>
+        <button type="button" data-mode="big">Big map</button>
+        <button type="button" data-mode="tools">Bundle tools</button>
+        <button type="button" data-mode="wb">Workbench</button>
+      </div>
+    </div>
+
+    <div class="notice hidden" id="notice" role="status"></div>
+
+    <fieldset class="pane lockable" id="paneSmall">
     <div class="form-grid">
 
       <div class="field span2">
@@ -359,9 +456,11 @@
         </div>
         <div class="warn-banner hidden" id="fetchWarn">
           <strong>Elevation: USGS 3DEP lidar (1 m) in the US, SRTM (~30 m) elsewhere.</strong>
-          Fetch mode pulls elevation plus OpenStreetMap vectors and ESA WorldCover land cover
-          for the chosen area. Land cover is biome-level, not species, so it skips species
-          data (e.g. CALVEG) and forests are less detailed. Supply CALVEG for named species.
+          On surveyed US coasts the shoreline and nearshore sea floor are sharpened with
+          NOAA CUDEM (about 3 m). Fetch mode pulls elevation plus OpenStreetMap vectors and
+          ESA WorldCover land cover for the chosen area. Land cover is biome-level, not species,
+          so it skips species data (e.g. CALVEG) and forests are less detailed. Supply CALVEG
+          for named species.
         </div>
       </div>
 
@@ -373,6 +472,7 @@
           <button id="fetchGo">Go</button>
         </div>
         <div id="fetchMap"></div>
+        <div class="map-off hidden" id="fetchMapOff">The map could not load (no internet, or unpkg.com is blocked). Type "lat, lon" in the box above and press Go to place the square.</div>
         <div style="margin-top:10px">
           <label class="lbl" for="fetchSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). In Fetch mode this sets how much ground is downloaded and the resolution it is built at.</span></span></label>
           <select id="fetchSize"></select>
@@ -401,7 +501,7 @@
           </select>
           <div id="fetchRoadsTiger" class="row2 hidden" style="margin-top:9px">
             <input class="txt" id="fetchRoadsCounties" placeholder="county FIPS, e.g. 06053">
-            <input class="txt" id="fetchRoadsYear" placeholder="year">
+            <input class="txt" id="fetchRoadsYear" inputmode="numeric" maxlength="4" placeholder="year">
           </div>
         </div>
         <div style="margin-top:10px">
@@ -417,6 +517,7 @@
       <div class="field supplied-only">
         <label class="lbl" for="profile">Profile<span class="info" tabindex="0" role="button" aria-label="About profile">i<span class="tip">The map's recipe: which species and biomes exist, and the rules that place them by elevation, slope, aspect, moisture and distance to water. It also sets default data sources. Big Sur is the flagship (CALVEG species data). The ca-* presets cover California's ecoregions and need no CALVEG. Swap the profile to paint a different landscape.</span></span></label>
         <select id="profile"></select>
+        <div class="hint" id="profileInfo"></div>
       </div>
 
       <div class="field supplied-only">
@@ -432,7 +533,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="objects" style="margin:0">Export objects<span class="info" tabindex="0" role="button" aria-label="About export objects">i<span class="tip">Also writes per-class CSVs under objects/ for the Arma Reforger Object Import Tool: one building prefab per footprint (yaw aligned to the longest wall), plus fences, walls, power lines and towers. Buildings come from Overture (OSM + Google + Microsoft + Esri, de-duplicated), with an OSM fallback. Prefab paths are placeholders you swap for real resources.</span></span></label>
+            <label class="lbl" for="objects" style="margin:0">Export objects<span class="info" tabindex="0" role="button" aria-label="About export objects">i<span class="tip">Also writes buildings (one per footprint, turned to its longest wall), fences, walls, power lines and towers as CSV files under objects/. Build in Workbench places them for you; no Object Import Tool needed. Buildings come from Overture (OSM + Google + Microsoft + Esri, de-duplicated), with an OSM fallback. Prefabs are placeholders: set real ones in objects/prefab_mapping.json.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="objects"><span class="slider"></span></span>
         </div>
@@ -447,7 +548,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes helper layers under objects/: water.geojson (lakes, reservoirs), rivers.geojson (waterway lines), locations.geojson/.csv (named places with world coordinates), and trees.csv (lone trees standing in open ground). These feed map markers, river splines and single-tree placement, not the density masks.</span></span></label>
+            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes, under objects/: water.geojson (lakes), rivers.geojson, locations.geojson/.csv (named places), trees.csv (lone trees, at most 6,000: OSM trees kept first, satellite trees thinned evenly), scrub.csv (single bushes, at most 40,000; dunes and grass get at most a tenth) and rocks.csv (boulders in and beside channels). It also writes rivers.layer (water splines), carves the river channels into the heightmap and paints the riverbeds as pebbles (handoff/surface_riverbed.png). Every creek gets water, steep gullies too. Workbench places the trees, bushes and boulders only when Export objects is on too (it writes objects/prefab_mapping.json).</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="features"><span class="slider"></span></span>
         </div>
@@ -457,7 +558,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="roads" style="margin:0">Export roads + trails<span class="info r" tabindex="0" role="button" aria-label="About export roads">i<span class="tip">Writes roads.layer: one spline per road and trail, placed in local metres and following the terrain, with the matching Arma Reforger road prefab named on each. In Workbench you drag a RoadGeneratorEntity onto each spline per surface group. Uses the roads source (set it to Geofabrik for full OSM trail coverage; TIGER has almost no trails). Per-road detail is in objects/roads_reference.csv.</span></span></label>
+            <label class="lbl" for="roads" style="margin:0">Export roads + trails<span class="info r" tabindex="0" role="button" aria-label="About export roads">i<span class="tip">Writes roads.layer: one terrain-following spline per road and trail, each naming its Arma Reforger road prefab. Build in Workbench adds the roads for you; nothing to drag by hand. Uses the roads source (pick Geofabrik for full OSM trail coverage; TIGER has almost no trails). Per-road detail is in objects/roads_reference.csv.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="roads"><span class="slider"></span></span>
         </div>
@@ -467,11 +568,21 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)<span class="info" tabindex="0" role="button" aria-label="About satellite refine">i<span class="tip">Pulls NAIP aerial imagery (NDVI) as an upstream refiner, US only. It sharpens canopy density, carves clearings the land cover missed, and finds isolated trees in open fields for trees.csv. It never changes which species a biome is. It changes only how much grows, and where the odd field tree stands. Optional; off = terrain and land cover alone.</span></span></label>
+            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)<span class="info" tabindex="0" role="button" aria-label="About satellite refine">i<span class="tip">Pulls NAIP aerial imagery (NDVI), US only. It sharpens canopy density, carves clearings the land cover missed, and finds lone trees in open fields for trees.csv. Rock ground paint then goes only on steep ground where the imagery shows no plants. Profiles with open_scrub_to (big-sur, point-sur-20k) also turn open summer-dry grass inside mapped scrub into grassland. Off = terrain and land cover alone, and slope alone decides rock paint.</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="imagery"><span class="slider"></span></span>
         </div>
-        <input class="txt hidden" id="imageryYear" type="number" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:8px">
+        <input class="txt hidden" id="imageryYear" type="number" min="2003" step="1" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:8px">
+      </div>
+
+      <!-- Real sea floor on the exported heightmap (run --no-seabed when off). -->
+      <div class="field">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="seabed" style="margin:0">Sea floor<span class="info r" tabindex="0" role="button" aria-label="About sea floor">i<span class="tip">Gives the ocean on the finished heightmap a real sea floor: NOAA CUDEM near surveyed US coasts, GEBCO elsewhere. Runs only when the map has ocean, and needs internet. Off = the ocean keeps a flat fill. This is separate from "Auto sea floor" under Terrain tiles, which fills a missing ocean-floor tile.</span></span></label>
+          </div>
+          <span class="switch"><input type="checkbox" id="seabed" checked><span class="slider"></span></span>
+        </div>
       </div>
 
       <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
@@ -485,7 +596,7 @@
         <input type="file" id="fileTiles" accept=".tif,.tiff,.vrt" multiple hidden>
         <label class="lbl" for="autoBathy" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px">
           <input type="checkbox" id="autoBathy" checked style="width:auto;margin:0">
-          Auto sea floor when no bathy tile<span class="info" tabindex="0" role="button" aria-label="About auto sea floor">i<span class="tip">If your land DEM reaches the coast but you drop no ocean-floor tile, pull a coarse GEBCO sea floor and drop it under the waterline, so the shore has a real seabed instead of a flat near-zero shelf. Needs network. Does nothing, and stays offline, when the DEM is fully inland. Ignored if you drop a bathy tile.</span></span>
+          Auto sea floor when no bathy tile<span class="info" tabindex="0" role="button" aria-label="About auto sea floor">i<span class="tip">If your land DEM reaches the coast but you drop no ocean-floor tile, pull a real sea floor (NOAA CUDEM on surveyed US coasts, coarse GEBCO elsewhere) and drop it under the waterline, so the shore has a real seabed instead of a flat near-zero shelf. Needs network. Does nothing, and stays offline, when the DEM is fully inland. Ignored if you drop a bathy tile.</span></span>
         </label>
       </div>
 
@@ -524,6 +635,7 @@
           </div>
 
           <div id="aoiMap" class="hidden"></div>
+          <div class="map-off hidden" id="aoiMapOff">The map could not load (no internet, or unpkg.com is blocked). Type the square's position in the boxes below, in the DEM's own coordinates.</div>
           <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
 
           <div style="margin-top:9px">
@@ -584,7 +696,7 @@
             </select>
             <div id="roadsTiger" class="row2" style="margin-top:9px">
               <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
-              <input class="txt" id="roadsYear" placeholder="year">
+              <input class="txt" id="roadsYear" inputmode="numeric" maxlength="4" placeholder="year">
             </div>
             <div id="roadsFileBox" style="margin-top:9px">
               <div class="drop mini" id="dropRoads" tabindex="0" role="button">
@@ -624,20 +736,209 @@
         </div>
       </details>
 
-      <button class="run span2" id="run">Build map</button>
-      <button class="run stop span2 hidden" id="stop">Stop build</button>
+      <button class="run span2" id="run" type="button">Build map</button>
     </div>
+    </fieldset>
+
+    <!-- Big map: run-full (tiles) then bundle-full (the Enfusion bundle) -->
+    <fieldset class="pane lockable hidden" id="paneBig">
+    <div class="form-grid">
+      <div class="field span2">
+        <label class="lbl" for="bigProfile">Profile<span class="info" tabindex="0" role="button" aria-label="About big map profile">i<span class="tip">A big map needs a profile with an area (aoi) and a tiling block, like point-sur-20k. Biome Brain builds that whole area at full detail, one tile at a time, so memory stays low. Not sure? Use Check profile under Bundle tools.</span></span></label>
+        <select id="bigProfile"></select>
+        <div class="hint" id="bigProfileInfo"></div>
+      </div>
+      <div class="field">
+        <label class="lbl" for="bigOsmSrc">Water + buildings source<span class="info" tabindex="0" role="button" aria-label="About big map OSM source">i<span class="tip">Where lakes, rivers, buildings and railways come from. Geofabrik downloads the OSM region extract once, caches it, then reads it offline: best for big maps. Overpass asks live OpenStreetMap and is slow and throttled on big areas. File uses the extract set in the profile.</span></span></label>
+        <select id="bigOsmSrc">
+          <option value="">Profile setting</option>
+          <option value="geofabrik">Geofabrik: download region, then offline</option>
+          <option value="overpass">Overpass: live OpenStreetMap</option>
+          <option value="file">File: the extract named in the profile</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="lbl" for="bigLimit">Test run: first tiles only<span class="info r" tabindex="0" role="button" aria-label="About test run">i<span class="tip">Build only the first few tiles to check the settings quickly. Leave it empty to build every tile.</span></span></label>
+        <input class="txt" id="bigLimit" inputmode="numeric" placeholder="all tiles">
+      </div>
+      <div class="field span2">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="bigNoOsm" style="margin:0">Skip OpenStreetMap</label>
+            <div class="pdesc">Terrain and vegetation only: no water, building or road carving, and no OSM downloads.</div>
+          </div>
+          <span class="switch"><input type="checkbox" id="bigNoOsm"><span class="slider"></span></span>
+        </div>
+      </div>
+      <div class="field span2">
+        <div class="toggle">
+          <div>
+            <label class="lbl" for="bigBundle" style="margin:0">Make the Enfusion bundle right after</label>
+            <div class="pdesc">When the tiles are done, write the bundle Workbench needs (heightmap, ground paint, satellite map, objects, rivers, roads) into the out folder. About 10 to 15 minutes at 20 km.</div>
+          </div>
+          <span class="switch"><input type="checkbox" id="bigBundle" checked><span class="slider"></span></span>
+        </div>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="bigObjects" checked> Objects (buildings, fences, power)</label>
+        <label class="check"><input type="checkbox" id="bigFeatures" checked> Features (water, rivers, trees, bushes, rocks; Workbench places trees, bushes and rocks only with Objects on)</label>
+        <label class="check"><input type="checkbox" id="bigRoads" checked> Roads + trails</label>
+        <label class="check"><input type="checkbox" id="bigSeabed" checked> Sea floor</label>
+      </div>
+      <div class="field">
+        <label class="lbl" for="bigObjectsSource">Buildings from</label>
+        <select id="bigObjectsSource">
+          <option value="auto">Auto: Overture if available, else OSM</option>
+          <option value="overture">Overture (OSM + Google + Microsoft)</option>
+          <option value="osm">OpenStreetMap only</option>
+        </select>
+        <div class="hint">These bundle options apply to both buttons below.</div>
+      </div>
+      <button class="run span2" id="bigRun" type="button">Build big map</button>
+      <button class="run ghost small span2" id="bigBundleOnly" type="button">Make bundle only (tiles already built)</button>
+      <div class="hint span2">The tiles go to the out folder as &lt;profile&gt;_full and the bundle as &lt;profile&gt;. A big map can take hours. You can close this page: the build keeps going, and the page picks it up again when you come back. A queued bundle step (bundle options changed) starts only while this page is open, so if you close it, the bundle step waits until you come back.</div>
+    </div>
+    </fieldset>
+
+    <!-- Bundle tools: enfusion --write, trees, doctor -->
+    <div class="pane hidden" id="paneTools">
+      <div class="field">
+        <label class="lbl" for="toolBundle">Bundle<span class="info" tabindex="0" role="button" aria-label="About bundles">i<span class="tip">A bundle is a finished build in the out folder: the folder holding heightmap.asc and manifest.json. Small maps and big maps both make one.</span></span></label>
+        <select id="toolBundle"></select>
+        <div class="hint" id="toolBundleInfo"></div>
+        <div class="btn-row">
+          <button type="button" class="mini-btn" id="toolOpen">Open folder</button>
+          <button type="button" class="mini-btn" id="toolRefresh">Refresh list</button>
+        </div>
+      </div>
+      <fieldset class="lockable" id="fsTools">
+        <div class="field tool">
+          <div class="tool-title">Rewrite forest outlines</div>
+          <div class="pdesc">Writes handoff/vegetation_outlines.txt and ENFUSION_IMPORT.md again from the files in this bundle (roads.layer, handoff/enfusion_mapping.json). Use it if the outlines are missing, after you edit those files, or after updating Biome Brain. Profile changes need a new bundle.</div>
+          <button class="run ghost small" id="toolOutlines" type="button">Rewrite forest outlines</button>
+        </div>
+        <div class="field tool">
+          <div class="tool-title">Re-place satellite trees</div>
+          <div class="pdesc">Finds the lone trees again from NAIP satellite imagery (US only) and rewrites objects/trees.csv. Trees stay off roads. OSM-mapped trees are kept first; at most 6,000 per map.</div>
+          <input class="txt" id="toolTreesYear" inputmode="numeric" maxlength="4" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:9px">
+          <button class="run ghost small" id="toolTrees" type="button">Re-place trees</button>
+        </div>
+      </fieldset>
+      <fieldset id="fsDoctor" style="border-top:1px solid var(--line); padding-top:13px">
+        <div class="tool-title">Check a profile</div>
+        <div class="pdesc">Lists what a profile has, what it still needs, and what to run next. Works while a build is running.</div>
+        <select id="docProfile" style="margin-top:9px"></select>
+        <div class="hint" id="docProfileInfo"></div>
+        <button class="run ghost small" id="docRun" type="button">Check profile</button>
+      </fieldset>
+    </div>
+
+    <!-- Workbench: enfusion/tools/Build-EnfusionMap.ps1 -->
+    <div class="pane hidden" id="paneWb">
+      <div class="warn-banner" id="wbWarn" style="margin-bottom:14px">
+        <strong>Close Workbench if it is open on another project.</strong>
+        Only the first Workbench gets the connection the build uses. The build starts
+        Workbench on your addon if it is not running. Stop ends the build script only: it never
+        closes Workbench, and you can finish the world later with Resume.
+        <div id="wbRunningNote" class="hidden" style="margin-top:6px"><strong>Workbench is open right now.</strong> Make sure it is not open on another project.</div>
+      </div>
+      <fieldset class="lockable" id="fsWb">
+      <div class="form-grid">
+        <div class="field span2">
+          <label class="lbl" for="wbBundle">Bundle<span class="info" tabindex="0" role="button" aria-label="About Workbench bundle">i<span class="tip">The finished build to turn into a world: terrain, ground paint, forests, roads, rivers and objects. Big maps: run Big map with "Make the Enfusion bundle" first.</span></span></label>
+          <select id="wbBundle"></select>
+          <div class="hint" id="wbBundleInfo"></div>
+        </div>
+        <div class="field">
+          <label class="lbl" for="wbAddon">Addon<span class="info" tabindex="0" role="button" aria-label="About addon">i<span class="tip">The Workbench project (addon) the world goes into. Pick one, or choose "New addon" and type a name to create it. Addons live outside OneDrive so syncing does not fight Workbench.</span></span></label>
+          <select id="wbAddon"></select>
+          <input class="txt hidden" id="wbAddonNew" placeholder="new addon name, e.g. PointSur" maxlength="80" style="margin-top:8px">
+          <div class="hint" id="wbAddonInfo"></div>
+        </div>
+        <div class="field">
+          <label class="lbl" for="wbWorld">World name<span class="info r" tabindex="0" role="button" aria-label="About world name">i<span class="tip">The world file in the addon (letters, digits and _ only). Pick an existing world from the list, or type a new name.</span></span></label>
+          <input class="txt" id="wbWorld" list="wbWorlds" maxlength="64" placeholder="e.g. PointSur" autocomplete="off">
+          <datalist id="wbWorlds"></datalist>
+        </div>
+        <div class="field">
+          <label class="lbl" for="wbTitle">Title (optional)</label>
+          <input class="txt" id="wbTitle" maxlength="80" placeholder="shown in the game">
+        </div>
+        <div class="field">
+          <label class="lbl" for="wbTile">Tile size (m)<span class="info r" tabindex="0" role="button" aria-label="About tile size">i<span class="tip">Big maps are built in square pieces this many metres wide, saving between pieces so Workbench memory stays low. 1024 is right for maps over 4 km (a 20 km map took about 3.5 hours, Workbench peak 12 GB). 0 builds it in one piece, fine for small maps. Allowed: 0, or 256 to 8192.</span></span></label>
+          <input class="txt" id="wbTile" inputmode="numeric" placeholder="0">
+          <div class="hint" id="wbTileHint"></div>
+        </div>
+        <div class="field span2">
+          <div class="wb-state" id="wbState">Pick an addon and a world.</div>
+          <label class="check"><input type="checkbox" id="wbUpdate"> Update: replace the Biome Brain import already in this world</label>
+          <label class="check"><input type="checkbox" id="wbResume"> Resume: finish a stopped build of this world</label>
+        </div>
+        <div class="field span2">
+          <label class="lbl">Leave out<span class="info" tabindex="0" role="button" aria-label="About leave out">i<span class="tip">Skip parts of the import. Auto-approve answers Workbench's "Script Authorization Required" box with Yes to All, and only for Biome Brain's own scripts. Turn it off to answer it yourself.</span></span></label>
+          <label class="check"><input type="checkbox" id="wbNoRoads"> No roads</label>
+          <label class="check"><input type="checkbox" id="wbNoObjects"> No objects</label>
+          <label class="check"><input type="checkbox" id="wbNoVeg"> No vegetation (forest areas)</label>
+          <label class="check"><input type="checkbox" id="wbNoAuto"> No auto-approve (answer the script box yourself)</label>
+        </div>
+        <button class="run span2" id="wbRun" type="button">Build in Workbench</button>
+        <div class="hint span2" id="wbReason"></div>
+      </div>
+      </fieldset>
+      <div class="btn-row">
+        <button type="button" class="mini-btn" id="wbOpenBundle">Open bundle folder</button>
+        <button type="button" class="mini-btn" id="wbOpenAddon">Open addon folder</button>
+        <button type="button" class="mini-btn" id="wbRefresh">Refresh lists</button>
+      </div>
+    </div>
+
+    <button class="run stop hidden" id="stop" type="button">Stop</button>
+    <div class="busy-note hidden" id="busyNote"></div>
   </section>
 
-  <!-- Output -->
+  <!-- Output: one status box that shows what matters for what is running now -->
   <div class="out">
-    <section class="card" aria-label="Live log">
-      <div class="console-head"><span class="dot" id="statusDot"></span><span id="statusTxt">Idle</span></div>
-      <div class="console" id="console"><div class="empty">The build log appears here.</div></div>
-    </section>
-    <section class="result" id="result" aria-label="Result">
-      <div class="card">
-        <h2>Result</h2>
+    <section class="card status-card" id="statusCard" aria-label="Status">
+      <div class="console-head">
+        <span class="dot" id="statusDot"></span><span id="statusTxt">Idle</span>
+        <span class="spacer"></span>
+        <details class="hist" id="histMenu">
+          <summary class="mini-btn">History</summary>
+          <div class="hist-pop">
+            <div class="runs-list" id="runsList"><div class="hint">No runs yet.</div></div>
+            <div class="hint" id="runsInfo"></div>
+          </div>
+        </details>
+      </div>
+      <h2 class="st-title" id="runLabel"></h2>
+      <div class="pdesc" id="stIdle">Nothing is running. Choose what to make on the left and press its build button. Progress and results show up here.</div>
+
+      <!-- progress, filled from the log: only the lines that matter for this build -->
+      <div class="st-prog hidden" id="stProg">
+        <div class="kv st-sub hidden" id="stSub"></div>
+        <div class="kv"><span class="k">Step: </span><span id="stStep">Starting…</span></div>
+        <div class="pbar"><i id="stBar"></i></div>
+        <div class="kv hidden" id="stDetail"></div>
+        <div class="kv hidden" id="stTime"></div>
+        <div class="notice err hidden" id="stMem" style="margin:8px 0 0"></div>
+      </div>
+
+      <!-- outcome: what was made, the numbers that matter, one next step -->
+      <div class="hidden" id="taskCard">
+        <div class="st-outcome" id="taskTitle">Finished</div>
+        <div class="pdesc" id="taskMsg"></div>
+        <div class="st-stats hidden" id="taskStats"></div>
+        <div class="task-path hidden" id="taskPathBox"><code id="taskPath"></code></div>
+        <div class="btn-row">
+          <button type="button" class="mini-btn hidden" id="taskOpen">Open folder</button>
+          <button type="button" class="mini-btn hidden" id="taskNext"></button>
+        </div>
+      </div>
+      <div class="hidden" id="docCard">
+        <div class="st-outcome" id="docTitle">Profile check</div>
+        <div id="docBody"></div>
+      </div>
+      <div class="result" id="result">
         <div class="outpath" id="outPath" hidden>
           <div class="outpath-head">
             <span class="lbl">Files saved to</span>
@@ -645,7 +946,12 @@
           </div>
           <code id="outPathVal"></code>
           <div class="outfiles" id="outFiles"></div>
+          <div class="btn-row">
+            <button type="button" class="mini-btn" id="outOpen">Open folder</button>
+            <button type="button" class="mini-btn" id="outToWb">Build in Workbench</button>
+          </div>
         </div>
+        <div class="notice err hidden" id="resultMsg"></div>
         <div class="preview-head">
           <div class="seg" id="previewSeg" role="tablist">
             <button type="button" data-img="preview" class="on">Biome</button>
@@ -656,6 +962,18 @@
         <div class="stats" id="stats"></div>
         <div class="biomes" id="biomes"></div>
       </div>
+
+      <!-- the log, folded: a one-line preview shows the build is alive -->
+      <div class="st-last hidden" id="stLast" title="Latest log line (click to show the whole log)"></div>
+      <details class="log-fold hidden" id="logFold">
+        <summary id="logSum">Show log</summary>
+        <div class="btn-row" style="margin:8px 0">
+          <button type="button" class="mini-btn" id="logCopy" disabled>Copy log</button>
+          <button type="button" class="mini-btn" id="logDownload" disabled>Download log</button>
+        </div>
+        <div class="console" id="console"><div class="empty">The build log appears here.</div></div>
+        <div class="log-path hidden" id="logPath"></div>
+      </details>
     </section>
   </div>
 </main>
@@ -704,60 +1022,247 @@
 <script>
 (() => {
   const $ = s => document.querySelector(s);
+  // Every element with an id, by id (el.run, el.console, ...).
   const el = {};
-  ["profile","dropTiles","fileTiles","chipsTiles","demHint",
-   "roadsSrc","roadsTiger","roadsCounties","roadsYear","roadsFileBox",
-   "osmSrc","osmFile","lcSrc","lcFile",
-   "dropCalveg","fileCalveg","folderCalveg","folderCalvegInput","chipsCalveg","hintCalveg",
-   "dropLc","fileLc","chipsLc","hintLc",
-   "dropRoads","fileRoads","chipsRoads","hintRoads",
-   "dropWater","fileWater","chipsWater","hintWater",
-   "dropBuild","fileBuild","chipsBuild","hintBuild",
-   "osm","objects","objectsSource","features","roads","imagery","imageryYear","run","stop","console","statusDot","statusTxt","result","preview","stats","biomes",
-   "outPath","outPathVal","outPathCopy","outFiles","previewSeg","segSat",
-   "originSeg","fetchWarn","aoiMode","aoiPanel","aoiSize","aoiMap",
-   "fullCellBox","fullCell","fullCellHint","preserveFeat","autoBathy",
-   "aoiInfo","aoiAnchor","aoiX","aoiY","aoiCrsHint",
-   "fetchPanel","fetchMap","fetchSearch","fetchGo","fetchSize","fetchRes","fetchPreserve","fetchInfo",
-   "fetchRoadsSrc","fetchRoadsTiger","fetchRoadsCounties","fetchRoadsYear","fetchOsmSrc",
-   "guideBtn","tourRing","tourCard","tourStep","tourSkip","tourTitle","tourDesc",
-   "tourLinks","tourDots","tourBack","tourNext"]
-   .forEach(id => el[id] = $("#" + id));
+  document.querySelectorAll("[id]").forEach(n => { el[n.id] = n; });
 
-  let tiles = [], running = false, es = null, curProfileName = "", curOut = "", curRid = null;
+  // ---- Small helpers -------------------------------------------------
+  // Escape text before it goes into innerHTML (file, biome and run names).
+  const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ESC[c]);
+  const LS = {
+    get(k, d) {
+      try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }
+      catch (e) { console.warn("localStorage read failed", k, e); return d; }
+    },
+    set(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); }
+      catch (e) { console.warn("localStorage write failed", k, e); }
+    },
+  };
+  const THIS_YEAR = new Date().getFullYear();
+  function yearProblem(v, what, min) {
+    v = String(v || "").trim();
+    if (!v) return "";
+    if (!/^\d{4}$/.test(v) || +v < min || +v > THIS_YEAR + 1)
+      return `${what} must be a 4-digit year from ${min} to ${THIS_YEAR + 1}, or empty.`;
+    return "";
+  }
+  const fmtWhen = s => {
+    if (!s) return "";
+    const d = new Date(s * 1000);
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+
+  // Every server call goes through here. Network failures become a readable
+  // Error; HTTP errors come back as {ok:false, status, data:{error}}.
+  async function api(path, opts = {}) {
+    const init = { method: opts.method || (opts.body !== undefined ? "POST" : "GET"), headers: {} };
+    if (opts.body !== undefined) {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(opts.body);
+    }
+    let r;
+    try { r = await fetch(path, init); }
+    catch (e) {
+      throw new Error("Cannot reach the Biome Brain server. Is 'biome-brain gui' still running?");
+    }
+    const txt = await r.text();
+    let data = {};
+    if (txt) {
+      try { data = JSON.parse(txt); }
+      catch (e) { data = { error: txt.slice(0, 300) }; }
+    }
+    if (!data || typeof data !== "object") data = {};
+    if (!r.ok && !data.error) data.error = `The server answered ${r.status}.`;
+    noteServerWarning(data);
+    return { ok: r.ok, status: r.status, data };
+  }
+  // A backend may report a problem with the engine (for example it cannot
+  // import rasterio). Show it as a banner instead of leaving it in the terminal.
+  function noteServerWarning(d) {
+    const w = d && (d.engine_warning || d.warning);
+    if (!w) return;
+    el.serverWarn.textContent = String(w);
+    el.serverWarn.classList.remove("hidden");
+  }
+
+  function notify(msg, kind = "err") {
+    clearTimeout(notify.t);
+    el.notice.textContent = msg;
+    el.notice.className = "notice " + kind;
+    if (kind === "ok") notify.t = setTimeout(clearNotice, 8000);
+  }
+  function clearNotice() { el.notice.className = "notice hidden"; el.notice.textContent = ""; }
+
+  function copyText(text, btn, label) {
+    if (!navigator.clipboard) {
+      notify("The browser blocked copying. Select the text and press Ctrl+C.");
+      return;
+    }
+    navigator.clipboard.writeText(text).then(() => {
+      if (!btn) return;
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = label; }, 1400);
+    }, err => notify("Could not copy: " + (err && err.message || err)));
+  }
+
+  // Open a folder in Explorer / Finder (POST /api/open). If the server cannot,
+  // show the path so the user can open it by hand.
+  async function openFolder(path) {
+    if (!path) { notify("There is no folder to open yet."); return; }
+    try {
+      const res = await api("/api/open", { body: { path } });
+      if (!res.ok || res.data.error)
+        notify((res.data.error || "Could not open the folder.") + "\nThe folder is:\n" + path, "info");
+    } catch (e) { notify(e.message); }
+  }
+
+  // A file dropped outside a drop box would make the browser leave the page.
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => e.preventDefault());
+
+  let tiles = [], curProfileName = "";
   let origin = "supplied";
   // Fetch state: a square centred on (lat, lon), built at cell = size/2048.
-  const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null };
+  const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null, waiting: false };
   // AOI state: world bounds + current square (metres, DEM CRS)
   const aoi = { bounds: null, crs: "", cell_m: 1, sizeM: 0, cx: 0, cy: 0, ready: false,
-                center: null, demRes: null, map: null, rect: null, overlay: null };
+                center: null, demRes: null, map: null, rect: null, overlay: null, waiting: false };
 
   const biomeColor = key => {
     let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
     return `hsl(${h % 360} 42% 48%)`;
   };
 
-  // ---- Profiles + defaults -----------------------------------------
-  async function loadProfiles() {
-    const { profiles } = await (await fetch("/api/profiles")).json();
-    el.profile.innerHTML = "";
-    for (const p of profiles) {
-      const o = document.createElement("option");
-      o.value = p.path; o.textContent = p.name; o.dataset.name = p.name;
-      el.profile.appendChild(o);
+  // ---- Leaflet (loaded from unpkg; may be missing offline) --------------
+  const T0 = Date.now();
+  function leafletReady(ok, fail) {
+    if (window.L) return ok();
+    if (window.__leafletFailed || Date.now() - T0 > 12000) return fail();
+    setTimeout(() => leafletReady(ok, fail), 150);
+  }
+
+  // ---- What to make: small map / big map / bundle tools / Workbench ------
+  const PANES = { small: "paneSmall", big: "paneBig", tools: "paneTools", wb: "paneWb" };
+  const KIND_MODE = { run: "small", run_full: "big", bundle_full: "big", enfusion_write: "tools",
+                      trees: "tools", doctor: "tools", workbench_build: "wb" };
+  const KIND_NAME = { run: "Small map", run_full: "Big map", bundle_full: "Bundle",
+                      enfusion_write: "Forest outlines", trees: "Satellite trees",
+                      doctor: "Profile check", workbench_build: "Workbench" };
+  let mode = "small";
+  function switchMode(m) {
+    if (!PANES[m]) m = "small";
+    mode = m; LS.set("bbMode", m);
+    el.modeSeg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+    Object.entries(PANES).forEach(([k, id]) => el[id].classList.toggle("hidden", k !== m));
+    if (m === "wb") { refreshBundles(); refreshAddons(); refreshWorkbench(); }
+    if (m === "tools") refreshBundles();
+    if (m === "small") {
+      if (origin === "fetch" && fetchSel.map) setTimeout(() => fetchSel.map.invalidateSize(), 60);
+      if (aoi.map) setTimeout(() => aoi.map.invalidateSize(), 60);
     }
-    if (profiles.length) loadDefaults();
     window.updateWizard && window.updateWizard();
   }
-  el.profile.addEventListener("change", loadDefaults);
+  el.modeSeg.querySelectorAll("button").forEach(b => b.onclick = () => switchMode(b.dataset.mode));
+
+  // ---- Profiles + defaults -----------------------------------------
+  let profiles = [], profilesReady = Promise.resolve();
+  function profileMeta(p) {
+    const bits = [];
+    if (p.title) bits.push(p.title);
+    if (p.biomes != null) bits.push(`${p.biomes} biomes`);
+    if (p.species != null) bits.push(`${p.species} species`);
+    if (p.needs_calveg === true) bits.push("needs CALVEG vegetation data");
+    else if (p.fetch_ready === true) bits.push("needs no local vegetation data (terrain + land cover)");
+    return bits.join(" · ");
+  }
+  function fillProfileSelect(sel, infoEl) {
+    const prev = sel.value || LS.get("bbProfile:" + sel.id, "");
+    sel.innerHTML = "";
+    for (const p of profiles) {
+      const o = document.createElement("option");
+      // The engine names the output folder (the bundle) after the profile's
+      // `profile:` key, which can differ from the file name shown here.
+      o.value = p.path; o.textContent = p.name; o.dataset.name = p.profile_name || p.name;
+      sel.appendChild(o);
+    }
+    if (profiles.some(p => p.path === prev)) sel.value = prev;
+    showProfileInfo(sel, infoEl);
+  }
+  function showProfileInfo(sel, infoEl) {
+    const p = profiles.find(x => x.path === sel.value);
+    infoEl.textContent = p ? (profileMeta(p) || catalogNote) : "";
+  }
+  const showAllProfileInfo = () => {
+    showProfileInfo(el.profile, el.profileInfo);
+    showProfileInfo(el.bigProfile, el.bigProfileInfo);
+    showProfileInfo(el.docProfile, el.docProfileInfo);
+  };
+  // Title, biome and species counts, CALVEG need: from `profiles --json`
+  // (GET /api/catalog). It starts the engine, so it can take a while; the
+  // picker fills first and the details follow.
+  let catalogNote = "";
+  async function loadCatalog() {
+    let res;
+    try { res = await api("/api/catalog"); }
+    catch (e) { catalogNote = "Profile details unavailable: " + e.message; showAllProfileInfo(); return; }
+    if (!res.ok || res.data.error) {
+      catalogNote = "Profile details unavailable: " + (res.data.error || res.status);
+      showAllProfileInfo(); return;
+    }
+    const items = Array.isArray(res.data.profiles) ? res.data.profiles : [];
+    const norm = s => String(s || "").replace(/\\/g, "/").toLowerCase();
+    for (const p of profiles) {
+      const c = items.find(x => norm(x.path) === norm(p.path))
+             || items.find(x => x.name === (p.profile_name || p.name));
+      if (c) Object.assign(p, { title: c.title, biomes: c.biomes, species: c.species,
+                                needs_calveg: c.needs_calveg, fetch_ready: c.fetch_ready });
+    }
+    catalogNote = "";
+    showAllProfileInfo();
+  }
+  async function loadProfiles() {
+    let res;
+    try { res = await api("/api/profiles"); }
+    catch (e) { profileError(e.message); return; }
+    if (!res.ok) { profileError(res.data.error); return; }
+    profiles = Array.isArray(res.data.profiles) ? res.data.profiles : [];
+    if (!profiles.length) profileError("No profiles found. Start the GUI from the project folder, or pass --profiles.");
+    fillProfileSelect(el.profile, el.profileInfo);
+    fillProfileSelect(el.bigProfile, el.bigProfileInfo);
+    fillProfileSelect(el.docProfile, el.docProfileInfo);
+    if (profiles.length) { loadDefaults(); loadCatalog(); }
+    window.updateWizard && window.updateWizard();
+  }
+  function profileError(msg) {
+    const m = "Could not load the profile list: " + (msg || "unknown error");
+    el.profileInfo.textContent = m; el.bigProfileInfo.textContent = m; el.docProfileInfo.textContent = m;
+    notify(m);
+  }
+  el.profile.addEventListener("change", () => {
+    LS.set("bbProfile:profile", el.profile.value); showProfileInfo(el.profile, el.profileInfo); loadDefaults();
+  });
+  el.bigProfile.addEventListener("change", () => {
+    LS.set("bbProfile:bigProfile", el.bigProfile.value); showProfileInfo(el.bigProfile, el.bigProfileInfo);
+  });
+  el.docProfile.addEventListener("change", () => {
+    LS.set("bbProfile:docProfile", el.docProfile.value); showProfileInfo(el.docProfile, el.docProfileInfo);
+  });
 
   async function loadDefaults() {
     const path = el.profile.value;
     curProfileName = el.profile.selectedOptions[0]?.dataset.name || "";
-    let d;
-    try { d = await (await fetch("/api/profile?path=" + encodeURIComponent(path))).json(); }
-    catch (_) { return; }
-    if (!d || d.error) { el.demHint.textContent = d?.error || ""; return; }
+    if (!path) return;
+    el.demHint.textContent = "reading the profile…";
+    let res;
+    try { res = await api("/api/profile?path=" + encodeURIComponent(path)); }
+    catch (e) { el.demHint.textContent = e.message; notify(e.message); return; }
+    const d = res.data;
+    if (!res.ok || d.error) {
+      const m = "Could not read this profile's defaults: " + (d.error || res.status);
+      el.demHint.textContent = m; notify(m); return;
+    }
     el.demHint.textContent = d.dem ? "default DEM: " + d.dem : "";
     // Profile-supplied paths are the fallback when the user drops nothing.
     srcDefault.calveg = d.calveg || "";
@@ -792,6 +1297,46 @@
   el.imagery.addEventListener("change", () =>
     el.imageryYear.classList.toggle("hidden", !el.imagery.checked));
   el.lcSrc.addEventListener("change", syncConditionals);
+
+  // ---- Uploads -------------------------------------------------------
+  // Returns {path, bytes} or throws an Error with a plain message.
+  // One id per drop or file pick: the server keeps that drop's files (a .shp
+  // and its .shx/.dbf/.prj) together in one folder of their own.
+  function newBatch() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+  async function uploadFile(file, rel, batch) {
+    let r;
+    const headers = { "X-Filename": rel };
+    if (batch) headers["X-Upload-Batch"] = batch;
+    try {
+      r = await fetch("/api/upload", { method: "POST", headers, body: file });
+    } catch (e) {
+      throw new Error(/header/i.test(String(e)) ? "rename the file without special characters"
+                                                : "server not reachable");
+    }
+    const txt = await r.text();
+    let j = {};
+    if (txt) {
+      try { j = JSON.parse(txt); }
+      catch (e) { j = { error: txt.slice(0, 200) }; }
+    }
+    if (r.status === 413) throw new Error(j.error || "file too large to upload");
+    if (!r.ok || j.error || !j.path) throw new Error(j.error || `upload failed (${r.status})`);
+    return j;
+  }
+  // Files that failed to upload, or are still uploading, block a build.
+  function uploadProblems() {
+    const bad = [], pending = [];
+    for (const t of tiles) { if (t.err) bad.push(t.name); else if (t.up) pending.push(t.name); }
+    for (const k of Object.keys(SRC)) {
+      for (const f of (srcState[k] || [])) {
+        if (f.err) bad.push(f.rel || f.name); else if (f.up) pending.push(f.rel || f.name);
+      }
+    }
+    return { bad, pending };
+  }
 
   // ---- Data-source drop boxes --------------------------------------
   // Each supplied-data layer is a drop box, not a path field. Multi-file
@@ -833,15 +1378,17 @@
     let html = "";
     if (gdb) {
       const name = (gdb.rel || gdb.name).replace(/(\.gdb)(\/.*)?$/i, "$1");
-      const up = st.some(f => f.up), err = st.some(f => f.err);
-      html = `<span class="chip">${up ? "⏳" : (err ? "⚠️" : "🗂️")} ${name}` +
-        ` · ${st.length} files<button class="rm" data-k="${key}" data-all="1" title="remove">✕</button></span>`;
+      const up = st.some(f => f.up), errs = st.filter(f => f.err);
+      const tail = errs.length ? ` · ${errs.length} failed: ${errs[0].err}` : "";
+      html = `<span class="chip">${up ? "⏳" : (errs.length ? "⚠️" : "🗂️")} ${esc(name)}` +
+        ` · ${st.length} files${esc(tail)}<button class="rm" data-k="${esc(key)}" data-all="1" title="remove">✕</button></span>`;
     } else {
       html = st.map((f, i) => {
         const sz = f.bytes ? " · " + (f.bytes / 1e6).toFixed(1) + " MB" : "";
         const icon = f.up ? "⏳" : (f.err ? "⚠️" : "📄");
-        return `<span class="chip">${icon} ${f.name}${sz}` +
-          `<button class="rm" data-k="${key}" data-i="${i}" title="remove">✕</button></span>`;
+        const er = f.err ? " · upload failed: " + f.err : "";
+        return `<span class="chip">${icon} ${esc(f.name)}${esc(sz)}${esc(er)}` +
+          `<button class="rm" data-k="${esc(key)}" data-i="${i}" title="remove">✕</button></span>`;
       }).join("");
     }
     el[cfg.chips].innerHTML = html;
@@ -851,35 +1398,41 @@
       renderSrc(key);
     });
     const def = (srcDefault[key] || "").trim();
-    el[cfg.hint].textContent = st.length ? "" : (def ? "profile default: " + def : "");
+    el[cfg.hint].textContent = st.some(f => f.err)
+      ? "A file failed to upload. Remove it (✕) and drop it again before you build."
+      : (st.length ? "" : (def ? "profile default: " + def : ""));
   }
 
-  async function uploadSrc(key, file, rel) {
+  async function uploadSrc(key, file, rel, batch) {
     const st = srcState[key] || (srcState[key] = []);
     const rec = { name: file.name, rel: rel || file.name, bytes: file.size,
-                  path: null, up: true, err: false };
+                  path: null, up: true, err: "" };
     st.push(rec); renderSrc(key);
     try {
-      const r = await fetch("/api/upload", { method: "POST",
-        headers: { "X-Filename": rec.rel }, body: file });
-      const j = await r.json(); rec.path = j.path; rec.bytes = j.bytes; rec.up = false;
-    } catch (_) { rec.up = false; rec.err = true; }
+      const j = await uploadFile(file, rec.rel, batch);
+      rec.path = j.path; rec.bytes = j.bytes;
+    } catch (e) { rec.err = e.message; }
+    rec.up = false;
     renderSrc(key);
   }
 
   function wireSrc(key) {
     const cfg = SRC[key], box = el[cfg.box], input = el[cfg.input];
-    box.addEventListener("click", () => input.click());
+    box.addEventListener("click", () => { if (!isLocked()) input.click(); });
     box.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+      if ((e.key === "Enter" || e.key === " ") && !isLocked()) { e.preventDefault(); input.click(); } });
     ["dragenter", "dragover"].forEach(ev => box.addEventListener(ev,
       e => { e.preventDefault(); box.classList.add("over"); }));
     ["dragleave", "drop"].forEach(ev => box.addEventListener(ev,
       e => { e.preventDefault(); box.classList.remove("over"); }));
-    box.addEventListener("drop", e =>
-      [...e.dataTransfer.files].forEach(f => uploadSrc(key, f)));
+    box.addEventListener("drop", e => {
+      if (isLocked()) return;
+      const batch = newBatch();
+      [...e.dataTransfer.files].forEach(f => uploadSrc(key, f, undefined, batch));
+    });
     input.addEventListener("change", () => {
-      [...input.files].forEach(f => uploadSrc(key, f));
+      const batch = newBatch();
+      [...input.files].forEach(f => uploadSrc(key, f, undefined, batch));
       input.value = "";
     });
   }
@@ -888,8 +1441,9 @@
   el.folderCalveg.addEventListener("click", () => el.folderCalvegInput.click());
   el.folderCalvegInput.addEventListener("change", () => {
     srcState.calveg = [];
+    const batch = newBatch();
     [...el.folderCalvegInput.files].forEach(f =>
-      uploadSrc("calveg", f, f.webkitRelativePath || f.name));
+      uploadSrc("calveg", f, f.webkitRelativePath || f.name, batch));
     el.folderCalvegInput.value = "";
   });
 
@@ -898,25 +1452,27 @@
   // After the choice, a land/sea pill flips it if the user picks wrong.
   (function wireDrop() {
     const drop = el.dropTiles, input = el.fileTiles;
-    drop.addEventListener("click", () => input.click());
-    drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") input.click(); });
+    drop.addEventListener("click", () => { if (!isLocked()) input.click(); });
+    drop.addEventListener("keydown", e => {
+      if ((e.key === "Enter" || e.key === " ") && !isLocked()) input.click(); });
     ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev,
       e => { e.preventDefault(); drop.classList.add("over"); }));
     ["dragleave","drop"].forEach(ev => drop.addEventListener(ev,
       e => { e.preventDefault(); drop.classList.remove("over"); }));
-    drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files]));
-    input.addEventListener("change", () => addFiles([...input.files]));
+    drop.addEventListener("drop", e => { if (!isLocked()) addFiles([...e.dataTransfer.files]); });
+    input.addEventListener("change", () => { addFiles([...input.files]); input.value = ""; });
   })();
   async function addFiles(files) {
+    const batch = newBatch();
     for (const f of files) {
-      const idx = tiles.push({ name: f.name, bytes: f.size, path: null, up: true, kind: null }) - 1;
+      const rec = { name: f.name, bytes: f.size, path: null, up: true, err: "", kind: null };
+      tiles.push(rec);
       renderChips();
       try {
-        const r = await fetch("/api/upload", { method: "POST",
-          headers: { "X-Filename": f.name }, body: f });
-        const j = await r.json();
-        tiles[idx].path = j.path; tiles[idx].bytes = j.bytes; tiles[idx].up = false;
-      } catch (_) { tiles[idx].up = false; tiles[idx].err = true; }
+        const j = await uploadFile(f, f.name, batch);
+        rec.path = j.path; rec.bytes = j.bytes;
+      } catch (e) { rec.err = e.message; }
+      rec.up = false;
       renderChips();
     }
   }
@@ -925,16 +1481,19 @@
     el.chipsTiles.innerHTML = tiles.map((t, i) => {
       const sz = t.bytes ? " · " + (t.bytes / 1e6).toFixed(1) + " MB" : "";
       const rm = `<button class="rm" data-i="${i}" title="remove">✕</button>`;
+      if (t.err) {
+        return `<span class="chip ask">⚠️ ${esc(t.name)} · upload failed: ${esc(t.err)}${rm}</span>`;
+      }
       if (t.kind == null) {           // not classified yet, ask
-        const icon = t.up ? "⏳" : (t.err ? "⚠️" : "📄");
-        return `<span class="chip ask">${icon} ${t.name}${sz}` +
+        const icon = t.up ? "⏳" : "📄";
+        return `<span class="chip ask">${icon} ${esc(t.name)}${esc(sz)}` +
           `<button class="pick" data-t="${i}" title="use as terrain">⛰️ terrain</button>` +
           `<button class="pick sea" data-b="${i}" title="use as ocean floor">🌊 ocean floor</button>` +
           rm + `</span>`;
       }
       const sea = t.kind === "bathy";
-      const icon = t.up ? "⏳" : (t.err ? "⚠️" : (sea ? "🌊" : "⛰️"));
-      return `<span class="chip${sea ? " sea" : ""}">${icon} ${t.name}${sz}` +
+      const icon = t.up ? "⏳" : (sea ? "🌊" : "⛰️");
+      return `<span class="chip${sea ? " sea" : ""}">${icon} ${esc(t.name)}${esc(sz)}` +
         `<button class="kind" data-k="${i}" title="flip land / sea">${sea ? "sea" : "land"}</button>` +
         rm + `</span>`;
     }).join("");
@@ -998,27 +1557,38 @@
   // ---- Fetch: slippy OSM map (pan/zoom, click to place the square) --
   function fillFetchSizes() {
     el.fetchSize.innerHTML = PRESETS.map((p, i) =>
-      `<option value="${i}">${presetLabel(p)}</option>`).join("");
+      `<option value="${i}">${esc(presetLabel(p))}</option>`).join("");
     el.fetchSize.value = String(presetIndex(fetchSel.size_m, fetchSel.cell_m));
     const p = PRESETS[+el.fetchSize.value];
     fetchSel.size_m = p.m; fetchSel.cell_m = p.cell;
   }
   function drawFetchRect() {
-    if (fetchSel.lat == null || !fetchSel.map || !window.L) return;
-    const h = fetchSel.size_m / 2;
-    const dLat = h / 111320;
-    const dLon = h / (111320 * Math.cos(fetchSel.lat * Math.PI / 180));
-    const b = [[fetchSel.lat - dLat, fetchSel.lon - dLon],
-               [fetchSel.lat + dLat, fetchSel.lon + dLon]];
-    if (fetchSel.rect) fetchSel.rect.setBounds(b);
-    else fetchSel.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
-      fillColor: "#5bbd8c", fillOpacity: 0.15 }).addTo(fetchSel.map);
+    if (fetchSel.lat == null) return;
+    if (fetchSel.map && window.L) {
+      const h = fetchSel.size_m / 2;
+      const dLat = h / 111320;
+      const dLon = h / (111320 * Math.cos(fetchSel.lat * Math.PI / 180));
+      const b = [[fetchSel.lat - dLat, fetchSel.lon - dLon],
+                 [fetchSel.lat + dLat, fetchSel.lon + dLon]];
+      if (fetchSel.rect) fetchSel.rect.setBounds(b);
+      else fetchSel.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
+        fillColor: "#5bbd8c", fillOpacity: 0.15 }).addTo(fetchSel.map);
+    }
     const cells = Math.round(fetchSel.size_m / fetchSel.cell_m);
     el.fetchInfo.textContent =
       `${fmtKm(fetchSel.size_m)} · ${cells}² faces @ ${fetchSel.cell_m} m · `
       + `${fetchSel.lat.toFixed(5)}, ${fetchSel.lon.toFixed(5)}`;
   }
+  // Latitude -90..90, longitude -180..180. Returns a message, or "" when fine.
+  function latLonProblem(lat, lon) {
+    if (!isFinite(lat) || !isFinite(lon)) return "Type the centre as two numbers: lat, lon.";
+    if (lat < -90 || lat > 90) return "Latitude must be between -90 and 90.";
+    if (lon < -180 || lon > 180) return "Longitude must be between -180 and 180.";
+    return "";
+  }
   function setFetchCenter(lat, lon, zoom) {
+    const bad = latLonProblem(lat, lon);
+    if (bad) { el.fetchInfo.textContent = bad; return; }
     fetchSel.lat = lat; fetchSel.lon = lon;
     window.updateWizard && window.updateWizard();
     if (zoom && fetchSel.map) fetchSel.map.setView([lat, lon], zoom);
@@ -1026,17 +1596,24 @@
   }
   function initFetchMap() {
     fillFetchSizes();
-    if (fetchSel.map || !window.L) {               // Leaflet may still be loading
-      if (!window.L) return void setTimeout(initFetchMap, 150);
-      setTimeout(() => fetchSel.map && fetchSel.map.invalidateSize(), 60);
-      return;
-    }
-    const m = L.map(el.fetchMap, { zoomControl: true }).setView([36.25, -121.8], 11);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
-    m.on("click", e => setFetchCenter(e.latlng.lat, e.latlng.lng));
-    fetchSel.map = m;
-    setTimeout(() => m.invalidateSize(), 60);
+    if (fetchSel.map) { setTimeout(() => fetchSel.map.invalidateSize(), 60); return; }
+    if (fetchSel.waiting) return;
+    fetchSel.waiting = true;
+    leafletReady(() => {
+      fetchSel.waiting = false;
+      if (fetchSel.map) return;
+      const m = L.map(el.fetchMap, { zoomControl: true }).setView([36.25, -121.8], 11);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
+      m.on("click", e => { if (!isLocked()) setFetchCenter(e.latlng.lat, e.latlng.lng); });
+      fetchSel.map = m;
+      setTimeout(() => m.invalidateSize(), 60);
+      drawFetchRect();
+    }, () => {
+      fetchSel.waiting = false;
+      el.fetchMap.classList.add("hidden");
+      el.fetchMapOff.classList.remove("hidden");
+    });
   }
   el.fetchSize.addEventListener("change", () => {
     const p = PRESETS[+el.fetchSize.value];
@@ -1052,10 +1629,11 @@
     try {
       const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q="
                             + encodeURIComponent(q));
+      if (!r.ok) { el.fetchInfo.textContent = `place search failed (${r.status}); type 'lat, lon' instead`; return; }
       const j = await r.json();
       if (j[0]) setFetchCenter(parseFloat(j[0].lat), parseFloat(j[0].lon), 12);
       else el.fetchInfo.textContent = "no match for “" + q + "”";
-    } catch (e) { el.fetchInfo.textContent = "search failed"; }
+    } catch (e) { el.fetchInfo.textContent = "place search failed (no internet?); type 'lat, lon' instead"; }
   }
   el.fetchGo.addEventListener("click", fetchSearchGo);
   el.fetchSearch.addEventListener("keydown", e => { if (e.key === "Enter") fetchSearchGo(); });
@@ -1090,7 +1668,7 @@
   function fillSizes() {
     const dmax = demMaxM();
     el.aoiSize.innerHTML = PRESETS.map((p, i) =>
-      `<option value="${i}">${presetLabel(p, p.m > dmax + 1e-6 ? " · beyond DEM" : "")}</option>`).join("");
+      `<option value="${i}">${esc(presetLabel(p, p.m > dmax + 1e-6 ? " · beyond DEM" : ""))}</option>`).join("");
     // Default to the largest preset that still fits the supplied DEM.
     let best = 0;
     PRESETS.forEach((p, i) => { if (p.m <= dmax + 1e-6) best = i; });
@@ -1105,14 +1683,16 @@
     else aoi.cy = Math.min(Math.max(aoi.cy, aoi.bounds[1] + h), aoi.bounds[3] - h);
   }
   function drawBox() {
-    if (!aoi.ready || !aoi.map || !window.L) return;
+    if (!aoi.ready || !aoi.bounds) return;
     clampCenter();
     const h = aoi.sizeM / 2;
-    const b = [[demToLat(aoi.cy - h), demToLon(aoi.cx - h)],
-               [demToLat(aoi.cy + h), demToLon(aoi.cx + h)]];
-    if (aoi.rect) aoi.rect.setBounds(b);
-    else aoi.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
-      fillColor: "#5bbd8c", fillOpacity: 0.12 }).addTo(aoi.map);
+    if (aoi.map && window.L) {
+      const b = [[demToLat(aoi.cy - h), demToLon(aoi.cx - h)],
+                 [demToLat(aoi.cy + h), demToLon(aoi.cx + h)]];
+      if (aoi.rect) aoi.rect.setBounds(b);
+      else aoi.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
+        fillColor: "#5bbd8c", fillOpacity: 0.12 }).addTo(aoi.map);
+    }
     const cells = Math.round(aoi.sizeM / aoi.cell_m);
     const over = aoi.sizeM > demMaxM() + 1e-6 ? " · exceeds DEM (padded)" : "";
     el.aoiInfo.textContent =
@@ -1131,10 +1711,17 @@
   }
   function coordsToCenter() {
     const x = parseFloat(el.aoiX.value), y = parseFloat(el.aoiY.value);
-    if (!isFinite(x) || !isFinite(y)) return;
+    if (!aoi.bounds) { el.aoiInfo.textContent = "Wait for the DEM preview, then type the position."; return; }
+    if (!isFinite(x) || !isFinite(y)) {
+      el.aoiInfo.textContent = "Type a number in both boxes: easting and northing, in metres.";
+      return;
+    }
     if (el.aoiAnchor.value === "center") { aoi.cx = x; aoi.cy = y; }
     else { aoi.cx = x + aoi.sizeM / 2; aoi.cy = y + aoi.sizeM / 2; }
+    const [e0, n0, e1, n1] = aoi.bounds;
+    const outside = aoi.cx < e0 || aoi.cx > e1 || aoi.cy < n0 || aoi.cy > n1;
     aoi.ready = true; drawBox();
+    if (outside) el.aoiInfo.textContent += " · that position was outside the DEM, so the square was moved inside it";
   }
 
   // Put the DEM onto the slippy map: an OSM basemap for context, the hillshade
@@ -1147,6 +1734,7 @@
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
       m.on("click", e => {
+        if (isLocked()) return;
         aoi.cx = lonToE(e.latlng.lng); aoi.cy = latToN(e.latlng.lat);
         aoi.ready = true; drawBox();
       });
@@ -1163,13 +1751,14 @@
 
   async function loadPreview() {
     el.aoiInfo.textContent = "rendering DEM…";
-    if (!window.L) return void setTimeout(loadPreview, 150);  // Leaflet still loading
     const body = { profile_path: el.profile.value, topo: tilePaths("topo") };
-    let d;
-    try { d = await (await fetch("/api/dempreview", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json(); }
-    catch (e) { el.aoiInfo.textContent = "preview failed: " + e; return; }
-    if (!d || d.error || !d.png_b64) { el.aoiInfo.textContent = d?.error || "no preview"; return; }
+    let res;
+    try { res = await api("/api/dempreview", { body }); }
+    catch (e) { el.aoiInfo.textContent = "DEM preview failed: " + e.message; return; }
+    const d = res.data;
+    if (!res.ok || d.error || !d.png_b64) {
+      el.aoiInfo.textContent = "DEM preview failed: " + (d.error || "no image came back"); return;
+    }
     if (!d.center_lonlat) { el.aoiInfo.textContent = "could not locate the DEM on Earth"; return; }
     aoi.bounds = d.bounds; aoi.crs = d.crs; aoi.demRes = d.cell_m; aoi.center = d.center_lonlat;
     el.aoiCrsHint.textContent = "coordinates in " + d.crs
@@ -1178,7 +1767,18 @@
     aoi.cx = (aoi.bounds[0] + aoi.bounds[2]) / 2;
     aoi.cy = (aoi.bounds[1] + aoi.bounds[3]) / 2;
     aoi.ready = true;
-    initAoiMap(d.png_b64);
+    if (aoi.waiting) return;
+    aoi.waiting = true;
+    leafletReady(() => {
+      aoi.waiting = false;
+      el.aoiMapOff.classList.add("hidden");
+      initAoiMap(d.png_b64); drawBox();
+    }, () => {
+      aoi.waiting = false;
+      el.aoiMap.classList.add("hidden");
+      el.aoiMapOff.classList.remove("hidden");
+      drawBox();
+    });
     drawBox();
     window.updateWizard && window.updateWizard();
   }
@@ -1212,55 +1812,355 @@
   el.aoiY.addEventListener("change", coordsToCenter);
 
   // ---- Console -----------------------------------------------------
+  const MAX_DOM_LINES = 5000;     // the full log stays in view.lines for copy/download
   function logLine(text) {
     const first = el.console.querySelector(".empty"); if (first) first.remove();
+    const stick = el.console.scrollTop + el.console.clientHeight >= el.console.scrollHeight - 40;
     const div = document.createElement("div"); div.className = "ln";
     if (text.startsWith("$")) div.classList.add("cmd");
-    else if (/WARNING|FAILED|error|Traceback/i.test(text)) div.classList.add("warn");
-    else if (/TOTAL=|out\s*:|mosaic|merge/i.test(text)) div.classList.add("ok");
+    else if (/WARNING|FAILED|error|Traceback|^!!/i.test(text)) div.classList.add("warn");
+    else if (/TOTAL=|out\s*:|mosaic|merge|^==/i.test(text)) div.classList.add("ok");
     div.textContent = text; el.console.appendChild(div);
-    el.console.scrollTop = el.console.scrollHeight;
+    while (el.console.childElementCount > MAX_DOM_LINES) el.console.firstElementChild.remove();
+    if (stick) el.console.scrollTop = el.console.scrollHeight;
   }
+  // A note from this page (not from the build) in the log.
+  const noteLine = text => logLine("» " + text);
   const setStatus = (kind, txt) => {
     el.statusDot.className = "dot" + (kind ? " " + kind : ""); el.statusTxt.textContent = txt;
   };
 
-  // ---- Run ---------------------------------------------------------
-  el.run.addEventListener("click", startRun);
+  // ---- Run registry: one active build at a time, re-attach after reload ---
+  // view = the run whose log is on screen. busyId = the server's active run
+  // (not a profile check); while it is set every build form is locked.
+  const view = { id: null, kind: "", label: "", lines: [], es: null, done: false,
+                 retry: 0, timer: null, log_path: "" };
+  let busyId = null, runsById = {};
+  const isLocked = () => !!busyId;
+
+  function setBusy(id) {
+    busyId = id || null;
+    document.querySelectorAll("fieldset.lockable").forEach(f => {
+      f.disabled = !!busyId && f.id !== "fsDoctor";
+    });
+    const r = busyId && runsById[busyId];
+    el.stop.classList.toggle("hidden", !busyId);
+    el.busyNote.classList.toggle("hidden", !busyId);
+    if (busyId) {
+      if (!el.stop.dataset.stopping) { el.stop.disabled = false; el.stop.textContent = "Stop"; }
+      el.busyNote.textContent = `Running: ${r ? (r.label || KIND_NAME[r.kind] || r.kind) : "a build"}. `
+        + "The forms are locked until it ends.";
+    } else {
+      delete el.stop.dataset.stopping;
+    }
+    syncWbButton();
+  }
+
+  // Meta we keep per run in the browser: what the page needs to show the
+  // result after a reload (output folder, chosen options).
+  function saveMeta(id, meta) {
+    const all = LS.get("bbRunMeta", {});
+    all[id] = { ...meta, t: Date.now() };
+    const ids = Object.keys(all).sort((a, b) => all[b].t - all[a].t);
+    ids.slice(40).forEach(k => delete all[k]);
+    LS.set("bbRunMeta", all);
+  }
+  const getMeta = id => (LS.get("bbRunMeta", {})[id] || {});
+  // Bundle steps waiting for a big-map build to finish (run id -> task body).
+  function saveChain(id, body) { const c = LS.get("bbChain", {}); c[id] = body; LS.set("bbChain", c); }
+  function takeChain(id) {
+    const c = LS.get("bbChain", {}); const body = c[id];
+    if (body) { delete c[id]; LS.set("bbChain", c); }
+    return body || null;
+  }
+
+  // Start any job. 409 = something else is running: show that instead.
+  async function startTask(url, body, meta) {
+    clearNotice();
+    let res;
+    try { res = await api(url, { body }); }
+    catch (e) { notify(e.message); return null; }
+    if (res.status === 409) {
+      const act = res.data.active_run_id;
+      if (!act) { notify(res.data.error || "Another build is running, so this one did not start."); return null; }
+      notify("Another build is already running, so this one did not start. "
+             + "Showing the running build; wait for it to finish or press Stop.", "info");
+      await refreshRuns();
+      attach(runsById[act] || { id: act });
+      return null;
+    }
+    if (!res.ok || res.data.error || !res.data.run_id) {
+      notify(res.data.error || `The server refused the job (${res.status}).`);
+      return null;
+    }
+    const run = { id: res.data.run_id, kind: res.data.kind || meta.kind,
+                  label: res.data.label || meta.label, started: Date.now() / 1000,
+                  done: false, rc: null, cancelled: false, log_path: res.data.log_path || "" };
+    runsById[run.id] = run;
+    saveMeta(run.id, { ...(meta.store || {}), out_dir: res.data.out_dir || (meta.store || {}).out_dir || "" });
+    if (run.kind !== "doctor") setBusy(run.id);
+    attach(run);
+    refreshRuns();
+    return run;
+  }
+
+  function detach() {
+    if (view.es) { view.es.close(); view.es = null; }
+    clearTimeout(view.timer); view.timer = null;
+  }
+  function attach(run) {
+    detach();
+    Object.assign(view, { id: run.id, kind: run.kind || "", label: run.label || "",
+                          lines: [], done: false, retry: 0, log_path: run.log_path || "",
+                          started: run.started || (runsById[run.id] || {}).started || Date.now() / 1000,
+                          ended: run.ended || (runsById[run.id] || {}).ended || null });
+    el.console.innerHTML = "";
+    el.runLabel.textContent = view.label || KIND_NAME[view.kind] || "";
+    el.runLabel.title = el.runLabel.textContent;
+    el.logCopy.disabled = el.logDownload.disabled = true;
+    renderLogPath();
+    // the status box now belongs to this run: progress first, outcome later
+    el.stIdle.classList.add("hidden");
+    el.result.classList.remove("show");
+    el.taskCard.classList.add("hidden");
+    el.docCard.classList.add("hidden");
+    el.stLast.classList.add("hidden"); el.stLast.textContent = "";
+    el.logFold.classList.remove("hidden"); el.logFold.open = false;
+    el.logSum.textContent = "Show log";
+    el.histMenu.open = false;
+    resetProg(view.kind);
+    setStatus("live", "Connecting…");
+    renderRuns();
+    openStream();
+  }
+  function openStream() {
+    const id = view.id;
+    const es = new EventSource(`/api/runs/${encodeURIComponent(id)}/stream?since=${view.lines.length}`);
+    view.es = es;
+    es.onopen = () => {
+      if (view.id !== id) return;
+      view.retry = 0;
+      if (!view.done) setStatus("live", "Running");
+    };
+    es.addEventListener("log", e => {
+      if (view.id !== id) return;
+      let ln;
+      try { ln = JSON.parse(e.data).line; }
+      catch (err) { ln = String(e.data); }
+      onLine(String(ln == null ? "" : ln));
+    });
+    es.addEventListener("done", e => {
+      if (view.id !== id) return;
+      es.close(); view.es = null;
+      let d;
+      try { d = JSON.parse(e.data); }
+      catch (err) { d = { rc: null }; }
+      onDone(d);
+    });
+    // A dropped connection is not a failed build: reconnect from where the
+    // log stopped. Only the server's done event decides Done / Failed.
+    es.onerror = () => {
+      if (view.id !== id || view.done) return;
+      es.close(); view.es = null;
+      scheduleReconnect();
+    };
+  }
+  function scheduleReconnect() {
+    const id = view.id;
+    const delay = Math.min(15000, 1000 * 2 ** view.retry);
+    view.retry++;
+    setStatus("live", `Connection lost, retrying in ${Math.round(delay / 1000)} s…`);
+    clearTimeout(view.timer);
+    view.timer = setTimeout(async () => {
+      if (view.id !== id) return;
+      let res;
+      try { res = await api("/api/runs"); }
+      catch (e) { if (view.id === id) scheduleReconnect(); return; }
+      if (view.id !== id) return;
+      const known = res.ok && (res.data.runs || []).some(r => r.id === id);
+      if (res.ok && !known) {
+        view.done = true;
+        setStatus("err", "Lost");
+        noteLine("The server no longer knows this run (it was restarted). The full log was saved under _gui_logs in the out folder.");
+        refreshRuns();
+        return;
+      }
+      openStream();
+    }, delay);
+  }
+  function onLine(ln) {
+    view.lines.push(ln);
+    logLine(ln);
+    if (view.lines.length === 1) el.logCopy.disabled = el.logDownload.disabled = false;
+    parseProg(ln);
+    // the folded log's one-line preview: the latest line with something in it
+    const t = ln.trim();
+    if (t && !view.done) { el.stLast.textContent = t; el.stLast.classList.remove("hidden"); }
+    el.logSum.textContent = `Show log (${view.lines.length.toLocaleString()} lines)`;
+  }
+  function onDone(d) {
+    view.done = true;
+    view.ended = d.ended || view.ended || Date.now() / 1000;
+    const rc = d.rc, cancelled = !!d.cancelled;
+    if (cancelled) setStatus("", "Stopped");
+    else if (rc === 0) setStatus("ok", "Done");
+    else setStatus("err", rc == null ? "Failed" : `Failed (exit ${rc})`);
+    el.logCopy.disabled = el.logDownload.disabled = !view.lines.length;
+    if (runsById[view.id]) Object.assign(runsById[view.id], { done: true, rc, cancelled });
+    if (busyId === view.id) setBusy(null);
+    const ok = rc === 0 && !cancelled, id = view.id, kind = view.kind;
+    if (PROG_KINDS[kind]) finishProg(ok);
+    el.stLast.classList.add("hidden");
+    // a failure opens the log: that is where the reason is
+    if (!ok && !cancelled) el.logFold.open = true;
+    if (kind === "run" && ok) showResult(id, d.report);
+    else if (kind === "doctor") {
+      renderDoctor(view.lines, ok);
+      // A check run during a build: show the build's log again.
+      if (busyId && busyId !== id) attach(runsById[busyId] || { id: busyId });
+    }
+    else showTaskResult(id, kind, ok, cancelled);
+    if (kind === "workbench_build") { refreshAddons(); refreshWorkbench(); }
+    if (kind === "run_full") runChain(id, ok);
+    refreshRuns().then(data => { if (data) processChains(); });
+  }
+
+  // ---- Runs list (GET /api/runs), polled -------------------------------
+  function runState(r) {
+    if (!r.done) return ["live", "running"];
+    if (r.cancelled) return ["", "stopped"];
+    if (r.rc === 0) return ["ok", "done"];
+    return ["err", r.rc == null ? "failed" : `failed (exit ${r.rc})`];
+  }
+  let lastRuns = [], serverDown = false;
+  async function refreshRuns() {
+    let res;
+    try { res = await api("/api/runs"); }
+    catch (e) {
+      if (!serverDown) { serverDown = true; el.runsInfo.textContent = e.message; }
+      return null;
+    }
+    serverDown = false;
+    if (!res.ok) { el.runsInfo.textContent = "Could not list runs: " + res.data.error; return null; }
+    el.runsInfo.textContent = "";
+    lastRuns = Array.isArray(res.data.runs) ? res.data.runs : [];
+    runsById = {};
+    lastRuns.forEach(r => { runsById[r.id] = r; });
+    const act = res.data.active_run_id || null;
+    if (act !== busyId) setBusy(act);
+    if (view.id && runsById[view.id]) {
+      view.log_path = runsById[view.id].log_path || view.log_path;
+      renderLogPath();
+    }
+    renderRuns();
+    // A queued bundle step must start even if the page was showing another
+    // run (a profile check, an old run) when the tiles finished.
+    if (!busyId && Object.keys(LS.get("bbChain", {})).length) processChains();
+    return res.data;
+  }
+  function renderRuns() {
+    if (!lastRuns.length) { el.runsList.innerHTML = '<div class="hint">No runs yet.</div>'; return; }
+    el.runsList.innerHTML = lastRuns.slice(0, 15).map(r => {
+      const [dot, txt] = runState(r);
+      return `<button type="button" class="run-item${r.id === view.id ? " on" : ""}" data-id="${esc(r.id)}">` +
+        `<span class="dot ${dot}"></span><span class="ri-l">${esc(r.label || KIND_NAME[r.kind] || r.kind)}</span>` +
+        `<span class="ri-m">${esc(KIND_NAME[r.kind] || r.kind)} · ${esc(fmtWhen(r.started))} · ${esc(txt)}</span></button>`;
+    }).join("");
+    el.runsList.querySelectorAll(".run-item").forEach(b => b.onclick = () => {
+      const r = runsById[b.dataset.id];
+      if (!r) return;
+      if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
+      el.histMenu.open = false;
+      attach(r);
+    });
+  }
+  function renderLogPath() {
+    el.logPath.classList.toggle("hidden", !view.log_path);
+    el.logPath.textContent = view.log_path ? "Log file: " + view.log_path : "";
+  }
+
+  el.stLast.addEventListener("click", () => { el.logFold.open = true; });
+  el.logCopy.addEventListener("click", () => copyText(view.lines.join("\n"), el.logCopy, "Copy log"));
+  el.logDownload.addEventListener("click", () => {
+    const blob = new Blob([view.lines.join("\n") + "\n"], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `biome-brain-${view.kind || "run"}-${view.id || "log"}.log`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
   el.stop.addEventListener("click", stopRun);
   async function stopRun() {
-    if (!running || !curRid) return;
-    el.stop.disabled = true; el.stop.textContent = "Stopping…";
-    setStatus("live", "Stopping…");
-    try { await fetch(`/api/runs/${curRid}/cancel`, { method: "POST" }); }
-    catch (e) { logLine("!! " + e); }
+    const id = busyId;
+    if (!id) return;
+    const r = runsById[id] || {};
+    const q = r.kind === "workbench_build"
+      ? "Stop the Workbench build script?\n\nWorkbench stays open. Tick Resume later to finish this world."
+      : "Stop this build?";
+    if (!confirm(q)) return;
+    el.stop.disabled = true; el.stop.textContent = "Stopping…"; el.stop.dataset.stopping = "1";
+    try {
+      const res = await api(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST", body: {} });
+      if (!res.ok) throw new Error(res.data.error);
+    } catch (e) {
+      notify("Could not stop the build: " + e.message);
+      delete el.stop.dataset.stopping;
+      el.stop.disabled = false; el.stop.textContent = "Stop";
+    }
   }
-  const tilePaths = k => tiles.filter(t => t.kind === k && t.path).map(t => t.path);
+
+  // ---- Small map (POST /api/run) ----------------------------------------
+  el.run.addEventListener("click", startSmall);
+  const tilePaths = k => tiles.filter(t => t.kind === k && t.path && !t.err).map(t => t.path);
   function aoiWindow() {
     if (el.aoiMode.value !== "pick" || !aoi.ready) return null;
     const h = aoi.sizeM / 2;
     return [aoi.cx - h, aoi.cy - h, aoi.cx + h, aoi.cy + h];
   }
-  async function startRun() {
-    if (running) return;
-    let job;
+  async function startSmall() {
+    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
+    const yImg = el.imagery.checked ? yearProblem(el.imageryYear.value, "NAIP year", 2003) : "";
+    if (yImg) { notify(yImg); return; }
+    let job, label;
     if (origin === "fetch") {
-      if (fetchSel.lat == null) { logLine("Click the map to choose a centre first."); return; }
+      if (fetchSel.lat == null) { notify("Click the map (or type 'lat, lon') to choose a centre first."); return; }
+      const bad = latLonProblem(fetchSel.lat, fetchSel.lon);
+      if (bad) { notify(bad); return; }
+      if (!(fetchSel.size_m > 0) || !(fetchSel.cell_m > 0)) { notify("Pick a terrain size."); return; }
+      if (el.fetchRoadsSrc.value === "tiger") {
+        const y = yearProblem(el.fetchRoadsYear.value, "TIGER year", 2000);
+        if (y) { notify(y); return; }
+      }
       job = { origin: "fetch", profile_name: "worldwide", use_osm: true,
               fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
                        size_m: fetchSel.size_m, cell_m: fetchSel.cell_m,
                        dem_res: el.fetchRes.value || "auto",
                        preserve_features: el.fetchPreserve.checked,
                        roads: { source: el.fetchRoadsSrc.value,
-                                tiger_counties: el.fetchRoadsCounties.value,
-                                tiger_year: el.fetchRoadsYear.value },
+                                tiger_counties: el.fetchRoadsCounties.value.trim(),
+                                tiger_year: el.fetchRoadsYear.value.trim() },
                        osm: { source: el.fetchOsmSrc.value } } };
+      label = `Small map: fetch ${fetchSel.lat.toFixed(3)}, ${fetchSel.lon.toFixed(3)}`;
     } else {
-      if (tiles.some(t => t.up)) {
-        logLine("… still uploading tiles, try again in a moment"); return;
+      if (!el.profile.value) { notify("Pick a profile first."); return; }
+      const up = uploadProblems();
+      if (up.bad.length) {
+        notify("These files failed to upload: " + up.bad.slice(0, 4).join(", ")
+               + (up.bad.length > 4 ? " …" : "") + ". Remove them (✕) or drop them again, then build.");
+        return;
       }
-      if (tiles.some(t => t.kind == null)) {
-        logLine("Say terrain or ocean floor for each tile first."); return;
+      if (up.pending.length) { notify("Files are still uploading. Try again in a moment.", "info"); return; }
+      if (tiles.some(t => t.kind == null)) { notify("Say terrain or ocean floor for each dropped tile first."); return; }
+      if (el.aoiMode.value === "pick") {
+        if (!aoi.ready || !aoi.bounds) { notify("Place the square on the map (or type its position) first."); return; }
+        if (!(aoi.sizeM > 0) || !isFinite(aoi.cx) || !isFinite(aoi.cy)) {
+          notify("The square's size or position is not valid. Pick a size and place it again."); return;
+        }
+      }
+      if (el.roadsSrc.value === "tiger") {
+        const y = yearProblem(el.roadsYear.value, "TIGER year", 2000);
+        if (y) { notify(y); return; }
       }
       job = {
         profile_path: el.profile.value, profile_name: curProfileName,
@@ -1281,64 +2181,45 @@
           landcover: { source: el.lcSrc.value, path: mainPath("lc") },
         },
       };
+      label = `Small map: ${curProfileName || "profile"}`;
     }
     job.objects = el.objects.checked;
     job.objects_source = el.objectsSource.value;
     job.features = el.features.checked;
     job.roads = el.roads.checked;
     job.imagery = el.imagery.checked;
-    job.imagery_year = el.imageryYear.value.trim() || null;
-    running = true; curRid = null;
-    el.run.disabled = true; el.run.classList.add("running"); el.run.textContent = "Building…";
-    el.stop.classList.remove("hidden"); el.stop.disabled = false; el.stop.textContent = "Stop build";
-    el.result.classList.remove("show"); el.console.innerHTML = ""; setStatus("live", "Starting…");
-    let rid;
-    try {
-      const j = await (await fetch("/api/run", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify(job) })).json();
-      if (j.error) { logLine("!! " + j.error); return finish(1); }
-      rid = j.run_id; curOut = j.out_dir || ""; curRid = rid;
-    } catch (e) { logLine("!! " + e); return finish(1); }
-
-    setStatus("live", "Running");
-    es = new EventSource(`/api/runs/${rid}/stream`);
-    es.addEventListener("log", e => logLine(JSON.parse(e.data).line));
-    es.addEventListener("done", e => {
-      const { rc, report, cancelled } = JSON.parse(e.data);
-      es.close(); es = null; finish(rc, rid, report, cancelled);
-    });
-    es.onerror = () => { if (es) { es.close(); es = null; finish(1, rid); } };
-  }
-  function finish(rc, rid, hasReport, cancelled) {
-    running = false; curRid = null;
-    el.run.disabled = false; el.run.classList.remove("running"); el.run.textContent = "Build map";
-    el.stop.classList.add("hidden"); el.stop.disabled = false; el.stop.textContent = "Stop build";
-    if (cancelled) { setStatus("", "Stopped"); logLine("build stopped by user"); }
-    else if (rc === 0) { setStatus("ok", "Done"); if (rid) showResult(rid, hasReport); }
-    else setStatus("err", "Failed (exit " + rc + ")");
+    job.imagery_year = el.imagery.checked ? (el.imageryYear.value.trim() || null) : null;
+    job.seabed = el.seabed.checked;
+    await startTask("/api/run", job, { kind: "run", label,
+      store: { imagery: job.imagery, objects: job.objects, features: job.features,
+               roads: job.roads } });
   }
 
   async function showResult(rid, hasReport) {
-    if (curOut) {
-      el.outPathVal.textContent = curOut;
-      const files = ["heightmap.asc", "manifest.json", "preview.png", "biome_id.tif",
-                     "zone.tif", "splines/biomes.geojson", "rasters/", "report.json",
-                     "handoff/"];
-      if (el.imagery.checked) files.push("satellite_map.png");
-      if (el.objects.checked) files.push("objects/");
-      if (el.roads.checked) files.push("roads.layer");
+    const meta = getMeta(rid);
+    const out = meta.out_dir || "";
+    el.resultMsg.classList.add("hidden");
+    if (out) {
+      el.outPathVal.textContent = out;
+      const files = ["heightmap.asc", "ENFUSION_IMPORT.md", "manifest.json", "report.json",
+                     "preview.png", "biome_id.tif", "zone.tif", "splines/biomes.geojson",
+                     "rasters/", "handoff/ (ground paint, vegetation_outlines.txt)"];
+      if (meta.imagery) files.push("satellite_map.png");
+      if (meta.objects) files.push("objects/ (buildings, fences, walls, power)");
+      if (meta.features) files.push("rivers.layer", "objects/trees.csv", "objects/scrub.csv",
+                                    "objects/rocks.csv", "objects/water, rivers, locations",
+                                    "handoff/surface_riverbed.png");
+      if (meta.roads) files.push("roads.layer", "objects/roads_reference.csv");
       el.outFiles.textContent = "Contains: " + files.join(" · ");
-      el.outPathCopy.onclick = () => {
-        navigator.clipboard?.writeText(curOut).then(() => {
-          el.outPathCopy.textContent = "Copied";
-          setTimeout(() => el.outPathCopy.textContent = "Copy path", 1400);
-        });
-      };
+      el.outPathCopy.onclick = () => copyText(out, el.outPathCopy, "Copy path");
+      el.outOpen.onclick = () => openFolder(out);
+      const name = out.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+      el.outToWb.onclick = () => { switchMode("wb"); selectBundle(name); };
       el.outPath.hidden = false;
     } else { el.outPath.hidden = true; }
-    const t = Date.now();
-    const urls = { preview: `/api/runs/${rid}/preview.png?t=${t}`,
-                   satellite: `/api/runs/${rid}/satellite.png?t=${t}` };
+    const t = Date.now(), q = `run=${encodeURIComponent(rid)}&t=${t}`;
+    const base = `/api/runs/${encodeURIComponent(rid)}`;
+    const urls = { preview: `${base}/preview.png?${q}`, satellite: `${base}/satellite.png?${q}` };
     const showImg = which => {
       el.preview.classList.remove("loaded");
       el.preview.src = urls[which];
@@ -1346,9 +2227,13 @@
         b.classList.toggle("on", b.dataset.img === which));
     };
     el.preview.onload = () => requestAnimationFrame(() => el.preview.classList.add("loaded"));
+    el.preview.onerror = () => {
+      el.resultMsg.textContent = "The preview image is missing for this run.";
+      el.resultMsg.classList.remove("hidden");
+    };
     [...el.previewSeg.children].forEach(b => b.onclick = () => showImg(b.dataset.img));
     showImg("preview");
-    // Offer the Satellite tab only if a satellite_map.png was produced this run.
+    // Offer the Satellite tab only if this run made a satellite_map.png.
     el.segSat.hidden = true;
     const probe = new Image();
     probe.onload = () => { el.segSat.hidden = false; };
@@ -1356,13 +2241,19 @@
     probe.src = urls.satellite;
     el.stats.innerHTML = ""; el.biomes.innerHTML = "";
     if (hasReport) {
-      try { const { report } = await (await fetch(`/api/runs/${rid}/report`)).json();
-            if (report) renderReport(report); } catch (_) {}
+      try {
+        const res = await api(`${base}/report`);
+        if (!res.ok) throw new Error(res.data.error);
+        if (res.data.report) renderReport(res.data.report);
+      } catch (e) {
+        el.resultMsg.textContent = "Could not load the biome report: " + e.message;
+        el.resultMsg.classList.remove("hidden");
+      }
     }
     el.result.classList.add("show");
     el.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
-  const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  const stat = (k, v) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
   function renderReport(rep) {
     const land = rep.land_cells || 0, biomes = Object.entries(rep.biomes || {});
     const splines = biomes.reduce((a, [, b]) => a + (b.splines || 0), 0);
@@ -1371,10 +2262,10 @@
       stat("Splines", splines.toLocaleString());
     biomes.sort((a, b) => (b[1].area_pct_land || 0) - (a[1].area_pct_land || 0));
     el.biomes.innerHTML = biomes.map(([key, b]) => {
-      const pct = b.area_pct_land || 0, col = biomeColor(key);
+      const pct = +b.area_pct_land || 0, col = biomeColor(key);
       return `<div class="biome"><span class="sw" style="background:${col}"></span>
-        <div><span class="nm">${key}</span>
-          <span class="meta"> · code ${b.code} · ${b.splines || 0} splines</span>
+        <div><span class="nm">${esc(key)}</span>
+          <span class="meta"> · code ${esc(b.code)} · ${esc(b.splines || 0)} splines</span>
           <div class="bar"><i style="background:${col}"></i></div></div>
         <span class="pct">${pct.toFixed(1)}%</span></div>`;
     }).join("");
@@ -1384,8 +2275,654 @@
     });
   }
 
+  // ---- Big map: run-full, then bundle-full ---------------------------
+  const profName = sel => sel.selectedOptions[0]?.dataset.name || "";
+  function bundleBody(profile_path) {
+    return { kind: "bundle_full", profile_path,
+             no_objects: !el.bigObjects.checked, no_features: !el.bigFeatures.checked,
+             no_roads: !el.bigRoads.checked, objects_source: el.bigObjectsSource.value,
+             no_seabed: !el.bigSeabed.checked, no_osm: el.bigNoOsm.checked,
+             osm_source: el.bigOsmSrc.value || undefined };
+  }
+  // run-full --bundle always uses the default bundle options; anything else
+  // runs bundle-full as a second job once the tiles finish.
+  const bundleDefaults = () => el.bigObjects.checked && el.bigFeatures.checked &&
+    el.bigRoads.checked && el.bigSeabed.checked && el.bigObjectsSource.value === "auto";
+  el.bigRun.addEventListener("click", async () => {
+    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
+    const p = el.bigProfile.value, name = profName(el.bigProfile);
+    if (!p) { notify("Pick a profile first."); return; }
+    const lim = el.bigLimit.value.trim();
+    if (lim && (!/^\d+$/.test(lim) || +lim < 1)) {
+      notify("Test run: type a whole number of tiles (1 or more), or leave it empty for all tiles."); return;
+    }
+    const body = { kind: "run_full", profile_path: p, no_osm: el.bigNoOsm.checked };
+    if (el.bigOsmSrc.value) body.osm_source = el.bigOsmSrc.value;
+    if (lim) body.limit_tiles = +lim;
+    let chain = null;
+    if (el.bigBundle.checked) {
+      if (bundleDefaults()) body.bundle = true;
+      else chain = bundleBody(p);
+    }
+    const run = await startTask("/api/task", body,
+      { kind: "run_full", label: `Big map: ${name}${lim ? ` (first ${lim} tiles)` : ""}`,
+        store: { profile: name, bundle: body.bundle ? name : "" } });
+    if (run && chain) {
+      saveChain(run.id, chain);
+      noteLine("The bundle step starts when the tiles finish, as long as this page is open (or when you open it again in this browser) and 'biome-brain gui' keeps running.");
+    }
+  });
+  el.bigBundleOnly.addEventListener("click", () => {
+    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
+    const p = el.bigProfile.value, name = profName(el.bigProfile);
+    if (!p) { notify("Pick a profile first."); return; }
+    startTask("/api/task", bundleBody(p),
+      { kind: "bundle_full", label: `Bundle: ${name}`, store: { profile: name, bundle: name } });
+  });
+  // Start a queued bundle step once its big-map build has ended well.
+  async function runChain(id, ok) {
+    const body = takeChain(id);
+    if (!body) return;
+    if (!ok) { noteLine("The bundle step was skipped because the tile build did not finish."); return; }
+    await profilesReady;
+    const p = profiles.find(x => x.path === body.profile_path);
+    const name = p ? (p.profile_name || p.name) : "";
+    const run = await startTask("/api/task", body,
+      { kind: "bundle_full", label: `Bundle: ${name}`, store: { profile: name, bundle: name } });
+    if (run) notify("Tiles finished. The bundle step has started.", "ok");
+  }
+  // Start bundle steps whose tile build has ended: after a reload, and from
+  // the 4 s poll. takeChain removes each one first, so none starts twice.
+  let chaining = false;
+  async function processChains() {
+    if (chaining) return;
+    chaining = true;
+    try {
+      const c = LS.get("bbChain", {});
+      for (const id of Object.keys(c)) {
+        const r = runsById[id];
+        if (!r) { takeChain(id); continue; }       // server restarted: forget it
+        if (r.done && !busyId) await runChain(id, r.rc === 0 && !r.cancelled);
+      }
+    } finally { chaining = false; }
+  }
+
+  // Outcome of a big map / bundle / outlines / trees / Workbench build, shown
+  // in the status box: what was made, the numbers that matter, one next step.
+  const FAIL_HINT = {
+    workbench_build: "When the problem is fixed, tick Resume and build again to carry on from the last saved step (same bundle and options; if you rebuilt the bundle or changed options, tick Update instead).",
+  };
+  function setStats(pairs) {
+    const good = pairs.filter(([, v]) => v != null && v !== "" && v !== 0);
+    el.taskStats.classList.toggle("hidden", !good.length);
+    el.taskStats.innerHTML = good.map(([k, v]) => `<span><b>${esc(v)}</b> ${esc(k)}</span>`).join("");
+  }
+  async function bundleNumbers(id) {
+    try {
+      const res = await api(`/api/runs/${encodeURIComponent(id)}/report`);
+      const r = res.ok && res.data.report;
+      if (!r) return [];
+      const f = (r.features || {}).counts || {}, h = r.handoff || {}, rd = ((r.roads || {}).counts) || {};
+      const o = (r.objects || {}).counts || {};
+      const bushes = (f.scrub_bushes || 0) + (f.dune_bushes || 0) + (f.grassland_bushes || 0);
+      const km = m => m ? (m / 1000).toFixed(1) + " km" : "";
+      return [["forest areas", (h.vegetation_outlines || 0).toLocaleString()],
+              ["lone trees", (f.trees || 0).toLocaleString()], ["bushes", bushes.toLocaleString()],
+              ["roads and trails", (rd.splines || 0).toLocaleString()],
+              ["buildings", (o.buildings || 0).toLocaleString()],
+              ["of wet creek", km(f.river_wet_stream_m)]];
+    } catch (e) { console.warn("could not read the bundle report", e); return []; }
+  }
+  async function showTaskResult(id, kind, ok, cancelled) {
+    const meta = getMeta(id);
+    el.taskCard.classList.remove("hidden");
+    el.taskOpen.classList.add("hidden"); el.taskNext.classList.add("hidden");
+    el.taskPathBox.classList.add("hidden");
+    setStats([]);
+    if (!ok) {
+      el.taskTitle.textContent = cancelled ? "Stopped" : "Failed";
+      const base = cancelled
+        ? (kind === "workbench_build" ? "The build script stopped. Workbench, if it was open, was left open."
+                                      : "The job was stopped. Nothing else was changed after that point.")
+        : "It ended with an error. The log below says why; Copy log helps when asking for help.";
+      el.taskMsg.textContent = base + " " + (FAIL_HINT[kind] || "");
+      return;
+    }
+    el.taskTitle.textContent = "Done";
+    if (kind === "workbench_build") {
+      const a = addons.find(x => x.name === meta.addon);
+      el.taskMsg.textContent = `The world ${meta.world || ""} is built and saved. Open it in Workbench (World Editor). `
+        + "To change the map later, make a new bundle and build again with Update ticked. " + tookText();
+      if (a) {
+        el.taskPath.textContent = a.path; el.taskPathBox.classList.remove("hidden");
+        el.taskOpen.textContent = "Open addon folder"; el.taskOpen.classList.remove("hidden");
+        el.taskOpen.onclick = () => openFolder(a.path);
+      }
+      return;
+    }
+    await refreshBundles();
+    const bname = meta.bundle || "";
+    const b = bname && bundles.find(x => x.name === bname);
+    const TXT = {
+      run_full: bname ? "The tiles and the Enfusion bundle are ready."
+                      : "The tiles are built (the out folder, <profile>_full). Next: make the bundle.",
+      bundle_full: "The Enfusion bundle is ready. Next: build it in Workbench.",
+      enfusion_write: "Forest outlines and ENFUSION_IMPORT.md were rewritten.",
+      trees: "The satellite trees were placed again (objects/trees.csv).",
+    };
+    el.taskMsg.textContent = (TXT[kind] || "Finished.") + " " + tookText();
+    if (kind === "bundle_full" || (kind === "run_full" && bname)) setStats(await bundleNumbers(id));
+    if (b) {
+      el.taskPath.textContent = b.path;
+      el.taskPathBox.classList.remove("hidden");
+      el.taskOpen.textContent = "Open folder"; el.taskOpen.classList.remove("hidden");
+      el.taskOpen.onclick = () => openFolder(b.path);
+      el.taskNext.textContent = "Build in Workbench";
+      el.taskNext.classList.remove("hidden");
+      el.taskNext.onclick = () => { switchMode("wb"); selectBundle(b.name); };
+    } else if (kind === "run_full") {
+      el.taskNext.textContent = "Make the bundle now";
+      el.taskNext.classList.remove("hidden");
+      el.taskNext.onclick = () => {
+        switchMode("big");
+        const p = profiles.find(x => (x.profile_name || x.name) === meta.profile);
+        if (p) el.bigProfile.value = p.path;
+        showProfileInfo(el.bigProfile, el.bigProfileInfo);
+        el.bigBundleOnly.click();
+      };
+    }
+  }
+
+  // ---- Bundles (GET /api/bundles) -------------------------------------
+  let bundles = [];
+  const bundleSize = b => b.size_m || (b.rows && b.cell_m ? b.rows * b.cell_m : 0);
+  function bundleLabel(b) {
+    const sz = bundleSize(b);
+    const bits = [b.name];
+    if (sz) bits.push(fmtKm(sz));
+    if (b.cell_m) bits.push(`${b.cell_m} m cell`);
+    if (b.modified) bits.push(fmtWhen(b.modified));
+    return bits.join(" · ");
+  }
+  async function refreshBundles() {
+    let res;
+    try { res = await api("/api/bundles"); }
+    catch (e) { bundleListError(e.message); return; }
+    if (!res.ok) { bundleListError(res.data.error); return; }
+    bundles = Array.isArray(res.data.bundles) ? res.data.bundles : [];
+    fillBundleSelect(el.toolBundle); fillBundleSelect(el.wbBundle);
+    showToolBundle(); onWbBundle();
+  }
+  function bundleListError(msg) {
+    const m = "Could not list the bundles: " + (msg || "unknown error");
+    el.toolBundleInfo.textContent = m; el.wbBundleInfo.textContent = m;
+  }
+  function fillBundleSelect(sel) {
+    const prev = sel.value || LS.get("bbBundle:" + sel.id, "");
+    sel.innerHTML = "";
+    if (!bundles.length) {
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "No bundles yet: build a map first";
+      sel.appendChild(o); return;
+    }
+    for (const b of bundles) {
+      const o = document.createElement("option");
+      o.value = b.name; o.textContent = bundleLabel(b);
+      sel.appendChild(o);
+    }
+    if (bundles.some(b => b.name === prev)) sel.value = prev;
+  }
+  function selectBundle(name) {
+    LS.set("bbBundle:wbBundle", name); LS.set("bbBundle:toolBundle", name);
+    if (bundles.some(b => b.name === name)) {
+      el.wbBundle.value = name; el.toolBundle.value = name; showToolBundle(); onWbBundle();
+    } else refreshBundles();
+  }
+  const curBundle = sel => bundles.find(b => b.name === sel.value) || null;
+  function bundleHas(b) {
+    const has = [], miss = [];
+    (b.has_outlines ? has : miss).push("forest outlines");
+    (b.has_roads ? has : miss).push("roads");
+    (b.has_rivers ? has : miss).push("rivers");
+    let t = has.length ? "Has " + has.join(", ") + "." : "";
+    if (miss.length) t += (t ? " " : "") + "No " + miss.join(", ") + ".";
+    return t;
+  }
+  function showToolBundle() {
+    const b = curBundle(el.toolBundle);
+    el.toolBundleInfo.textContent = b ? `${b.path} · ${bundleHas(b)}` : "";
+    el.toolOpen.disabled = !b;
+  }
+  el.toolBundle.addEventListener("change", () => {
+    LS.set("bbBundle:toolBundle", el.toolBundle.value); showToolBundle();
+  });
+  el.toolOpen.addEventListener("click", () => { const b = curBundle(el.toolBundle); if (b) openFolder(b.path); });
+  el.toolRefresh.addEventListener("click", refreshBundles);
+
+  el.toolOutlines.addEventListener("click", () => {
+    const b = curBundle(el.toolBundle);
+    if (!b) { notify("Pick a bundle first. Build a map if the list is empty."); return; }
+    startTask("/api/task", { kind: "enfusion_write", bundle: b.name },
+      { kind: "enfusion_write", label: `Forest outlines: ${b.name}`, store: { bundle: b.name } });
+  });
+  el.toolTrees.addEventListener("click", () => {
+    const b = curBundle(el.toolBundle);
+    if (!b) { notify("Pick a bundle first. Build a map if the list is empty."); return; }
+    const y = el.toolTreesYear.value.trim();
+    const bad = yearProblem(y, "NAIP year", 2003);
+    if (bad) { notify(bad); return; }
+    const body = { kind: "trees", bundle: b.name };
+    if (y) body.year = +y;
+    startTask("/api/task", body,
+      { kind: "trees", label: `Satellite trees: ${b.name}`, store: { bundle: b.name } });
+  });
+
+  // ---- Profile check (doctor --json) -----------------------------------
+  el.docRun.addEventListener("click", () => {
+    const p = el.docProfile.value, name = profName(el.docProfile);
+    if (!p) { notify("Pick a profile first."); return; }
+    el.docCard.classList.add("hidden");
+    startTask("/api/task", { kind: "doctor", profile_path: p },
+      { kind: "doctor", label: `Check: ${name}` });
+  });
+  const CHECK_NAMES = { dem_window: "Elevation (DEM) for a small map", dem_tiles: "Lidar tiles for a big map",
+                        aoi: "Map area (aoi)",
+                        calveg: "CALVEG vegetation", osm: "OpenStreetMap", imagery: "Satellite refine",
+                        output_window: "Small-map output", output_full: "Big-map tiles" };
+  function parseDoctor(lines) {
+    // The JSON report is printed with indent=2: a line "{" ... a line "}".
+    const a = lines.findIndex(l => l.trim() === "{");
+    let b = -1;
+    for (let i = lines.length - 1; i > a; i--) if (lines[i].trim() === "}") { b = i; break; }
+    if (a >= 0 && b > a) {
+      try { return JSON.parse(lines.slice(a, b + 1).join("\n")); }
+      catch (e) { console.warn("doctor JSON parse failed", e); }
+    }
+    const txt = lines.join("\n"), i = txt.indexOf("{"), j = txt.lastIndexOf("}");
+    if (i >= 0 && j > i) {
+      try { return JSON.parse(txt.slice(i, j + 1)); }
+      catch (e) { console.warn("doctor JSON parse failed", e); }
+    }
+    return null;
+  }
+  function renderDoctor(lines, ok) {
+    el.docCard.classList.remove("hidden");
+    el.docBody.innerHTML = "";
+    const add = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    };
+    const rep = parseDoctor(lines);
+    if (!rep) {
+      el.docTitle.textContent = "Profile check";
+      el.docBody.appendChild(add("div", "notice err",
+        ok ? "Could not read the check result. See the log above." : "The check failed. See the log above."));
+      return;
+    }
+    el.docTitle.textContent = "Profile check: " + (rep.profile || "");
+    for (const [key, c] of Object.entries(rep.checks || {})) {
+      if (!c || typeof c !== "object") continue;
+      const yes = !!(c.present || c.enabled || c.configured);
+      const row = add("div", "doc-row");
+      row.appendChild(add("span", yes ? "y" : "n", yes ? "✓" : "–"));
+      const body = add("div");
+      body.appendChild(add("div", "nm", CHECK_NAMES[key] || key.replace(/_/g, " ")));
+      const hint = c.hint || c.path || c.glob || "";
+      if (hint) body.appendChild(add("div", "h", String(hint)));
+      row.appendChild(body);
+      el.docBody.appendChild(row);
+    }
+    for (const w of (rep.warnings || [])) el.docBody.appendChild(add("div", "notice err", String(w)));
+    const next = add("div", "doc-next kv");
+    next.style.marginTop = "12px";
+    next.appendChild(add("div", "", (rep.next_command ? "Next: " : "") + (rep.next_reason || "")));
+    if (rep.next_command) next.appendChild(add("code", "", String(rep.next_command)));
+    el.docBody.appendChild(next);
+    el.docCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // ---- Workbench (Build-EnfusionMap.ps1) ---------------------------------
+  let addonsRoot = "", addons = [], wbEnv = null, wbEnvError = "";
+  async function refreshAddons() {
+    let res;
+    try { res = await api("/api/addons"); }
+    catch (e) { el.wbAddonInfo.textContent = "Could not list addons: " + e.message; return; }
+    if (!res.ok) { el.wbAddonInfo.textContent = "Could not list addons: " + res.data.error; return; }
+    addonsRoot = res.data.root || addonsRoot;
+    addons = Array.isArray(res.data.addons) ? res.data.addons : [];
+    // A new addon the user typed stays chosen: it is listed once the build
+    // has written its addon.gproj, and until then "New addon…" keeps the name.
+    const wasNew = el.wbAddon.value === "__new", typed = el.wbAddonNew.value.trim();
+    const prev = wasNew ? typed : (el.wbAddon.value || LS.get("bbAddon", ""));
+    el.wbAddon.innerHTML = "";
+    for (const a of addons) {
+      const o = document.createElement("option");
+      o.value = a.name; o.textContent = a.name; el.wbAddon.appendChild(o);
+    }
+    const o = document.createElement("option");
+    o.value = "__new"; o.textContent = "New addon…"; el.wbAddon.appendChild(o);
+    if (addons.some(a => a.name === prev)) {
+      el.wbAddon.value = prev;
+      if (wasNew) el.wbAddonNew.value = "";
+    } else el.wbAddon.value = wasNew ? "__new" : (addons[0] ? addons[0].name : "__new");
+    onWbAddon();
+  }
+  async function refreshWorkbench() {
+    try {
+      const res = await api("/api/workbench");
+      if (!res.ok) throw new Error(res.data.error);
+      wbEnv = res.data; wbEnvError = "";
+      if (!addonsRoot && wbEnv.addons_root) addonsRoot = wbEnv.addons_root;
+    } catch (e) { wbEnv = null; wbEnvError = "Could not check Workbench: " + e.message; }
+    syncWbButton();
+  }
+  function syncWbButton() {
+    let reason = "";
+    if (wbEnvError) reason = wbEnvError;
+    else if (!wbEnv) reason = "Checking Workbench…";
+    else if (!wbEnv.windows) reason = "Workbench builds need Windows with Arma Reforger Tools installed. Copy the bundle to that PC.";
+    else if (!wbEnv.powershell) reason = "PowerShell was not found, so the build script cannot run.";
+    el.wbRun.disabled = !!reason;
+    el.wbReason.textContent = reason;
+    const ours = busyId && runsById[busyId] && runsById[busyId].kind === "workbench_build";
+    el.wbRunningNote.classList.toggle("hidden", !(wbEnv && wbEnv.running) || !!ours);
+  }
+  const addonName = () => el.wbAddon.value === "__new" ? el.wbAddonNew.value.trim() : el.wbAddon.value;
+  const curAddon = () => addons.find(a => a.name === addonName()) || null;
+  const curWorld = () => {
+    const a = curAddon(), w = el.wbWorld.value.trim();
+    return a && (a.worlds || []).find(x => x.name === w) || null;
+  };
+  const worldFromName = s => (s || "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
+  function onWbAddon() {
+    const isNew = el.wbAddon.value === "__new";
+    if (!isNew) LS.set("bbAddon", el.wbAddon.value);
+    el.wbAddonNew.classList.toggle("hidden", !isNew);
+    const a = curAddon();
+    el.wbAddonInfo.textContent = a ? a.path
+      : (addonsRoot ? "New addon, made in " + addonsRoot : "New addon");
+    el.wbOpenAddon.disabled = !(a ? a.path : addonsRoot);
+    const worlds = a ? (a.worlds || []) : [];
+    el.wbWorlds.innerHTML = worlds.map(w => `<option value="${esc(w.name)}"></option>`).join("");
+    // Fill the world name unless the user typed one.
+    if (!el.wbWorld.value.trim() || el.wbWorld.dataset.auto) {
+      const b = curBundle(el.wbBundle);
+      el.wbWorld.value = worlds[0] ? worlds[0].name : worldFromName(b ? b.name : "");
+      el.wbWorld.dataset.auto = "1";
+    }
+    syncWorld();
+  }
+  let lastWorldKey = "";
+  function syncWorld() {
+    const a = curAddon(), wname = el.wbWorld.value.trim(), w = curWorld();
+    // The key includes the world's state, so a finished or stopped build
+    // re-suggests Update / Resume once the addon list is refreshed.
+    const key = [a ? a.name : "new:" + addonName(), wname,
+                 w ? +!!w.has_import : "-", w ? +!!w.resumable : "-"].join("|");
+    const changed = key !== lastWorldKey;
+    lastWorldKey = key;
+    let msg;
+    if (!wname) msg = "Type a world name.";
+    else if (!/^[A-Za-z0-9_]{1,64}$/.test(wname)) msg = "World names use letters, digits and _ only (up to 64).";
+    else if (w && w.has_import && w.resumable) {
+      msg = "This world has a build that stopped part way. Resume finishes it (same bundle and options). Tick Update instead to start over from this bundle.";
+      if (changed) { el.wbResume.checked = true; el.wbUpdate.checked = false; }
+    } else if (w && w.has_import) {
+      msg = "This world already holds a Biome Brain import, so it needs Update: that takes the old import out (your own entities stay) and builds again. Hand-sculpted terrain and hand-painted ground are replaced from the bundle.";
+      if (changed) { el.wbUpdate.checked = true; el.wbResume.checked = false; }
+    } else if (w && w.resumable) {
+      msg = "A build of this world stopped part way. Resume finishes it.";
+      if (changed) { el.wbResume.checked = true; el.wbUpdate.checked = false; }
+    } else if (w) {
+      msg = "Existing world with no Biome Brain import yet. The build adds one.";
+      if (changed) { el.wbResume.checked = false; el.wbUpdate.checked = false; }
+    } else {
+      msg = a ? "New world: it will be created in this addon." : "New addon and world: both will be created.";
+      if (changed) { el.wbResume.checked = false; el.wbUpdate.checked = false; }
+    }
+    el.wbState.textContent = msg;
+  }
+  // Update and Resume are never both ticked.
+  el.wbUpdate.addEventListener("change", () => { if (el.wbUpdate.checked) el.wbResume.checked = false; });
+  el.wbResume.addEventListener("change", () => { if (el.wbResume.checked) el.wbUpdate.checked = false; });
+  el.wbAddon.addEventListener("change", onWbAddon);
+  el.wbAddonNew.addEventListener("input", () => { onWbAddonNewInput(); });
+  function onWbAddonNewInput() {
+    el.wbOpenAddon.disabled = !(curAddon() || addonsRoot);
+    syncWorld();
+  }
+  el.wbWorld.addEventListener("input", () => { delete el.wbWorld.dataset.auto; syncWorld(); });
+  el.wbWorld.addEventListener("change", syncWorld);
+
+  const autoTile = b => (b && bundleSize(b) > 4000) ? 1024 : 0;
+  function onWbBundle() {
+    const b = curBundle(el.wbBundle);
+    if (b) LS.set("bbBundle:wbBundle", b.name);
+    el.wbBundleInfo.textContent = b ? `${b.path} · ${bundleHas(b)}` +
+      (b.has_outlines ? "" : " Rewrite the forest outlines under Bundle tools before building.") : "";
+    el.wbOpenBundle.disabled = !b;
+    if (!el.wbTile.dataset.user) el.wbTile.value = String(autoTile(b));
+    el.wbTileHint.textContent = b
+      ? (autoTile(b) ? `${fmtKm(bundleSize(b))} map: 1024 m pieces keep Workbench memory low.`
+                     : `${fmtKm(bundleSize(b))} map: one piece (0) is fine.`)
+      : "";
+    if (el.wbWorld.dataset.auto && b && !(curAddon() && (curAddon().worlds || []).length)) {
+      el.wbWorld.value = worldFromName(b.name); syncWorld();
+    }
+  }
+  el.wbBundle.addEventListener("change", onWbBundle);
+  el.wbTile.addEventListener("input", () => { el.wbTile.dataset.user = "1"; });
+  el.wbOpenBundle.addEventListener("click", () => { const b = curBundle(el.wbBundle); if (b) openFolder(b.path); });
+  el.wbOpenAddon.addEventListener("click", () => {
+    const a = curAddon();
+    openFolder(a ? a.path : addonsRoot);
+  });
+  el.wbRefresh.addEventListener("click", () => { refreshBundles(); refreshAddons(); refreshWorkbench(); });
+
+  el.wbRun.addEventListener("click", async () => {
+    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
+    const b = curBundle(el.wbBundle);
+    if (!b) { notify("Pick a bundle first. Build a map if the list is empty."); return; }
+    const addon = addonName();
+    if (!addon) { notify("Type a name for the new addon."); return; }
+    if (!/^[A-Za-z0-9 _.\-]{1,80}$/.test(addon) || addon.includes("..")) {
+      notify("Addon name: 1 to 80 letters, digits, spaces, _ - or . (no slashes, no '..')."); return;
+    }
+    const world = el.wbWorld.value.trim();
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(world)) {
+      notify("World name: letters, digits and _ only, up to 64 (for example PointSur)."); return;
+    }
+    const ts = el.wbTile.value.trim() || "0";
+    if (!/^\d+$/.test(ts) || (+ts !== 0 && (+ts < 256 || +ts > 8192))) {
+      notify("Tile size must be 0, or a whole number from 256 to 8192 metres."); return;
+    }
+    const update = el.wbUpdate.checked, resume = el.wbResume.checked;
+    if (update && resume) { notify("Tick Update or Resume, not both."); return; }
+    const w = curWorld();
+    if (w && w.has_import && !update && !resume) {
+      notify("This world already holds a Biome Brain import. Tick Update to replace it, or Resume to finish a stopped build.");
+      return;
+    }
+    if (wbEnv && wbEnv.running && !confirm(
+        "Workbench is open right now.\n\nIf it is open on another project, close it first. Start the build?")) return;
+    const body = { kind: "workbench_build", bundle: b.name, addon, world, tile_size: +ts,
+                   update, resume, no_roads: el.wbNoRoads.checked, no_objects: el.wbNoObjects.checked,
+                   no_vegetation: el.wbNoVeg.checked, no_auto_approve: el.wbNoAuto.checked };
+    const title = el.wbTitle.value.trim();
+    if (title.length > 80 || title.includes('"') || title.startsWith("-")) {
+      notify("Title: up to 80 characters, no quotes, not starting with '-'."); return;
+    }
+    if (title) body.title = title;
+    const run = await startTask("/api/task", body,
+      { kind: "workbench_build",
+        label: `Workbench: ${world}${resume ? " (resume)" : update ? " (update)" : ""}`,
+        store: { bundle: b.name, addon, world } });
+    if (run) { LS.set("bbAddon", addon); refreshAddons(); }
+  });
+
+  // ---- Progress: one status box for every kind of build ---------------
+  // Read from each tool's own log lines and shown only as far as it helps:
+  // a small map gets its step and a bar; tile counts, time left and memory
+  // appear only for builds big or long enough for them to mean something.
+  //   Build-EnfusionMap.ps1: "tiles: N x N of S m", "== tile tI_J (...)",
+  //     "tile tI_J already saved (resume)", "memory: X GB ... (tile S s)",
+  //     "== <step>", "== done: ..."; no -TileSize on the "$ ..." line = one piece.
+  //   CLI (pipeline.py, bundle_full.py, tiling.py): "  <step> : ..." lines, and
+  //     for run-full "  tiles  : N (...)" plus "    tile i/N done  (S s elapsed)".
+  const STAGES = {
+    run: [["grid", "Setting up the map grid"], ["terrain", "Terrain and slopes"], ["seabed", "Sea floor"],
+          ["exclude", "Clearings around roads and water"], ["objects", "Buildings, fences and power lines"],
+          ["features", "Water, rivers, trees and bushes"], ["roads", "Roads and trails"],
+          ["biomes", "Biomes"], ["timings", "Writing files"], ["out", "Writing files"]],
+    bundle: [["bundle", "Reading the big-map tiles"], ["terrain", "Terrain"], ["imagery", "Satellite imagery"],
+             ["seabed", "Sea floor"], ["handoff", "Ground paint"], ["objects", "Buildings, fences and power lines"],
+             ["features", "Water, rivers, trees and bushes"], ["forests", "Forest outlines"],
+             ["timings", "Finishing"], ["out", "Finishing"]],
+    full: [["scaffold", "Coarse layout of the whole map"], ["vectors", "Map data (water, roads, buildings)"],
+           ["tiles", "Building tiles"], ["stitch", "Stitching the tiles together"]],
+  };
+  const PROG_KINDS = { run: 1, run_full: 1, bundle_full: 1, workbench_build: 1, enfusion_write: 1, trees: 1 };
+  // Build-EnfusionMap.ps1 "== <step>" lines in plain words
+  const WB_STEPS = [[/^creating addon/i, "Creating the addon"], [/^copying bundle/i, "Copying the bundle into the addon"],
+    [/^starting workbench/i, "Starting Workbench"], [/^reloading/i, "Reloading Biome Brain scripts"],
+    [/^taking the old import out/i, "Taking the old import out (Update)"],
+    [/terrain heights/i, "Writing terrain heights"], [/^opening/i, "Opening the world"],
+    [/^importing/i, "Importing heights, sky, sea and weather"],
+    [/^tile\s+t\d+_\d+/i, "Importing roads, rivers, forests and objects, piece by piece"],
+    [/^re-seating/i, "Settling objects on the ground"],
+    [/satellite|normal maps|ground materials/i, "Writing satellite image, normals and ground paint"]];
+  const MEM_WARN_GB = 10;
+  const pg = {};
+  let pgTick = null;
+  function resetProg(kind) {
+    Object.assign(pg, { kind, on: !!PROG_KINDS[kind], done: false, ok: false, raf: 0,
+      part: kind === "run_full" ? "full" : kind === "bundle_full" ? "bundle" : "run",
+      idx: -1, n: 0, k: 0, tileSecs: null,                     // CLI builds
+      wbTotal: 0, wbSeen: new Set(), wbStep: "", wbSecs: [], wbMemGB: 0, onePiece: false });
+    el.stProg.classList.toggle("hidden", !pg.on);
+    clearInterval(pgTick); pgTick = null;
+    if (pg.on) pgTick = setInterval(() => { if (!pg.done) renderProg(); }, 15000);
+    renderProg();
+  }
+  function parseProg(line) {
+    if (!pg.on) return;
+    let m;
+    if (pg.kind === "workbench_build") {
+      const s = line.trim();
+      if (s.startsWith("$ ") && /Build-EnfusionMap\.ps1/i.test(s)) {
+        const t = s.match(/\s-TileSize\s+"?(\d+)/i);
+        pg.onePiece = !t || +t[1] === 0;
+      }
+      else if ((m = s.match(/^tiles:\s*(\d+)\s*x\s*(\d+)/i))) pg.wbTotal = (+m[1]) * (+m[2]);
+      else if ((m = s.match(/^tile\s+t(\d+)_(\d+)\s+already saved/i))) pg.wbSeen.add(m[1] + "_" + m[2]);
+      else if ((m = s.match(/^==\s*tile\s+t(\d+)_(\d+)/i))) { pg.wbSeen.add(m[1] + "_" + m[2]); pg.wbStep = "tile t" + m[1] + "_" + m[2]; }
+      else if ((m = s.match(/^memory:\s*(.+)$/i))) {
+        const g = m[1].match(/([\d.]+)\s*GB after the import/i); if (g) pg.wbMemGB = +g[1];
+        const t = m[1].match(/\(tile\s+([\d.]+)\s*s\)/i); if (t) pg.wbSecs.push(+t[1]);
+      }
+      else if ((m = s.match(/^==\s*done\b/i))) { pg.wbStep = "done"; }
+      else if ((m = s.match(/^==\s*(.+)$/))) pg.wbStep = m[1];
+      else return;
+    } else if (pg.part === "full" && (m = line.match(/^\s*tile\s+(\d+)\/(\d+)(\s+done.*?\((\d+)s elapsed\)|:\s*all ocean)/))) {
+      pg.n = +m[2]; pg.k = Math.max(pg.k, +m[1]);
+      if (m[4]) pg.tileSecs = { k: +m[1], s: +m[4] };
+      pg.idx = Math.max(pg.idx, 2);
+    } else if ((m = line.match(/^ {2}([a-z]+)\s*:/))) {
+      // run-full --bundle carries on into the bundle step in the same log
+      if (pg.kind === "run_full" && m[1] === "bundle") { pg.part = "bundle"; pg.idx = -1; }
+      if (pg.part === "full" && m[1] === "tiles") { const t = line.match(/tiles\s*:\s*(\d+)/); if (t) pg.n = +t[1]; }
+      const st = STAGES[pg.part] || [];
+      const i = st.findIndex(x => x[0] === m[1]);
+      if (i < 0) return;
+      pg.idx = Math.max(pg.idx, i);
+    } else return;
+    if (!pg.raf) pg.raf = requestAnimationFrame(() => { pg.raf = 0; renderProg(); });
+  }
+  const willBundle = () => !!(getMeta(view.id).bundle || LS.get("bbChain", {})[view.id]);
+  function renderProg() {
+    if (!pg.on) return;
+    let step = "Starting…", pct = 0, detail = "", sub = "", left = null;
+    if (pg.kind === "workbench_build") {
+      const n = pg.wbTotal, k = Math.min(pg.wbSeen.size, n || Infinity);
+      const hit = WB_STEPS.find(([re]) => re.test(pg.wbStep));
+      step = pg.wbStep === "done" ? "Done" : hit ? hit[1] : (pg.wbStep || "Starting…");
+      if (n) {
+        // the tiles are most of a tiled build; textures and settling the rest
+        pct = pg.wbStep === "done" ? 100 : 5 + 85 * Math.max(0, k - 1) / n;
+        if (/satellite|normal|ground|re-seating/i.test(pg.wbStep)) pct = 93;
+        detail = k ? `Piece ${k} of ${n}` : "";
+        if (pg.wbSecs.length) {
+          const recent = pg.wbSecs.slice(-20);
+          const per = recent.reduce((a, b) => a + b, 0) / recent.length;
+          left = per * Math.max(0, n - k + 1) + 600;     // + about 10 min of textures
+        }
+      } else {
+        const order = ["creat", "copy", "start", "taking", "height", "open", "import", "re-seat", "satellite"];
+        const i = order.findIndex(w => pg.wbStep.toLowerCase().includes(w));
+        pct = pg.wbStep === "done" ? 100 : i < 0 ? 3 : Math.round(100 * (i + 1) / (order.length + 1));
+      }
+    } else if (pg.kind === "enfusion_write" || pg.kind === "trees") {
+      step = pg.kind === "trees" ? "Finding trees in the satellite image" : "Rewriting forest outlines";
+      pct = 50;
+    } else {
+      const stages = STAGES[pg.part];
+      if (pg.idx >= 0) step = stages[pg.idx][1];
+      if (pg.kind === "run_full") sub = pg.part === "bundle" ? "Step 2 of 2: Enfusion bundle"
+                                       : willBundle() ? "Step 1 of 2: tiles" : "";
+      if (pg.part === "full") {
+        pct = pg.idx < 2 ? (pg.idx + 1) * 4 : pg.idx === 2 ? 10 + 78 * (pg.n ? pg.k / pg.n : 0) : 92;
+        if (pg.n && pg.k) detail = `Tile ${pg.k} of ${pg.n}`;
+        if (pg.tileSecs && pg.n && pg.k < pg.n) left = pg.tileSecs.s / pg.tileSecs.k * (pg.n - pg.k);
+      } else {
+        pct = pg.idx < 0 ? 0 : Math.round(100 * (pg.idx + 1) / stages.length);
+      }
+    }
+    if (pg.done && pg.ok) { pct = 100; step = "Done"; } else pct = Math.min(pct, 97);
+    el.stStep.textContent = step;
+    el.stBar.style.width = Math.round(pct) + "%";
+    el.stSub.classList.toggle("hidden", !sub); el.stSub.textContent = sub;
+    el.stDetail.classList.toggle("hidden", !detail); el.stDetail.textContent = detail;
+    setTimeLine(el.stTime, pg.done, left);
+    // memory only when it is high enough to matter
+    const high = pg.kind === "workbench_build" && !pg.done && pg.wbMemGB >= MEM_WARN_GB;
+    el.stMem.classList.toggle("hidden", !high);
+    el.stMem.textContent = high ? `Workbench is using ${pg.wbMemGB} GB. If the PC runs short of memory, close other programs; a smaller tile size uses less.` : "";
+  }
+  function finishProg(ok) {
+    pg.done = true; pg.ok = ok;
+    clearInterval(pgTick); pgTick = null;
+    renderProg();
+    if (!ok) el.stStep.textContent = "Stopped at: " + el.stStep.textContent;
+    // a good build hands the box over to its result; a stopped one keeps
+    // its progress so you can see how far it got
+    if (ok) el.stProg.classList.add("hidden");
+  }
+  // "Elapsed 1 h 05 min · about 40 min left": only for builds long enough to care
+  const fmtDur = s => {
+    s = Math.max(0, Math.round(s));
+    if (s < 60) return `${s} s`;
+    const h = Math.floor(s / 3600), mn = Math.round((s % 3600) / 60);
+    return h ? `${h} h ${String(mn).padStart(2, "0")} min` : `${mn} min`;
+  };
+  const elapsedS = () => {
+    const end = view.done && view.ended ? view.ended : Date.now() / 1000;
+    return view.started ? end - view.started : null;
+  };
+  function setTimeLine(node, done, left) {
+    const e = elapsedS(), parts = [];
+    if (e != null && e >= 120 && !done) parts.push("Elapsed " + fmtDur(e));
+    if (!done && left != null && isFinite(left) && left >= 120) parts.push("about " + fmtDur(left) + " left");
+    node.classList.toggle("hidden", !parts.length);
+    node.textContent = parts.join(" · ");
+  }
+  const tookText = () => { const e = elapsedS(); return e != null && e >= 30 ? `Took ${fmtDur(e)}.` : ""; };
+
   // ---- Get-started checklist --------------------------------------
   // Each step points at a control (sel = element id) that the ring highlights.
+  const MORE_STEP = {t:"Big maps and Workbench", sel:"modeSeg", opt:true, done:()=>false,
+    d:"For a 16 to 20 km map, use Big map: it builds the tiles, then the Enfusion bundle. Bundle tools rewrite forest outlines, re-place satellite trees or check a profile. Workbench turns any bundle into a world: roads, rivers, forests and objects are imported for you (lone trees, bushes and boulders need Export objects on)."};
   const WIZARD = {
     supplied: [
       {t:"Choose a profile", sel:"profile", done:()=>!!el.profile.value,
@@ -1405,15 +2942,16 @@
        links:[["CALVEG (USFS)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
               ["ESA WorldCover","https://viewer.esa-worldcover.org/worldcover/"]]},
       {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
-       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density, carve clearings, and place lone trees standing in open ground."},
+       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density, carve clearings, find lone trees in open ground and keep rock paint off slopes that have plants."},
       {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
-       d:"Optional: also write buildings plus fences, walls and power lines as World Editor import CSVs."},
+       d:"Optional: also write buildings plus fences, walls and power lines. Build in Workbench places them for you."},
       {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
-       d:"Optional: also write water, rivers, named places and lone trees from OSM as helper layers."},
+       d:"Optional: also write water, rivers and named places, lone trees (OSM and satellite, up to 6,000), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
       {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
        d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
       {t:"Build the map", sel:"run", action:true, done:()=>false,
        d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
+      MORE_STEP,
     ],
     fetch: [
       {t:"Find your place", sel:"fetchSearch", done:()=>fetchSel.lat!=null,
@@ -1421,15 +2959,16 @@
       {t:"Set the terrain size", sel:"fetchSize", done:()=>!!el.fetchSize.value,
        d:"Pick faces × cell, the map size, from about 2 km up to ~51 km. This also sets how much ground is downloaded and the resolution it is built at."},
       {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
-       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density and place lone trees standing in open ground."},
+       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density, find lone trees in open ground and keep rock paint off slopes that have plants."},
       {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
-       d:"Optional: also write buildings plus fences, walls and power lines as World Editor import CSVs."},
+       d:"Optional: also write buildings plus fences, walls and power lines. Build in Workbench places them for you."},
       {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
-       d:"Optional: also write water, rivers, named places and lone trees from OSM as helper layers."},
+       d:"Optional: also write water, rivers and named places, lone trees (OSM and satellite, up to 6,000), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
       {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
        d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
       {t:"Build the map", sel:"run", action:true, done:()=>false,
        d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
+      MORE_STEP,
     ],
   };
 
@@ -1459,19 +2998,25 @@
     el.tourRing.style.width  = (r.width + pad*2) + "px";
     el.tourRing.style.height = (r.height + pad*2) + "px";
   }
+  function stepDone(st){
+    try { return !!st.done(); }
+    catch (e) { console.warn("walkthrough step check failed", e); return false; }
+  }
   function renderTour(){
     const steps = tourSteps(), n = steps.length;
     tour.i = Math.max(0, Math.min(tour.i, n-1));
     const s = steps[tour.i];
     el.tourStep.textContent = `Step ${tour.i+1} of ${n}`;
-    el.tourTitle.innerHTML = s.t + (s.opt ? '<span class="tour-opt">optional</span>' : '');
+    el.tourTitle.textContent = s.t;
+    if (s.opt) {
+      const o = document.createElement("span"); o.className = "tour-opt"; o.textContent = "optional";
+      el.tourTitle.appendChild(o);
+    }
     el.tourDesc.textContent = s.d;
     el.tourLinks.innerHTML = (s.links||[]).map(([t,u]) =>
-      `<a href="${u}" target="_blank" rel="noopener noreferrer">${t} ↗</a>`).join("");
-    el.tourDots.innerHTML = steps.map((st,idx) => {
-      let done=false; try { done=!!st.done(); } catch(_) {}
-      return `<i class="${idx===tour.i?'on':(done?'done':'')}" data-i="${idx}"></i>`;
-    }).join("");
+      `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)} ↗</a>`).join("");
+    el.tourDots.innerHTML = steps.map((st,idx) =>
+      `<i class="${idx===tour.i?'on':(stepDone(st)?'done':'')}" data-i="${idx}"></i>`).join("");
     el.tourDots.querySelectorAll("i").forEach(d =>
       d.onclick = () => { tour.i = +d.dataset.i; renderTour(); });
     el.tourBack.style.visibility = tour.i===0 ? "hidden" : "visible";
@@ -1482,8 +3027,9 @@
     else positionRing(null);
   }
   function openTour(){ tour.open = true; tour.i = 0;
+    if (mode !== "small") switchMode("small");
     el.tourCard.hidden = false; renderTour();
-    try { localStorage.setItem("bbTourSeen","1"); } catch(_) {} }
+    LS.set("bbTourSeen", 1); }
   function closeTour(){ tour.open = false;
     el.tourCard.hidden = true; el.tourRing.hidden = true; }
 
@@ -1507,8 +3053,7 @@
     const steps = tourSteps();
     if(el.tourDots.children.length !== steps.length){ renderTour(); return; }  // mode changed
     [...el.tourDots.children].forEach((d,idx) => {
-      let done=false; try { done=!!steps[idx].done(); } catch(_) {}
-      d.className = idx===tour.i ? "on" : (done ? "done" : "");
+      d.className = idx===tour.i ? "on" : (stepDone(steps[idx]) ? "done" : "");
     });
     positionRing(tourTarget(steps[tour.i]));
   }
@@ -1516,10 +3061,29 @@
   main.addEventListener("change", updateWizard);
   main.addEventListener("click", () => setTimeout(updateWizard, 0));
   window.updateWizard = updateWizard;
-  // First visit: open the walkthrough automatically.
-  try { if(!localStorage.getItem("bbTourSeen")) setTimeout(openTour, 500); } catch(_) {}
 
-  loadProfiles();
+  // ---- Start-up ----------------------------------------------------------
+  // Re-attach to a build that is still running (after a reload or a closed
+  // tab), then keep the runs list and the lock in step with the server.
+  async function boot() {
+    switchMode(LS.get("bbMode", "small"));
+    api("/api/status").catch(() => {});     // shows the engine warning, if any
+    profilesReady = loadProfiles();
+    refreshBundles(); refreshAddons(); refreshWorkbench();
+    const data = await refreshRuns();
+    if (data && data.active_run_id) {
+      const r = runsById[data.active_run_id] || { id: data.active_run_id };
+      if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
+      attach(r);
+      notify("A build is already running. Showing its log.", "info");
+    } else if (!LS.get("bbTourSeen", 0)) {
+      setTimeout(openTour, 500);       // first visit: open the walkthrough
+    }
+    if (data) await processChains();
+    setInterval(refreshRuns, 4000);
+    setInterval(() => { if (mode === "wb") refreshWorkbench(); }, 15000);
+  }
+  boot();
 })();
 </script>
 </body>

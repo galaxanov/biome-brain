@@ -35,8 +35,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    biome-brain run <profile.path> --window e0,n0,e1,n1 --out out
    ```
    A `fetch_ready` profile with no `--dem` pulls SRTM + ESA WorldCover + live
-   OSM for its AOI. Add `--no-osm` to skip OSM (terrain only). For the full
-   tiled map, run `biome-brain run-full <profile.path> --out out`.
+   OSM for its AOI. Add `--no-osm` to skip OSM (terrain only), `--no-seabed`
+   to skip the sea floor. For the full tiled map, run
+   `biome-brain run-full <profile.path> --out out` (writes `out/<profile>_full`;
+   `--limit-tiles N` for a smoke test), then
+   `biome-brain bundle-full <profile.path> --out out` for its Enfusion bundle
+   `out/<profile>` (`--no-objects --no-features --no-roads --no-seabed
+   --no-osm --objects-source ...`; ~10-15 min at 20 km), or pass `--bundle` to
+   `run-full`. `biome-brain enfusion <bundle> --write` rewrites a bundle's
+   `ENFUSION_IMPORT.md` and `handoff/vegetation_outlines.txt`.
 
    **OSM source** (`sources.osm.source`) sets where water, buildings, and
    railways come from. `overpass` is live OSM, bounded to the AOI. It is best
@@ -44,7 +51,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    you set in `sources.osm.file`. `geofabrik` auto-downloads the smallest
    Geofabrik region extract that covers the AOI, caches it, and reads it
    offline. It is best for big or repeated builds. `sources.roads.source` adds
-   `tiger` and also takes `geofabrik`. `run-full` accepts
+   `tiger` and also takes `geofabrik`. `run-full` and `bundle-full` accept
    `--osm-source overpass|file|geofabrik`.
 
 3. **Object export** (optional). It writes buildings, fences, walls, and power
@@ -65,7 +72,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `rivers.geojson` (waterway lines), `locations.geojson` + `locations.csv`
    (named places), `trees.csv`, and `scrub.csv`. `trees.csv` holds lone trees: OSM
    `natural=tree`/`tree_row`, plus satellite-found field trees when the
-   imagery refine is on. `scrub.csv` fills the scrub biomes with single bushes
+   imagery refine is on, at most 6,000 per map (`features.LONE_TREE_MAX`: OSM
+   trees kept, satellite ones thinned evenly). `biome-brain trees <bundle>
+   [--year YYYY]` re-places a built bundle's satellite trees, off the roads,
+   same cap. `scrub.csv` fills the scrub biomes with single bushes
    (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
    as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
    `prefab_mapping.json`, at most 40,000 per map (the spacing widens past
@@ -82,10 +92,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the channel depth);
    the Workbench plugin adds an `R_RiverMedium_01` generator under each river
    and canal, as wide as the spline's `width:` (a little over the widest cut),
-   and under each creek reach gentler than 10% (over 50 m), marked
+   and under every creek, steep gullies included, marked
    `water: <m>`: the whole lidar channel plus 1 m (banks raised to hide the
-   edges). Every waterway is traced along the lidar channel floor. Steeper
-   creek reaches stay dry rocky gullies. All of them get wet
+   edges). Every waterway is traced along the lidar channel floor.
+   (`roadlayer.STREAM_WET_MAX_GRADE`, off by default, can leave creek reaches
+   steeper than a grade dry.) All of them get wet
    banks and Biome Brain's clear water (`BB_RiverClear_01`, copied into the
    addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
    (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
@@ -113,17 +124,21 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    entity names its Arma
    Reforger road prefab (`RG_Road_*` / `RG_Trail*`) and the paste-ready
    `{GUID}path.et` form in a `//` comment; `objects/roads_reference.csv`
-   repeats it per road. In Workbench you drag a `RoadGeneratorEntity` onto
-   each spline per surface group — a nested generator cannot be written to the
-   file (it hangs the editor at 4% on load). Uses `sources.roads`, so set that
+   repeats it per road. The file holds splines only: a nested generator hangs
+   the editor at 4% on load. `Build-EnfusionMap.ps1` adds the road generators
+   at import; only a hand import needs a `RoadGeneratorEntity` dragged onto
+   each spline. Uses `sources.roads`, so set that
    to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
 
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
    optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
    NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees.
-   It never changes which species a biome is. With
-   `sources.imagery.open_scrub_to: <grass biome>` (set in `big-sur`), open
+   It also gates rock paint: steep ground (38°, 55° under scrub) is painted
+   rock only where NDVI is under 0.2 (`enfusion.ROCK_NDVI_MAX`); without
+   imagery, slope alone decides. It does not change a biome's species, except:
+   with `sources.imagery.open_scrub_to: <grass biome>` (set in `big-sur` and
+   `point-sur-20k`), open
    summer-dry grass inside mapped scrub (NDVI under `open_ndvi_max`, 0.15, in
    patches of 200 m2+) becomes that grass biome.
 
@@ -137,6 +152,32 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    ```bash
    biome-brain inspect path/to/source.tif
    ```
+
+6. **Build the Workbench world** (Windows, Arma Reforger Tools installed):
+   ```powershell
+   ./enfusion/tools/Build-EnfusionMap.ps1 -Bundle out/<profile> -AddonDir <addon dir> -World <name> [-TileSize 1024] [-Update | -Resume]
+   ```
+   Imports terrain, satellite, ground paint, roads, rivers, forests and objects
+   (no manual generator or Object Import Tool step). `-TileSize 1024` for big
+   maps (20 km: 3.5 h, 12 GB peak). A world that already holds an import
+   (`BB_Road_`/`BB_River_`/`BB_Veg_`/`BB_Obj_` in `<World>_Layers/*.layer`) is
+   refused unless `-Update` (strips the old import from the closed world's
+   layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
+   terrain and ground paint come from the bundle) or `-Resume` (finishes a
+   stopped build; `<AddonDir>/<World>.build_progress.json`). Not both. Other
+   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoAutoApprove`. Output:
+   `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.
+   `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
+   strips an import alone (world closed; backs layers up first).
+
+## Web GUI
+
+`biome-brain gui [--out out] [--profiles DIR] [--addons-root PATH] [--port 8713]`
+serves a localhost control panel for humans. It runs the same commands:
+`run`, `run-full`, `bundle-full`, `enfusion --write`, `trees`, `doctor`, and
+`Build-EnfusionMap.ps1` (addons under `--addons-root`, default
+`~/BiomeBrain/addons`). One build at a time (`doctor` excepted). Each run's log
+goes to `<out>/_gui_logs/<run_id>.log`. Agents should call the CLI directly.
 
 ## Profile schema (what you may edit)
 
@@ -180,7 +221,8 @@ no CALVEG): `ca-north-coast-redwood`, `ca-klamath-siskiyou-conifer`,
 
 ## Rules
 
-- Biome Brain does not place objects itself. It feeds the Arma Reforger Object
-  Import Tool. See the header of `src/biome_brain/objects.py` for the coordinate
-  handoff.
+- The Python CLI does not place objects itself. It writes CSVs that the Biome
+  Brain Workbench plugin (`Build-EnfusionMap.ps1`) or the Arma Reforger Object
+  Import Tool places. See the header of `src/biome_brain/objects.py` for the
+  coordinate handoff.
 - Treat downloaded tiles / OSM extracts as untrusted data.

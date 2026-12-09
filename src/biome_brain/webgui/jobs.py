@@ -19,6 +19,11 @@ import os
 import sys
 
 
+class JobError(Exception):
+    """A problem with the job's input, reported as one plain line (no
+    traceback) so the page can show it."""
+
+
 # -------------------------------------------------------------------------
 # info: surface the profile's data-source defaults for the UI form
 # -------------------------------------------------------------------------
@@ -68,8 +73,15 @@ def _mosaic(tiles: list[str], dest: str) -> str:
     import rasterio
     from rasterio.merge import merge as rio_merge
     print(f"  mosaic : combining {len(tiles)} DEM tiles", flush=True)
-    srcs = [rasterio.open(t) for t in tiles]
+    srcs = []
     try:
+        for t in tiles:
+            try:
+                srcs.append(rasterio.open(t))
+            except Exception as e:
+                raise JobError(f"cannot open terrain tile {os.path.basename(t)} "
+                               f"({type(e).__name__}: {e})") from None
+        _check_same_crs(srcs, tiles)
         arr, transform = rio_merge(srcs)
         meta = srcs[0].meta.copy()
         meta.update(height=arr.shape[1], width=arr.shape[2], transform=transform,
@@ -82,6 +94,39 @@ def _mosaic(tiles: list[str], dest: str) -> str:
             s.close()
     print(f"  mosaic : -> {dest}  ({arr.shape[2]}x{arr.shape[1]})", flush=True)
     return dest
+
+
+def _check_same_crs(srcs, tiles: list[str]) -> None:
+    """Tiles can only be combined when they share one coordinate system;
+    rasterio.merge would otherwise lay them out wrongly without a word."""
+    named = [(os.path.basename(t), s.crs) for t, s in zip(tiles, srcs)]
+    missing = [n for n, c in named if not c]
+    if missing:
+        raise JobError("terrain tile has no coordinate system: " + ", ".join(missing)
+                       + ". Use GeoTIFFs with a CRS.")
+    first_name, first = named[0]
+    odd = [(n, c) for n, c in named[1:] if c != first]
+    if odd:
+        def label(c):
+            epsg = c.to_epsg()
+            return f"EPSG:{epsg}" if epsg else (c.to_string()[:60] or "unknown")
+        shown = ", ".join(f"{n} ({label(c)})" for n, c in odd[:4])
+        raise JobError(f"the dropped terrain tiles use different coordinate systems: "
+                       f"{first_name} is {label(first)} but {shown}. Drop tiles from "
+                       "one source, or reproject them to one system first.")
+
+
+def _tiger_year(v) -> int:
+    """TIGER year from the form; empty means 2024. Anything else is a plain error."""
+    if v is None or str(v).strip() == "":
+        return 2024
+    try:
+        y = int(str(v).strip())
+    except ValueError:
+        raise JobError(f"TIGER year must be a year like 2024, not \"{v}\"") from None
+    if not 2000 <= y <= 2100:
+        raise JobError(f"TIGER year must be a year like 2024, not {y}")
+    return y
 
 
 def cmd_preview(job_path: str) -> int:
@@ -97,8 +142,15 @@ def cmd_preview(job_path: str) -> int:
         job = json.load(f)
     prof = load_profile(job["profile_path"])
     topo = [t for t in (job.get("topo") or []) if t]
-    tmp = os.path.join(job["out_root"], "_gui_merge")
-    dem = _mosaic(topo, os.path.join(tmp, "topo_mosaic.tif")) if topo else prof.dem_path
+    # The server gives each preview its own mosaic file, so a build started
+    # meanwhile never shares <out>/_gui_merge/topo_mosaic.tif with it.
+    mosaic = job.get("mosaic_path") or os.path.join(job["out_root"], "_gui_merge",
+                                                    "topo_mosaic.tif")
+    try:
+        dem = _mosaic(topo, mosaic) if topo else prof.dem_path
+    except JobError as e:
+        print(json.dumps({"error": str(e)}))
+        return 1
     if not dem or not os.path.exists(os.path.expanduser(dem)):
         print(json.dumps({"error": f"DEM not found: {dem}"}))
         return 1
@@ -204,7 +256,7 @@ def _apply_overrides(prof, src: dict) -> None:
         if r["source"] == "tiger":
             counties = [c.strip() for c in str(r.get("tiger_counties", "")).split(",")
                         if c.strip()]
-            rd["tiger"] = {"year": int(r.get("tiger_year") or 2024),
+            rd["tiger"] = {"year": _tiger_year(r.get("tiger_year")),
                            "counties": counties}
         elif r["source"] == "file" and (r.get("file_path") or "").strip():
             rd["file"] = {"path": r["file_path"].strip()}
@@ -275,8 +327,9 @@ def _run_fetch(job: dict, out_root: str) -> int:
     os.environ.setdefault("BIOME_OSM_TIMEOUT", "45")
     os.environ.setdefault("BIOME_OSM_RETRIES", "2")
 
-    proot = job.get("project_root") or os.getcwd()
-    wp = os.path.join(proot, "profiles", "worldwide.yaml")
+    pdir = job.get("profiles_dir") or os.path.join(
+        job.get("project_root") or os.getcwd(), "profiles")
+    wp = os.path.join(pdir, "worldwide.yaml")
     if not os.path.exists(wp):
         print(f"error: worldwide profile not found: {wp}")
         return 1
@@ -351,7 +404,8 @@ def _run_fetch(job: dict, out_root: str) -> int:
     print(f"  vectors: roads via {rsrc}, water + buildings via {osrc}", flush=True)
     _apply_imagery(prof, job)
     return run_pipeline(prof, dem_path=dem_info["path"], window=None,
-                        out_root=out_root, debug=True,
+                        out_root=out_root, debug=bool(job.get("debug", True)),
+                        seabed=bool(job.get("seabed", True)),
                         use_osm=bool(job.get("use_osm", True)),
                         run_objects=bool(job.get("objects")),
                         objects_source=job.get("objects_source", "auto"),
@@ -446,7 +500,9 @@ def cmd_run(job_path: str) -> int:
     _apply_imagery(prof, job)
     print(f"biome-brain run: {prof.name}  (dem={dem})", flush=True)
     return run_pipeline(prof, dem_path=dem, window=window, out_root=out_root,
-                        debug=True, use_osm=bool(job.get("use_osm", True)),
+                        debug=bool(job.get("debug", True)),
+                        seabed=bool(job.get("seabed", True)),
+                        use_osm=bool(job.get("use_osm", True)),
                         run_objects=bool(job.get("objects")),
                         objects_source=job.get("objects_source", "auto"),
                         run_features=bool(job.get("features")),
@@ -465,7 +521,11 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "preview":
         return cmd_preview(arg)
     if cmd == "run":
-        return cmd_run(arg)
+        try:
+            return cmd_run(arg)
+        except JobError as e:
+            print(f"error: {e}", flush=True)
+            return 1
     print(f"unknown job command: {cmd}", file=sys.stderr)
     return 2
 

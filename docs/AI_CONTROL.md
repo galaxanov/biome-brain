@@ -53,9 +53,14 @@ An agent loop is just: run `doctor --json` → run `next_command` → repeat unt
 | `fetch <profile> --dest DIR` | 0 | Download DEM / bathy tiles for the AOI. |
 | `build-dem --land .. --bathy .. --out ..` | 0 | Fuse land + seabed into one DEM. |
 | `run <profile>` | 0 | Window pipeline (one DEM). |
-| `run-full <profile>` | 0 | Tiled 1 m full-map run over the AOI. |
+| `run-full <profile>` | 0 | Tiled full-map run over the AOI (`--bundle` also writes the bundle). |
+| `bundle-full <profile>` | 0 | Enfusion bundle for a big map from its `run-full` output. |
+| `enfusion <bundle> [--write]` | 0 | Import sheet; `--write` rewrites `ENFUSION_IMPORT.md` + `handoff/vegetation_outlines.txt`. |
+| `trees <bundle>` | 0 | Re-place a built bundle's satellite trees (off roads, 6,000 cap). |
+| `profiles [--json]` | 0 | List the presets. |
 | `inspect <path>` | 0 | Report a raster/vector's CRS/res/bounds. |
 | `wizard` | 0 | **Humans only. Do not call from an agent.** |
+| `gui` | 0 | **Humans only.** Local web panel over the same commands. |
 
 ## Python API (import, don't shell out)
 

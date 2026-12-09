@@ -65,8 +65,9 @@ def _layers(report: dict) -> tuple[list, dict]:
         layers.append({"layer": "roads", "file": "roads.layer",
                        "count": int(rc.get("splines", 0) or 0),
                        "source": "roads source (OSM/Geofabrik/TIGER) splines",
-                       "import": "Workbench: drag a RoadGeneratorEntity onto each "
-                       "spline per surface group (prefab named in each // comment)"})
+                       "import": "Build-EnfusionMap.ps1 imports them; by hand, drag a "
+                       "RoadGeneratorEntity onto each spline per surface group (prefab "
+                       "named in each // comment)"})
         if not rc.get("splines"):
             empty["roads"] = "no roads/trails in this AOI, or roads source not set"
 

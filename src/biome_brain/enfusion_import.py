@@ -157,7 +157,15 @@ def build_sheet(bundle_dir: str) -> str:
     for label, present, detail in _present(bundle_dir):
         L.append(f"- [{'x' if present else ' '}] {label}: `{detail}`")
     L.append("")
-    L.append("## Import order")
+    L.append("## One command (Windows)")
+    L.append("")
+    L.append("`enfusion/tools/Build-EnfusionMap.ps1 -Bundle <this folder> -AddonDir <new addon folder> "
+             "-World <name>` (add `-TileSize 1024` for maps over 4 km), or **Build in Workbench** in "
+             "`biome-brain gui`, does every step below: addon, terrain, heights, satellite, ground "
+             "materials, roads, rivers, forests and objects. To rebuild a world after changing the "
+             "map, run it again with `-Update` (your own entities stay).")
+    L.append("")
+    L.append("## Import order (by hand)")
     L.append("")
     L.append("1. Create the terrain with the values above (save the world first).")
     L.append("2. In the **Terrain Tool** panel (select the terrain, enter terrain "

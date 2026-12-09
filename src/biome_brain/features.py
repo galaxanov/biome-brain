@@ -128,7 +128,7 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
         rep["counts"]["river_splines"] = rrep["counts"]["splines"]
         if "carve" in rrep:
             rep["counts"]["river_carved_cells"] = rrep["carve"]["cells"]
-        for k in ("rocks", "riverbed_cells"):
+        for k in ("rocks", "riverbed_cells", "wet_stream_m"):
             if k in rrep["counts"]:
                 rep["counts"][f"river_{k}"] = rrep["counts"][k]
         if "rocks.csv" in rrep["files"]:

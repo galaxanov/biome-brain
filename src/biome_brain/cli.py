@@ -1,11 +1,12 @@
-"""Command-line entry point.
+"""Biome Brain: GIS layers to Arma Reforger (Enfusion) maps.
 
-    biome-brain inspect <path>     # Phase 0: report CRS/res/bounds/bands/histogram
-    biome-brain fetch <profile>    # resolve + download DEM/bathy tiles for the AOI
-    biome-brain run <profile>      # (Phase 1+) run the pipeline, not implemented yet
-    biome-brain diff <a> <b>       # (Phase 4+) compare two runs, not implemented yet
-
-See docs/PYTHON_PLAN.md for the full command surface and build order.
+Build: run (one window -> bundle), run-full (big map, tile by tile),
+bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
+(import sheet; --write rewrites the vegetation outlines), trees (re-place
+satellite trees). Check: profiles, doctor. Data: inspect, fetch, build-dem,
+lidar-canopy. Front ends: gui (web control panel), wizard (terminal).
+Add --help to any command for its flags. README.md is for people,
+AGENTS.md for scripts and agents.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dem.add_argument("--smooth-sigma", type=float, default=None, metavar="M",
                        help="smoothing length scale in metres for the deep seabed (default auto)")
 
-    p_run = sub.add_parser("run", help="Run the Phase 1 pipeline (DEM -> biome banding)")
+    p_run = sub.add_parser("run", help="Build one window into an Enfusion bundle")
     p_run.add_argument("profile", help="path to a profile YAML")
     p_run.add_argument("--dem", default=None,
                        help="DEM GeoTIFF (default: sources.dem.path / area.window in the profile)")
@@ -67,9 +68,10 @@ def main(argv: list[str] | None = None) -> int:
                             "available else OSM; default: auto). Fences/walls/"
                             "power always come from OSM.")
     p_run.add_argument("--features", action="store_true",
-                       help="also export water bodies, rivers, and named "
-                            "locations from OSM (water.geojson, rivers.geojson, "
-                            "locations.geojson/.csv in out/<profile>/objects/)")
+                       help="also export water, rivers, named places, lone trees "
+                            "(max 6,000), bushes (max 40,000) and river boulders "
+                            "under out/<profile>/objects/, plus rivers.layer; "
+                            "carves the channels into heightmap.asc")
     p_run.add_argument("--roads", action="store_true",
                        help="also export roads + trails as an Enfusion World "
                             "Editor layer (roads.layer + roads_reference.csv); "
@@ -112,6 +114,10 @@ def main(argv: list[str] | None = None) -> int:
     p_bf.add_argument("--objects-source", choices=["auto", "overture", "osm"], default="auto")
     p_bf.add_argument("--no-seabed", action="store_true")
     p_bf.add_argument("--no-osm", action="store_true")
+    p_bf.add_argument("--osm-source", choices=["overpass", "file", "geofabrik"],
+                      default=None,
+                      help="override sources.osm.source, as in run-full "
+                           "(default: profile setting)")
     p_bf.add_argument("--debug", action="store_true")
 
     p_doc = sub.add_parser("doctor",
@@ -167,6 +173,9 @@ def main(argv: list[str] | None = None) -> int:
     p_gui.add_argument("--profiles", default=None, help="profiles directory (default: ./profiles)")
     p_gui.add_argument("--port", type=int, default=8713, help="port (default: 8713)")
     p_gui.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p_gui.add_argument("--addons-root", default=None, metavar="PATH",
+                       help="folder holding the Workbench addons the GUI builds into "
+                            "(default: ~/BiomeBrain/addons)")
 
     args = parser.parse_args(argv)
 
@@ -259,6 +268,9 @@ def main(argv: list[str] | None = None) -> int:
         from .bundle_full import bundle_full
         from .profile import load_profile
         prof = load_profile(args.profile)
+        if args.osm_source:
+            prof.sources.setdefault("osm", {})["source"] = args.osm_source
+            print(f"  osm.source overridden -> {args.osm_source}")
         print(f"biome-brain bundle-full: {prof.name}")
         return bundle_full(prof, out_root=args.out, run_objects=not args.no_objects,
                            run_features=not args.no_features, run_roads=not args.no_roads,
@@ -294,7 +306,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "gui":
         from .webgui import serve
         return serve(profiles_dir=args.profiles, out_root=args.out,
-                     port=args.port, open_browser=not args.no_browser)
+                     port=args.port, open_browser=not args.no_browser,
+                     addons_root=args.addons_root)
 
     parser.print_help()
     return 0

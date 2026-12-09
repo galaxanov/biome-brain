@@ -1,8 +1,10 @@
 # Reforger / Enfusion handoff
 
 Biome Brain feeds the tubalainen map generator
-(`arma_reforger_base_map_generator_ng`). It does not write Enfusion `.ent` /
-`.layer` text itself. Each run writes a `handoff/` directory under the output.
+(`arma_reforger_base_map_generator_ng`). Its own Enfusion text is limited to
+spline layers (`roads.layer`, `rivers.layer`); the Biome Brain Workbench
+plugin (`enfusion/tools/Build-EnfusionMap.ps1`) builds the world from the
+bundle. Each run writes a `handoff/` directory under the output.
 
 ```
 out/<profile>/handoff/
