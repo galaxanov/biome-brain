@@ -90,7 +90,9 @@ function Close-Once {
 $total = 0
 $until = (Get-Date).AddSeconds($WaitSeconds)
 do {
-    $total += Close-Once
+    # UI Automation can time out while Workbench is busy (a big save): skip
+    # that look and try again on the next one, never stop watching
+    try { $total += Close-Once } catch { }
     if ($WaitSeconds -le 0) { break }
     Start-Sleep -Milliseconds ([int]($PollSeconds * 1000))
 } while ((Get-Date) -lt $until)

@@ -50,7 +50,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    for small maps, but throttled. `file` is a local Geofabrik `.gpkg`/`.shp`
    you set in `sources.osm.file`. `geofabrik` auto-downloads the smallest
    Geofabrik region extract that covers the AOI, caches it, and reads it
-   offline. It is best for big or repeated builds. `sources.roads.source` adds
+   offline. It is best for big or repeated builds. With `geofabrik`, `--features`
+   (waterways, water areas, place names, mapped lone trees) reads the extract
+   too, unless a fresh Overpass cache for that window exists (a map built
+   before keeps its input). The extract has no tree rows, bays, capes, hills
+   or ridges. `sources.roads.source` adds
    `tiger` and also takes `geofabrik`. `run-full` and `bundle-full` accept
    `--osm-source overpass|file|geofabrik`.
 
@@ -141,6 +145,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `point-sur-20k`), open
    summer-dry grass inside mapped scrub (NDVI under `open_ndvi_max`, 0.15, in
    patches of 200 m2+) becomes that grass biome.
+   With imagery on, the bundle's `satellite_map.png` is NAIP at 1 m
+   (`sources.imagery.satmap_m_per_px`, default 1.0; at most
+   `satmap_max_px`, 20480, per side), and `Write-SatelliteMap.ps1` stores it
+   at that resolution (pixels per terrain tile taken from the image: 256 on a
+   2 m map). A satellite map from elsewhere (a QGIS export, any CRS, RGB):
+   set `sources.imagery.satmap_file: <path>`. It replaces NAIP in
+   `satellite_map.png` only (resampled to the grid, sea and shore cleaned);
+   NAIP still feeds NDVI and the tree finder. A missing file falls back to
+   NAIP.
 
 4. **Check a result**. JSON for agents:
    ```bash

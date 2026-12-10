@@ -132,7 +132,7 @@ $script:asserts = $null
 function Stop-AssertWatch {
     if ($script:asserts) {
         Stop-Job $script:asserts
-        Receive-Job $script:asserts | Where-Object { $_ -is [string] } | Write-Host
+        Receive-Job $script:asserts -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] } | Write-Host
         Remove-Job $script:asserts -Force
         $script:asserts = $null
     }
@@ -214,7 +214,7 @@ if (-not (NetApiUp)) {
     try { & $wb BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null } catch { }
     $watch = Start-Job -FilePath (Join-Path $tools 'Close-LeakAssert.ps1') -ArgumentList 180
     try { & $wb ReloadScripts | Out-Null }
-    finally { Stop-Job $watch; Receive-Job $watch | Out-Null; Remove-Job $watch -Force }
+    finally { Stop-Job $watch; Receive-Job $watch -ErrorAction SilentlyContinue | Out-Null; Remove-Job $watch -Force }
 }
 # any answer but "Undefined API func" means the Biome Brain scripts are loaded
 # (with no world open yet it answers "open a world", which is fine here)
@@ -395,7 +395,7 @@ try {
         }
     }
 } finally {
-    if ($approve) { Stop-Job $approve; Receive-Job $approve | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $approve -Force }
+    if ($approve) { Stop-Job $approve; Receive-Job $approve -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $approve -Force }
 }
 Step 're-seating objects on the final ground'
 Call BB_Settle | Write-Host
