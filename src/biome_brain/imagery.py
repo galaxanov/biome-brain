@@ -106,6 +106,13 @@ def _grid_hash(area: TerrainArea) -> str:
     return hashlib.sha1(key.encode()).hexdigest()[:12]
 
 
+def _cache_year_ok(ds, year) -> bool:
+    """A NAIP cache file is good for `year`: it was made for that year, or
+    for no particular one, or before the year was recorded (older caches)."""
+    made = ds.tags().get("naip_year")
+    return made is None or made == "any" or year is None or made == str(year)
+
+
 def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
     return os.path.join(cache_dir, f"ndvi_{_grid_hash(area)}.tif")
 
@@ -171,7 +178,8 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
         if os.path.exists(cpath):
             try:
                 with rasterio.open(cpath) as ds:
-                    return np.moveaxis(ds.read(), 0, -1).astype("uint8")
+                    if _cache_year_ok(ds, year):
+                        return np.moveaxis(ds.read(), 0, -1).astype("uint8")
             except Exception:
                 pass
 
@@ -230,6 +238,7 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
                                "w", **prof) as ds:
                 for bi in range(3):
                     ds.write(rgb[:, :, bi], bi + 1)
+                ds.update_tags(naip_year=str(year or "any"))
         except Exception:
             pass
     return rgb
@@ -292,11 +301,13 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
         if os.path.exists(cpath):
             try:
                 with rasterio.open(cpath) as ds:
-                    arr = ds.read(1).astype("float32")
+                    ok = _cache_year_ok(ds, year)
+                    arr = ds.read(1).astype("float32") if ok else None
                     nd = ds.nodata
-                if nd is not None:
-                    arr[arr == nd] = np.nan   # restore NaN from the -9.0 sentinel
-                return arr
+                if arr is not None:
+                    if nd is not None:
+                        arr[arr == nd] = np.nan   # restore NaN from the -9.0 sentinel
+                    return arr
             except Exception:
                 pass   # corrupt/truncated cache: fall through and recompute
 
@@ -359,6 +370,8 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
             _rio.write_gtiff(_ndvi_cache_path(cache_dir, area),
                              np.nan_to_num(ndvi, nan=-9.0), area,
                              nodata=-9.0, dtype="float32")
+            with rasterio.open(_ndvi_cache_path(cache_dir, area), "r+") as ds:
+                ds.update_tags(naip_year=str(year or "any"))
         except Exception:
             pass
     return ndvi

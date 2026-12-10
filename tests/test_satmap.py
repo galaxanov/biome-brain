@@ -150,3 +150,25 @@ def test_ndvi_grid_mosaics_tiles_onto_their_windows(tmp_path, monkeypatch):
     nd = imagery.ndvi_grid(area)
     assert abs(nd[25, 5] - 0.6) < 1e-3
     assert np.isnan(nd[25, 45])
+
+
+def test_naip_cache_is_not_reused_for_another_year(tmp_path, monkeypatch):
+    area = TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910),
+                       transform=Affine(1, 0, 600000, 0, -1, 4020100),
+                       cell_m=1.0, rows=20, cols=20, nodata=-999999.0)
+
+    def tile(colour):
+        p = tmp_path / f"t{colour}.tif"
+        img = np.full((4, 40, 40), colour, "uint8")
+        with rasterio.open(str(p), "w", driver="GTiff", width=40, height=40, count=4,
+                           dtype="uint8", crs="EPSG:26910",
+                           transform=Affine(0.5, 0, 600000, 0, -0.5, 4020100)) as ds:
+            ds.write(img)
+        return str(p)
+    monkeypatch.setattr(imagery, "sign_href", lambda href, **kw: href)
+    cache = str(tmp_path / "cache")
+    monkeypatch.setattr(imagery, "stac_search_naip", lambda *k, **kw: [tile(100)])
+    assert imagery.satellite_rgb(area, cache_dir=cache, year=2022)[5, 5, 0] == 100
+    monkeypatch.setattr(imagery, "stac_search_naip", lambda *k, **kw: [tile(150)])
+    assert imagery.satellite_rgb(area, cache_dir=cache, year=2022)[5, 5, 0] == 100   # cached
+    assert imagery.satellite_rgb(area, cache_dir=cache, year=2024)[5, 5, 0] == 150   # other year
