@@ -726,9 +726,13 @@ def _trace_channel(pts: list[dict], area: TerrainArea, dem: np.ndarray,
     a = np.concatenate(a_list); b = np.concatenate(b_list); w = np.concatenate(w_list)
     graph = coo_matrix((w, (a, b)), shape=(len(rr), len(rr))).tocsr()
 
+    tree = cKDTree(np.column_stack([cx, cz]))
+
     def node(x, z):
-        c, r = int(x // cell) - c0, area.rows - 1 - int(z // cell) - r0
-        return idx[r, c] if 0 <= r < idx.shape[0] and 0 <= c < idx.shape[1] else -1
+        # the corridor cell nearest the end: a line clipped at the map edge ends
+        # ON the edge (one cell past the grid), a river mouth often on nodata sea
+        d_end, k = tree.query((x, z))
+        return int(k) if d_end <= 2 * cell else -1
     start, end = node(*xy[0]), node(*xy[-1])
     if start < 0 or end < 0:
         return pts

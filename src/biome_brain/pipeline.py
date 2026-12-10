@@ -316,7 +316,6 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         if rgb is not None:
             rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
             from .imagery import clean_satellite_png
-            from .terrain import TerrainParams
             _sc = clean_satellite_png(os.path.join(out_root, profile.name),
                                       sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
             from PIL import Image

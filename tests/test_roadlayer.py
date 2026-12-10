@@ -349,6 +349,19 @@ def test_tracing_leaves_a_line_without_a_corridor_alone():
     assert roadlayer._trace_channel(off_grid, area, dem, 20.0) is off_grid
 
 
+def test_a_river_clipped_at_the_map_edges_is_still_traced():
+    # a waterway clipped to the map square starts and ends ON its edges (x = 0
+    # and x = 600, one cell past the last column): it was left on the mapped line
+    area, dem, centre = _winding_valley()
+    pts = [{"x": float(x), "y": 0.0, "z": 150.0} for x in np.arange(0.0, 600.1, 5.0)]
+    traced = roadlayer._trace_channel(pts, area, dem, 20.0)
+    assert traced is not pts
+    xs = np.array([p["x"] for p in traced]); zs = np.array([p["z"] for p in traced])
+    inner = (xs > 30) & (xs < 570)
+    assert np.mean(np.abs(zs[inner] - centre(xs[inner]))) < 2.5
+    assert (traced[0]["x"], traced[-1]["x"]) == (0.0, 600.0)
+
+
 def _creek(profile, step=5.0):
     return [{"x": i * step, "y": float(y), "z": 0.0} for i, y in enumerate(profile)]
 
