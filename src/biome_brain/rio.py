@@ -42,7 +42,9 @@ def base_profile(area: TerrainArea, dtype: str, nodata, count: int = 1,
     prof = dict(driver="GTiff", height=area.rows, width=area.cols, count=count,
                 dtype=dtype, crs=area.crs, transform=area.transform,
                 compress=compress, tiled=True, blockxsize=256, blockysize=256,
-                BIGTIFF="IF_SAFER")
+                BIGTIFF="IF_SAFER",
+                # compress blocks on every core: same file, ~4x faster to write
+                num_threads="ALL_CPUS")
     if nodata is not None:
         prof["nodata"] = nodata
     prof["predictor"] = 2 if dtype.startswith(("int", "uint")) else 3
