@@ -11,6 +11,7 @@ TerrainMaterial {
  DetailMaxDistance 150
  DetailBlendDistance 150
  DebugColor 0.624 0.624 0.313 1
+ MiddleColor 0.035 0.05 0.055 1
  BCRMiddleMap "{D9A59E134333BF1B}Terrains/Common/Surfaces/Data/Pebbles_02_Middle_BCR.edds"
  NHOMiddleMap "{6EB5A8B366496A53}Terrains/Common/Surfaces/Data/Pebbles_02_Middle_NHO.edds"
  MiddleScaleUV 80
