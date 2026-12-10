@@ -38,7 +38,12 @@ param(
     # satellite map (SatMapBrightness 0.5 = x2) and expect it dark: Arland's land
     # sits around sRGB 60-80. 0 = automatic: scale so the median land pixel lands
     # at sRGB 72 (never brightens). 1 = keep the photo's colours.
-    [double] $Exposure = 0
+    [double] $Exposure = 0,
+    # Store the runtime tiles (.Data/*.edds, what a packed addon ships) as BC1:
+    # 1/8 the size of the default uncompressed BGRA8 (a 20 km map at 1 m:
+    # about 0.5 GB instead of 3.6 GB). The editor copies (.EditorData) stay
+    # uncompressed.
+    [switch] $Compress
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -113,10 +118,73 @@ public static class BBSatelliteWriter
         BitConverter.GetBytes(levels).CopyTo(hdr, 28);
         System.Text.Encoding.ASCII.GetBytes("ENF1").CopyTo(hdr, 36);   // reserved1[1], as the editor writes it
         BitConverter.GetBytes(0x401008).CopyTo(hdr, 108);                 // caps: complex | mipmap | texture
+        if (Bc1)
+        {
+            // BC1 (DXGI 72, sRGB): 8 bytes per 4x4 block, 1/8 of BGRA8
+            for (int i = 0; i < mips.Count; i++) mips[i] = EncodeBc1(mips[i], size >> i);
+            BitConverter.GetBytes(mips[0].Length).CopyTo(hdr, 20);        // linear size
+            for (int o = 88; o < 108; o += 4) BitConverter.GetBytes(0).CopyTo(hdr, o);   // no bit count / masks
+            BitConverter.GetBytes(72).CopyTo(hdr, 128);                  // DXGI_FORMAT_BC1_UNORM_SRGB
+        }
         w.Write(hdr);
         for (int i = levels - 1; i >= 0; i--) { w.Write(0x59504F43); w.Write(mips[i].Length); }   // "COPY"
         for (int i = levels - 1; i >= 0; i--) w.Write(mips[i]);
         return m.ToArray();
+    }
+
+    public static bool Bc1 = false;
+
+    // BC1 of a BGRA8 image `s` px square: per 4x4 block the colour box's two
+    // corners as RGB565 (c0 > c1: four-colour mode) and the nearest of the four
+    // palette colours per pixel. Images under 4 px repeat their pixels.
+    static byte[] EncodeBc1(byte[] bgra, int s)
+    {
+        int nb = Math.Max(1, (s + 3) / 4);
+        byte[] outp = new byte[nb * nb * 8];
+        var px = new int[16, 3];
+        for (int by = 0; by < nb; by++)
+            for (int bx = 0; bx < nb; bx++)
+            {
+                int[] lo = { 255, 255, 255 }, hi = { 0, 0, 0 };
+                for (int i = 0; i < 16; i++)
+                {
+                    int x = Math.Min(s - 1, bx * 4 + (i & 3)), y = Math.Min(s - 1, by * 4 + (i >> 2));
+                    int o = (y * s + x) * 4;
+                    px[i, 0] = bgra[o + 2]; px[i, 1] = bgra[o + 1]; px[i, 2] = bgra[o];
+                    for (int c = 0; c < 3; c++) { lo[c] = Math.Min(lo[c], px[i, c]); hi[c] = Math.Max(hi[c], px[i, c]); }
+                }
+                int c0 = ((hi[0] >> 3) << 11) | ((hi[1] >> 2) << 5) | (hi[2] >> 3);
+                int c1 = ((lo[0] >> 3) << 11) | ((lo[1] >> 2) << 5) | (lo[2] >> 3);
+                int k = (by * nb + bx) * 8;
+                if (c0 == c1)
+                {
+                    outp[k] = (byte)c0; outp[k + 1] = (byte)(c0 >> 8); outp[k + 2] = (byte)c1; outp[k + 3] = (byte)(c1 >> 8);
+                    continue;                                   // one colour: indices 0
+                }
+                if (c0 < c1) { int t = c0; c0 = c1; c1 = t; var ta = hi; hi = lo; lo = ta; }
+                var pal = new int[4, 3];
+                for (int c = 0; c < 3; c++)
+                {
+                    int a = c == 1 ? ((c0 >> 5) & 63) * 255 / 63 : (c == 0 ? (c0 >> 11) * 255 / 31 : (c0 & 31) * 255 / 31);
+                    int b = c == 1 ? ((c1 >> 5) & 63) * 255 / 63 : (c == 0 ? (c1 >> 11) * 255 / 31 : (c1 & 31) * 255 / 31);
+                    pal[0, c] = a; pal[1, c] = b; pal[2, c] = (2 * a + b) / 3; pal[3, c] = (a + 2 * b) / 3;
+                }
+                uint idx = 0;
+                for (int i = 0; i < 16; i++)
+                {
+                    int best = 0, bd = int.MaxValue;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        int d0 = px[i, 0] - pal[j, 0], d1 = px[i, 1] - pal[j, 1], d2 = px[i, 2] - pal[j, 2];
+                        int d = d0 * d0 + d1 * d1 + d2 * d2;
+                        if (d < bd) { bd = d; best = j; }
+                    }
+                    idx |= (uint)best << (2 * i);
+                }
+                outp[k] = (byte)c0; outp[k + 1] = (byte)(c0 >> 8); outp[k + 2] = (byte)c1; outp[k + 3] = (byte)(c1 >> 8);
+                BitConverter.GetBytes(idx).CopyTo(outp, k + 4);
+            }
+        return outp;
     }
 
     static readonly double[] Lin = BuildLin();
@@ -247,4 +315,5 @@ public static class BBSatelliteWriter
     }
 }
 '@
+[BBSatelliteWriter]::Bc1 = [bool]$Compress
 Write-Host ([BBSatelliteWriter]::Run((Resolve-Path $Png).Path, (Resolve-Path $TerrainDir).Path, $TilePixels, [bool]$EditorEncoding, $Exposure))

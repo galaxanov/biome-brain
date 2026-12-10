@@ -26,7 +26,8 @@
   plugin reads the bundle's files in a Workbench session. While the import
   runs, Approve-BiomeBrainScripts.ps1 answers Yes to All on that box, and only
   when it asks about Biome Brain's own scripts using FileIO. Pass
-  -NoAutoApprove to answer it yourself.
+  -NoAutoApprove to answer it yourself. The satellite tiles are written BC1
+  (-SatelliteUncompressed for raw BGRA8, 8x the size).
 
   -TileSize <metres> imports a big map one tile at a time: heights first, then
   each tile's roads, rivers, forests and objects. A tile with nothing in it
@@ -97,6 +98,9 @@ param(
     [switch] $NoObjects,
     [switch] $NoVegetation,
     [switch] $NoAutoApprove,
+    # Store the satellite tiles the game loads uncompressed (BGRA8, 8x the
+    # size) instead of BC1. BC1 is what a packed addon should ship.
+    [switch] $SatelliteUncompressed,
     [int] $TileSize = 0,
     [switch] $Resume,
     [switch] $Update,
@@ -408,7 +412,7 @@ else {
     Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
     $terrDir = Join-Path $AddonDir 'Terrain'
     $sat = Join-Path $src 'satellite_map.png'
-    if (Test-Path $sat) { & (Join-Path $tools 'Write-SatelliteMap.ps1') -Png $sat -TerrainDir $terrDir }
+    if (Test-Path $sat) { & (Join-Path $tools 'Write-SatelliteMap.ps1') -Png $sat -TerrainDir $terrDir -Compress:(-not $SatelliteUncompressed) }
     else { Write-Host 'no satellite_map.png in the bundle (skipped)' }
     & (Join-Path $tools 'Write-NormalMaps.ps1') -TerrainDir $terrDir
     $handoff = Join-Path $src 'handoff'

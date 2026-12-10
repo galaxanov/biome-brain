@@ -179,7 +179,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
    terrain and ground paint come from the bundle) or `-Resume` (finishes a
    stopped build; `<AddonDir>/<World>.build_progress.json`). Not both. Other
-   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoAutoApprove`. Output:
+   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
    `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
