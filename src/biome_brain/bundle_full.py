@@ -59,8 +59,14 @@ def dist_coast(sources, area: TerrainArea, params, coarse_m: float = 2.0) -> np.
     (the dune and sand bands need metres, not the 8 m run-full scaffold)."""
     from .tiling import coarse_scaffold
     _ocean, dist, ca = coarse_scaffold(sources, area, coarse_m, params)
-    k = int(round(coarse_m / area.cell_m))
-    full = np.repeat(np.repeat(dist, k, axis=0), k, axis=1)[:area.rows, :area.cols]
+    k = coarse_m / area.cell_m
+    if k >= 1 and abs(k - round(k)) < 1e-9 and dist.shape[0] * round(k) >= area.rows             and dist.shape[1] * round(k) >= area.cols:
+        k = int(round(k))                     # whole cells: repeat them (exact, fast)
+        full = np.repeat(np.repeat(dist, k, axis=0), k, axis=1)[:area.rows, :area.cols]
+    else:                                     # a 3 m, 4 m or odd-sized grid: resample
+        from rasterio.enums import Resampling
+        from .tiling import _resample_to
+        full = _resample_to(dist.astype("float32"), ca, area, Resampling.bilinear)
     return np.ascontiguousarray(full, dtype="float32")
 
 
@@ -99,7 +105,13 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     # no-data cells sit at sea level (the sea, a few lidar holes): the exports
     # only read heights on land, and the heightmap takes the seabed below
     dem = dem_raw
-    dem[nod] = max(0.0, params.sea_level_m)
+    dem[nod & ocean] = max(0.0, params.sea_level_m)
+    inland = nod & ~ocean
+    if inland.any():
+        # an inland gap (a no-data lake, a lidar hole) takes the nearest
+        # ground, as in `run`: at sea level it would be a pit in heightmap.asc
+        from .terrain import fill_nodata
+        dem = fill_nodata(dem, inland)
     del dem_raw
     sources = open_sources((profile.raw.get("aoi") or {}).get("dem_tiles"))
     try:
