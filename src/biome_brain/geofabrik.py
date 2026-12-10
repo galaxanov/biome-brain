@@ -168,6 +168,43 @@ def ensure_extract(area: TerrainArea, *, cache_dir: str | None = None,
     return shp_dir
 
 
+CLIP_DEG = 0.5      # clip cache cells: one 0.5 degree square holds a 20 km map
+
+
+def local_clip(path: str, bbox_wgs84) -> str:
+    """A fast stand-in for a Geofabrik ``gis_osm_*`` shapefile: its features in
+    the 0.5 degree cells around `bbox_wgs84` as a GeoPackage (which has a
+    spatial index), made on first use beside the extract. A shapefile has none,
+    so every windowed read scanned the whole region (Northern California
+    roads: 15 s each). Any other path, or a failed clip, is returned as is."""
+    import math
+    base = os.path.basename(path)
+    if not (base.startswith("gis_osm_") and base.lower().endswith(".shp")):
+        return path
+    w, s, e, n = bbox_wgs84
+    cell = [math.floor(w / CLIP_DEG) * CLIP_DEG, math.floor(s / CLIP_DEG) * CLIP_DEG,
+            math.ceil(e / CLIP_DEG) * CLIP_DEG, math.ceil(n / CLIP_DEG) * CLIP_DEG]
+    out_dir = os.path.join(os.path.dirname(path), "_clips")
+    out = os.path.join(out_dir, "{}_{:+.1f}_{:+.1f}_{:+.1f}_{:+.1f}.gpkg".format(
+        base[:-4], *cell))
+    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(path):
+        return out
+    try:
+        import pyogrio
+        df = pyogrio.read_dataframe(path, bbox=tuple(cell))
+        if not len(df):
+            return path
+        os.makedirs(out_dir, exist_ok=True)
+        tmp = out[:-5] + ".tmp.gpkg"
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        pyogrio.write_dataframe(df, tmp, driver="GPKG", promote_to_multi=True)
+        os.replace(tmp, out)                       # never a half-written clip
+        return out
+    except Exception:
+        return path
+
+
 def layer_path(shp_dir: str, kind: str) -> str | None:
     """Return the ``gis_osm_*.shp`` for a layer kind, or None if it is absent."""
     pat = LAYER_GLOB.get(kind)

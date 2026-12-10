@@ -158,7 +158,18 @@ def _load_file(area, cfg):
     # A multi-layer GeoPackage (e.g. a Geofabrik extract) needs the layer named,
     # or read_file returns the first layer (often points), never the roads.
     layer = cfg.get("layer")
-    g = gpd.read_file(path, layer=layer) if layer else gpd.read_file(path)
+    from shapely.geometry import box
+    from .geofabrik import local_clip
+    bbox = tuple(area.wgs84_bbox())
+    path = local_clip(path, bbox)
+    # only the map's window (a regional extract holds a whole state's roads);
+    # a GeoSeries carries its CRS, so any file CRS works
+    win = gpd.GeoSeries([box(*bbox)], crs="EPSG:4326")
+    kw = {"layer": layer} if layer else {}
+    try:
+        g = gpd.read_file(path, bbox=win, **kw)
+    except Exception:                           # a driver without a spatial filter
+        g = gpd.read_file(path, **kw)
     cf = cfg.get("class_field", "fclass")
     cmap = cfg.get("class_map")
     if cf in g.columns:
