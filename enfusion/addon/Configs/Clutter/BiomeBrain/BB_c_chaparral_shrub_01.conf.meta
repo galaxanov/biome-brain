@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{2272996A16A86A66}Configs/Clutter/BiomeBrain/BB_c_chaparral_shrub_01.conf"
+ Configurations {
+  CONFResourceClass PC {
+  }
+  CONFResourceClass XBOX_ONE : PC {
+  }
+  CONFResourceClass XBOX_SERIES : PC {
+  }
+  CONFResourceClass PS4 : PC {
+  }
+  CONFResourceClass PS5 : PC {
+  }
+  CONFResourceClass HEADLESS : PC {
+  }
+ }
+}

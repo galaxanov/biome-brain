@@ -193,6 +193,12 @@ that arbitrates placement. The first satisfied, highest-weight biome wins.
 min_m2: 2000}` moves the `from` cells where `when:` holds; patches under
 `min_m2` stay. `big-sur` uses it for redwood canyon floors.
 
+Chaparral ground (`BB_RedSoil_01`) carries Biome Brain's dense shrub clutter
+(`enfusion/addon/Configs/Clutter/BiomeBrain`) and blends in the satellite colour
+past the clutter range. New worlds get a Pacific swell with shore breakers
+(`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
+(set the world's `OceanMaterial` / `OceanSimulation` to change it).
+
 `output.surface_materials` maps a surface name (`chaparral`, `road_bed`, ...)
 to an Enfusion terrain material, `"{GUID}path.emat"`. Surfaces left out take
 `Write-SurfaceLayers.ps1`'s defaults. Biome Brain's own materials

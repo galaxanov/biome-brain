@@ -6,11 +6,11 @@ TerrainMaterial {
  NHOMap "{2B712792069D382F}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_NHO.edds"
  ScaleUV 3.99
  ParallaxScale 0.015
- SatMapBlend 0
+ SatMapBlend 0.7
  LocalShadowBias 0.65
  CavityFromAO 1
  DetailBlendDistance 80
- ClutterConfig "{9FA5C2E2C9011610}Configs/Clutter/Sets/c_set_ForestClearingDec_01.conf"
+ ClutterConfig "{009E96B487DB7E27}Configs/Clutter/BiomeBrain/BB_c_set_Chaparral_01.conf"
  DebugColor 0.071 0.561 0.192 1
  MiddleColor 0.16 0.1 0.06 1
  BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"

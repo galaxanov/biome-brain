@@ -62,7 +62,10 @@ $defaults = @{
     scrub        = '{5DB25651114863A5}Terrains/Common/Surfaces/Heather_01.emat'
     # chaparral: red-brown soil (ForestClearing_Deciduous_01 tinted to the
     # Santa Lucia trail and road-cut colour, USDA 5YR-7.5YR; the stock dirts
-    # read grey-yellow and mountain grass olive)
+    # read grey-yellow and mountain grass olive) under dense shrub clutter
+    # (Configs/Clutter/BiomeBrain: big coppice and dwarf-birch shrubs, dry
+    # heather, Artemisia), blended with the satellite colour (SatMapBlend 0.7)
+    # so slopes past the clutter range still read as brush, not bare soil
     chaparral    = $redSoil
     dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
     dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'

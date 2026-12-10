@@ -218,8 +218,13 @@ class BB_FeatureImporter
 		added += SetIfEmpty(world, "PlanetPreset", "{C8DD10DC67D45E10}Terrains/Common/Sky/Planets/Stars_01.emat,{7037BF6589EEFD5D}Terrains/Common/Sky/Planets/Sun_01.emat,{63C716F4064F5D43}Terrains/Common/Sky/Planets/Moon_01.emat,{E9A96C987913DBD2}Terrains/Common/Sky/Clouds/Clouds_Distant_Semi01.emat");
 		added += SetIfEmpty(world, "CloudsRenderer", "1");
 		added += SetIfEmpty(world, "CloudsPreset", "{D3683C927920C51D}Terrains/Common/Sky/Clouds/Clouds_Volumetric.emat");
-		added += SetIfEmpty(world, "OceanMaterial", "{5BD82BC098CB7A2C}Terrains/Common/Water/Ocean/ocean.emat");
-		added += SetIfEmpty(world, "OceanSimulation", "{824449EC2DE478DD}Terrains/Common/Water/Ocean/Simulation/oceanSimIsland.emat");
+		// Pacific swell with breakers on the shore: Biome Brain's copies (enfusion/addon)
+		// of the stock ocean material (darker, colder scattering than its teal, which
+		// glowed electric blue on big crests; stronger shore foam) and of Windy2's
+		// simulation at a higher wind (13 instead of 10.2) with the stock
+		// material's foam threshold (a low one turns the whole sea white).
+		added += SetIfEmpty(world, "OceanMaterial", "{5A5C7EAD2A305E51}Terrains/BiomeBrain/BB_Ocean_01.emat");
+		added += SetIfEmpty(world, "OceanSimulation", "{3E540F41717BDE37}Terrains/BiomeBrain/BB_OceanSimSwell_01.emat");
 
 		int layer = m_API.GetCurrentEntityLayerId();
 		vector mid = Vector(m_fMapSize * 0.5, 0, m_fMapSize * 0.5);
