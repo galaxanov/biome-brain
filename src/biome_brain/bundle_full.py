@@ -131,10 +131,11 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     report = {}
     if img.get("enabled"):
         t0 = time.time()
-        from .imagery import ndvi_grid, satellite_rgb, satmap_grid
+        from .imagery import ndvi_grid, satellite_rgb, satmap_grid, SATMAP_M_PER_PX, SATMAP_MAX_PX
         icache = img.get("cache_dir") or os.path.join("data", "naip_cache")
         ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"), max_tiles=64)
-        sat_area = satmap_grid(area, max_px=int(img.get("satmap_max_px", 8192)))
+        sat_area = satmap_grid(area, m_per_px=float(img.get("satmap_m_per_px", SATMAP_M_PER_PX)),
+                               max_px=int(img.get("satmap_max_px", SATMAP_MAX_PX)))
         rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"), max_tiles=64)
         if rgb is not None:
             rio.write_png(os.path.join(out_dir, "satellite_map.png"), rgb)
@@ -145,6 +146,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                        "px": [sat_area.cols, sat_area.rows],
                                        "cell_m": round(sat_area.cell_m, 3)}
             del rgb
+        if img.get("satmap_file"):
+            # a satellite map from elsewhere (a QGIS export) for the terrain;
+            # NAIP above still feeds the NDVI refine and the tree finder
+            from .imagery import write_satmap_file
+            sm = write_satmap_file(img["satmap_file"], sat_area,
+                                   os.path.join(out_dir, "satellite_map.png"))
+            if sm:
+                report["satellite_map"] = sm
         t["imagery"] = time.time() - t0
         print(f"  imagery: NDVI {'ok' if ndvi is not None else 'none'}, satellite "
               f"{'ok' if rgb_grid is not None else 'none'} ({t['imagery']:.0f}s)")

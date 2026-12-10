@@ -306,24 +306,33 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
     rgb_grid = None          # the same colours on the terrain grid (tree finder)
     if img.get("enabled"):
-        from .imagery import satellite_rgb, satmap_grid
+        from .imagery import satellite_rgb, satmap_grid, SATMAP_M_PER_PX, SATMAP_MAX_PX
         icache = img.get("cache_dir") or os.path.join(
             os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
         # Render at NAIP native resolution, not the coarse heightmap cell, so the
         # satmap keeps its detail (the terrain grid can be 2 m; NAIP is ~0.6 m).
-        sat_area = satmap_grid(area, max_px=int(img.get("satmap_max_px", 8192)))
+        sat_area = satmap_grid(area, m_per_px=float(img.get("satmap_m_per_px", SATMAP_M_PER_PX)),
+                               max_px=int(img.get("satmap_max_px", SATMAP_MAX_PX)))
         rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"))
+        png = os.path.join(out_root, profile.name, "satellite_map.png")
+        sm = None
         if rgb is not None:
-            rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
-            from .imagery import clean_satellite_png
-            _sc = clean_satellite_png(os.path.join(out_root, profile.name),
-                                      sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
+            rio.write_png(png, rgb)
             from PIL import Image
             rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
                 (area.cols, area.rows), Image.BOX))
-            report["satellite_map"] = {"file": "satellite_map.png",
-                                       "px": [sat_area.cols, sat_area.rows],
-                                       "cell_m": round(sat_area.cell_m, 3), **(_sc or {})}
+            sm = {"file": "satellite_map.png", "px": [sat_area.cols, sat_area.rows],
+                  "cell_m": round(sat_area.cell_m, 3)}
+        if img.get("satmap_file"):
+            # a satellite map from elsewhere (a QGIS export) for the terrain;
+            # NAIP still feeds the NDVI refine and the tree finder
+            from .imagery import write_satmap_file
+            sm = write_satmap_file(img["satmap_file"], sat_area, png) or sm
+        if sm:
+            from .imagery import clean_satellite_png
+            _sc = clean_satellite_png(os.path.join(out_root, profile.name),
+                                      sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
+            report["satellite_map"] = {**sm, **(_sc or {})}
             if debug:
                 print(f"    satellite_map: NAIP true colour "
                       f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")

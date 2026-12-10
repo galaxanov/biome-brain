@@ -171,3 +171,36 @@ def test_clean_satellite_colours_sea_floor_and_takes_surf_off_the_cliffs():
     assert (out[:, 30:35] == (110, 120, 70)).all()
     # inland white roof (over 40 m from the sea) kept
     assert tuple(out[10, 50]) == (245, 245, 245)
+
+
+def test_clean_satellite_png_in_strips_matches_one_pass(tmp_path, monkeypatch):
+    # a big satellite map is cleaned in overlapping strips (memory); the result
+    # must be the same picture as one pass over the whole image
+    rasterio = pytest.importorskip("rasterio")
+    from affine import Affine
+    from PIL import Image
+    rng = np.random.default_rng(3)
+    rows, cols = 300, 200
+    yy, xx = np.mgrid[0:rows, 0:cols]
+    shore = 80 + 30 * np.sin(yy / 25.0)                 # a wavy coast, sea to the west
+    h = np.where(xx < shore, -0.5 * (shore - xx), 2.0 + 0.1 * (xx - shore)).astype("float32")
+    rgb = np.dstack([rng.integers(60, 140, (rows, cols)) for _ in range(3)]).astype("uint8")
+    rgb[(xx >= shore) & (xx < shore + 4)] = (240, 240, 240)       # surf on the beach
+    rgb[(xx < shore)] = (20, 60, 150)
+    def bundle(d):
+        d.mkdir()
+        prof = {"driver": "GTiff", "height": rows // 2, "width": cols // 2, "count": 1,
+                "dtype": "float32", "crs": "EPSG:26910", "nodata": -9999.0,
+                "transform": Affine(2.0, 0, 600000, 0, -2.0, 4020000)}
+        with rasterio.open(str(d / "heightmap.tif"), "w", **prof) as ds:
+            ds.write(h[::2, ::2], 1)
+        Image.fromarray(rgb, "RGB").save(str(d / "satellite_map.png"))
+        return str(d)
+    one = I.clean_satellite_png(bundle(tmp_path / "one"), sea_level_m=0.0)
+    monkeypatch.setattr(I, "CLEAN_STRIP_PX", 40 * cols)            # 40-row strips
+    strips = I.clean_satellite_png(bundle(tmp_path / "strips"), sea_level_m=0.0)
+    a = np.asarray(Image.open(tmp_path / "one" / "satellite_map.png"))
+    b = np.asarray(Image.open(tmp_path / "strips" / "satellite_map.png"))
+    assert (a != b).any(-1).mean() < 0.002
+    assert strips["sea_px"] == one["sea_px"]
+    assert abs(strips["shore_fixed_px"] - one["shore_fixed_px"]) <= 0.01 * one["shore_fixed_px"] + 2

@@ -27,7 +27,9 @@
 param(
     [Parameter(Mandatory)] [string] $Png,
     [Parameter(Mandatory)] [string] $TerrainDir,
-    [int] $TilePixels = 128,
+    # Pixels per terrain tile. 0 = from the image: its width / the tile count,
+    # rounded to 128, 256 or 512 (a 1 m image on 256 m tiles -> 256).
+    [int] $TilePixels = 0,
     # Re-encode the colours to sRGB as Workbench's own import does. Off: the PNG is
     # already sRGB and the tiles are an sRGB format, so encoding again washes the
     # map out (dark 30 shows as 95).
@@ -104,7 +106,7 @@ public static class BBSatelliteWriter
             mips.Add(next);
             s = n;
         }
-        int levels = Math.Min(mips.Count, 8);           // the editor keeps 8 levels (128 .. 1)
+        int levels = mips.Count;                        // the whole chain, as the editor writes for 128 px (8 levels, 128 .. 1)
         var m = new MemoryStream(); var w = new BinaryWriter(m);
         byte[] hdr = DdsHeader(size);
         BitConverter.GetBytes(0x000A1007).CopyTo(hdr, 8);                 // + MIPMAPCOUNT
@@ -144,12 +146,34 @@ public static class BBSatelliteWriter
         int vx = BitConverter.ToInt32(h, 32);
         int step = (BitConverter.ToInt32(h, 40) - 1) * BitConverter.ToInt32(h, 44);
         int tiles = (vx - 1) / step;
+        if (tilePx <= 0)
+        {
+            int w;
+            using (var fs = File.OpenRead(png))
+            using (var head = Image.FromStream(fs, false, false)) w = head.Width;   // reads the size only
+            double per = (double)w / tiles;
+            tilePx = 128;
+            while (tilePx < 512 && tilePx * 2 <= per * 1.05) tilePx *= 2;
+        }
         int full = tiles * tilePx;
 
-        byte[] px;
+        byte[] px; int bpp;
         using (var src = new Bitmap(png))
+        if (src.Width == full && src.Height == full)
+        {
+            // already the stored size: copy the pixels, no full-size resize
+            // (a 20480 px map would need another 1.7 GB bitmap for it)
+            bpp = 3;
+            var bd = src.LockBits(new Rectangle(0, 0, full, full), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            px = new byte[(long)full * full * 3];
+            for (int y = 0; y < full; y++)
+                Marshal.Copy(new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), px, y * full * 3, full * 3);
+            src.UnlockBits(bd);
+        }
+        else
         using (var dst = new Bitmap(full, full, PixelFormat.Format32bppArgb))
         {
+            bpp = 4;
             using (var g = Graphics.FromImage(dst))
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -171,7 +195,7 @@ public static class BBSatelliteWriter
         if (exposure <= 0)
         {
             var hist = new long[256]; long land = 0;
-            for (int i = 0; i < px.Length; i += 4)
+            for (int i = 0; i < px.Length; i += bpp)
             {
                 int b = px[i], g = px[i + 1], r = px[i + 2];
                 if (b > r + 10) continue;
@@ -202,7 +226,7 @@ public static class BBSatelliteWriter
                     int imgRow = full - 1 - (tz * tilePx + y);      // tile rows run south to north
                     for (int x = 0; x < tilePx; x++)
                     {
-                        int s = (imgRow * full + tx * tilePx + x) * 4; // BGRA in memory
+                        int s = (imgRow * full + tx * tilePx + x) * bpp; // BGR(A) in memory
                         int d = hdr.Length + (y * tilePx + x) * 4;
                         tile[d] = lut[px[s]]; tile[d + 1] = lut[px[s + 1]]; tile[d + 2] = lut[px[s + 2]]; tile[d + 3] = 255;
                     }
@@ -219,7 +243,7 @@ public static class BBSatelliteWriter
         if (o + 8 > h.Length || BE32(h, o + 4) < 4) throw new Exception(terr + ": no TEXS chunk");
         h[o + 8] = (byte)tilePx; h[o + 9] = (byte)(tilePx >> 8); h[o + 10] = 0; h[o + 11] = 1;
         File.WriteAllBytes(terr, h);
-        return string.Format("satellite: {0} tiles of {1}x{1} px ({2:0.###} m/px) from {3}, exposure x{4:0.###}", tiles * tiles, tilePx, (double)step / tilePx, Path.GetFileName(png), exposure);
+        return string.Format("satellite: {0} tiles of {1}x{1} px ({2:0.###} terrain cells per px) from {3}, exposure x{4:0.###}", tiles * tiles, tilePx, (double)step / tilePx, Path.GetFileName(png), exposure);
     }
 }
 '@

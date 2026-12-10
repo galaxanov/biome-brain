@@ -258,6 +258,11 @@ grassland. CALVEG paints whole scrub hillsides, but on the Big Sur coast about
 a fifth of that ground is open grass (NAIP NDVI under 0.15), which used to be
 filled with bushes.
 
+With imagery on, the satellite map (`satellite_map.png`, what the terrain shows
+from a distance) is NAIP at 1 m per pixel, twice as sharp as the editor's
+default import. Set `sources.imagery.satmap_m_per_px` to change it: 2 m quarters
+the disk use and the addon download, 0.6 m is NAIP's own detail.
+
 **Surface layers.** The Enfusion handoff (`<profile>/handoff/`) writes the
 surface masks plus `surface_layers.json`. This is an ordered, importable terrain
 material-layer stack (base first, hard surfaces on top). Each

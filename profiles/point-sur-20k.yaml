@@ -89,6 +89,11 @@ sources:
   imagery:
     enabled: true
     year: 2024
+    # The terrain's satellite map from a QGIS export (ESRI World Imagery, 1 m,
+    # 2026-12-10; see the NAS qgis-exports README) instead of NAIP. NAIP still
+    # feeds the NDVI refine and the tree finder. Missing file -> NAIP.
+    # ESRI imagery has terms of use: check them before a public release.
+    satmap_file: data/point-sur/satmap/satmap_point-sur-20k_1m.tif
     weight: 0.4          # NDVI share of the blended canopy factor
     veg_ndvi_min: 0.15   # below this inside a biome -> carved gap
     gap_factor: 0.0      # density multiplier in carved gaps (0 = clear)

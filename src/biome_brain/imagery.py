@@ -21,6 +21,7 @@ Config model adapted from GameRealisticMap (Julien Etelain), MIT.
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import os
 import urllib.parse
@@ -110,22 +111,49 @@ def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
 
 
 NAIP_GSD_M = 0.6          # NAIP nominal ground sample distance (metres/pixel)
+# The satellite map's pixel. Workbench stores the map per terrain tile
+# (Write-SatelliteMap.ps1 takes its pixels per tile from the image size): at
+# 1 m a 2 m-cell map holds 256 px per 256 m tile, twice as sharp as the
+# editor's default 128 px. Finer costs 4x the disk and the addon download per
+# halving. Set sources.imagery.satmap_m_per_px to change it.
+SATMAP_M_PER_PX = 1.0
+SATMAP_MAX_PX = 20480     # 20.48 km at 1 m; a bigger map gets coarser pixels
 
 
 def satmap_grid(area: TerrainArea, *, gsd_m: float = NAIP_GSD_M,
-                max_px: int = 8192) -> TerrainArea:
+                m_per_px: float = SATMAP_M_PER_PX,
+                max_px: int = SATMAP_MAX_PX) -> TerrainArea:
     """A finer grid, same bounds and CRS as `area`, for rendering the satellite
-    map at (close to) NAIP native resolution instead of the coarse heightmap
-    cell. Pixel size = max(gsd_m, longest_side / max_px), so detail is kept while
-    the longest side never exceeds max_px (bounds memory and file size)."""
+    map instead of the coarse heightmap cell. Pixel size = the largest of
+    m_per_px, gsd_m (no finer than the photo) and longest_side / max_px (bounds
+    memory and file size)."""
     from rasterio.transform import from_origin
     left, bottom, right, top = area.bounds
     w_m, h_m = right - left, top - bottom
-    cell = max(gsd_m, max(w_m, h_m) / float(max_px))
+    cell = max(gsd_m, m_per_px, max(w_m, h_m) / float(max_px))
     cols = max(1, round(w_m / cell))
     rows = max(1, round(h_m / cell))
     return TerrainArea(crs=area.crs, transform=from_origin(left, top, cell, cell),
                        cell_m=cell, rows=rows, cols=cols, nodata=area.nodata)
+
+
+def _cog_path(signed: str) -> str:
+    """GDAL path for a signed NAIP href (a local file passes through, for tests)."""
+    return signed if os.path.exists(signed) else "/vsicurl/" + signed
+
+
+def _grid_window(area: TerrainArea, src):
+    """((r0, r1), (c0, c1)): the part of `area`'s grid that raster `src`
+    covers, or None when they do not overlap."""
+    from rasterio.warp import transform_bounds
+    l, b, r, t = transform_bounds(src.crs, area.crs, *src.bounds, densify_pts=21)
+    inv = ~area.transform
+    cs, rs = zip(*(inv * (x, y) for x, y in ((l, t), (r, b))))
+    c0, c1 = max(0, int(math.floor(min(cs))) - 1), min(area.cols, int(math.ceil(max(cs))) + 1)
+    r0, r1 = max(0, int(math.floor(min(rs))) - 1), min(area.rows, int(math.ceil(max(rs))) + 1)
+    if c1 <= c0 or r1 <= r0:
+        return None
+    return (r0, r1), (c0, c1)
 
 
 def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
@@ -150,38 +178,50 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
     hrefs = stac_search_naip(area.wgs84_bbox(), limit=max_tiles, year=year)
     if not hrefs:
         return None
-    bands = [np.full(area.shape, np.nan, "float32") for _ in range(3)]
     env = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1")
+
+    def read(href):
+        """One NAIP tile on the part of the grid it covers: (rows, cols, HxWx3)."""
+        signed = sign_href(href, cache_dir=cache_dir)
+        if not signed:
+            return None
+        try:
+            with rasterio.Env(**env), rasterio.open(_cog_path(signed)) as src:
+                if src.count < 3:
+                    return None
+                win = _grid_window(area, src)
+                if win is None:
+                    return None
+                (r0, r1), (c0, c1) = win
+                tr = area.transform * area.transform.translation(c0, r0)
+                tmp = np.zeros((3, r1 - r0, c1 - c0), "uint8")
+                reproject(source=rasterio.band(src, [1, 2, 3]), destination=tmp,
+                          src_transform=src.transform, src_crs=src.crs,
+                          dst_transform=tr, dst_crs=area.crs,
+                          resampling=Resampling.bilinear, src_nodata=0, dst_nodata=0)
+                return (r0, r1), (c0, c1), tmp.transpose(1, 2, 0)
+        except Exception:
+            return None
+
+    # each tile only onto the window it covers (a tile is a few % of a big
+    # map), up to four read at once; mosaicked in search order (newest first)
+    rgb = np.zeros((area.rows, area.cols, 3), "uint8")
+    have = np.zeros(area.shape, bool)
     read_any = False
-    with rasterio.Env(**env):
-        for href in hrefs:
-            if not any(np.isnan(b).any() for b in bands):      # all three covered
-                break
-            signed = sign_href(href, cache_dir=cache_dir)
-            if not signed:
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for got in pool.map(read, hrefs):
+            if got is None:
                 continue
-            try:
-                with rasterio.open("/vsicurl/" + signed) as src:
-                    if src.count < 3:
-                        continue
-                    for bi, dst in enumerate(bands, start=1):
-                        tmp = np.full(area.shape, np.nan, "float32")
-                        reproject(source=rasterio.band(src, bi), destination=tmp,
-                                  src_transform=src.transform, src_crs=src.crs,
-                                  dst_transform=area.transform, dst_crs=area.crs,
-                                  resampling=Resampling.bilinear,
-                                  src_nodata=0, dst_nodata=np.nan)
-                        fill = np.isnan(dst) & ~np.isnan(tmp)
-                        dst[fill] = tmp[fill]
-                    read_any = True
-            except Exception:
-                continue
+            (r0, r1), (c0, c1), tile = got
+            new = tile.any(-1) & ~have[r0:r1, c0:c1]
+            rgb[r0:r1, c0:c1][new] = tile[new]
+            have[r0:r1, c0:c1] |= new
+            read_any = True
     if not read_any:
         return None
-    rgb = np.dstack([np.nan_to_num(b, nan=0.0) for b in bands])
-    rgb = np.clip(rgb, 0, 255).astype("uint8")
     if cache_dir:
         try:
             os.makedirs(cache_dir, exist_ok=True)
@@ -193,6 +233,50 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
         except Exception:
             pass
     return rgb
+
+
+def satellite_rgb_from_file(area: TerrainArea, path: str):
+    """True colour (HxWx3 uint8) from a local image, such as a QGIS export
+    (`sources.imagery.satmap_file`), resampled onto `area`'s grid: any CRS,
+    bands 1-3 as R, G, B. None when the file covers none of the grid.
+    Black (0,0,0) where it has no data."""
+    import rasterio
+    from rasterio.warp import reproject, Resampling
+    path = os.path.expanduser(path)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"satmap_file not found: {path}")
+    out = np.zeros((3, area.rows, area.cols), "uint8")
+    with rasterio.open(path) as src:
+        if src.count < 3:
+            raise ValueError(f"satmap_file needs 3 bands (R, G, B), {path} has {src.count}")
+        finer = abs(src.res[0]) <= area.cell_m * 1.01      # shrinking: average the pixels
+        reproject(source=rasterio.band(src, [1, 2, 3]), destination=out,
+                  src_transform=src.transform, src_crs=src.crs,
+                  dst_transform=area.transform, dst_crs=area.crs,
+                  resampling=Resampling.average if finer else Resampling.bilinear,
+                  dst_nodata=0, num_threads=4)
+    if not out.any():
+        return None
+    return np.ascontiguousarray(out.transpose(1, 2, 0))
+
+
+def write_satmap_file(path: str, sat_area: TerrainArea, png: str) -> dict | None:
+    """Write `png` (a bundle's satellite_map.png) from a local image on the
+    satellite map grid (satellite_rgb_from_file). The report entry, or None
+    when the image covers none of the map."""
+    from . import rio
+    if not os.path.exists(os.path.expanduser(path)):
+        print(f"  satmap : {path} not found; kept the NAIP satellite map")
+        return None
+    rgb = satellite_rgb_from_file(sat_area, path)
+    if rgb is None:
+        print(f"  satmap : {path} covers none of the map; kept the NAIP satellite map")
+        return None
+    rio.write_png(png, rgb)
+    print(f"  satmap : {os.path.basename(path)} -> {sat_area.cols}x{sat_area.rows} px "
+          f"@ {sat_area.cell_m:g} m")
+    return {"file": os.path.basename(png), "px": [sat_area.cols, sat_area.rows],
+            "cell_m": round(sat_area.cell_m, 3), "source": os.path.basename(path)}
 
 
 def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
@@ -359,6 +443,7 @@ def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
 SEAFLOOR_STOPS_M = (0.0, 2.0, 8.0, 30.0, 120.0)
 SEAFLOOR_RGB = ((170, 160, 128), (120, 118, 96), (62, 78, 82), (34, 50, 64), (20, 32, 46))
 SHORE_FIX_M = 40.0          # land this close to the sea is checked for water and surf
+CLEAN_STRIP_PX = 64 * 1024 * 1024   # bigger images are cleaned in strips of about this many pixels
 
 
 def clean_satellite(rgb, heights, sea_level_m: float, px_m: float):
@@ -395,6 +480,7 @@ def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | Non
     when the bundle has no satellite map or heightmap."""
     import numpy as np
     import rasterio
+    import rasterio.windows
     from rasterio.enums import Resampling
     from PIL import Image
     png = os.path.join(bundle_dir, "satellite_map.png")
@@ -404,12 +490,37 @@ def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | Non
     from . import rio
     with rio.open_png(png) as im:
         rgb = np.asarray(im.convert("RGB"))
+    rows, cols = rgb.shape[:2]
+    rep = {"sea_px": 0, "shore_fixed_px": 0}
     with rasterio.open(tif) as src:
-        h = src.read(1, out_shape=rgb.shape[:2], resampling=Resampling.bilinear).astype("float32")
-        if src.nodata is not None:
-            h[h <= src.nodata + 1] = np.nan
-        px_m = src.res[0] * src.width / rgb.shape[1]
-    out, rep = clean_satellite(rgb, h, sea_level_m, px_m)
-    del rgb, h
-    Image.fromarray(out, "RGB").save(png)
+        px_m = src.res[0] * src.width / cols
+        # in strips with an overlap, so a 20480 px map needs a few GB, not 15:
+        # the overlap covers the shore band and the nearest-good-colour search
+        pad = int(math.ceil(max(SHORE_FIX_M * 4, 200.0) / px_m))
+        step = rows if rows * cols <= CLEAN_STRIP_PX else max(pad, CLEAN_STRIP_PX // cols)
+        for r0 in range(0, rows, step):
+            r1 = min(rows, r0 + step)
+            a0, a1 = max(0, r0 - pad), min(rows, r1 + pad)
+            # the matching heightmap rows, read straight onto the strip's pixels
+            win = rasterio.windows.Window(0, a0 * src.height / rows, src.width,
+                                          (a1 - a0) * src.height / rows)
+            h = src.read(1, window=win, out_shape=(a1 - a0, cols),
+                         resampling=Resampling.bilinear).astype("float32")
+            if src.nodata is not None:
+                h[h <= src.nodata + 1] = np.nan
+            out, r = clean_satellite(rgb[a0:a1], h, sea_level_m, px_m)
+            keep = slice(r0 - a0, r1 - a0)
+            if step == rows:
+                rep = r
+            else:
+                sea = ~(h[keep] >= sea_level_m)
+                rep["sea_px"] += int(sea.sum())
+                rep["shore_fixed_px"] += int((out[keep] != rgb[r0:r1]).any(-1)[~sea].sum())
+            if rgb.flags.writeable:
+                rgb[r0:r1] = out[keep]
+            else:
+                rgb = rgb.copy()
+                rgb[r0:r1] = out[keep]
+            del h, out
+    Image.fromarray(rgb, "RGB").save(png)
     return rep
