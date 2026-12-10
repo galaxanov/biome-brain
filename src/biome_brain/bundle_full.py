@@ -136,24 +136,28 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"), max_tiles=64)
         sat_area = satmap_grid(area, m_per_px=float(img.get("satmap_m_per_px", SATMAP_M_PER_PX)),
                                max_px=int(img.get("satmap_max_px", SATMAP_MAX_PX)))
-        rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"), max_tiles=64)
-        if rgb is not None:
-            rio.write_png(os.path.join(out_dir, "satellite_map.png"), rgb)
-            from PIL import Image
-            rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
-                (area.cols, area.rows), Image.NEAREST))
-            report["satellite_map"] = {"file": "satellite_map.png",
-                                       "px": [sat_area.cols, sat_area.rows],
-                                       "cell_m": round(sat_area.cell_m, 3)}
-            del rgb
+        sm = None
         if img.get("satmap_file"):
             # a satellite map from elsewhere (a QGIS export) for the terrain;
-            # NAIP above still feeds the NDVI refine and the tree finder
+            # NAIP still feeds the NDVI refine and the tree finder, read
+            # straight onto the terrain grid (no full-resolution NAIP needed)
             from .imagery import write_satmap_file
             sm = write_satmap_file(img["satmap_file"], sat_area,
                                    os.path.join(out_dir, "satellite_map.png"))
-            if sm:
-                report["satellite_map"] = sm
+        if sm:
+            report["satellite_map"] = sm
+            rgb_grid = satellite_rgb(area, cache_dir=icache, year=img.get("year"), max_tiles=64)
+        else:
+            rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"), max_tiles=64)
+            if rgb is not None:
+                rio.write_png(os.path.join(out_dir, "satellite_map.png"), rgb)
+                from PIL import Image
+                rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
+                    (area.cols, area.rows), Image.NEAREST))
+                report["satellite_map"] = {"file": "satellite_map.png",
+                                           "px": [sat_area.cols, sat_area.rows],
+                                           "cell_m": round(sat_area.cell_m, 3)}
+                del rgb
         t["imagery"] = time.time() - t0
         print(f"  imagery: NDVI {'ok' if ndvi is not None else 'none'}, satellite "
               f"{'ok' if rgb_grid is not None else 'none'} ({t['imagery']:.0f}s)")
