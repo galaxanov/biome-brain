@@ -1142,6 +1142,60 @@ def _layer_splines(layer_path: str):
             yield block.split("\n", 1)[0], pts
 
 
+# The water of every river and canal at its local width (the cut), in local
+# metres, written beside rivers.layer. A spline's `width:` is its WIDEST
+# point plus a margin, so clearing trees by it left a bare strip several
+# metres wide wherever the channel is narrower than that.
+RIVER_WATER_FILE = "rivers_water.geojson"
+
+
+def _water_polygon(channels: list):
+    """The water of the river and canal channels (pts, widths, depth, kind):
+    each segment buffered by its local half width. None without any."""
+    import shapely
+    from shapely.geometry import LineString
+    parts = []
+    for ch in channels:
+        kind = ch[3] if len(ch) > 3 else "river"
+        if kind not in ("river", "canal"):
+            continue
+        pts, widths = ch[0], np.asarray(ch[1], float)
+        for j in range(len(pts) - 1):
+            a, b = pts[j], pts[j + 1]
+            parts.append(LineString([(a["x"], a["z"]), (b["x"], b["z"])]).buffer(
+                max(widths[j], widths[j + 1]) / 2, quad_segs=4))
+    return shapely.unary_union(parts) if parts else None
+
+
+def write_water_polygon(channels: list, path: str) -> bool:
+    """rivers_water.geojson (see RIVER_WATER_FILE); removes a stale one when
+    there is no river water. True when written."""
+    import json
+    from shapely.geometry import mapping
+    poly = _water_polygon(channels)
+    if poly is None or poly.is_empty:
+        if os.path.exists(path):
+            os.remove(path)
+        return False
+    with open(path, "w") as f:
+        json.dump({"type": "FeatureCollection", "note": "local metres, SW corner = 0,0",
+                   "features": [{"type": "Feature", "properties": {},
+                                 "geometry": mapping(poly)}]}, f)
+    return True
+
+
+def river_water(layer_path: str):
+    """The river water polygon written beside `layer_path`, or None."""
+    import json
+    from shapely.geometry import shape
+    path = os.path.join(os.path.dirname(os.path.abspath(layer_path)), RIVER_WATER_FILE)
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        feats = json.load(f).get("features") or []
+    return shape(feats[0]["geometry"]) if feats else None
+
+
 def road_corridors(layer_path: str, *, margin_m: float = 1.0):
     """The roads and trails of a roads.layer as one polygon in local metres: each
     spline buffered by half its highway width plus margin_m. None if the file
@@ -1163,10 +1217,15 @@ def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river",
     0,0): each river and canal spline (not streams: a creek runs under the
     canopy) buffered by half its `width:` plus margin_m. None if the
     file is missing or has no rivers. Forest outlines are cut by it, so no
-    tree stands in the water."""
+    tree stands in the water. With rivers_water.geojson beside the layer, the
+    water at its local width instead (no bare strip where it narrows)."""
     import re
     import shapely
     from shapely.geometry import LineString
+    if set(kinds) <= {"// river", "// canal"}:
+        water = river_water(layer_path)
+        if water is not None:
+            return water.buffer(margin_m)
     parts = []
     for head, pts in _layer_splines(layer_path):
         m = re.search(r"width: ([\d.]+)", head)
@@ -1175,15 +1234,18 @@ def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river",
     return shapely.unary_union(parts) if parts else None
 
 
-def _ragged_strip(line, half: float, width: float, rng):
+def _ragged_strip(line, half: float, width: float, rng, water=None):
     """The water (`half` each side of `line`) plus bank trees `width` beyond it
     on average: a solid core of RIPARIAN_RAGGED[0] x width, then overlapping
     discs along each bank whose outer edge wanders out to RIPARIAN_RAGGED[1]
-    x width, so the strip ends in a broken, uneven line rather than a wall."""
+    x width, so the strip ends in a broken, uneven line rather than a wall.
+    With `water` (the river's real outline), the strip follows it: `half` is
+    then the local distance from the line to the water's edge."""
     import shapely
     from shapely.geometry import Point
     lo, hi = RIPARIAN_RAGGED
-    parts = [line.buffer(half + width * lo)]
+    parts = [water.buffer(width * lo) if water is not None else line.buffer(half + width * lo)]
+    edge = water.boundary if water is not None else None
     step = max(3.0, width * 0.8)
     length = line.length
     d = 0.0
@@ -1194,6 +1256,8 @@ def _ragged_strip(line, half: float, width: float, rng):
         n = float(np.hypot(tx, ty))
         if n > 0:
             nx, ny = -ty / n, tx / n
+            if edge is not None:
+                half = min(float(edge.distance(p)), 30.0)
             for side in (1.0, -1.0):
                 reach = width * rng.uniform(lo, hi)        # outer edge, beyond the water
                 r = width * rng.uniform(0.35, 0.6)
@@ -1216,6 +1280,7 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
         return None
     with open(layer_path) as f:
         text = f.read()
+    water = river_water(layer_path)
     by_kind = {}
     for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
         head = block.split("\n", 1)[0]
@@ -1230,8 +1295,13 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
         if len(pts) >= 2:
             half = float(m.group(1)) / 2 - RIVER_RIBBON_MARGIN_M / 2   # the water, not the ribbon
             rng = np.random.default_rng(int(abs(ox * 31.0 + oz * 17.0)) % (2 ** 32))
+            line = LineString(pts)
+            local = None
+            if water is not None and k.group(1) in ("river", "canal"):
+                local = water.intersection(line.buffer(half + 2.0))   # this piece's water
+                local = None if local.is_empty else local
             by_kind.setdefault(k.group(1), []).append(
-                _ragged_strip(LineString(pts), half, RIPARIAN_M[k.group(1)], rng))
+                _ragged_strip(line, half, RIPARIAN_M[k.group(1)], rng, water=local))
     if not by_kind:
         return None
     parts = by_kind.get("river", []) + by_kind.get("canal", [])
@@ -1356,6 +1426,9 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
         f.write(_RIVER_HEADER + ("\n" + "\n".join(entities) + "\n" if entities
                                  else "// No rivers or streams in this area.\n"))
     report["files"]["rivers.layer"] = os.path.basename(out_path)
+    if write_water_polygon(channels, os.path.join(os.path.dirname(os.path.abspath(out_path)),
+                                                  RIVER_WATER_FILE)):
+        report["files"][RIVER_WATER_FILE] = RIVER_WATER_FILE
     if carve_asc and channels and os.path.exists(carve_asc):
         tif = os.path.splitext(carve_asc)[0] + ".tif"
         if os.path.exists(tif):

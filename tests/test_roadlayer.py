@@ -694,3 +694,29 @@ def test_bundle_rewrite_passes_the_recorded_inputs_on(tmp_path, monkeypatch):
     enfusion.write_bundle_vegetation_outlines(str(tmp_path), canopy="chm.tif", land_km2=4.5)
     enfusion.write_bundle_vegetation_outlines(str(tmp_path))
     assert seen[1] == (os.path.abspath("chm.tif"), 4.5)
+
+
+def test_trees_are_cleared_to_the_local_water_width_not_the_widest(tmp_path):
+    # a river 6 m wide at one end and 16 m at the other: its spline's `width:`
+    # is the widest (18), which used to clear trees 10 m out all along it
+    pts = [{"x": float(x), "y": 0.0, "z": 50.0} for x in range(0, 101, 5)]
+    widths = np.linspace(6.0, 16.0, len(pts))
+    layer = tmp_path / "rivers.layer"
+    body = ["SplineShapeEntity River_1 { // river | width: 18", " coords 0 0 50", " Points {"]
+    body += [f"  ShapePoint sp_{j} {{\n   Position {p['x']:.3f} 0 0\n  }}" for j, p in enumerate(pts)]
+    body += [" }", "}"]
+    layer.write_text("\n".join(body) + "\n")
+    from shapely.geometry import Point
+    old = roadlayer.river_channels(str(layer))
+    assert old.contains(Point(2.0, 50 + 6.5))              # cleared at the narrow end
+    assert roadlayer.write_water_polygon([(pts, widths, 0.6, "river")],
+                                         str(tmp_path / roadlayer.RIVER_WATER_FILE))
+    new = roadlayer.river_channels(str(layer))
+    assert not new.contains(Point(2.0, 50 + 6.5))          # 3 m of water + 1 m margin
+    assert new.contains(Point(2.0, 50 + 3.5))
+    assert new.contains(Point(98.0, 50 + 8.5))             # the wide end still clear
+    strip = roadlayer.riparian_strip(str(layer))
+    assert strip.contains(Point(5.0, 50 + 4.5))            # bank trees right at the water
+    # no rivers left: a stale outline is removed
+    assert not roadlayer.write_water_polygon([], str(tmp_path / roadlayer.RIVER_WATER_FILE))
+    assert roadlayer.river_water(str(layer)) is None
