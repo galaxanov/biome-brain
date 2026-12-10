@@ -1319,9 +1319,16 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
         trees = [g for g, f in zip(veg.geometry, ft if ft is not None else [""] * len(veg))
                  if g is not None and f in TREE_FOREST_TYPES and f != "riparian"]
         if trees:
-            forest = affinity.translate(shapely.unary_union([shapely.make_valid(g) for g in trees]),
-                                        xoff=-bounds[0], yoff=-bounds[1])
-            streams = streams.difference(forest)
+            # only the tree forests that touch a creek strip (a spatial index:
+            # merging all ~26,000 of a 20 km map took 128 s)
+            local = affinity.translate(streams, xoff=bounds[0], yoff=bounds[1])
+            tree_index = shapely.STRtree(trees)
+            near = tree_index.query(local, predicate="intersects")
+            if len(near):
+                forest = affinity.translate(
+                    shapely.unary_union([shapely.make_valid(trees[i]) for i in sorted(set(near))]),
+                    xoff=-bounds[0], yoff=-bounds[1])
+                streams = streams.difference(forest)
     if streams is not None and not streams.is_empty:
         parts.append(streams)
     out = shapely.unary_union(parts) if parts else None
