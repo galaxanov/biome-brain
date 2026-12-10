@@ -115,7 +115,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    redwood (tall spruce, its birch turned hornbeam for a tanoak/bay
    understory) and riparian (alder and crack willow: a ragged band about 7 m
    beyond each river bank, 6 m along creeks in open ground, cut out of the
-   other forest). The plugin swaps the birch in Reforger's generators for the
+   other forest; the trees are cleared to the river's local width, from
+   `rivers_water.geojson` beside `rivers.layer`, not its widest point). The plugin swaps the birch in Reforger's generators for the
    forest's own species at the same size.
 
    **Roads + trails export** (optional). Add `--roads` to write
