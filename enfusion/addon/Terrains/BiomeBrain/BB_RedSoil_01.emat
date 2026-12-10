@@ -12,7 +12,7 @@ TerrainMaterial {
  DetailBlendDistance 80
  ClutterConfig "{009E96B487DB7E27}Configs/Clutter/BiomeBrain/BB_c_set_Chaparral_01.conf"
  DebugColor 0.071 0.561 0.192 1
- MiddleColor 0.16 0.1 0.06 1
+ MiddleColor 0.062 0.078 0.042 1
  BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"
  NHOMiddleMap "{2E8FF726AA0A6DDE}Terrains/Common/Surfaces/Data/Dirt_01_Middle_NHO.edds"
  MiddleScaleUV 75
