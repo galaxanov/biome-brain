@@ -1234,18 +1234,20 @@ def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river",
     return shapely.unary_union(parts) if parts else None
 
 
-def _ragged_strip(line, half: float, width: float, rng, water=None):
+def _ragged_strip(line, half: float, width: float, rng, water=None, edge=None):
     """The water (`half` each side of `line`) plus bank trees `width` beyond it
     on average: a solid core of RIPARIAN_RAGGED[0] x width, then overlapping
     discs along each bank whose outer edge wanders out to RIPARIAN_RAGGED[1]
     x width, so the strip ends in a broken, uneven line rather than a wall.
-    With `water` (the river's real outline), the strip follows it: `half` is
-    then the local distance from the line to the water's edge."""
+    With `water` (this piece of the river's real outline), the strip follows
+    it: `half` is then the local distance from the line to `edge` (the whole
+    outline's boundary, so a piece's cut ends do not count as banks)."""
     import shapely
     from shapely.geometry import Point
     lo, hi = RIPARIAN_RAGGED
     parts = [water.buffer(width * lo) if water is not None else line.buffer(half + width * lo)]
-    edge = water.boundary if water is not None else None
+    if water is not None and edge is None:
+        edge = water.boundary
     step = max(3.0, width * 0.8)
     length = line.length
     d = 0.0
@@ -1296,12 +1298,16 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
             half = float(m.group(1)) / 2 - RIVER_RIBBON_MARGIN_M / 2   # the water, not the ribbon
             rng = np.random.default_rng(int(abs(ox * 31.0 + oz * 17.0)) % (2 ** 32))
             line = LineString(pts)
-            local = None
+            local = near_edge = None
             if water is not None and k.group(1) in ("river", "canal"):
                 local = water.intersection(line.buffer(half + 2.0))   # this piece's water
                 local = None if local.is_empty else local
+                # its banks: the water within 40 m (the clip's own edge is
+                # always farther from the line than a real bank)
+                near_edge = water.intersection(line.buffer(half + 40.0)).boundary                     if local is not None else None
             by_kind.setdefault(k.group(1), []).append(
-                _ragged_strip(line, half, RIPARIAN_M[k.group(1)], rng, water=local))
+                _ragged_strip(line, half, RIPARIAN_M[k.group(1)], rng, water=local,
+                              edge=near_edge))
     if not by_kind:
         return None
     parts = by_kind.get("river", []) + by_kind.get("canal", [])
