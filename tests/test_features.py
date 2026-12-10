@@ -485,3 +485,67 @@ def test_bundle_trees_stay_off_roads(tmp_path, monkeypatch):
     trees = BT._read_rows(str(tmp_path / "objects" / "trees.csv"))
     assert trees and len(trees) <= F.LONE_TREE_MAX
     assert not any(abs(t["z"] - 100.0) < 4.0 or abs(t["x"] - 41.0) < 2.0 for t in trees)
+
+
+def _geofabrik_dir(tmp_path, area):
+    """A tiny Geofabrik-style extract (EPSG:4326 shapefiles) inside `area`."""
+    d = tmp_path / "norcal"
+    d.mkdir()
+    left, bottom, right, top = area.bounds
+    cx, cy = (left + right) / 2, (bottom + top) / 2
+
+    def save(name, rows, geoms):
+        g = gpd.GeoDataFrame(rows, geometry=geoms, crs=area.crs).to_crs("EPSG:4326")
+        g.to_file(str(d / f"{name}.shp"))
+    save("gis_osm_waterways_free_1",
+         {"osm_id": ["1", "2", "3"], "fclass": ["river", "stream", "drain"],
+          "name": ["Big River", None, None]},
+         [LineString([(left + 5, cy), (right - 5, cy)]),
+          LineString([(cx, bottom + 5), (cx, top - 5)]),
+          LineString([(left + 5, bottom + 5), (right - 5, bottom + 6)])])
+    save("gis_osm_water_a_free_1",
+         {"osm_id": ["4", "5"], "fclass": ["reservoir", "wetland"], "name": ["Lake", None]},
+         [Point(cx, cy).buffer(20), Point(cx + 40, cy + 40).buffer(10)])
+    save("gis_osm_places_free_1",
+         {"osm_id": ["6"], "fclass": ["hamlet"], "name": ["Village"]}, [Point(cx, cy)])
+    save("gis_osm_natural_free_1",
+         {"osm_id": ["7", "8"], "fclass": ["tree", "peak"], "name": [None, "Pico"]},
+         [Point(cx + 10, cy), Point(cx - 10, cy)])
+    return str(d)
+
+
+def test_features_read_the_geofabrik_extract_offline(tmp_path, monkeypatch):
+    area = _area(n=20, cell=10.0)
+    shp = _geofabrik_dir(tmp_path, area)
+    monkeypatch.setattr(osm, "_fetch_overpass",
+                        lambda *a, **k: pytest.fail("Overpass called with an extract"))
+    ways = F._fetch(area, F.WATERWAY_TAGS, "waterways", cache_dir=str(tmp_path / "c"),
+                    keep_geom="line", shp_dir=shp)
+    assert sorted(ways["waterway"]) == ["drain", "river", "stream"]
+    water = F._fetch(area, F.WATER_POLY_TAGS, "water_poly", cache_dir=str(tmp_path / "c"),
+                     keep_geom="polygon", shp_dir=shp)
+    assert list(water["landuse"]) == ["reservoir"] and list(water["natural"]) == ["water"]
+    places = F._fetch(area, F.PLACE_TAGS, "places", shp_dir=shp)
+    assert sorted(zip(places["place"].fillna(""), places["natural"].fillna(""))) == \
+        [("", "peak"), ("hamlet", "")]
+    trees = F._fetch(area, F.TREE_POINT_TAGS, "trees", shp_dir=shp)
+    assert list(trees["natural"]) == ["tree"]
+    rows = F._fetch(area, F.TREE_ROW_TAGS, "tree_rows", keep_geom="line", shp_dir=shp)
+    assert len(rows) == 0                       # not in the extract: empty, still offline
+
+
+def test_a_fresh_overpass_cache_still_wins_over_the_extract(tmp_path, monkeypatch):
+    # a map built from Overpass before keeps the same input on a rebuild
+    area = _area(n=20, cell=10.0)
+    shp = _geofabrik_dir(tmp_path, area)
+    cache = str(tmp_path / "c")
+    left, bottom, right, top = area.bounds
+    cached = gpd.GeoDataFrame({"waterway": ["canal"]},
+                              geometry=[LineString([(left + 1, bottom + 1), (right - 1, top - 1)])],
+                              crs=area.crs)
+    monkeypatch.setattr(osm, "_fetch_overpass", lambda *a, **k: cached.to_crs("EPSG:4326"))
+    osm.fetch_features(area, F.WATERWAY_TAGS, name="waterways", cache_dir=cache)
+    monkeypatch.setattr(osm, "_fetch_overpass", lambda *a, **k: pytest.fail("no refetch"))
+    ways = F._fetch(area, F.WATERWAY_TAGS, "waterways", cache_dir=cache, keep_geom="line",
+                    shp_dir=shp)
+    assert list(ways["waterway"]) == ["canal"]

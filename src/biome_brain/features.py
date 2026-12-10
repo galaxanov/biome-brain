@@ -26,7 +26,7 @@ import math
 import os
 
 from . import osm
-from .objects import _dem_height, _load_osm_lines, _load_osm_points, \
+from .objects import _dem_height, \
     linear_instances, point_instances, write_object_csv
 
 # Individual (non-forest) trees: a tree standing in a field, a row of trees.
@@ -46,6 +46,95 @@ PLACE_TAGS = {
               "isolated_dwelling", "neighbourhood"],
     "natural": ["peak", "bay", "cape", "beach", "spring", "hill", "ridge"],
 }
+
+
+# Geofabrik free-shapefile layers per OSM key, and the OSM key their `fclass`
+# column stands for. Natural landmarks the extract has no class for (bay,
+# cape, hill, ridge) and tree rows are simply absent from it.
+_GF_LAYERS = {
+    "waterway": [("gis_osm_waterways_*.shp", "waterway")],
+    "place":    [("gis_osm_places_free_*.shp", "place"), ("gis_osm_places_a_*.shp", "place")],
+    "natural":  [("gis_osm_natural_free_*.shp", "natural"), ("gis_osm_natural_a_*.shp", "natural")],
+}
+# water areas: fclass -> the OSM tags WATER_POLY_TAGS asks for
+_GF_WATER = {"water": {"natural": "water"}, "reservoir": {"natural": "water", "landuse": "reservoir"},
+             "river": {"natural": "water", "water": "river"}, "dock": {"natural": "water", "water": "dock"}}
+
+
+def _geofabrik_features(area, tags: dict, shp_dir: str, keep_geom):
+    """The OSM features for `tags` from a Geofabrik extract (the `gis_osm_*`
+    shapefiles in shp_dir), with the OSM tag columns the Overpass reply has
+    (`waterway`, `place`, `natural`, `water`, `landuse`). None when the extract
+    cannot answer these tags."""
+    import glob
+    import geopandas as gpd
+    import pandas as pd
+    parts = []
+
+    def read(pattern):
+        hits = glob.glob(os.path.join(shp_dir, pattern))
+        if not hits:
+            return None
+        g = osm.load_features_file(area, hits[0], keep_geom=None)
+        if "fclass" not in g.columns:            # nothing in the window
+            g = g.assign(fclass=pd.Series([], dtype=object))
+        return g
+
+    if tags == WATER_POLY_TAGS:
+        g = read("gis_osm_water_a_*.shp")
+        if g is None:
+            return None
+        g = g[g["fclass"].isin(list(_GF_WATER))].copy()
+        for key in ("natural", "water", "landuse"):
+            g[key] = [_GF_WATER[c].get(key) for c in g["fclass"]]
+        parts.append(g)
+    else:
+        for key, want in tags.items():
+            layers = _GF_LAYERS.get(key)
+            if not layers:
+                return None
+            for pattern, col in layers:
+                g = read(pattern)
+                if g is None:
+                    continue
+                if want is not True:
+                    g = g[g["fclass"].isin(want if isinstance(want, list) else [want])]
+                g = g.copy()
+                g[col] = g["fclass"]
+                parts.append(g)
+    if not parts:
+        return None
+    g = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=parts[0].crs)
+    if keep_geom == "polygon":
+        g = g[g.geom_type.isin(["Polygon", "MultiPolygon"])]
+    elif keep_geom == "line":
+        g = g[g.geom_type.isin(["LineString", "MultiLineString"])]
+    return g
+
+
+def _fetch(area, tags, name, *, cache_dir=None, ttl_days=30.0, keep_geom=None, shp_dir=None):
+    """OSM features for a tag filter: a fresh Overpass cache first (so a map
+    built before keeps the same input), then the Geofabrik extract when the
+    profile uses one (offline, no throttle), else live Overpass."""
+    if shp_dir and not (cache_dir and osm._fresh(osm._cache_path(cache_dir, name, area, tags), ttl_days)):
+        g = _geofabrik_features(area, tags, shp_dir, keep_geom)
+        if g is not None:
+            return g
+    return osm.fetch_features(area, tags, name=name, cache_dir=cache_dir,
+                              ttl_days=ttl_days, keep_geom=keep_geom)
+
+
+def _extract_dir(profile, area, cache_dir, debug=False):
+    """The Geofabrik extract folder when sources.osm.source is geofabrik, else None."""
+    src = ((getattr(profile, "sources", None) or {}).get("osm") or {}).get("source")
+    if src != "geofabrik":
+        return None
+    try:
+        from . import geofabrik
+        return geofabrik.ensure_extract(area, cache_dir=cache_dir, debug=debug)
+    except Exception as e:                     # no extract: Overpass as before
+        print(f"  features: Geofabrik extract unavailable ({type(e).__name__}); using Overpass")
+        return None
 
 
 def _clean(v):
@@ -87,14 +176,13 @@ def _write_geojson(gdf, cols, path):
 
 
 def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
-                 dem=None):
+                 dem=None, shp_dir=None):
     """Write water.geojson (polygons) + rivers.geojson (lines). Report dict.
     With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir."""
     rep = {"counts": {}, "files": {}}
 
-    polys = osm.fetch_features(area, WATER_POLY_TAGS, name="water_poly",
-                               cache_dir=cache_dir, ttl_days=ttl_days,
-                               keep_geom="polygon")
+    polys = _fetch(area, WATER_POLY_TAGS, "water_poly", cache_dir=cache_dir,
+                   ttl_days=ttl_days, keep_geom="polygon", shp_dir=shp_dir)
     if polys is not None and len(polys):
         # a single 'kind' column from whichever water tag is set
         nat, wat, lu = _col(polys, "natural"), _col(polys, "water"), _col(polys, "landuse")
@@ -109,9 +197,8 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
     rep["files"]["water_geojson"] = _write_geojson(
         polys, ["name", "kind"], os.path.join(out_dir, "water.geojson"))
 
-    lines = osm.fetch_features(area, WATERWAY_TAGS, name="waterways",
-                               cache_dir=cache_dir, ttl_days=ttl_days,
-                               keep_geom="line")
+    lines = _fetch(area, WATERWAY_TAGS, "waterways", cache_dir=cache_dir,
+                   ttl_days=ttl_days, keep_geom="line", shp_dir=shp_dir)
     if lines is not None and len(lines):
         lines = lines.copy()
         lines["kind"] = _col(lines, "waterway")
@@ -138,11 +225,11 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
 
 
 def export_locations(reg, area, out_dir, *, cache_dir=None, ttl_days=30.0,
-                     debug=False):
+                     debug=False, shp_dir=None):
     """Write locations.geojson + locations.csv (named places / landmarks)."""
     rep = {"counts": {}, "files": {}}
-    gdf = osm.fetch_features(area, PLACE_TAGS, name="places",
-                             cache_dir=cache_dir, ttl_days=ttl_days, keep_geom=None)
+    gdf = _fetch(area, PLACE_TAGS, "places", cache_dir=cache_dir,
+                 ttl_days=ttl_days, keep_geom=None, shp_dir=shp_dir)
 
     rows = []            # (name, kind, world_x, world_z, world_y, point_wgs)
     if gdf is not None and len(gdf):
@@ -383,7 +470,7 @@ def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
 
 def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
                  ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False,
-                 rgb=None):
+                 rgb=None, shp_dir=None):
     """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
@@ -392,14 +479,16 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
     rep = {"counts": {}, "files": {}, "sources": {}}
     inst = []
 
-    pts = _load_osm_points(area, TREE_POINT_TAGS, "trees", cache_dir=cache_dir,
-                           ttl_days=ttl_days)
+    pts = _fetch(area, TREE_POINT_TAGS, "trees", cache_dir=cache_dir,
+                 ttl_days=ttl_days, shp_dir=shp_dir)
+    if pts is not None and len(pts):
+        pts = pts[pts.geom_type == "Point"]
     osm_pt = point_instances(pts, area, reg, kind="tree", prefab=prefab)
     inst += osm_pt
     rep["sources"]["osm_points"] = len(osm_pt)
 
-    rows = _load_osm_lines(area, TREE_ROW_TAGS, "tree_rows", cache_dir=cache_dir,
-                           ttl_days=ttl_days)
+    rows = _fetch(area, TREE_ROW_TAGS, "tree_rows", cache_dir=cache_dir,
+                  ttl_days=ttl_days, keep_geom="line", shp_dir=shp_dir)
     osm_row = linear_instances(rows, area, reg, kind="tree", prefab=prefab,
                                spacing=TREE_ROW_SPACING_M)
     inst += osm_row
@@ -641,10 +730,13 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     satellite tree detector on top of OSM trees; `rgb` (true colour on the
     same grid) lets it find every crown, not just small isolated blobs."""
     os.makedirs(out_dir, exist_ok=True)
+    shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
-                         dem=reg.get("dem"))
-    locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug)
+                         dem=reg.get("dem"), shp_dir=shp_dir)
+    locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug,
+                            shp_dir=shp_dir)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
+                         shp_dir=shp_dir,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
