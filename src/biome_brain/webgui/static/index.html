@@ -573,6 +573,7 @@
           <span class="switch"><input type="checkbox" id="imagery"><span class="slider"></span></span>
         </div>
         <input class="txt hidden" id="imageryYear" type="number" min="2003" step="1" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:8px">
+        <input class="txt hidden" id="imagerySatmap" type="text" placeholder="Satellite map image (optional): full path to an RGB GeoTIFF, e.g. a QGIS export" title="Used for satellite_map.png, the ground seen from a distance, in place of NAIP. Any CRS; it is resampled to the map. NAIP still drives the vegetation refine and the lone trees." style="margin-top:8px">
       </div>
 
       <!-- Real sea floor on the exported heightmap (run --no-seabed when off). -->
@@ -1294,8 +1295,10 @@
   el.fetchRoadsSrc.addEventListener("change", syncConditionals);
   el.objects.addEventListener("change", () =>
     el.objectsSource.classList.toggle("hidden", !el.objects.checked));
-  el.imagery.addEventListener("change", () =>
-    el.imageryYear.classList.toggle("hidden", !el.imagery.checked));
+  el.imagery.addEventListener("change", () => {
+    el.imageryYear.classList.toggle("hidden", !el.imagery.checked);
+    el.imagerySatmap.classList.toggle("hidden", !el.imagery.checked);
+  });
   el.lcSrc.addEventListener("change", syncConditionals);
 
   // ---- Uploads -------------------------------------------------------
@@ -2189,6 +2192,7 @@
     job.roads = el.roads.checked;
     job.imagery = el.imagery.checked;
     job.imagery_year = el.imagery.checked ? (el.imageryYear.value.trim() || null) : null;
+    job.imagery_satmap = el.imagery.checked ? (el.imagerySatmap.value.trim() || null) : null;
     job.seabed = el.seabed.checked;
     await startTask("/api/run", job, { kind: "run", label,
       store: { imagery: job.imagery, objects: job.objects, features: job.features,

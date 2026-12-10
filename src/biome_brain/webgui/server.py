@@ -1015,6 +1015,9 @@ class App:
                                          "Drop it again.")
         if job.get("imagery"):
             _year_field(job.get("imagery_year"), "Satellite year")
+            sm = job.get("imagery_satmap")
+            if sm and not os.path.isfile(str(sm).strip().strip('"')):
+                raise BadRequest(f"Satellite map image not found: {sm}")
 
     def start_run(self, job: dict) -> Run:
         self.validate_run_job(job)

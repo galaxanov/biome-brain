@@ -740,6 +740,8 @@ def test_fetch_run_uses_worldwide_profile_name(gui):
                                                   "tiger_year": "twenty"}}}, "TIGER year"),
     ({"profile_path": "P", "topo": ["C:/no/such/tile.tif"]}, "missing"),
     ({"profile_path": "P", "imagery": True, "imagery_year": "abc"}, "Satellite year"),
+    ({"profile_path": "P", "imagery": True, "imagery_satmap": "C:/no/such/map.tif"},
+     "Satellite map image"),
     ({"origin": "fetch", "fetch": {"lat": "x", "lon": 1, "size_m": 1, "cell_m": 1}}, "centre"),
     ({"origin": "fetch", "fetch": {"lat": 1, "lon": 1, "size_m": 1, "cell_m": 1,
                                    "roads": {"source": "tiger", "tiger_year": "x"}}},
@@ -1056,3 +1058,16 @@ def test_workbench_script_parents():
     ]
     assert srv.workbench_script_parents(table) == [16156]
     assert srv.workbench_script_parents([]) == []
+
+
+def test_imagery_satmap_goes_into_the_profile(tmp_path):
+    from types import SimpleNamespace
+    from biome_brain.webgui import jobs
+    tif = tmp_path / "qgis.tif"
+    tif.write_bytes(b"x")
+    prof = SimpleNamespace(sources={"imagery": {"year": 2024}})
+    jobs._apply_imagery(prof, {"imagery": True, "imagery_satmap": f'"{tif}"'})
+    assert prof.sources["imagery"] == {"year": 2024, "enabled": True, "satmap_file": str(tif)}
+    prof = SimpleNamespace(sources={})
+    jobs._apply_imagery(prof, {"imagery": True})
+    assert "satmap_file" not in prof.sources["imagery"]

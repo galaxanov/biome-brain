@@ -300,6 +300,10 @@ def _apply_imagery(prof, job: dict) -> None:
             img["year"] = int(yr)
         except (TypeError, ValueError):
             pass
+    sm = job.get("imagery_satmap")
+    if sm:
+        img["satmap_file"] = str(sm).strip().strip('"')     # a pasted Windows path keeps its quotes
+        print(f"  imagery: satellite map from {os.path.basename(img['satmap_file'])}", flush=True)
     prof.sources["imagery"] = img
     print("  imagery: NAIP NDVI refine on (density + lone-tree detection)", flush=True)
 
