@@ -324,6 +324,10 @@ map, normal maps, ground paint, roads, rivers, forests, objects, sky, ocean,
 lighting and the sun for the map's real place. It imports the roads, rivers,
 forests and objects itself, so there is no `RoadGeneratorEntity` to drag and
 no Object Import Tool step.
+The satellite map goes in at the bundle's resolution (1 m: 256 px per terrain
+tile). The tiles the game loads are BC1-compressed, so a 20 km map's satellite
+map adds about 0.5 GB to the addon instead of 3.6 GB (`-SatelliteUncompressed`
+keeps them raw).
 
 ```powershell
 ./enfusion/tools/Build-EnfusionMap.ps1 -Bundle out/point-sur-20k `
