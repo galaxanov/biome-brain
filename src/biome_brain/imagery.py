@@ -310,32 +310,42 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
     env = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1")
+    def read(href):
+        """Red and NIR of one NAIP tile on the part of the grid it covers."""
+        signed = sign_href(href, cache_dir=cache_dir)
+        if not signed:
+            return None
+        try:
+            with rasterio.Env(**env), rasterio.open(_cog_path(signed)) as src:
+                if src.count < 4:
+                    return None
+                win = _grid_window(area, src)
+                if win is None:
+                    return None
+                (r0, r1), (c0, c1) = win
+                tr = area.transform * area.transform.translation(c0, r0)
+                tmp = np.full((2, r1 - r0, c1 - c0), np.nan, "float32")
+                reproject(source=rasterio.band(src, [1, 4]), destination=tmp,
+                          src_transform=src.transform, src_crs=src.crs,
+                          dst_transform=tr, dst_crs=area.crs,
+                          resampling=Resampling.bilinear, src_nodata=0, dst_nodata=np.nan)
+                return (r0, r1), (c0, c1), tmp
+        except Exception:
+            return None
+
+    # as satellite_rgb: each tile onto its own window, four at once, newest first
     read_any = False
-    with rasterio.Env(**env):
-        for href in hrefs:
-            if not (np.isnan(red).any() or np.isnan(nir).any()):   # both bands covered
-                break
-            signed = sign_href(href, cache_dir=cache_dir)
-            if not signed:
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for got in pool.map(read, hrefs):
+            if got is None:
                 continue
-            try:
-                with rasterio.open("/vsicurl/" + signed) as src:
-                    if src.count < 4:
-                        continue
-                    for band, dst in ((1, red), (4, nir)):
-                        tmp = np.full(area.shape, np.nan, "float32")
-                        reproject(
-                            source=rasterio.band(src, band),
-                            destination=tmp,
-                            src_transform=src.transform, src_crs=src.crs,
-                            dst_transform=area.transform, dst_crs=area.crs,
-                            resampling=Resampling.bilinear,
-                            src_nodata=0, dst_nodata=np.nan)
-                        fill = np.isnan(dst) & ~np.isnan(tmp)
-                        dst[fill] = tmp[fill]
-                    read_any = True
-            except Exception:
-                continue
+            (r0, r1), (c0, c1), tmp = got
+            for dst, src_band in ((red, tmp[0]), (nir, tmp[1])):
+                sub = dst[r0:r1, c0:c1]
+                fill = np.isnan(sub) & ~np.isnan(src_band)
+                sub[fill] = src_band[fill]
+            read_any = True
 
     if not read_any:
         return None

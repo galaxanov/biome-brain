@@ -132,3 +132,21 @@ def test_satellite_rgb_mosaics_tiles_onto_their_windows(tmp_path, monkeypatch):
     assert tuple(rgb[50, 10]) == (200, 100, 50)
     assert tuple(rgb[50, 50]) == (200, 100, 50)     # overlap: the first tile
     assert tuple(rgb[50, 90]) == (10, 20, 30)
+
+
+def test_ndvi_grid_mosaics_tiles_onto_their_windows(tmp_path, monkeypatch):
+    area = TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910),
+                       transform=Affine(2, 0, 600000, 0, -2, 4020100),
+                       cell_m=2.0, rows=50, cols=50, nodata=-999999.0)
+    p = tmp_path / "n.tif"
+    img = np.zeros((4, 200, 120), "uint8")
+    img[0], img[1], img[2], img[3] = 40, 60, 50, 160          # vegetation: NDVI 0.6
+    with rasterio.open(str(p), "w", driver="GTiff", width=120, height=200, count=4,
+                       dtype="uint8", crs="EPSG:26910",
+                       transform=Affine(0.5, 0, 600000, 0, -0.5, 4020100)) as ds:
+        ds.write(img)                                          # x 0-60 m of 100
+    monkeypatch.setattr(imagery, "stac_search_naip", lambda *k, **kw: [str(p)])
+    monkeypatch.setattr(imagery, "sign_href", lambda href, **kw: href)
+    nd = imagery.ndvi_grid(area)
+    assert abs(nd[25, 5] - 0.6) < 1e-3
+    assert np.isnan(nd[25, 45])
