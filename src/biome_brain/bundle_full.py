@@ -247,7 +247,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         t0 = time.time()
         from .objects import export_objects
         report["objects"] = export_objects(reg, area, profile, odir, source=objects_source,
-                                           cache_dir=cache_dir, debug=debug)
+                                           cache_dir=cache_dir, debug=debug, use_osm=use_osm)
         t["objects"] = time.time() - t0
     if run_features:
         t0 = time.time()

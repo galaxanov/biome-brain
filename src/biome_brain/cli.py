@@ -3,7 +3,7 @@
 Build: run (one window -> bundle), run-full (big map, tile by tile),
 bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
 (import sheet; --write rewrites the vegetation outlines), trees (re-place
-satellite trees). Check: profiles, doctor. Data: inspect, fetch, build-dem,
+satellite trees), objects (re-pick building, fence and pole models). Check: profiles, doctor. Data: inspect, fetch, build-dem,
 lidar-canopy. Front ends: gui (web control panel), wizard (terminal).
 Add --help to any command for its flags. README.md is for people,
 AGENTS.md for scripts and agents.
@@ -65,8 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--objects-source", choices=["auto", "overture", "osm"],
                        default="auto",
                        help="building source for --objects (auto=Overture if "
-                            "available else OSM; default: auto). Fences/walls/"
-                            "power always come from OSM.")
+                            "available else OSM; default: auto). Fences, walls, "
+                            "power and sites always come from OSM.")
     p_run.add_argument("--features", action="store_true",
                        help="also export water, rivers, named places, lone trees "
                             "(max 6,000), bushes (max 40,000) and river boulders "
@@ -156,6 +156,11 @@ def main(argv: list[str] | None = None) -> int:
     p_trees.add_argument("--year", type=int, default=None, help="NAIP year when fetching")
     p_trees.add_argument("--dark-max", type=float, default=None,
                          help="brightness (0-255) a crown must stay under; default: automatic")
+    p_obj = sub.add_parser("objects",
+                           help="Re-pick a built bundle's building, fence, wall, pole and "
+                                "guard rail models after editing objects/prefab_mapping.json "
+                                "(no download, no re-run)")
+    p_obj.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
     p_lid = sub.add_parser("lidar-canopy",
                            help="Canopy height (1 m) from USGS 3DEP lidar point clouds "
                                 "(EPT on AWS), for real tree density")
@@ -207,6 +212,13 @@ def main(argv: list[str] | None = None) -> int:
                                    dark_max=args.dark_max)
         print(f"trees: {rep['osm']} from OpenStreetMap + {rep['satellite']} from imagery "
               f"= {rep['total']} -> {rep['trees_csv']}")
+        return 0
+    if args.cmd == "objects":
+        from .objects import refresh_bundle_objects
+        rep = refresh_bundle_objects(args.bundle)
+        rails = (rep.get("guardrails") or {}).get("pieces", 0)
+        print(f"objects: {sum(rep['counts'].values())} rows + {rails} guard rail pieces "
+              f"-> {os.path.join(args.bundle, 'objects')}")
         return 0
     if args.cmd == "fetch":
         import yaml

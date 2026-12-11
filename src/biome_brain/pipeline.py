@@ -363,7 +363,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         orep = export_objects(reg, area, profile,
                               os.path.join(out_root, profile.name, "objects"),
                               source=objects_source, cache_dir=cache_dir,
-                              debug=debug)
+                              debug=debug, use_osm=use_osm)
         report["objects"] = orep
 
     # Optional: water bodies, rivers, and named locations (OSM) into the same
