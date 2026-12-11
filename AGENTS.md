@@ -58,18 +58,70 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `tiger` and also takes `geofabrik`. `run-full` and `bundle-full` accept
    `--osm-source overpass|file|geofabrik`.
 
-3. **Object export** (optional). It writes buildings, fences, walls, and power
-   as CSVs:
+3. **Object export** (optional). It writes buildings, fences, walls, power
+   poles and small sites as CSVs:
    ```bash
    biome-brain run <profile.path> --objects --objects-source auto --out out
    ```
    `--objects-source`: `auto` (Overture if `duckdb` present, else OSM),
-   `overture`, or `osm`. Output lands in `out/<profile>/objects/`:
+   `overture`, or `osm` (buildings only; the rest is always OSM). Output lands
+   in `out/<profile>/objects/`:
    `buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
-   `powertowers.csv`, plus `buildings.geojson`, `vectors.geojson`, and an
-   editable `prefab_mapping.json`. CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
-   in Enfusion world metres from the map's SW corner. Prefab paths in
-   `prefab_mapping.json` are placeholders. Swap in real resource names.
+   `powertowers.csv`, `sites.csv`, plus `buildings.geojson`, `vectors.geojson`,
+   an editable `prefab_mapping.json` and `prefab_mapping.defaults.json` (the
+   built-in mapping it was written from; do not edit).
+   CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
+   in Enfusion world metres from the map's SW corner. Every row names a model
+   that ships with Arma Reforger (`src/biome_brain/stockmodels.py`), so nothing
+   is skipped at import and no prefab has to be filled in.
+   - `buildings.csv`: each size class (`shed` under 80 m2, `small` under 300,
+     `medium` under 1,000, `large`) holds a list of models (44 in all: houses,
+     cabins, barns, sheds, garages, workshops). A building takes one that fits
+     its outline (at most 20% + 1 m longer or wider, at least 45% of its area)
+     and whose ground rises under 1.5 m beneath it, by a hash of its position:
+     the same house on every run and in every window. The row's X/Z is the
+     model's pivot, shifted so the model sits on the outline; the building
+     itself does not move. OSM `building=house`/`garage`/`barn`... picks a
+     house or an outbuilding; untagged outlines of 45-450 m2 get 60% houses.
+     Outlines under 4 m2 are left out. The doors, windows and furniture inside
+     all buildings together stay under `_settings.building_entity_budget`
+     (60,000): plainer models first, then the smallest outbuildings go.
+   - `fences.csv`, `walls.csv`: pieces laid end to end along each mapped line
+     (3 and 6 m fence pieces, 4 and 8 m wall pieces), cut at corners over 20
+     degrees, the short piece where the ground rises more than `slope_tol_m`
+     along a long one. At most 6,000 fence and 1,500 wall pieces (`max`; the
+     lines farthest from any building go first; `"max": 0` turns a class off).
+   - `powerlines.csv`: a pole at every mapped pole of a line and evenly between
+     them (50 m apart, 35 m on minor lines, 80 m for lines with mapped towers;
+     `spacing_m`), no wires. `powertowers.csv`: mapped poles on no line.
+   - `sites.csv`: lighthouse, water towers, storage tanks (by size), masts,
+     latrines, picnic tables, and a table with a fireplace per camp or picnic
+     site (one per 600 m2 of a mapped camp ground, at most 10). The building
+     outline under a placed tower or tank gets no house.
+   - `guardrails.csv` (written with `--roads`, into the same folder): crash
+     barrier pieces (12, 6, 3 m) beside motorway, trunk, primary and secondary
+     roads where the ground within 6 m of the paved edge lies over 3 m
+     (`guardrail.drop_m`) under the road, in runs of 24 m or more, open where
+     another road joins, none on bridges. At most 3,000 pieces
+     (`guardrail.max`; over that the drop is raised 0.5 m at a time). A mapped
+     `barrier=guard_rail` is laid as mapped.
+
+   `prefab_mapping.json`: per key, `"prefab"` is one resource name or a list.
+   Edit it, then run `biome-brain objects <bundle>`: it re-picks every class
+   from the bundle's own files (no download, no re-run) and rewrites the CSVs.
+   Your edits stay; untouched keys follow the built-in mapping of the version
+   you run. A profile's `output.objects.mapping` wins over the file. A model
+   Biome Brain does not know is placed with its pivot at the outline's middle.
+   `_settings.power_wires: true` is a trial: it writes `<profile>/powerlines.layer`
+   (splines naming the game's power line generator) instead of pole rows, and
+   `Build-EnfusionMap.ps1` does not import that file yet.
+   A source that cannot be reached empties nothing: the last download is used,
+   however old; without one the class's CSV stays as it was (with
+   `sources.osm.source: geofabrik`, buildings and sites then come from the
+   extract). `--no-osm` reads no OSM for objects either.
+   The game's buildings carry their doors, windows and furniture as entities:
+   `report.json` `objects.nested_entities` counts them, `objects.models` the
+   models used.
 
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),
