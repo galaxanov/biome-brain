@@ -376,7 +376,7 @@ fallback: {biome: annual_grassland}
 refine:
   - to: redwood
     from: [montane_hardwood_conifer, montane_hardwood, coastal_oak_woodland]
-    when: "tpi_canyon < -15 and northness > -0.2 and elev < 500 and fog > 0.4"
+    when: "tpi_canyon < -15 and northness > -0.2 and elev < 500"
     min_m2: 2000
 geometry:
   sieve_m2: 100

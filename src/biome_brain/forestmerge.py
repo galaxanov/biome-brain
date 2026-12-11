@@ -80,9 +80,11 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
         return []
     if cols * cell_m > right - left + 1e-6 or rows * cell_m > top - bottom + 1e-6:
         pieces = _clip(pieces, bounds)
-    if _some(roads):
-        # last, or closing the gaps and simplifying would put trees on the road
-        pieces = _cut_roads(pieces, roads, min_clearing_m2)
+    cuts = [g for g in (clear, roads) if _some(g)]
+    if cuts:
+        # last, or closing the gaps and simplifying would put trees on the road,
+        # and filling small clearings would plant a short stretch of water
+        pieces = _cut_out(pieces, cuts, min_clearing_m2)
 
     # each piece's density class and biome, from the source cells inside it
     ids = _burn([(p, i + 1) for i, (_, p) in enumerate(pieces)], grid, dtype="int32")
@@ -271,13 +273,14 @@ def _hole_free(poly, min_hole_m2: float, depth: int = 0) -> list:
     return out
 
 
-def _cut_roads(pieces, roads, min_area_m2: float) -> list:
-    """Cut the road corridor out of the outlines. Every hole it leaves is cut
-    open, however small: a generator would plant a filled hole, road and all."""
+def _cut_out(pieces, cuts, min_area_m2: float) -> list:
+    """Cut water and road corridors out of the outlines. Every hole this leaves
+    is cut open, however small: a generator would plant a filled hole, road and
+    all."""
     import shapely
     from shapely.strtree import STRtree
     from .export import _polygon_parts
-    parts = list(_split(roads, limit=200))
+    parts = [part for g in cuts for part in _split(g, limit=200)]
     tree = STRtree(parts)
     out = []
     for name, p in pieces:

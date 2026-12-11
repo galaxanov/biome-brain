@@ -530,6 +530,48 @@ def test_a_short_road_inside_the_forest_is_not_filled_in(tmp_path):
     assert sum(p.area for p in pieces) == pytest.approx(200 * 200 - 300, abs=20)
 
 
+def test_a_short_stretch_of_water_inside_the_forest_is_not_filled_in(tmp_path):
+    # its 300 m2 is under the clearing size, but trees must not grow in it
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame({"forest_type": ["mixed"], "density_class": [3], "biome": ["montane"]},
+                           geometry=[box(x, y, x + 200, y + 200)], crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 200, y + 200), str(out),
+                              clear=box(70, 100, 130, 105))
+    pieces = [p for _, p in _outlines(out, x, y)]
+    assert sum(p.intersection(box(x + 71, y + 101, x + 129, y + 104)).area for p in pieces) < 1
+    assert sum(p.area for p in pieces) == pytest.approx(200 * 200 - 300, abs=60)
+
+
+def test_a_build_removes_the_layers_of_the_build_before_it(tmp_path):
+    # a build without roads or features must not cut its forests along the old ones
+    from biome_brain.roadlayer import RIVER_WATER_FILE
+    for name in ("roads.layer", "rivers.layer", RIVER_WATER_FILE, "heightmap.asc"):
+        (tmp_path / name).write_text("old")
+    E.remove_old_layers(str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["heightmap.asc"]
+    E.remove_old_layers(str(tmp_path))            # nothing left to remove: no error
+
+
+def test_forest_inputs_are_recorded_even_when_the_outlines_come_later(tmp_path):
+    # a build that writes the outlines after its rivers and roads may stop in
+    # between; a later rewrite must then find this build's inputs, not older ones
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32")}
+    out = tmp_path / "handoff"
+    out.mkdir()
+    (out / E.FOREST_INPUTS).write_text(json.dumps({"canopy": "old.tif", "land_km2": 99.0}))
+    E.export_enfusion(reg, bid, np.full((100, 100), 2, np.uint8), area, prof, str(out),
+                      outlines=False)
+    assert E._forest_inputs(str(out)) == (None, pytest.approx(0.01))
+    assert not (out / E.VEG_OUTLINES).exists()
+
+
 def test_outline_rings_snapped_before_writing_never_pinch():
     # Two notches 0.006 m apart: valid as computed, but written at 2 decimals
     # they touch, and the plugin gets a pinched (invalid) ring. Snapping to

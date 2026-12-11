@@ -233,7 +233,7 @@ the spruce-pine stand (Douglas-fir and ridge pines), its birch turned to
 hornbeam for tanoak and madrone. Redwood forest uses the tall spruce stand.
 A profile's `refine:` rules re-class ground after land cover: `big-sur` turns
 the canyon floors and shady lower sides of its hardwood-conifer and oak
-polygons (`tpi_canyon < -15`) into redwood, as along every Big Sur creek. Rivers get a thin, broken line of bank trees (alder and crack willow, about
+polygons (`tpi_canyon < -15`, below 500 m) into redwood, as along every Big Sur creek. Rivers get a thin, broken line of bank trees (alder and crack willow, about
 7 m each side with a ragged edge; 6 m along creeks that run through open
 ground), cut out of the forest it lies on, so it replaces trees rather than
 adding them. Redwood stands keep a broadleaf understory (hornbeam standing in

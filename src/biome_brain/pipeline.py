@@ -342,6 +342,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                       f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")
     # Phase 5: Enfusion / Reforger handoff (forests GeoJSON + surface masks +
     # prefab mapping). On by default; set output.enfusion: false to skip.
+    from .enfusion import remove_old_layers
+    remove_old_layers(os.path.join(out_root, profile.name))
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
         # with features or roads on, the forest outlines are written once,

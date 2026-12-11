@@ -617,6 +617,17 @@ def _keep_user_prefabs(mapping: dict, path: str) -> None:
 FOREST_INPUTS = "forest_inputs.json"
 
 
+def remove_old_layers(bundle_dir: str) -> None:
+    """Delete the roads and rivers an earlier build left in bundle_dir. A build
+    calls this before writing: one without roads or features would otherwise cut
+    its forests along the old lines, and Workbench would import them."""
+    from .roadlayer import RIVER_WATER_FILE
+    for name in ("roads.layer", "rivers.layer", RIVER_WATER_FILE):
+        path = os.path.join(bundle_dir, name)
+        if os.path.exists(path):
+            os.remove(path)
+
+
 def _record_forest_inputs(hoff: str, canopy: str | None, land_km2: float | None) -> None:
     with open(os.path.join(hoff, FOREST_INPUTS), "w") as f:
         json.dump({"canopy": os.path.abspath(canopy) if canopy else None,
@@ -697,6 +708,11 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
                                         .get("min_area_m2", 200))
     veg_path = os.path.join(out_dir, "biome_forests.geojson")
     veg.to_file(veg_path, driver="GeoJSON")
+    # recorded with the vegetation, not with the outlines: if the build stops in
+    # between, a rewrite must not pick up the previous build's canopy and area
+    canopy = canopy_path(profile)
+    land_km2 = float(reg["land"].sum()) * area.cell_m ** 2 / 1e6
+    _record_forest_inputs(out_dir, canopy, land_km2)
 
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi)
     # the pebble riverbed comes from the river export (roadlayer.
@@ -715,11 +731,8 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     _keep_user_prefabs(mapping, map_path)
     with open(map_path, "w") as f:
         json.dump(mapping, f, indent=2)
-    canopy = canopy_path(profile)
-    land_km2 = float(reg["land"].sum()) * area.cell_m ** 2 / 1e6
     n_outlines = None
     if outlines:
-        _record_forest_inputs(out_dir, canopy, land_km2)
         n_outlines = write_vegetation_outlines(veg, area.crs, area.bounds,
                                                os.path.join(out_dir, VEG_OUTLINES),
                                                fg_prefabs=_fg_prefabs(mapping),
