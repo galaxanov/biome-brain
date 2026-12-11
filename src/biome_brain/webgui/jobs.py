@@ -338,6 +338,7 @@ def _run_fetch(job: dict, out_root: str) -> int:
         print(f"error: worldwide profile not found: {wp}")
         return 1
     prof = load_profile(wp)
+    _note_run(prof, out_root)
     # Vector sources (roads, water, buildings). Default is live Overpass, but the
     # Fetch panel can pick Geofabrik (download the region extract, then offline)
     # or TIGER roads (US, per county). The engine is source-agnostic, so this is
@@ -418,6 +419,14 @@ def _run_fetch(job: dict, out_root: str) -> int:
                         dem_source=dem_info.get("source", "fetch"))
 
 
+def _note_run(prof, out_root: str) -> None:
+    """Put the profile and output folder in this run's record (runlock), for
+    `biome-brain status` and for a GUI that finds the run later."""
+    from .. import runlock
+    runlock.note(profile=prof.name,
+                 out_dir=os.path.join(os.path.abspath(out_root), prof.name))
+
+
 def cmd_run(job_path: str) -> int:
     from ..pipeline import run_pipeline
     from ..profile import load_profile
@@ -432,6 +441,7 @@ def cmd_run(job_path: str) -> int:
         return _run_fetch(job, out_root)
 
     prof = load_profile(job["profile_path"])
+    _note_run(prof, out_root)
     _apply_overrides(prof, job.get("sources") or {})
 
     tmp = os.path.join(out_root, "_gui_merge")
@@ -525,11 +535,17 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "preview":
         return cmd_preview(arg)
     if cmd == "run":
-        try:
-            return cmd_run(arg)
-        except JobError as e:
-            print(f"error: {e}", flush=True)
-            return 1
+        def build() -> int:
+            try:
+                return cmd_run(arg)
+            except JobError as e:
+                print(f"error: {e}", flush=True)
+                return 1
+        # The small-map build is a build like any other: one at a time on
+        # this PC. The GUI passes the run id and label in the environment.
+        from .. import runlock
+        return runlock.locked_run("run", "Small map", build,
+                                  cmd=["biome-brain-gui", "run", arg])
     print(f"unknown job command: {cmd}", file=sys.stderr)
     return 2
 

@@ -16,6 +16,13 @@ HTTP 409 (both would write the same out/ folders). `doctor` is read-only and
 may run alongside. A Workbench build also gets 409 while a build script the
 server did not start (a terminal, an earlier GUI) is driving Workbench.
 
+One build per PC, wherever it was started (runlock.py): a build from a
+terminal or another GUI shows up here as a run of its own, with its log read
+live from the file that build writes. Starts get 409 with its id while it
+runs; History lists it afterwards. The builds this server starts take that
+lock themselves (the server never holds it). One GUI per PC too: a second
+`biome-brain gui` says where the first one is and exits.
+
 Launch with `biome-brain gui` (see cli.py). Bind is localhost only, and so are
 the requests it takes: a Host other than this machine, a POST from another
 site's page (Origin), a POST body that is not application/json, or an upload
@@ -38,6 +45,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+from .. import runlock
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 
@@ -53,6 +62,16 @@ _PROFILE_KEY = re.compile(
 # Start-Job helpers and their console hosts). Workbench is never one of them.
 _STOPPABLE = ("powershell.exe", "pwsh.exe", "conhost.exe")
 _WORKBENCH_PREFIX = "armareforgerworkbench"
+# Run kinds that are builds: they take the one-build-per-PC lock (runlock).
+LOCKED_KINDS = frozenset({"run", "run_full", "bundle_full", "enfusion_write", "trees",
+                          "workbench_build"})
+KIND_RE = re.compile(r"^[a-z_]{1,32}$")
+STOP_IN_WINDOW = ("This build was started in a PowerShell window. Press Ctrl+C in that "
+                  "window to stop it. Workbench stays open.")
+STOP_UNSURE = ("Biome Brain cannot be sure which program runs this build, so it stopped "
+               "nothing. Stop it in the window where it was started (Ctrl+C).")
+STOP_FAILED = ("Biome Brain could not stop this build. It is still running. Stop it in "
+               "the window where it was started (Ctrl+C).")
 
 
 class BadRequest(Exception):
@@ -79,6 +98,11 @@ class Busy(Exception):
         super().__init__(message or "Another build is still running. Wait for it to "
                          "finish, or stop it first.")
         self.active_run_id = active_run_id
+
+
+class StopRefused(Exception):
+    """Stop was asked for a build this server may not or could not stop:
+    HTTP 409 with a plain reason."""
 
 
 # -------------------------------------------------------------------------
@@ -291,6 +315,32 @@ def workbench_script_parents(table: list[tuple[int, int, str, int | None]]) -> l
     return sorted(out)
 
 
+def process_descendants(root_pid: int, root_token: str,
+                        table: list[tuple[int, int, str, int | None]]) -> list[tuple[int, str]]:
+    """(pid, start time) of every process under `root_pid` in the table, for
+    stopping a command-line build with what it started. A child whose start
+    time is unknown or older than its parent's (a reused pid) is left alone,
+    with everything under it. Workbench is never included."""
+    by_parent: dict[int, list[tuple[int, str, int | None]]] = {}
+    for pid, ppid, name, ct in table:
+        if pid != ppid:
+            by_parent.setdefault(ppid, []).append((pid, name, ct))
+    out: list[tuple[int, str]] = []
+    stack = [(root_pid, int(root_token) if str(root_token).isdigit() else None)]
+    seen = {root_pid}
+    while stack:
+        parent, pct = stack.pop()
+        for pid, name, ct in by_parent.get(parent, []):
+            if pid in seen or (name or "").lower().startswith(_WORKBENCH_PREFIX):
+                continue
+            if ct is None or pct is None or ct < pct:
+                continue
+            seen.add(pid)
+            out.append((pid, str(ct)))
+            stack.append((pid, ct))
+    return out
+
+
 def _kill_argv(pid: int) -> list[str]:
     """One process only: never /T (the tree under the build script holds
     Workbench, started with Start-Process)."""
@@ -302,6 +352,9 @@ def _kill_argv(pid: int) -> list[str]:
 # -------------------------------------------------------------------------
 class Run:
     """One engine or build-script invocation and its streamed output."""
+
+    external = False               # True: this server did not start it (ExternalRun)
+    started_by = "gui"
 
     def __init__(self, run_id: str, out_dir: str | None, profile_name: str = "",
                  kind: str = "run", label: str = "", log_path: str | None = None,
@@ -322,6 +375,8 @@ class Run:
         self.cancelled = False
         self.log_path = log_path
         self.workbench = kind == "workbench_build"
+        self.host = "powershell" if self.workbench else "python"
+        self.bundle = self.addon = self.world = ""
         self.app: App | None = None
         self._lock = threading.Lock()
         self._log = None
@@ -346,6 +401,10 @@ class Run:
         with self._lock:
             return self.lines[since:]
 
+    def load(self) -> None:
+        """Nothing to do for a run of this server (ExternalRun reads its log
+        and report from disk on first use)."""
+
     def finish(self, rc: int | None) -> None:
         with self._lock:
             self.rc = rc
@@ -363,7 +422,22 @@ class Run:
         return {"id": self.id, "kind": self.kind, "label": self.label,
                 "started": self.started, "ended": self.ended, "done": self.done, "rc": self.rc,
                 "cancelled": self.cancelled, "log_path": self.log_path,
-                "out_dir": self.out_dir}
+                "out_dir": self.out_dir,
+                # Who started it and what the page may do with it.
+                "started_by": self.started_by, "external": self.external,
+                "host": self.host, "pid": self.pid(), "can_stop": self.can_stop(),
+                "stop_hint": self.stop_hint(), "out_here": True,
+                "profile": self.profile_name, "bundle": self.bundle,
+                "addon": self.addon, "world": self.world, "cmd": self.cmd}
+
+    def pid(self) -> int | None:
+        return self.proc.pid if self.proc is not None else None
+
+    def can_stop(self) -> bool:
+        return not self.done
+
+    def stop_hint(self) -> str:
+        return ""
 
     def cancel(self) -> bool:
         """Stop the run. Returns True if a live process was signalled.
@@ -420,6 +494,319 @@ class Run:
 
         threading.Thread(target=_term, args=(proc,), daemon=True).start()
         return True
+
+
+# -------------------------------------------------------------------------
+# A run this server did not start
+# -------------------------------------------------------------------------
+def record_log(rec: dict) -> str | None:
+    """The log file a run's record names, but only where such logs live:
+    <run_id>.log in the state folder's logs/ or in a _gui_logs folder."""
+    p, rid = rec.get("log_path"), rec.get("run_id")
+    if not isinstance(p, str) or not os.path.isabs(p) or os.path.basename(p) != f"{rid}.log":
+        return None
+    parent = os.path.dirname(os.path.abspath(p))
+    if os.path.basename(parent) == "_gui_logs":
+        return p
+    try:
+        same = os.path.normcase(os.path.realpath(parent)) == \
+            os.path.normcase(os.path.realpath(runlock.log_dir()))
+    except (OSError, RuntimeError):
+        same = False
+    return p if same else None
+
+
+class TranscriptFilter:
+    """Drops the blocks PowerShell's Start-Transcript adds around the output:
+    a line of 22 stars, some lines (user name, PC name, command line; or the
+    end time), a line of 22 stars. Lines are held back until a block closes,
+    so the page never shows part of one. A "block" that does not close within
+    a few lines was ordinary output and is passed on."""
+
+    STARS = "*" * 22
+    MAX_BLOCK = 30
+
+    def __init__(self):
+        self.block: list[str] | None = None
+        self.first = False
+        self.seen = 0
+
+    def feed(self, line: str) -> list[str]:
+        self.seen += 1
+        if self.block is not None:
+            if line == self.STARS:
+                self.block = None
+                return []
+            self.block.append(line)
+            if len(self.block) > self.MAX_BLOCK:
+                out, self.block = self.block, None
+                return out
+            return []
+        if line == self.STARS:
+            self.block = [line]
+            self.first = self.seen == 1
+            return []
+        if line.startswith("Transcript started, output file is "):
+            return []
+        return [line]
+
+    def flush(self) -> list[str]:
+        """End of the log. An open block that began the file is a header cut
+        short: dropped. Any other is passed on."""
+        out, self.block = self.block, None
+        return [] if not out or self.first else out
+
+
+class ExternalRun(Run):
+    """A build this server did not start: a terminal, another GUI, or one that
+    ended before this server came up. Known from its runlock record. Its lines
+    are read from the log file the build writes; there is no process handle
+    here, so Stop goes by the pid and start time in the record."""
+
+    external = True
+
+    def __init__(self, app: "App", rec: dict, live: bool):
+        kind = rec.get("kind")
+        super().__init__(rec["run_id"], None,
+                         kind=kind if isinstance(kind, str) and KIND_RE.match(kind) else "build")
+        self.app = app
+        self.live = live
+        self.rec: dict = {}
+        self.out_text = ""
+        self.dedicated = True
+        self._end = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._load_lock = threading.Lock()
+        self._loaded = live                # a finished run's log is read on first use
+        self._stop_lock = threading.Lock()
+        self._stopping = False
+        self._stop_done = threading.Event()
+        self._fh = None
+        self._buf = b""
+        self._first = True
+        self._tx: TranscriptFilter | None = None
+        self.apply(rec)
+        self.started = _finite(rec.get("started")) or time.time()
+        if not live:
+            self._ended_as(rec)
+            self.done = True
+
+    def apply(self, rec: dict) -> None:
+        """Take the display fields from a record. Everything in it is text
+        from a file: capped, typed, and only trusted where checked."""
+        def text(key: str, cap: int = 300) -> str:
+            v = rec.get(key)
+            return v[:cap] if isinstance(v, str) else ""
+        self.rec = rec
+        self.label = text("label", 200) or self.kind
+        self.started_by = "gui" if rec.get("started_by") == "gui" else "command_line"
+        self.host = "powershell" if rec.get("host") == "powershell" else "python"
+        self.dedicated = self.host == "python" or rec.get("dedicated") is True
+        self.profile_name = text("profile")
+        self.bundle, self.addon, self.world = text("bundle"), text("addon"), text("world")
+        cmd = rec.get("cmd")
+        self.cmd = [str(c)[:2000] for c in cmd[:64]] if isinstance(cmd, list) else []
+        # The output folder is used (report, preview, Open folder) only when
+        # it is inside this GUI's own folders; otherwise it is just shown.
+        self.out_text = text("out_dir", 1000)
+        app = self.app
+        here = bool(self.out_text) and os.path.isabs(self.out_text) and any(
+            app._inside(self.out_text, r) for r in (app.out_root, app.addons_root))
+        self.out_dir = self.out_text if here else None
+        if self._fh is None:
+            self.log_path = record_log(rec)
+            if rec.get("log_format") == "transcript" and self._tx is None:
+                self._tx = TranscriptFilter()
+
+    def _ended_as(self, rec: dict) -> None:
+        rc = rec.get("rc")
+        self.rc = rc if type(rc) is int else None
+        self.cancelled = bool(rec.get("cancelled"))
+        self.ended = _finite(rec.get("ended")) or self.started
+
+    def info(self) -> dict:
+        d = super().info()
+        d["out_dir"] = self.out_text or None
+        d["out_here"] = self.out_dir is not None
+        return d
+
+    def pid(self) -> int | None:
+        p = self.rec.get("pid")
+        return p if type(p) is int else None
+
+    def can_stop(self) -> bool:
+        return not self.done and self.dedicated
+
+    def stop_hint(self) -> str:
+        return "" if self.done or self.dedicated else STOP_IN_WINDOW
+
+    # -- the log file ------------------------------------------------------
+    def _pull(self, final: bool = False) -> None:
+        """Read what the log gained since last time: whole lines only (the
+        rest waits for its line end), UTF-8, a BOM dropped."""
+        if not self.log_path:
+            return
+        try:
+            if self._fh is None:
+                self._fh = open(self.log_path, "rb", buffering=0)
+            data = self._fh.read() or b""
+        except OSError:
+            data = b""
+        parts = (self._buf + data).split(b"\n")
+        self._buf = parts.pop()
+        if final and self._buf:
+            parts.append(self._buf)
+            self._buf = b""
+        for raw in parts:
+            line = raw.decode("utf-8", "replace").rstrip("\r")
+            if self._first:
+                self._first = False
+                line = line.lstrip("\ufeff")
+            for ln in (self._tx.feed(line) if self._tx else [line]):
+                self.append(ln)
+        if final:
+            for ln in (self._tx.flush() if self._tx else []):
+                self.append(ln)
+            if self._fh is not None:
+                try:
+                    self._fh.close()
+                except OSError:
+                    pass
+                self._fh = None
+
+    def _load(self) -> None:
+        with self._load_lock:
+            if self._loaded:
+                return
+            self._pull(final=True)
+            # Its report, unless a later build has written over that folder.
+            try:
+                rpt = os.path.join(self.out_dir, "report.json") if self.out_dir else ""
+                if rpt and self.started - 2 <= os.path.getmtime(rpt) <= (self.ended or 0) + 5:
+                    with open(rpt, encoding="utf-8") as f:
+                        self.report = json.load(f)
+            except (OSError, ValueError):
+                pass
+            self._loaded = True
+
+    def snapshot(self, since: int) -> list[str]:
+        self.load()
+        return super().snapshot(since)
+
+    def load(self) -> None:
+        if not self._loaded:
+            self._load()
+
+    # -- following a live run ----------------------------------------------
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._tail, daemon=True)
+        self._thread.start()
+
+    def end(self, wait: float = 3.0) -> None:
+        """The build is over (the lock says so): read the rest and finish."""
+        self._end.set()
+        t = self._thread
+        if t is not None and t is not threading.current_thread():
+            t.join(wait)
+
+    def _tail(self) -> None:
+        while True:
+            ending = self._end.is_set()
+            self._pull(final=ending)
+            if ending:
+                break
+            self._end.wait(0.25)
+        if self._stopping:
+            self._stop_done.wait(15)       # Stop is writing how it ended
+        rec = None
+        end = time.time() + 2.0
+        while True:
+            rec = runlock.read_end(self.id)
+            if rec is not None or time.time() >= end:
+                break
+            try:
+                runlock.close_dead()       # it died: that writes "ended, not known how"
+            except OSError:
+                pass
+            time.sleep(0.1)
+        if rec is not None:
+            self.apply(rec)
+            self._ended_as(rec)
+        try:
+            self.app._after(self)
+        except Exception as e:  # pragma: no cover - defensive
+            self.append(f"!! could not read the results: {type(e).__name__}: {e}")
+        self.finish(self.rc)
+        with self.app._lock:
+            if self.app.active_run_id == self.id:
+                self.app.active_run_id = None
+
+    # -- Stop ----------------------------------------------------------------
+    def cancel(self) -> bool:
+        """Stop a build this server did not start. The process is checked
+        (pid and start time from its record) before anything is ended, and
+        "stopped" is only recorded once the lock is free. A build script: its
+        PowerShell and helper jobs only, never Workbench, and only when that
+        PowerShell runs nothing else (dedicated)."""
+        if self.done:
+            return False
+        if not self.can_stop():
+            raise StopRefused(self.stop_hint())
+        with self._stop_lock:
+            busy, rec = runlock.current()
+            if not busy or rec is None or rec.get("run_id") != self.id:
+                return False               # it has just ended by itself
+            pid, token = rec.get("pid"), rec.get("pid_token")
+            if type(pid) is not int or not isinstance(token, str) or not token:
+                raise StopRefused(STOP_UNSURE)
+            self._stop_done.clear()
+            self._stopping = True
+            ok = False
+            try:
+                ok = self._stop(rec, pid, token)
+            finally:
+                self._stopping = ok
+                self._stop_done.set()
+        self.app.sync_machine()            # it is over: finish the run here now
+        return ok
+
+    def _stop(self, rec: dict, pid: int, token: str) -> bool:
+        app = self.app
+        script = self.host == "powershell"
+        if script:
+            if app.process_alive(pid, token) is not True:
+                raise StopRefused(STOP_UNSURE)
+            self.append("$ stop requested: stopping the build script "
+                        "(Workbench is never closed)")
+            for p in workbench_stop_targets(pid, app.process_table()):
+                try:
+                    app.run_kill(_kill_argv(p), capture_output=True, timeout=15)
+                except Exception:
+                    pass
+        else:
+            self.append("$ stop requested: ending the build")
+            table = app.process_table()    # before the stop: what it started
+            if not app.kill_process(pid, token) and app.process_alive(pid, token) is not False:
+                raise StopRefused(STOP_UNSURE if app.process_alive(pid, token) is None
+                                  else STOP_FAILED)
+            for cpid, ctoken in process_descendants(pid, token, table):
+                try:
+                    app.kill_process(cpid, ctoken)
+                except Exception:
+                    pass
+        # Only a free lock (or another build holding it) proves it is over.
+        end = time.time() + 10
+        while time.time() < end:
+            cur = runlock.read_sidecar()
+            if not runlock.probe() or (cur is not None and cur["run_id"] != self.id):
+                runlock.write_end(rec, 1, cancelled=True)
+                if script:
+                    self.append("Stopped. Workbench was not closed (if it was running). To "
+                                "finish this world, tick \"Resume\" and build again.")
+                return True
+            time.sleep(0.1)
+        self.append("!! the build did not stop")
+        raise StopRefused(STOP_FAILED)
 
 
 # -------------------------------------------------------------------------
@@ -501,6 +888,7 @@ class App:
         self.runs: dict[str, Run] = {}
         self.active_run_id: str | None = None
         self._lock = threading.Lock()
+        self._sync_lock = threading.Lock()         # one sync_machine at a time
         self._upload_lock = threading.Lock()
         self._import_cache: dict[str, tuple[float, int, bool]] = {}
         self._catalog: tuple[float, dict] | None = None
@@ -508,17 +896,28 @@ class App:
         self.argv_filter = None                    # argv -> argv actually spawned
         self.process_table = _win_process_table
         self.run_kill = subprocess.run
+        self.kill_process = runlock.kill_process   # (pid, start time) -> ended?
+        self.process_alive = runlock.pid_alive
         self.open_folder = getattr(os, "startfile", None)
         self.workbench_running = self._workbench_running
         self.foreign_builds = self._foreign_builds   # -> pids of other build scripts
         self.allowed_hosts = set(LOCAL_HOSTS)
 
     # ---- env for engine subprocesses ------------------------------------
-    def _env(self) -> dict:
+    def _env(self, run: Run | None = None) -> dict:
         src = os.path.join(self.project_root, "src")
         pp = os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH", "")) if p)
-        return {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONPATH": pp,
-                "PYTHONIOENCODING": "utf-8"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONPATH": pp,
+               "PYTHONIOENCODING": "utf-8"}
+        for k in (runlock.RUN_ID_ENV, runlock.ORIGIN_ENV, runlock.LABEL_ENV):
+            env.pop(k, None)
+        if run is not None and run.kind in LOCKED_KINDS:
+            # The build takes the PC's build lock itself, under our run id and
+            # label, so it is one run here and everywhere else.
+            env[runlock.RUN_ID_ENV] = run.id
+            env[runlock.ORIGIN_ENV] = "gui"
+            env[runlock.LABEL_ENV] = run.label
+        return env
 
     # ---- profiles -------------------------------------------------------
     def list_profiles(self) -> list[dict]:
@@ -593,9 +992,94 @@ class App:
             return r if r and not r.done else None
 
     def check_idle(self) -> None:
+        self.sync_machine()
         r = self.active_run()
         if r is not None:
             raise Busy(r.id)
+
+    # ---- what really runs on this PC (runlock) ----------------------------
+    def sync_machine(self) -> None:
+        """Make the run list match the PC: show a build this server did not
+        start (a terminal, another GUI), end it here when it ends there, and
+        list the builds that ended while nobody watched."""
+        with self._sync_lock:
+            try:
+                busy, rec = runlock.current()
+                with self._lock:
+                    act = self.runs.get(self.active_run_id) if self.active_run_id else None
+                ext = act if isinstance(act, ExternalRun) and not act.done else None
+                if ext is not None and busy and rec is None:
+                    time.sleep(0.05)       # "just starting": look once more
+                    busy, rec = runlock.current()
+                rid = rec["run_id"] if rec else None
+                if ext is not None and ext.id != rid:
+                    ext.end()
+                new = None
+                if rid is not None:
+                    with self._lock:
+                        run = self.runs.get(rid)
+                        if run is None:
+                            run = new = ExternalRun(self, rec, live=True)
+                            self.runs[rid] = run
+                        elif isinstance(run, ExternalRun) and not run.done:
+                            run.apply(rec)
+                        if isinstance(run, ExternalRun) and not run.done:
+                            act = self.runs.get(self.active_run_id) \
+                                if self.active_run_id else None
+                            if act is None or act.done:
+                                self.active_run_id = rid
+                    if new is not None:
+                        new.start()
+                with self._lock:
+                    known = set(self.runs)
+                for old in runlock.list_ended(known):
+                    with self._lock:
+                        if old["run_id"] not in self.runs:
+                            self.runs[old["run_id"]] = ExternalRun(self, old, live=False)
+            except Exception:  # pragma: no cover - never break a request
+                return
+
+    def start_watcher(self, every: float = 1.0) -> threading.Event:
+        """Keep the run list in step with the PC. Set the returned event to
+        stop."""
+        stop = threading.Event()
+
+        def loop() -> None:
+            while not stop.wait(every):
+                self.sync_machine()
+
+        threading.Thread(target=loop, daemon=True).start()
+        return stop
+
+    def _record_own(self, run: Run, rc: int | None) -> None:
+        """After a build of our own: make sure it has an end record (a stopped
+        or crashed child leaves none), so History keeps it after a restart."""
+        if run.kind not in LOCKED_KINDS:
+            return
+        try:
+            end = time.time() + 5          # its process is gone; the lock follows
+            while runlock.probe():
+                cur = runlock.read_sidecar()
+                if cur is None or cur["run_id"] != run.id:
+                    break
+                if time.time() >= end:
+                    return                 # still held under our id: not over
+                time.sleep(0.1)
+            cur = runlock.read_sidecar()
+            if cur is None or cur["run_id"] != run.id:
+                if rc == runlock.BUSY_RC:
+                    return                 # refused: another build had the PC, this was none
+                cur = {"v": 1, "run_id": run.id, "kind": run.kind, "label": run.label,
+                       "started_by": "gui", "host": run.host, "dedicated": True,
+                       "pid": run.pid() or 0, "pid_token": "",
+                       "started": int(run.started), "cmd": run.cmd,
+                       "cwd": self.project_root, "log_path": run.log_path or "",
+                       "log_format": "plain", "out_dir": run.out_dir or "",
+                       "profile": run.profile_name, "bundle": run.bundle,
+                       "addon": run.addon, "world": run.world}
+            runlock.write_end(cur, rc, cancelled=run.cancelled)
+        except Exception:  # pragma: no cover - History only
+            pass
 
     # ---- DEM hillshade preview (AOI backdrop) ---------------------------
     def dem_preview(self, profile_path: str, topo: list[str]) -> dict:
@@ -782,7 +1266,14 @@ class App:
                 "build_script": os.path.isfile(self.build_script)}
 
     def status(self) -> dict:
-        return {"engine_python": self.engine_python, "engine_ok": self.engine_ok,
+        try:
+            busy, rec = runlock.current()
+            machine = {"busy": busy, "run_id": rec["run_id"] if rec else None}
+            state = runlock.state_dir()
+        except Exception:  # pragma: no cover - defensive
+            machine, state = {"busy": False, "run_id": None}, ""
+        return {"state_dir": state, "machine": machine,
+                "engine_python": self.engine_python, "engine_ok": self.engine_ok,
                 "engine_warning": self.engine_warning,
                 "project_root": self.project_root, "profiles_dir": self.profiles_dir,
                 "out_root": self.out_root, "addons_root": self.addons_root,
@@ -868,6 +1359,8 @@ class App:
         streaming its output into the run's lines and log file."""
         run_id = run_id or self._new_id()
         log_path = os.path.join(self.log_dir, f"{run_id}.log")
+        if exclusive:
+            self.sync_machine()
         with self._lock:
             if exclusive:
                 act = self.runs.get(self.active_run_id) if self.active_run_id else None
@@ -915,7 +1408,7 @@ class App:
                 proc = subprocess.Popen(
                     argv, cwd=self.project_root, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
-                    encoding=encoding, errors="replace", bufsize=1, env=self._env(),
+                    encoding=encoding, errors="replace", bufsize=1, env=self._env(run),
                     **popen_kwargs)
                 with run._lock:
                     run.proc = proc
@@ -943,6 +1436,9 @@ class App:
             with self._lock:
                 if self.active_run_id == run.id:
                     self.active_run_id = None
+            self._record_own(run, rc)
+            if rc == runlock.BUSY_RC:
+                self.sync_machine()        # another build won: show it now
 
         threading.Thread(target=pump, daemon=True).start()
         return run
@@ -1068,9 +1564,11 @@ class App:
                 args.append("--bundle")
             self.check_idle()
             out = os.path.join(self.out_root, name if bundle else f"{name}_full")
-            return self.start_process("run_full", f"Full map tiles: {name}",
-                                      self._engine_cmd(*args), out_dir=out,
-                                      profile_name=name)
+            run = self.start_process("run_full", f"Full map tiles: {name}",
+                                     self._engine_cmd(*args), out_dir=out,
+                                     profile_name=name)
+            run.bundle = name if bundle else ""
+            return run
         if kind == "bundle_full":
             prof = self.check_profile(req.get("profile_path"))
             name = profile_name_of(prof)
@@ -1091,18 +1589,22 @@ class App:
                     raise BadRequest("OSM source must be overpass, file or geofabrik.")
                 args += ["--osm-source", osm]
             self.check_idle()
-            return self.start_process("bundle_full", f"Bundle: {name}",
-                                      self._engine_cmd(*args),
-                                      out_dir=os.path.join(self.out_root, name),
-                                      profile_name=name)
+            run = self.start_process("bundle_full", f"Bundle: {name}",
+                                     self._engine_cmd(*args),
+                                     out_dir=os.path.join(self.out_root, name),
+                                     profile_name=name)
+            run.bundle = name
+            return run
         if kind == "enfusion_write":
             bp = self.bundle_path(req.get("bundle"))
             self.check_idle()
-            return self.start_process("enfusion_write",
-                                      f"Rewrite import sheet and forest outlines: "
-                                      f"{req['bundle']}",
-                                      self._engine_cmd("enfusion", bp, "--write"),
-                                      out_dir=bp)
+            run = self.start_process("enfusion_write",
+                                     f"Rewrite import sheet and forest outlines: "
+                                     f"{req['bundle']}",
+                                     self._engine_cmd("enfusion", bp, "--write"),
+                                     out_dir=bp)
+            run.bundle = req["bundle"]
+            return run
         if kind == "trees":
             bp = self.bundle_path(req.get("bundle"))
             args = ["trees", bp]
@@ -1110,8 +1612,10 @@ class App:
             if y:
                 args += ["--year", str(y)]
             self.check_idle()
-            return self.start_process("trees", f"Re-place trees: {req['bundle']}",
-                                      self._engine_cmd(*args), out_dir=bp)
+            run = self.start_process("trees", f"Re-place trees: {req['bundle']}",
+                                     self._engine_cmd(*args), out_dir=bp)
+            run.bundle = req["bundle"]
+            return run
         if kind == "doctor":
             prof = self.check_profile(req.get("profile_path"))
             name = profile_name_of(prof)
@@ -1185,8 +1689,10 @@ class App:
         os.makedirs(self.addons_root, exist_ok=True)
         # PowerShell 5.1 writes its console output in the OEM code page.
         enc = "oem" if os.name == "nt" else "utf-8"
-        return self.start_process("workbench_build", label, cmd, out_dir=addon_dir,
-                                  encoding=enc)
+        run = self.start_process("workbench_build", label, cmd, out_dir=addon_dir,
+                                 encoding=enc)
+        run.bundle, run.addon, run.world = req["bundle"], req["addon"], req["world"]
+        return run
 
     # ---- open a folder ------------------------------------------------------
     def _inside(self, path: str, root: str) -> bool:
@@ -1336,6 +1842,9 @@ def make_handler(app: App):
             except Busy as e:
                 self._drain()
                 return self._json({"error": str(e), "active_run_id": e.active_run_id}, 409)
+            except StopRefused as e:
+                self._drain()
+                return self._json({"error": str(e)}, 409)
             except Exception as e:  # pragma: no cover - defensive
                 self._drain()
                 return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
@@ -1386,6 +1895,7 @@ def make_handler(app: App):
             if path == "/api/addons":
                 return self._json(app.list_addons())
             if path == "/api/runs":
+                app.sync_machine()           # a build started elsewhere shows up now
                 with app._lock:
                     runs = sorted(app.runs.values(), key=lambda r: r.started, reverse=True)
                 act = app.active_run()
@@ -1404,6 +1914,7 @@ def make_handler(app: App):
                         since = 0
                     return self._stream(run, since)
                 if tail == "report":
+                    run.load()
                     return self._json({"done": run.done, "rc": run.rc,
                                        "cancelled": run.cancelled,
                                        "kind": run.kind, "started": run.started,
@@ -1601,6 +2112,45 @@ def serve(project_root: str | None = None, profiles_dir: str | None = None,
         debug = os.environ.get("BIOME_GUI_DEBUG", "1").strip().lower() not in (
             "0", "false", "no", "off")
 
+    # One GUI per PC: if one is up already, point at it and leave.
+    try:
+        if not runlock.acquire_gui():
+            return _already_open(project_root, out_root, open_browser)
+    except OSError as e:
+        print(f"  (could not use the state folder, so a second GUI is not noticed: {e})")
+    try:
+        return _serve(project_root, profiles_dir, out_root, upload_dir, addons_root,
+                      host, port, open_browser, debug)
+    finally:
+        runlock.release_gui()
+
+
+def _already_open(project_root: str, out_root: str, open_browser: bool) -> int:
+    info = runlock.read_gui() or {}
+    url = info.get("url") or ""
+    runlock.emit(f"Biome Brain is already open: {url}" if url
+                 else "Biome Brain is already open in another window.")
+    runlock.emit("Use that window. Only one can run on this PC.")
+
+    def differs(a, b) -> bool:
+        return isinstance(b, str) and bool(b) and \
+            os.path.normcase(os.path.abspath(a)) != os.path.normcase(os.path.abspath(b))
+    if differs(project_root, info.get("project_root")) or differs(out_root, info.get("out_root")):
+        runlock.emit(f"It works on the project in {info.get('project_root')} "
+                     f"(output folder {info.get('out_root')}).\n"
+                     "To use another project or output folder, stop that "
+                     "'biome-brain gui' first (Ctrl-C in its window), then start this one again.")
+    if url and open_browser:
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:
+            pass
+    return 0
+
+
+def _serve(project_root: str, profiles_dir: str, out_root: str, upload_dir: str,
+           addons_root: str, host: str, port: int, open_browser: bool, debug: bool) -> int:
     engine_python, verified = resolve_engine_python(project_root)
     warning = "" if verified else (
         f"The engine Python ({engine_python}) cannot load rasterio/geopandas, so "
@@ -1623,6 +2173,12 @@ def serve(project_root: str | None = None, profiles_dir: str | None = None,
     port = _free_port(port)
     httpd = ThreadingHTTPServer((host, port), make_handler(app))
     url = f"http://{host}:{port}/"
+    try:
+        runlock.write_gui(url, out_root, project_root)
+    except (OSError, RuntimeError):
+        pass
+    app.sync_machine()                 # a build may be running already: show it
+    watcher = app.start_watcher()
     print(f"Biome Brain GUI  ->  {url}")
     print(f"  project : {project_root}")
     print(f"  profiles: {profiles_dir}")
@@ -1643,5 +2199,6 @@ def serve(project_root: str | None = None, profiles_dir: str | None = None,
     except KeyboardInterrupt:
         print("\nstopped.")
     finally:
+        watcher.set()
         httpd.server_close()
     return 0

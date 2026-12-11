@@ -352,7 +352,11 @@
                 background: color-mix(in srgb, #e5533c 10%, transparent); color:#8a2a1a; }
   .notice.ok { border-color: color-mix(in srgb, #39b36a 45%, var(--line));
                background: color-mix(in srgb, #39b36a 10%, transparent); color:#1d5e37; }
-  .notice.info { border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  /* (the resets undo the small round ".info" help button above, same class name) */
+  .notice.info { display:block; width:auto; height:auto; margin:0 0 14px; border-radius:11px;
+                 cursor:auto; font:inherit; font-size:.82rem; line-height:1.45;
+                 user-select:auto; -webkit-user-select:auto;
+                 border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
                  background: color-mix(in srgb, var(--accent) 8%, transparent); color:var(--ink); }
   .run.ghost { background:transparent; color:var(--accent);
                border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
@@ -912,6 +916,7 @@
         </details>
       </div>
       <h2 class="st-title" id="runLabel"></h2>
+      <div class="kv st-sub hidden" id="runFrom" style="margin:-2px 0 6px"></div>
       <div class="pdesc" id="stIdle">Nothing is running. Choose what to make on the left and press its build button. Progress and results show up here.</div>
 
       <!-- progress, filled from the log: only the lines that matter for this build -->
@@ -1150,7 +1155,9 @@
                       trees: "tools", doctor: "tools", workbench_build: "wb" };
   const KIND_NAME = { run: "Small map", run_full: "Big map", bundle_full: "Bundle",
                       enfusion_write: "Forest outlines", trees: "Satellite trees",
-                      doctor: "Profile check", workbench_build: "Workbench" };
+                      doctor: "Profile check", workbench_build: "Workbench",
+                      fetch: "Fetch data", build_dem: "Build DEM", lidar_canopy: "Lidar canopy",
+                      remove_import: "Remove import" };
   let mode = "small";
   function switchMode(m) {
     if (!PANES[m]) m = "small";
@@ -1837,9 +1844,32 @@
   // view = the run whose log is on screen. busyId = the server's active run
   // (not a profile check); while it is set every build form is locked.
   const view = { id: null, kind: "", label: "", lines: [], es: null, done: false,
-                 retry: 0, timer: null, log_path: "" };
+                 retry: 0, timer: null, log_path: "", external: false };
   let busyId = null, runsById = {};
   const isLocked = () => !!busyId;
+  // A build this window did not start (the server found it running on this
+  // PC): where it was started, in words. "" for a build of our own.
+  const startedWhere = r => !r || !r.external ? ""
+    : r.started_by === "gui" ? "in another Biome Brain window" : "from the command line";
+  const clockTime = s => new Date(s * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function renderFrom(r) {
+    const w = startedWhere(r);
+    el.runFrom.classList.toggle("hidden", !w);
+    el.runFrom.textContent = w ? `Started ${w} at ${clockTime(r.started)}.` : "";
+  }
+  // What the page knows about a run: what this browser saved when it started
+  // it, else what the server's record of the run says (a build from the
+  // command line). `here` is false when it wrote outside this window's folders.
+  function runMeta(id) {
+    const m = getMeta(id), r = runsById[id] || {}, cmd = Array.isArray(r.cmd) ? r.cmd : [];
+    const here = r.out_here !== false, flag = (v, f) => v != null ? v : cmd.includes(f);
+    return { ...m, here, out_dir: m.out_dir || (here && r.out_dir) || "",
+             out_text: m.out_dir || r.out_dir || "",
+             bundle: m.bundle || r.bundle || "", profile: m.profile || r.profile || "",
+             addon: m.addon || r.addon || "", world: m.world || r.world || "",
+             objects: flag(m.objects, "--objects"), features: flag(m.features, "--features"),
+             roads: flag(m.roads, "--roads") };
+  }
 
   function setBusy(id) {
     busyId = id || null;
@@ -1851,8 +1881,9 @@
     el.busyNote.classList.toggle("hidden", !busyId);
     if (busyId) {
       if (!el.stop.dataset.stopping) { el.stop.disabled = false; el.stop.textContent = "Stop"; }
-      el.busyNote.textContent = `Running: ${r ? (r.label || KIND_NAME[r.kind] || r.kind) : "a build"}. `
-        + "The forms are locked until it ends.";
+      const w = startedWhere(r);
+      el.busyNote.textContent = `Running: ${r ? (r.label || KIND_NAME[r.kind] || r.kind) : "a build"}`
+        + (w ? `, started ${w}` : "") + ". The forms are locked until it ends.";
     } else {
       delete el.stop.dataset.stopping;
     }
@@ -1915,11 +1946,14 @@
     detach();
     Object.assign(view, { id: run.id, kind: run.kind || "", label: run.label || "",
                           lines: [], done: false, retry: 0, log_path: run.log_path || "",
+                          external: !!run.external,
                           started: run.started || (runsById[run.id] || {}).started || Date.now() / 1000,
                           ended: run.ended || (runsById[run.id] || {}).ended || null });
     el.console.innerHTML = "";
     el.runLabel.textContent = view.label || KIND_NAME[view.kind] || "";
     el.runLabel.title = el.runLabel.textContent;
+    renderFrom(run);
+    if (run.id === busyId) autoShown = run.id;
     el.logCopy.disabled = el.logDownload.disabled = true;
     renderLogPath();
     // the status box now belongs to this run: progress first, outcome later
@@ -2005,9 +2039,13 @@
     view.done = true;
     view.ended = d.ended || view.ended || Date.now() / 1000;
     const rc = d.rc, cancelled = !!d.cancelled;
+    // rc null: the build is over, but nothing says how (it was killed, or
+    // the PC went down). That is not the same as a failure.
+    const unknown = rc == null && !cancelled;
     if (cancelled) setStatus("", "Stopped");
     else if (rc === 0) setStatus("ok", "Done");
-    else setStatus("err", rc == null ? "Failed" : `Failed (exit ${rc})`);
+    else if (unknown) setStatus("", "Ended");
+    else setStatus("err", `Failed (exit ${rc})`);
     el.logCopy.disabled = el.logDownload.disabled = !view.lines.length;
     if (runsById[view.id]) Object.assign(runsById[view.id], { done: true, rc, cancelled });
     if (busyId === view.id) setBusy(null);
@@ -2022,10 +2060,21 @@
       // A check run during a build: show the build's log again.
       if (busyId && busyId !== id) attach(runsById[busyId] || { id: busyId });
     }
-    else showTaskResult(id, kind, ok, cancelled);
+    else showTaskResult(id, kind, ok, cancelled, unknown);
     if (kind === "workbench_build") { refreshAddons(); refreshWorkbench(); }
     if (kind === "run_full") runChain(id, ok);
-    refreshRuns().then(data => { if (data) processChains(); });
+    // Exit 75 from a build of our own: a build started somewhere else at the
+    // same moment got the PC first. Show that one.
+    const lostRace = rc === 75 && !cancelled && !view.external;
+    refreshRuns().then(data => {
+      if (data) processChains();
+      const r = lostRace && view.id === id && busyId && busyId !== id && runsById[busyId];
+      if (r) {
+        if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
+        attach(r);
+        notify("Another build started first. Showing it.", "info");
+      }
+    });
   }
 
   // ---- Runs list (GET /api/runs), polled -------------------------------
@@ -2033,8 +2082,11 @@
     if (!r.done) return ["live", "running"];
     if (r.cancelled) return ["", "stopped"];
     if (r.rc === 0) return ["ok", "done"];
-    return ["err", r.rc == null ? "failed" : `failed (exit ${r.rc})`];
+    return r.rc == null ? ["", "ended"] : ["err", `failed (exit ${r.rc})`];
   }
+  // The running build this page has already put in the status box once (so a
+  // look at an older run in History is not taken away by the next poll).
+  let autoShown = null;
   let lastRuns = [], serverDown = false;
   async function refreshRuns() {
     let res;
@@ -2055,6 +2107,18 @@
       view.log_path = runsById[view.id].log_path || view.log_path;
       renderLogPath();
     }
+    // A build that started somewhere else (the command line, another window,
+    // another tab): show it, unless the box is busy with a profile check or
+    // the person is looking through History.
+    if (busyId && view.id === busyId) autoShown = busyId;
+    else if (busyId && autoShown !== busyId && runsById[busyId] && (!view.id || view.done)
+             && !el.histMenu.open) {
+      const r = runsById[busyId];
+      if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
+      attach(r);
+      const w = startedWhere(r);
+      notify(`A build was started${w ? " " + w : ""}. Showing its log.`, "info");
+    }
     renderRuns();
     // A queued bundle step must start even if the page was showing another
     // run (a profile check, an old run) when the tiles finished.
@@ -2067,7 +2131,8 @@
       const [dot, txt] = runState(r);
       return `<button type="button" class="run-item${r.id === view.id ? " on" : ""}" data-id="${esc(r.id)}">` +
         `<span class="dot ${dot}"></span><span class="ri-l">${esc(r.label || KIND_NAME[r.kind] || r.kind)}</span>` +
-        `<span class="ri-m">${esc(KIND_NAME[r.kind] || r.kind)} · ${esc(fmtWhen(r.started))} · ${esc(txt)}</span></button>`;
+        `<span class="ri-m">${esc(KIND_NAME[r.kind] || r.kind)} · ${esc(fmtWhen(r.started))} · ${esc(txt)}` +
+        `${r.external && r.started_by !== "gui" ? " · command line" : ""}</span></button>`;
     }).join("");
     el.runsList.querySelectorAll(".run-item").forEach(b => b.onclick = () => {
       const r = runsById[b.dataset.id];
@@ -2098,9 +2163,16 @@
     const id = busyId;
     if (!id) return;
     const r = runsById[id] || {};
+    // A build this window cannot stop safely (a script run in the person's
+    // own PowerShell window): say how to stop it instead.
+    if (r.external && r.can_stop === false) {
+      notify(r.stop_hint || "This build cannot be stopped from here. Stop it where it was started.", "info");
+      return;
+    }
+    const w = startedWhere(r);
     const q = r.kind === "workbench_build"
       ? "Stop the Workbench build script?\n\nWorkbench stays open. Tick Resume later to finish this world."
-      : "Stop this build?";
+      : "Stop this build?" + (w ? ` It was started ${w}.` : "");
     if (!confirm(q)) return;
     el.stop.disabled = true; el.stop.textContent = "Stopping…"; el.stop.dataset.stopping = "1";
     try {
@@ -2200,8 +2272,8 @@
   }
 
   async function showResult(rid, hasReport) {
-    const meta = getMeta(rid);
-    const out = meta.out_dir || "";
+    const meta = runMeta(rid);
+    const out = meta.out_text;
     el.resultMsg.classList.add("hidden");
     if (out) {
       el.outPathVal.textContent = out;
@@ -2219,6 +2291,8 @@
       el.outOpen.onclick = () => openFolder(out);
       const name = out.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
       el.outToWb.onclick = () => { switchMode("wb"); selectBundle(name); };
+      // a folder outside this window's output folder is shown, not opened
+      el.outOpen.hidden = el.outToWb.hidden = !meta.here;
       el.outPath.hidden = false;
     } else { el.outPath.hidden = true; }
     const t = Date.now(), q = `run=${encodeURIComponent(rid)}&t=${t}`;
@@ -2232,7 +2306,8 @@
     };
     el.preview.onload = () => requestAnimationFrame(() => el.preview.classList.add("loaded"));
     el.preview.onerror = () => {
-      el.resultMsg.textContent = "The preview image is missing for this run.";
+      el.resultMsg.textContent = meta.here ? "The preview image is missing for this run."
+        : "This build wrote to a folder outside this window's output folder, so its preview is not shown here.";
       el.resultMsg.classList.remove("hidden");
     };
     [...el.previewSeg.children].forEach(b => b.onclick = () => showImg(b.dataset.img));
@@ -2377,12 +2452,17 @@
               ["of wet creek", km(f.river_wet_stream_m)]];
     } catch (e) { console.warn("could not read the bundle report", e); return []; }
   }
-  async function showTaskResult(id, kind, ok, cancelled) {
-    const meta = getMeta(id);
+  async function showTaskResult(id, kind, ok, cancelled, unknown) {
+    const meta = runMeta(id);
     el.taskCard.classList.remove("hidden");
     el.taskOpen.classList.add("hidden"); el.taskNext.classList.add("hidden");
     el.taskPathBox.classList.add("hidden");
     setStats([]);
+    if (unknown) {
+      el.taskTitle.textContent = "Ended";
+      el.taskMsg.textContent = "The build ended, but how it ended is not known. Check the log.";
+      return;
+    }
     if (!ok) {
       el.taskTitle.textContent = cancelled ? "Stopped" : "Failed";
       const base = cancelled
@@ -2406,13 +2486,18 @@
     }
     await refreshBundles();
     const bname = meta.bundle || "";
-    const b = bname && bundles.find(x => x.name === bname);
+    const b = meta.here && bname && bundles.find(x => x.name === bname);
     const TXT = {
       run_full: bname ? "The tiles and the Enfusion bundle are ready."
                       : "The tiles are built (the out folder, <profile>_full). Next: make the bundle.",
       bundle_full: "The Enfusion bundle is ready. Next: build it in Workbench.",
       enfusion_write: "Forest outlines and ENFUSION_IMPORT.md were rewritten.",
       trees: "The satellite trees were placed again (objects/trees.csv).",
+      run: "The map is built.",
+      fetch: "The data was downloaded.",
+      build_dem: "The DEM was built.",
+      lidar_canopy: "The canopy height file was written.",
+      remove_import: "The Biome Brain import was taken out of the world.",
     };
     el.taskMsg.textContent = (TXT[kind] || "Finished.") + " " + tookText();
     if (kind === "bundle_full" || (kind === "run_full" && bname)) setStats(await bundleNumbers(id));
@@ -2424,6 +2509,9 @@
       el.taskNext.textContent = "Build in Workbench";
       el.taskNext.classList.remove("hidden");
       el.taskNext.onclick = () => { switchMode("wb"); selectBundle(b.name); };
+    } else if (!meta.here) {
+      // built outside this window's output folder: show where, offer nothing
+      if (meta.out_text) { el.taskPath.textContent = meta.out_text; el.taskPathBox.classList.remove("hidden"); }
     } else if (kind === "run_full") {
       el.taskNext.textContent = "Make the bundle now";
       el.taskNext.classList.remove("hidden");
@@ -2847,7 +2935,7 @@
     } else return;
     if (!pg.raf) pg.raf = requestAnimationFrame(() => { pg.raf = 0; renderProg(); });
   }
-  const willBundle = () => !!(getMeta(view.id).bundle || LS.get("bbChain", {})[view.id]);
+  const willBundle = () => !!(runMeta(view.id).bundle || LS.get("bbChain", {})[view.id]);
   function renderProg() {
     if (!pg.on) return;
     let step = "Starting…", pct = 0, detail = "", sub = "", left = null;
@@ -3085,7 +3173,9 @@
       const r = runsById[data.active_run_id] || { id: data.active_run_id };
       if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
       attach(r);
-      notify("A build is already running. Showing its log.", "info");
+      const w = startedWhere(r);
+      notify(w ? `A build is running, started ${w}. Showing its log.`
+               : "A build is already running. Showing its log.", "info");
     } else if (!LS.get("bbTourSeen", 0)) {
       setTimeout(openTour, 500);       // first visit: open the walkthrough
     }
