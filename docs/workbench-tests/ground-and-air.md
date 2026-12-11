@@ -59,8 +59,8 @@ The plugin has new lines in `BB_Features.c` (`ApplyEnvironment`,
 
 | Line | Doubt |
 |---|---|
-| `void ApplyEnvironment(string environment = "")` | a default value on a `string` parameter |
-| `Vector(mid[0], Math.Max(GroundY(mid[0], mid[2]), 0) + 100, mid[2])` | `Math.Max` with a float and the int `0` |
+| `void ApplyEnvironment(string environment = "")` | small: the plugin already has `string swapType = ""` parameters |
+| `Vector(mid[0], Math.Max(GroundY(mid[0], mid[2]), 0.0) + 100, mid[2])` | small: the plugin already calls `Math.Min` with two floats |
 | `string ManifestField(string bundleDir, string field)` | new method; copies the file reading of `ApplyLocation` |
 | `SetAll(tw, {"WeatherStateMachine=" + machine})` | runs only when a profile sets `output.weather` |
 | `PPChild(pp, layer, "HeightmapAO", ...)`, `PPChild(pp, layer, "PP_Noise", ...)` | no compile doubt (same call as the other children); what they do is E3 |
@@ -268,6 +268,11 @@ centre (x 2560, z 2560).
   far plane is 250: the probe may be local, not world-wide); a bright or
   dark dome at the centre. Then delete the entity and say so: the line
   `AddPrefabOnce("EnvironmentProbe", ...)` goes.
+- Also try its height. It is put 100 m over the ground at the centre. On the
+  20 km map that is only about 2 m over the highest ground within 250 m (the
+  centre is on a steep slope), and Everon's own probe sits at 22 m. If hills
+  show in reflections on flat water, raise it; if nothing changes with
+  height, leave it.
 
 ### E3. New post-process children: `HeightmapAO`, `PP_Noise`
 
@@ -300,9 +305,13 @@ reload. (From a profile: `output.weather: ca-coast-summer`, export, build.)
   Rainy and a fifth, `Marine layer`, with the overcast icon; choosing each
   gives that weather.
 - Fail: an error on load; the fifth state missing or without a name; Game
-  Master choosing one state and getting another; a scenario (Conflict sets
-  its own start time and weather) that crashes or never leaves its forced
-  state.
+  Master choosing one state and getting another.
+- Run it under a Conflict or Game Master game mode too, not only in the bare
+  world. A game mode sets its own start hour (08:00 by default, or random)
+  and can force a random start weather from the list, held for the whole
+  game when weather changes are off: that can be Rainy in summer or the
+  marine layer all day. Note what each setting does; a crash, or a state
+  that never ends with weather changes on, is a fail.
 - Then the same with `..._Shoulder.conf` and `..._Winter.conf` (load only).
 - If it passes: uncomment `weather: ca-coast-summer` in `big-sur.yaml` and
   `point-sur-20k.yaml`.
@@ -311,16 +320,25 @@ reload. (From a profile: `output.weather: ca-coast-summer`, export, build.)
 
 State `MarineLayer` is the stock overcast sky with `FogMinAmount 0.3`,
 `FogMaxAmount 0.6`, `FogMinHeight 1`, `FogMaxHeight 1`, wind 1 to 4 m/s
-(`BB_Variant_MarineLayer.conf`). The fog numbers are a guess from the stock
-Rainy state; the height's unit is not known.
+(`BB_Variant_MarineLayer.conf`). The fog numbers are the stock Rainy
+state's. This is the weakest part of the air: the real marine layer is a
+fog bank below sunlit ridges, and nothing found in the files gives the fog a
+top. The test of 8 December saw no effect from the height values, and the
+stock cloud deck sits at 850 to 2200 m on a map that rises to 1,347 m. So
+expect fog over the whole map with the ridges inside the cloud: rain weather
+without the rain.
 
-- Pass: at sea level you see 200 to 500 m; the hills above about 300 m stand
-  clear, in sun or under a flat grey deck; the sea is calm.
-- Fail: the whole map white to the hilltops; no fog at all; fog only in a
-  layer far above the ground.
+- Pass (what would let the weather set be switched on): at sea level you see
+  200 to 500 m; the hills above about 300 m stand clear, in sun or under a
+  flat grey deck; the sea is calm.
+- Acceptable for a first version, the owner's call: even fog over the whole
+  map on about a third of summer hours, mostly at night and in the morning.
+- Fail: white-out to a few metres; no fog at all.
 - Second tries: too thick: amounts `0.15` and `0.35`. Too thin: `0.5` and
-  `0.8`. Fog to the hilltops: `FogMinHeight` and `FogMaxHeight` to `0.5`,
-  then `0.25`; note what the number does.
+  `0.8`. For a top to the fog: `FogMinHeight` and `FogMaxHeight` to `0.5`,
+  then `0.1`, then `300`; note whether the number does anything and in what
+  unit. If nothing gives the fog a top, the next thing to try is the fog
+  entity's own `HeightDensity` and `HeightOffset` while the state is on.
 
 ### E7. A lower cloud deck
 

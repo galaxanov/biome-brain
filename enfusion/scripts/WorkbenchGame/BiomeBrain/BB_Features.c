@@ -303,7 +303,7 @@ class BB_FeatureImporter
 		// the sky probe every stock world has (Everon's), 100 m over the middle of
 		// the map: it lights the shadows and the reflections with the sky's colour
 		if (fresh)
-			added += AddPrefabOnce("EnvironmentProbe", "{CEEBCF612761AF3E}Prefabs/World/Game/Eden/EnvProbe_Eden.et", "EnvProbe", Vector(mid[0], Math.Max(GroundY(mid[0], mid[2]), 0) + 100, mid[2]));
+			added += AddPrefabOnce("EnvironmentProbe", "{CEEBCF612761AF3E}Prefabs/World/Game/Eden/EnvProbe_Eden.et", "EnvProbe", Vector(mid[0], Math.Max(GroundY(mid[0], mid[2]), 0.0) + 100, mid[2]));
 
 		m_API.EndEntityAction("Biome Brain environment");
 		Note(string.Format("environment: %1 item(s) added (sky, sun/moon, clouds, ocean, lighting, post-process, fog, camera, time and weather, ambient sound, forest sync, sky probe)", added));
