@@ -3,16 +3,20 @@
 Build: run (one window -> bundle), run-full (big map, tile by tile),
 bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
 (import sheet; --write rewrites the vegetation outlines), trees (re-place
-satellite trees). Check: profiles, doctor. Data: inspect, fetch, build-dem,
-lidar-canopy. Front ends: gui (web control panel), wizard (terminal).
+satellite trees). Check: profiles, doctor, status. Data: inspect, fetch,
+build-dem, lidar-canopy. Front ends: gui (web control panel), wizard (terminal).
 Add --help to any command for its flags. README.md is for people,
 AGENTS.md for scripts and agents.
+
+One build at a time on a PC: while one runs, another command that writes
+exits with code 75 and says what is running. `status` shows it; the GUI too.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import sys
 
 from . import __version__
 
@@ -177,8 +181,81 @@ def main(argv: list[str] | None = None) -> int:
                        help="folder holding the Workbench addons the GUI builds into "
                             "(default: ~/BiomeBrain/addons)")
 
+    p_stat = sub.add_parser("status",
+                            help="Say what is building on this PC right now (read-only)")
+    p_stat.add_argument("--json", action="store_true",
+                        help="emit the state as JSON (for agents)")
+
     args = parser.parse_args(argv)
 
+    # Checked before the build lock is taken: a typing mistake is not a build.
+    if args.cmd == "build-dem" and not args.bathy:
+        parser.error("build-dem needs at least one --bathy source")
+    if args.cmd == "run" and args.window:
+        try:
+            parts = [float(x) for x in args.window.split(",")]
+        except ValueError:
+            parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
+        if len(parts) != 4:
+            parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
+        args.window = tuple(parts)
+
+    # One build at a time on this PC: the commands that write take the lock
+    # here (not inside run_pipeline & co, so the Python API stays lock-free).
+    plan = _lock_plan(args)
+    if plan is None:
+        return _dispatch(args, parser)
+    from . import runlock
+    kind, label, fields = plan
+    return runlock.locked_run(kind, label, lambda: _dispatch(args, parser),
+                              cmd=["biome-brain", *(sys.argv[1:] if argv is None else argv)],
+                              **fields)
+
+
+def _lock_plan(args) -> tuple[str, str, dict] | None:
+    """(kind, label, record fields) for a command that writes, None for a
+    read-only one. The label is what the GUI and `status` show."""
+    c = args.cmd
+    if c in ("run", "run-full", "bundle-full"):
+        from .webgui.server import profile_name_of       # stdlib only, no YAML load
+        name = profile_name_of(args.profile) if os.path.isfile(args.profile) \
+            else os.path.splitext(os.path.basename(args.profile))[0]
+        out = os.path.abspath(args.out)
+        if c == "run":
+            return "run", f"Small map: {name}", {"profile": name,
+                                                 "out_dir": os.path.join(out, name)}
+        if c == "bundle-full":
+            return "bundle_full", f"Bundle: {name}", {"profile": name, "bundle": name,
+                                                      "out_dir": os.path.join(out, name)}
+        lim = f" (first {args.limit_tiles} tiles)" if args.limit_tiles else ""
+        return "run_full", f"Big map: {name}{lim}", {
+            "profile": name, "bundle": name if args.bundle else "",
+            "out_dir": os.path.join(out, name if args.bundle else f"{name}_full")}
+    if c in ("trees", "enfusion"):
+        if c == "enfusion" and not args.write:
+            return None
+        b = os.path.abspath(args.bundle)
+        what = "Satellite trees" if c == "trees" else "Forest outlines"
+        return ("trees" if c == "trees" else "enfusion_write",
+                f"{what}: {os.path.basename(b)}", {"out_dir": b, "bundle": os.path.basename(b)})
+    if c == "fetch" and not args.dry_run:
+        return "fetch", f"Fetch data: {args.dest}", {"out_dir": os.path.abspath(args.dest)}
+    if c in ("build-dem", "lidar-canopy"):
+        o = os.path.abspath(args.out)
+        what = "Build DEM" if c == "build-dem" else "Lidar canopy"
+        return (c.replace("-", "_"), f"{what}: {os.path.basename(o)}",
+                {"out_dir": os.path.dirname(o)})
+    return None
+
+
+def _note_profile(prof, out_root: str, sub: str = "") -> None:
+    """Now that the profile is loaded, put its real name in the run's record."""
+    from . import runlock
+    runlock.note(profile=prof.name,
+                 out_dir=os.path.join(os.path.abspath(out_root), prof.name + sub))
+
+
+def _dispatch(args, parser) -> int:
     if args.cmd == "inspect":
         from .inspect import inspect_path
         inspect_path(args.path, max_size=args.max_size)
@@ -218,8 +295,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "build-dem":
         from .build_dem import merge_topobathy
-        if not args.bathy:
-            parser.error("build-dem needs at least one --bathy source")
         merge_topobathy(args.land, args.bathy, args.out, export_crs=args.export_crs,
                         min_depth_m=args.min_depth, blend_m=args.blend,
                         smooth_below_m=args.smooth_below, smooth_ramp_m=args.smooth_ramp,
@@ -230,15 +305,8 @@ def main(argv: list[str] | None = None) -> int:
         from .pipeline import run_pipeline
         from .profile import load_profile
         prof = load_profile(args.profile)
-        window = None
-        if args.window:
-            try:
-                parts = [float(x) for x in args.window.split(",")]
-            except ValueError:
-                parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
-            if len(parts) != 4:
-                parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
-            window = tuple(parts)
+        _note_profile(prof, args.out)
+        window = args.window or None       # parsed in main(), before the lock
         print(f"biome-brain run: {prof.name}")
         return run_pipeline(prof, dem_path=args.dem, window=window,
                             out_root=args.out, debug=args.debug,
@@ -253,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         from .tiling import run_full
         from .profile import load_profile
         prof = load_profile(args.profile)
+        _note_profile(prof, args.out, "" if args.bundle else "_full")
         if args.osm_source:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")
@@ -268,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         from .bundle_full import bundle_full
         from .profile import load_profile
         prof = load_profile(args.profile)
+        _note_profile(prof, args.out)
         if args.osm_source:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")
@@ -298,8 +368,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "wizard":
+        from . import runlock
         from .wizard import run_wizard
-        return run_wizard(default_profile=args.profile, out_root=args.out)
+        return run_wizard(default_profile=args.profile, out_root=args.out,
+                          locked=runlock.locked_run)
+
+    if args.cmd == "status":
+        import json
+        from . import runlock
+        st = runlock.status()
+        if args.json:
+            print(json.dumps(st, indent=2))
+        else:
+            runlock.emit(runlock.format_status(st))
+        return 0
 
     if args.cmd == "lidar-canopy":
         return _lidar_canopy(args)

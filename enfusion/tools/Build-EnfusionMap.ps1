@@ -81,6 +81,13 @@
   If Workbench is already running on a different project, close it first: only
   the first Workbench binds the NET API port.
 
+  One build at a time on this PC: while this script runs, `biome-brain run`,
+  the other writing commands and a second copy of this script are refused, and
+  this script is refused while one of them runs. A refused start prints what
+  is running and exits with code 75; nothing was changed. `biome-brain status`
+  says what is running. The build shows in the GUI (`biome-brain gui`) with its
+  log, which is also kept in ~/BiomeBrain/state/logs (RunLock.ps1).
+
 .EXAMPLE
   ./Build-EnfusionMap.ps1 -Bundle ./out/point-sur-20k -AddonDir "C:/Users/me/BiomeBrain/addons/point sur" -World pointsur -TileSize 1024 -Update
   Rebuilds an imported world from a new bundle, keeping your own entities.
@@ -121,6 +128,7 @@ $repo = Split-Path (Split-Path $tools)
 $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
 . (Join-Path $tools 'BuildProgress.ps1')
+. (Join-Path $tools 'RunLock.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -150,6 +158,20 @@ if (-not (Test-Path $asc)) { throw "no heightmap.asc in $Bundle" }
 $hdr = @{}; Get-Content $asc -TotalCount 6 | % { $k, $v = $_ -split '\s+', 2; $hdr[$k.ToLower()] = [double]$v }
 $cells = [int]$hdr['ncols']
 if (-not $Title) { $Title = Split-Path $AddonDir -Leaf }
+if ($Update -and $Resume) { throw '-Update and -Resume do not go together: -Resume finishes a build (an -Update one too) that stopped.' }
+
+# One build at a time on this PC (RunLock.ps1). Everything from here to the
+# end of the file runs inside this try, so the lock is given back however the
+# build ends. The body keeps its indentation: the tests pull functions out of
+# it by their first column.
+$bbRun = $null; $bbRc = -1                 # -1: cut short (Ctrl+C), recorded as stopped
+try {
+$bbLabel = "Workbench: $World"
+if ($Resume) { $bbLabel += ' (resume)' } elseif ($Update) { $bbLabel += ' (update)' }
+$bbRun = Enter-BBRunLock -Kind 'workbench_build' -Label $bbLabel -ScriptPath $PSCommandPath -Arguments $PSBoundParameters -Fields @{
+    out_dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AddonDir)
+    bundle = (Split-Path $Bundle -Leaf); addon = (Split-Path $AddonDir -Leaf); world = $World }
+if ($bbRun -eq 'busy') { $bbRun = $null; Write-Host (Format-BBBusy); exit 75 }
 
 # 1. addon, world, terrain
 if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
@@ -161,7 +183,6 @@ $AddonDir = (Resolve-Path $AddonDir).Path
 # A world that already holds an import is not simply imported into again (see
 # the description): -Update takes the old import out first, -Resume carries on
 # its own build.
-if ($Update -and $Resume) { throw '-Update and -Resume do not go together: -Resume finishes a build (an -Update one too) that stopped.' }
 $imported = $null
 if (-not $Resume) {
     $imported = Get-ChildItem (Join-Path $AddonDir "${World}_Layers") -Filter *.layer -ErrorAction SilentlyContinue |
@@ -452,3 +473,12 @@ $size = [double]$cells * $hdr['cellsize']
 Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null
 Stop-AssertWatch
 Step "done: $worldRes in '$Title' is ready in the World Editor"
+$bbRc = 0
+} catch {
+    # the log has no other copy of the error (the transcript stops before PowerShell prints it)
+    $bbRc = 1
+    Write-Host "!! $($_.Exception.Message)"
+    throw
+} finally {
+    try { Stop-AssertWatch } finally { Exit-BBRunLock $bbRun $bbRc }
+}

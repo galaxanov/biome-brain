@@ -185,14 +185,58 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
 
+7. **One build at a time** per PC (per user account), however it was started.
+   What counts as a build: `run`, `run-full`, `bundle-full`,
+   `enfusion --write`, `trees`, `fetch`, `build-dem`, `lidar-canopy`,
+   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`, and
+   `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
+   changes nothing, prints what is running (what, since when, from the command
+   line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
+   the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
+   again. Never refused: `inspect`, `doctor`, `profiles`,
+   `status`, `enfusion` without `--write`, `fetch --dry-run`,
+   `Remove-BiomeBrainImport.ps1 -WhatIf`, `gui`.
+   ```bash
+   biome-brain status --json
+   ```
+   Read-only, exit code 0. Keys: `busy` (bool); `run` (null, or the running
+   build: `run_id`, `kind`, `label`, `started_by` `command_line`|`gui`, `host`
+   `python`|`powershell`, `pid`, `started` (epoch s), `elapsed_s`, `cmd`,
+   `log_path`, `out_dir`, `profile`, `bundle`, `addon`, `world`); `gui` (null,
+   or `url`, `pid` of the open GUI); `last` (the build that ended last:
+   `run_id`, `label`, `rc`, `cancelled`, `ended`, `log_path`; `rc: null` means
+   it died: killed, a crash, a reboot); `state_dir`. `busy: true` with
+   `run: null` means a build is just starting: ask again.
+   Exit codes of a build: 0 done, 1 failed (also: stopped from the GUI),
+   2 bad arguments, **75** another build is running, 130 Ctrl+C (`biome-brain`
+   commands; a `.ps1` build stopped with Ctrl+C is recorded as stopped).
+   Every build writes its output, as it runs, to `<state>/logs/<run_id>.log`
+   (UTF-8, newest 30 kept; a `.ps1` build's log is a PowerShell transcript).
+   Lines GDAL or duckdb print straight to the console are not in it. `<state>`
+   is `~/BiomeBrain/state`; set `BIOME_BRAIN_STATE_DIR=<full path>` to move it
+   (the tests do; a path that is not full is taken from the home folder, not
+   the working folder). Builds with different state folders do not see each
+   other. The lock is held by the running process, so a killed build, a crash
+   or a reboot never leaves the PC blocked. A checkout from before this rule
+   takes no lock: it is neither refused nor shown.
+
 ## Web GUI
 
 `biome-brain gui [--out out] [--profiles DIR] [--addons-root PATH] [--port 8713]`
 serves a localhost control panel for humans. It runs the same commands:
 `run`, `run-full`, `bundle-full`, `enfusion --write`, `trees`, `doctor`, and
 `Build-EnfusionMap.ps1` (addons under `--addons-root`, default
-`~/BiomeBrain/addons`). One build at a time (`doctor` excepted). Each run's log
-goes to `<out>/_gui_logs/<run_id>.log`. Agents should call the CLI directly.
+`~/BiomeBrain/addons`). One build at a time (`doctor` excepted), and it is
+the same rule as step 7: the GUI shows whatever build runs on the PC, also one
+started in a terminal (what it is, where it was started, its log as it runs,
+how it ended, History), and answers a start with HTTP 409 and that build's id.
+One GUI per PC: a second `biome-brain gui` prints the first one's address and
+exits 0. Logs: `<state>/logs/<run_id>.log` for every build, and a copy in
+`<out>/_gui_logs/<run_id>.log` for builds the GUI started. Stop in the GUI
+ends a `biome-brain` build wherever it was started (its exit code is 1), and a
+build script started with `powershell -File` (Workbench stays open). A build
+script typed into an open PowerShell window is stopped there, with Ctrl+C.
+Agents should call the CLI directly.
 
 ## Profile schema (what you may edit)
 

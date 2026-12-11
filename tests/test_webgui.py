@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import threading
@@ -186,6 +188,7 @@ def gui(tmp_path, monkeypatch):
         for r in list(app.runs.values()):
             end = time.time() + 15
             while not r.done and time.time() < end:
+                app.sync_machine()           # a build from outside ends when its lock is free
                 time.sleep(0.05)
         httpd.shutdown()
         httpd.server_close()
@@ -1071,3 +1074,909 @@ def test_imagery_satmap_goes_into_the_profile(tmp_path):
     prof = SimpleNamespace(sources={})
     jobs._apply_imagery(prof, {"imagery": True})
     assert "satmap_file" not in prof.sources["imagery"]
+
+
+# -------------------------------------------------------------------------
+# One build per PC: builds this server did not start (runlock)
+# -------------------------------------------------------------------------
+from biome_brain import runlock                                    # noqa: E402
+from biome_brain.webgui.server import ExternalRun, TranscriptFilter, \
+    process_descendants, record_log                                # noqa: E402
+from lockhelp import SRC, child_env, wait_for                      # noqa: E402
+
+
+def second_app(gui):
+    """A fresh server on the same folders: the GUI started (again) later."""
+    app = App(str(gui.proj), str(gui.profiles), str(gui.out), str(gui.tmp / "uploads"),
+              engine_python=sys.executable, addons_root=str(gui.addons))
+    app.process_table = lambda: []
+    app.foreign_builds = lambda: []
+    return app
+
+
+def end_record(rid, **kw):
+    rec = {"v": 1, "run_id": rid, "kind": "run_full", "label": f"Big map: {rid[:3]}",
+           "started_by": "command_line", "host": "python", "dedicated": True, "pid": 1,
+           "pid_token": "1", "started": 1_700_000_000, "cmd": ["biome-brain", "run-full", "p"],
+           "cwd": "", "log_path": "", "log_format": "plain", "out_dir": "", "profile": "p",
+           "bundle": "", "addon": "", "world": "", "ended": 1_700_000_600, "rc": 0,
+           "cancelled": False}
+    rec.update(kw)
+    os.makedirs(os.path.join(runlock.state_dir(), "runs"), exist_ok=True)
+    runlock.write_json(os.path.join(runlock.state_dir(), "runs", rid + ".json"), rec)
+    return rec
+
+
+def test_transcript_filter_drops_header_and_footer():
+    stars = "*" * 22
+    head = [stars, "Windows PowerShell transcript start", "Start time: 20261211101500",
+            "Username: PC\\secret-user", "Machine: SECRET-PC (Microsoft Windows NT 10.0)",
+            "Host Application: powershell.exe -File Build-EnfusionMap.ps1", "Process ID: 4242",
+            stars, "Transcript started, output file is C:\\x\\logs\\a.log"]
+    body = ["$ Workbench: world", "", "== copying bundle", "tiles: 3 x 3", stars[:10]]
+    foot = [stars, "Windows PowerShell transcript end", "End time: 20261211111500", stars]
+    f = TranscriptFilter()
+    out = []
+    for ln in head:
+        got = f.feed(ln)
+        assert got == []                     # nothing of the header, not even part way
+        out += got
+    for ln in body + foot:
+        out += f.feed(ln)
+    assert out + f.flush() == body
+    # a header cut short (the script died while writing it) is still dropped
+    f = TranscriptFilter()
+    assert [x for ln in head[:4] for x in f.feed(ln)] + f.flush() == []
+    # 22 stars in ordinary output: the lines after it are not lost
+    f = TranscriptFilter()
+    lines = ["a", stars] + [f"line {i}" for i in range(40)]
+    assert [x for ln in lines for x in f.feed(ln)] + f.flush() == lines
+    f = TranscriptFilter()
+    assert [x for ln in ["a", stars, "b"] for x in f.feed(ln)] + f.flush() == ["a", stars, "b"]
+
+
+def test_record_log_only_follows_run_logs(tmp_path):
+    rid = "a" * 12
+    ok = os.path.join(runlock.log_dir(), rid + ".log")
+    assert record_log({"run_id": rid, "log_path": ok}) == ok
+    gl = str(tmp_path / "out" / "_gui_logs" / (rid + ".log"))
+    assert record_log({"run_id": rid, "log_path": gl}) == gl
+    for bad in (str(tmp_path / "secret.txt"), str(tmp_path / (rid + ".log")),
+                os.path.join(runlock.log_dir(), "b" * 12 + ".log"), rid + ".log", "", None, 5):
+        assert record_log({"run_id": rid, "log_path": bad}) is None
+
+
+def test_process_descendants_checks_start_times():
+    table = [(100, 1, "python.exe", 1000), (101, 100, "python.exe", 1500),
+             (102, 101, "gdal.exe", 1600), (103, 100, "old.exe", 900),       # reused pid
+             (104, 103, "child-of-old.exe", 2000), (105, 100, "x.exe", None),
+             (106, 100, "ArmaReforgerWorkbench.exe", 1700), (107, 106, "y.exe", 1800),
+             (200, 1, "other.exe", 1500)]
+    assert sorted(process_descendants(100, "1000", table)) == [(101, "1500"), (102, "1600")]
+    assert process_descendants(100, "", table) == []
+
+
+def test_command_line_build_shows_up_streams_and_ends(gui, holders):
+    make_bundle(gui.out, "tee")
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs == {"active_run_id": None, "runs": []}
+    code, st = call(gui.base, "GET", "/api/status")
+    assert st["state_dir"] == runlock.state_dir() and st["machine"] == {"busy": False,
+                                                                        "run_id": None}
+    # The GUI was open first; then a build starts in a terminal.
+    p = holders.start(label="Big map: tee", kind="run_full",
+                      env={"HOLDER_OUT": str(gui.out / "tee_full"), "HOLDER_PROFILE": "tee"})
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and [r["id"] for r in runs["runs"]] == [rid]
+    r = runs["runs"][0]
+    assert r["external"] is True and r["started_by"] == "command_line" and r["host"] == "python"
+    assert r["kind"] == "run_full" and r["label"] == "Big map: tee" and r["done"] is False
+    assert r["pid"] == p.rec["pid"] and r["can_stop"] is True and r["stop_hint"] == ""
+    assert r["started"] == p.rec["started"] and r["log_path"] == p.rec["log_path"]
+    assert r["profile"] == "tee" and r["out_dir"] == str(gui.out / "tee_full") and r["out_here"]
+    assert r["cmd"] == ["biome-brain", "run", "t.yaml"]
+    code, st = call(gui.base, "GET", "/api/status")
+    assert st["active_run_id"] == rid and st["machine"] == {"busy": True, "run_id": rid}
+    assert isinstance(gui.app.runs[rid], ExternalRun)
+    # its log arrives while it runs, from the first line
+    wait_lines(gui.app, rid, "tick 3")
+    live = gui.app.runs[rid].snapshot(0)
+    assert live[:3] == ["$ Big map: tee", "$ biome-brain run t.yaml", "holder up"]
+    assert p.poll() is None
+    # every start is refused with its id; a profile check still runs
+    for path, body in [("/api/task", {"kind": "run_full", "profile_path": gui.profile}),
+                       ("/api/task", {"kind": "trees", "bundle": "tee"}),
+                       ("/api/run", {"profile_path": gui.profile}),
+                       ("/api/dempreview", {"profile_path": gui.profile})]:
+        code, b = call(gui.base, "POST", path, body)
+        assert code == 409 and b["active_run_id"] == rid and b["error"], (path, b)
+    code, d = call(gui.base, "POST", "/api/task", {"kind": "doctor", "profile_path": gui.profile})
+    assert code == 200
+    wait_done(gui.app, d["run_id"])
+    assert p.poll() is None and len(gui.kills) == 0
+    # a page (re)loaded mid-run gets the whole log, then the end
+    got = {}
+    th = threading.Thread(target=lambda: got.update(zip(("logs", "done"),
+                                                        read_stream(gui.base, rid))))
+    th.start()
+    time.sleep(0.5)
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the build end")
+    th.join(timeout=30)
+    assert not th.is_alive()
+    lines = [ln for _, ln in got["logs"]]
+    assert lines[:3] == live[:3] and lines[-1] == "holder out"
+    assert lines == open(p.rec["log_path"], encoding="utf-8").read().splitlines()
+    assert [i for i, _ in got["logs"]] == list(range(len(lines)))
+    ended = got["done"].pop("ended")
+    assert got["done"] == {"rc": 0, "cancelled": False, "report": False, "lines": len(lines)}
+    assert ended >= p.rec["started"]
+    # it is History now, once; and the PC is free again
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] is None
+    mine = [r for r in runs["runs"] if r["id"] == rid]
+    assert len(mine) == 1 and mine[0]["done"] and mine[0]["rc"] == 0 and not mine[0]["cancelled"]
+    assert mine[0]["external"] and mine[0]["can_stop"] is False
+    code, body = call(gui.base, "GET", f"/api/runs/{rid}/log")
+    assert body.decode("utf-8").splitlines() == lines
+    code, j = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    assert code == 200
+    wait_done(gui.app, j["run_id"])
+
+
+def test_server_started_mid_run_adopts_it(gui, holders):
+    p = holders.start(label="Bundle: tee", kind="bundle_full")
+    rid = p.rec["run_id"]
+    wait_for(lambda: "tick 5" in open(p.rec["log_path"], encoding="utf-8").read(), what="log")
+    app = second_app(gui)                       # the GUI starts while the build runs
+    app.sync_machine()
+    assert app.active_run_id == rid and app.runs[rid].external
+    with pytest.raises(srv.Busy) as e:
+        app.check_idle()
+    assert e.value.active_run_id == rid
+    wait_for(lambda: "tick 5" in app.runs[rid].snapshot(0), what="the log to be read")
+    assert app.runs[rid].snapshot(0)[:3] == ["$ Bundle: tee", "$ biome-brain run t.yaml",
+                                             "holder up"]
+    watcher = app.start_watcher(every=0.1)      # as serve() does
+    try:
+        assert holders.finish(p) == 0
+        run = wait_done(app, rid)
+        assert run.rc == 0 and not run.cancelled and run.snapshot(0)[-1] == "holder out"
+        wait_for(lambda: app.active_run_id is None, what="the run to be let go")
+        app.check_idle()
+    finally:
+        watcher.set()
+
+
+def test_a_record_that_cannot_be_read_does_not_end_the_build_on_screen(gui, holders, monkeypatch):
+    # Another program holds build.json open (or it is damaged) while the lock
+    # is held: the GUI must keep showing the build, not call it "ended" and
+    # unlock the forms for the rest of a multi-hour build.
+    make_bundle(gui.out, "tee")
+    p = holders.start(label="Big map: tee", kind="run_full")
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid
+    ext = gui.app.runs[rid]
+    real = runlock.read_sidecar
+    monkeypatch.setattr(runlock, "read_sidecar", lambda: None)       # nobody can read it
+    try:
+        assert runlock.current() == (True, None)
+        for _ in range(4):
+            gui.app.sync_machine()
+            time.sleep(0.1)
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert runs["active_run_id"] == rid and runs["runs"][0]["done"] is False
+        code, b = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+        assert code == 409 and b["active_run_id"] == rid
+    finally:
+        monkeypatch.setattr(runlock, "read_sidecar", real)
+    gui.app.sync_machine()
+    assert gui.app.runs[rid] is ext and not ext.done and gui.app.active_run_id == rid
+    # The same with the record damaged for good: still shown until the lock is free.
+    with open(os.path.join(runlock.state_dir(), "build.json"), "w") as f:
+        f.write("{{{")
+    for _ in range(3):
+        gui.app.sync_machine()
+    assert not ext.done and gui.app.active_run_id == rid
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the build end")
+    run = wait_done(gui.app, rid)
+    assert run.rc == 0 and run.snapshot(0)[-1] == "holder out"
+
+
+def test_unreadable_record_and_its_process_gone_is_over(gui, holders, monkeypatch):
+    # Proof of the other kind: the build's own process is gone and something
+    # else holds the lock (its record not readable yet). Then it is over.
+    p = holders.start()
+    rid = p.rec["run_id"]
+    call(gui.base, "GET", "/api/runs")
+    ext = gui.app.runs[rid]
+    real = runlock.read_sidecar
+    monkeypatch.setattr(runlock, "read_sidecar", lambda: None)
+    gui.app.process_alive = lambda pid_, token_: False
+    try:
+        gui.app.sync_machine()
+        wait_done(gui.app, rid)
+        assert ext.done and gui.app.active_run_id is None
+    finally:
+        monkeypatch.setattr(runlock, "read_sidecar", real)
+        gui.app.process_alive = runlock.pid_alive
+
+
+def test_a_build_wrongly_shown_as_ended_is_followed_again(gui, holders):
+    make_bundle(gui.out, "tee")
+    p = holders.start(label="Big map: tee", kind="run_full")
+    rid = p.rec["run_id"]
+    call(gui.base, "GET", "/api/runs")
+    old = gui.app.runs[rid]
+    wait_lines(gui.app, rid, "tick 2")
+    old.end()                                   # as if something had called it over
+    wait_done(gui.app, rid)
+    assert old.done and old.rc is None and gui.app.active_run_id is None
+    assert runlock.current()[1]["run_id"] == rid          # yet it runs, and has no end record
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid
+    assert [(r["id"], r["done"]) for r in runs["runs"]] == [(rid, False)]
+    new = gui.app.runs[rid]
+    assert new is not old and isinstance(new, ExternalRun)
+    wait_lines(gui.app, rid, "tick 2")
+    assert new.snapshot(0)[:3] == ["$ Big map: tee", "$ biome-brain run t.yaml", "holder up"]
+    code, b = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    assert code == 409 and b["active_run_id"] == rid
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the build end")
+    run = wait_done(gui.app, rid)
+    assert run is new and run.rc == 0
+    # a build that did end is never taken up again
+    gui.app.sync_machine()
+    assert gui.app.runs[rid] is new and gui.app.active_run_id is None
+
+
+def _page_fn(page: str, name: str) -> str:
+    """The source of one of the page's functions."""
+    m = re.search(r"\n  (?:async )?function %s\(.*?\n  }\n" % re.escape(name), page, re.S)
+    assert m, name
+    return m.group(0)
+
+
+def test_page_shows_a_long_log_in_batches_and_says_what_happened(gui):
+    code, body = call(gui.base, "GET", "/")
+    assert code == 200
+    page = body.decode("utf-8").replace("\r\n", "\n")
+    # A log is replayed from line 1 whenever the page attaches to a build
+    # (opened mid-run, History). One layout per line froze the page: 3,000
+    # lines took 23 s. Per line the page only takes notes; it touches the
+    # document once per batch.
+    on_line, log_line, flush = (_page_fn(page, n) for n in ("onLine", "logLine", "flushLog"))
+    for touch in ("scrollHeight", "scrollTop", "appendChild", "createElement", "textContent",
+                  "classList", "el.logSum", "el.stLast"):
+        assert touch not in on_line and touch not in log_line, touch
+    assert "logLine(ln)" in on_line and "logQueue.push(text)" in log_line
+    assert "setTimeout(flushLog" in log_line
+    assert "createDocumentFragment" in flush and flush.count("el.console.scrollHeight") == 2
+    assert "MAX_DOM_LINES" in flush and "el.logSum.textContent" in flush
+    # the whole log is on the page before a result is shown; a new run starts clean
+    assert _page_fn(page, "onDone").lstrip().split("\n")[1].strip().startswith("flushLog();")
+    assert "dropLogQueue();" in _page_fn(page, "attach")
+    # A build of this window that lost the start (exit 75) is explained, by
+    # whichever path puts the winner in the box, and History does not call
+    # it a failure.
+    note = "Another build started first, so yours did not start. Showing it."
+    assert page.count(f'"{note}"') == 1 and "const BUSY_RC = 75;" in page
+    refresh = _page_fn(page, "refreshRuns")
+    assert "view.id === lostRaceId" in refresh and "LOST_RACE_NOTE" in refresh
+    assert "LOST_RACE_NOTE" in _page_fn(page, "onDone")
+    assert 'if (r.rc === BUSY_RC) return ["", "did not start"];' in _page_fn(page, "runState")
+    assert "Did not start" in _page_fn(page, "showTaskResult")
+    # There is one GUI per PC: a build it started before a restart came "from
+    # the GUI" (the command line's words), not from "another window".
+    assert "in another Biome Brain window" not in page
+    assert 'r.started_by === "gui" ? "from the GUI" : "from the command line"' in page
+
+
+def test_killed_command_line_build_ends_as_unknown(gui, holders):
+    make_bundle(gui.out, "tee")
+    p = holders.start()
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid
+    assert runlock.kill_process(p.rec["pid"], p.rec["pid_token"])     # taskkill /F, a crash
+    p.wait(timeout=30)
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] is None
+    [r] = runs["runs"]
+    assert r["id"] == rid and r["done"] and r["rc"] is None and r["cancelled"] is False
+    logs, done = read_stream(gui.base, rid)
+    assert done["rc"] is None and done["cancelled"] is False and logs[2][1] == "holder up"
+    assert runlock.read_end(rid)["rc"] is None
+    code, j = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    assert code == 200                          # the next build starts at once
+    wait_done(gui.app, j["run_id"])
+
+
+def test_gui_started_build_is_one_run(gui, holders, monkeypatch, tmp_path):
+    # A real child that takes the build lock, as the engine does when the GUI
+    # starts it: the server must not list it a second time as "external", and
+    # must not be locked out by it.
+    monkeypatch.setenv("PYTHONPATH", SRC)
+    holder = tmp_path / "holder.py"
+    holder.write_text(__import__("lockhelp").HOLDER, encoding="ascii")
+    stop = tmp_path / "stop-own"
+    gui.app.argv_filter = lambda argv: [sys.executable, "-u", str(holder), str(stop), "60", "0",
+                                        "run_full", "label the GUI replaces"]
+    code, j = call(gui.base, "POST", "/api/task",
+                   {"kind": "run_full", "profile_path": gui.profile, "bundle": True})
+    assert code == 200
+    rid = j["run_id"]
+    rec = wait_for(lambda: runlock.current()[1], what="the child to take the lock")
+    assert rec["run_id"] == rid and rec["started_by"] == "gui"
+    assert rec["label"] == "Full map tiles: tee" == j["label"]
+    wait_lines(gui.app, rid, "tick 2")
+    for _ in range(3):
+        gui.app.sync_machine()
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and [r["id"] for r in runs["runs"]] == [rid]
+    r = runs["runs"][0]
+    assert r["external"] is False and r["started_by"] == "gui" and r["bundle"] == "tee"
+    assert not isinstance(gui.app.runs[rid], ExternalRun)
+    code, b = call(gui.base, "POST", "/api/task", {"kind": "bundle_full",
+                                                   "profile_path": gui.profile})
+    assert code == 409 and b["active_run_id"] == rid
+    st = runlock.status()
+    assert st["busy"] and st["run"]["run_id"] == rid and st["run"]["started_by"] == "gui"
+    # the child's own log holds the output too (it outlives this server)
+    assert "holder up" in open(rec["log_path"], encoding="utf-8").read()
+    # A server that comes up now (the first one crashed) finds the same run.
+    app2 = second_app(gui)
+    app2.sync_machine()
+    assert app2.active_run_id == rid and app2.runs[rid].started_by == "gui"
+    wait_for(lambda: "tick 2" in app2.runs[rid].snapshot(0), what="the adopted log")
+    assert app2.runs[rid].snapshot(0)[0] == "$ Full map tiles: tee"
+    # Stop from the first server: its own run, its own way
+    code, c = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+    assert c == {"cancelled": True}
+    run = wait_done(gui.app, rid)
+    assert run.cancelled
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    end = wait_for(lambda: (runlock.read_end(rid) or {}).get("cancelled") and runlock.read_end(rid),
+                   what="the stopped run's end record")
+    assert end["started_by"] == "gui" and end["rc"] == run.rc
+    app2.sync_machine()
+    ext = wait_done(app2, rid)
+    assert ext.cancelled and app2.active_run_id is None
+    # one History entry after a restart
+    app3 = second_app(gui)
+    app3.sync_machine()
+    assert list(app3.runs) == [rid] and app3.runs[rid].done and app3.runs[rid].cancelled
+    assert app3.active_run_id is None
+
+
+def test_own_finished_run_is_recorded_for_history(gui):
+    make_bundle(gui.out, "tee")
+    code, j = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    rid = j["run_id"]
+    run = wait_done(gui.app, rid)
+    end = wait_for(lambda: runlock.read_end(rid), what="the end record")
+    assert end["rc"] == 0 and end["kind"] == "trees" and end["started_by"] == "gui"
+    assert end["label"] == run.label and end["bundle"] == "tee"
+    assert end["log_path"] == run.log_path
+    code, d = call(gui.base, "POST", "/api/task", {"kind": "doctor", "profile_path": gui.profile})
+    wait_done(gui.app, d["run_id"])
+    time.sleep(0.3)
+    assert runlock.read_end(d["run_id"]) is None             # a check is not a build
+    # after a restart the build is in History, with its log
+    app = second_app(gui)
+    app.sync_machine()
+    assert list(app.runs) == [rid]
+    old = app.runs[rid]
+    assert old.done and old.rc == 0 and old.external and old.started_by == "gui"
+    assert old.snapshot(0) == run.snapshot(0)
+    assert old.info()["can_stop"] is False and old.cancel() is False
+
+
+def test_history_from_end_records(gui):
+    logs = runlock.log_dir()
+    os.makedirs(logs)
+    secret = gui.tmp / "secret.txt"
+    secret.write_text("do not show\n")
+    stars = "*" * 22
+    with open(os.path.join(logs, "c" * 12 + ".log"), "wb") as f:      # a build script's transcript
+        f.write(("\ufeff" + "\r\n".join(
+            [stars, "Windows PowerShell transcript start", "Username: PC\\secret-user",
+             "Machine: SECRET-PC", stars, "Transcript started, output file is x",
+             "$ Workbench: w\u00f6rld", "== done: all good",
+             stars, "Windows PowerShell transcript end", "End time: 1", stars]) + "\r\n")
+            .encode("utf-8"))
+    with open(os.path.join(logs, "a" * 12 + ".log"), "w", encoding="utf-8") as f:
+        f.write("$ Big map: aaa\nline one\nlast line without an end")
+    (gui.out / "tee").mkdir()
+    (gui.out / "tee" / "report.json").write_text('{"biomes": 3}')
+    os.utime(gui.out / "tee" / "report.json", (1_700_000_300, 1_700_000_300))
+    end_record("a" * 12, ended=1_700_000_600, log_path=os.path.join(logs, "a" * 12 + ".log"),
+               out_dir=str(gui.out / "tee"))
+    end_record("b" * 12, ended=1_700_000_500, rc=None, started_by="gui", label="<b>x</b>",
+               log_path=str(secret), out_dir=str(gui.tmp / "elsewhere"))
+    end_record("c" * 12, ended=1_700_000_700, rc=1, cancelled=True, host="powershell",
+               kind="workbench_build", label="Workbench: w\u00f6rld", log_format="transcript",
+               log_path=os.path.join(logs, "c" * 12 + ".log"), world="w\u00f6rld", addon="A")
+    end_record("d" * 12, kind="../x", started="soon", label=7, cmd="rm", pid="1")
+    with open(os.path.join(runlock.state_dir(), "runs", "e" * 12 + ".json"), "w") as f:
+        f.write("{{{ garbage")
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert code == 200 and runs["active_run_id"] is None
+    by = {r["id"]: r for r in runs["runs"]}
+    assert set(by) == {"a" * 12, "b" * 12, "c" * 12, "d" * 12}
+    a, b, c, d = (by[k * 12] for k in "abcd")
+    assert a["done"] and a["rc"] == 0 and a["external"] and a["started_by"] == "command_line"
+    assert a["started"] == 1_700_000_000 and a["ended"] == 1_700_000_600 and a["out_here"]
+    assert b["rc"] is None and b["started_by"] == "gui" and b["label"] == "<b>x</b>"
+    assert b["log_path"] is None                       # not a run log: never read
+    assert b["out_dir"] == str(gui.tmp / "elsewhere") and b["out_here"] is False
+    assert c["cancelled"] and c["kind"] == "workbench_build" and c["world"] == "w\u00f6rld"
+    assert d["kind"] == "build" and d["label"] == "build" and d["cmd"] == [] and d["pid"] is None
+    # logs are read on first use
+    logs_a, done = read_stream(gui.base, "a" * 12)
+    assert [ln for _, ln in logs_a] == ["$ Big map: aaa", "line one", "last line without an end"]
+    assert done["rc"] == 0 and done["report"] is True
+    code, rep = call(gui.base, "GET", f"/api/runs/{'a' * 12}/report")
+    assert rep["report"] == {"biomes": 3}
+    code, body = call(gui.base, "GET", f"/api/runs/{'b' * 12}/log")
+    assert code == 200 and body == b""
+    code, _ = call(gui.base, "GET", f"/api/runs/{'b' * 12}/preview.png")
+    assert code == 404                                 # its folder is outside this GUI's
+    code, body = call(gui.base, "GET", f"/api/runs/{'c' * 12}/log")
+    text = body.decode("utf-8")
+    assert text.splitlines() == ["$ Workbench: w\u00f6rld", "== done: all good"]
+    assert "secret" not in text.lower() and "*" not in text
+    # nothing to stop in History
+    code, j = call(gui.base, "POST", f"/api/runs/{'a' * 12}/cancel", {})
+    assert code == 200 and j == {"cancelled": False}
+
+
+def test_stop_command_line_build_checks_who_it_stops(gui, holders):
+    p = holders.start(label="Big map: tee", kind="run_full")
+    rid, pid, token = p.rec["run_id"], p.rec["pid"], p.rec["pid_token"]
+    call(gui.base, "GET", "/api/runs")
+    calls = []
+
+    # The process cannot be ended (it runs with more rights, say): nothing is
+    # recorded as stopped while it is still running.
+    gui.app.kill_process = lambda pid_, token_: calls.append((pid_, token_)) and False
+    code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+    assert code == 409 and "could not stop this build" in j["error"]
+    assert calls == [(pid, token)] and p.poll() is None
+    assert runlock.read_end(rid) is None and not gui.app.runs[rid].cancelled
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and not runs["runs"][0]["done"]
+
+    def real_kill(pid_, token_):
+        calls.append((pid_, token_))
+        return runlock.kill_process(pid_, token_)
+
+    gui.app.kill_process = real_kill
+    code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+    assert code == 200 and j == {"cancelled": True}
+    assert calls[1:] == [(pid, token)]                  # that process, by pid and start time
+    assert gui.kills == []                              # no taskkill for a Python build
+    assert p.wait(timeout=30) != 0                      # a wrapper script would see it failed
+    end = runlock.read_end(rid)
+    assert end["cancelled"] is True and end["rc"] == 1
+    code, runs = call(gui.base, "GET", "/api/runs")
+    run = wait_done(gui.app, rid)
+    assert run.cancelled and run.rc == 1
+    logs, done = read_stream(gui.base, rid)
+    assert done["cancelled"] is True
+    assert "$ stop requested: ending the build" in [ln for _, ln in logs]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] is None and len(runs["runs"]) == 1
+    code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+    assert j == {"cancelled": False}                    # already over
+
+
+def test_stop_is_refused_for_a_script_in_the_persons_own_window(gui, holders):
+    # A build script run inside an open PowerShell window: its pid is that
+    # window. Stopping it would close the person's shell.
+    p = holders.start(label="Workbench: world", kind="workbench_build",
+                      pose=("powershell", False))
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    r = runs["runs"][0]
+    assert r["id"] == rid and r["host"] == "powershell" and r["can_stop"] is False
+    assert r["stop_hint"] == ("This build was started in a PowerShell window. Press Ctrl+C in "
+                              "that window to stop it. Workbench stays open.")
+    killed = []
+    gui.app.kill_process = lambda *a: killed.append(a) or True
+    code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+    assert code == 409 and j == {"error": r["stop_hint"]}
+    assert killed == [] and gui.kills == [] and p.poll() is None
+    assert not gui.app.runs[rid].cancelled and runlock.read_end(rid) is None
+    assert holders.finish(p) == 0
+
+
+def test_stop_script_with_its_own_powershell_never_touches_workbench(gui, holders):
+    p = holders.start(label="Workbench: world", kind="workbench_build",
+                      pose=("powershell", True))
+    rid, pid, token = p.rec["run_id"], p.rec["pid"], p.rec["pid_token"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["runs"][0]["can_stop"] is True and runs["runs"][0]["host"] == "powershell"
+    # the script's PowerShell, a helper job under it, and Workbench under it
+    gui.app.process_table = lambda: [(pid, 1, "powershell.exe", int(token)),
+                                     (999001, pid, "powershell.exe", int(token) + 5),
+                                     (999002, pid, "ArmaReforgerWorkbench.exe", int(token) + 5),
+                                     (999003, 999002, "powershell.exe", int(token) + 9)]
+    kills = []
+
+    def fake_taskkill(argv, **kw):
+        kills.append(list(argv))
+        if argv[2] == str(pid):
+            runlock.kill_process(pid, token)
+        return subprocess.CompletedProcess(argv, 0)
+
+    gui.app.run_kill = fake_taskkill
+    gui.app.kill_process = lambda *a: pytest.fail("a script is stopped with taskkill only")
+    code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+    assert code == 200 and j == {"cancelled": True}
+    assert kills == [["taskkill", "/PID", str(pid), "/F"],
+                     ["taskkill", "/PID", "999001", "/F"]]      # never Workbench, never /T
+    run = wait_done(gui.app, rid)
+    assert run.cancelled
+    lines = run.snapshot(0)
+    assert any("Workbench is never closed" in ln for ln in lines)
+    assert any(ln.startswith("Stopped. Workbench was not closed") for ln in lines)
+    assert runlock.read_end(rid)["cancelled"] is True
+
+    # A record whose pid is not the process that wrote it (a reused pid): no stop.
+    p2 = holders.start(label="Workbench: world", kind="workbench_build",
+                       pose=("powershell", True))
+    call(gui.base, "GET", "/api/runs")
+    gui.app.process_alive = lambda pid_, token_: False
+    kills.clear()
+    code, j = call(gui.base, "POST", f"/api/runs/{p2.rec['run_id']}/cancel", {})
+    assert code == 409 and "stopped nothing" in j["error"] and kills == []
+    assert p2.poll() is None
+
+
+def test_out_folder_outside_this_gui_is_shown_not_used(gui, holders):
+    outside = gui.tmp / "other-out" / "tee"
+    outside.mkdir(parents=True)
+    (outside / "preview.png").write_bytes(b"\x89PNG fake")
+    (outside / "report.json").write_text('{"biomes": 9}')
+    p = holders.start(env={"HOLDER_OUT": str(outside)})
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    r = runs["runs"][0]
+    assert r["out_dir"] == str(outside) and r["out_here"] is False
+    assert holders.finish(p) == 0
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    call(gui.base, "GET", "/api/runs")
+    run = wait_done(gui.app, rid)
+    assert run.report is None and run.out_dir is None
+    code, _ = call(gui.base, "GET", f"/api/runs/{rid}/preview.png")
+    assert code == 404
+    code, j = call(gui.base, "POST", "/api/open", {"path": str(outside)})
+    assert code == 400 and gui.opened == []
+
+
+def test_second_gui_points_at_the_first(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / "profiles").mkdir(parents=True)
+    code = ("import sys\nfrom biome_brain.webgui import serve\n"
+            "sys.exit(serve(project_root=sys.argv[1], out_root=sys.argv[2], port=0, "
+            "open_browser=False))\n")
+    script = tmp_path / "gui.py"
+    script.write_text(code)
+
+    def start(out):
+        return subprocess.Popen([sys.executable, "-u", str(script), str(proj), out],
+                                env=child_env(), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+
+    first = start("out")
+    try:
+        g = wait_for(lambda: (runlock.read_gui() or {}).get("url") and runlock.read_gui(),
+                     timeout=90, what="the first GUI to come up")
+        url = g["url"]
+        assert url.startswith("http://127.0.0.1:") and not url.endswith(":8713/")
+        assert g["project_root"] == str(proj) and g["out_root"] == str(proj / "out")
+        code, st = call(url.rstrip("/"), "GET", "/api/status")
+        assert code == 200 and st["state_dir"] == runlock.state_dir()
+        # same project: it just says where the open one is, and exits 0
+        second = start("out")
+        out, _ = second.communicate(timeout=60)
+        text = out.decode("utf-8", "replace")
+        assert second.returncode == 0
+        assert text.splitlines()[:2] == [f"Biome Brain is already open: {url}",
+                                         "Use that window. Only one can run on this PC."]
+        assert "output folder" not in text
+        # another output folder: it also says what the open one works on
+        third = start(str(tmp_path / "other-out"))
+        out, _ = third.communicate(timeout=60)
+        text = out.decode("utf-8", "replace")
+        assert third.returncode == 0 and f"Biome Brain is already open: {url}" in text
+        assert str(proj / "out") in text and "stop that 'biome-brain gui' first" in text
+        assert first.poll() is None
+    finally:
+        first.kill()
+        first.wait()
+    # the first one died without tidying up: its record is stale, not a block
+    wait_for(lambda: not runlock.probe("gui"), what="the GUI lock to be free")
+    assert runlock.read_gui() is None
+    assert runlock.acquire_gui() is True
+    runlock.release_gui()
+
+
+def test_gui_address_is_known_while_it_is_still_starting(tmp_path, monkeypatch, capsys):
+    # Starting takes seconds (it looks for a Python that can load the engine).
+    # A second `biome-brain gui` in that time (a double click) must still be
+    # told the address, a refused build must name it, and a browser sent
+    # there must find a port that takes the connection.
+    proj = tmp_path / "proj"
+    (proj / "profiles").mkdir(parents=True)
+    seen = {}
+
+    class Halt(Exception):
+        pass
+
+    def slow_engine_search(project_root):
+        g = runlock.read_gui()
+        seen["gui"] = g
+        seen["second"] = srv._already_open(str(proj), str(proj / "out"), False)
+        seen["busy"] = runlock.busy_message(None, g)
+        host, port = g["url"][len("http://"):].rstrip("/").split(":")
+        with socket.create_connection((host, int(port)), timeout=5):
+            seen["connected"] = True
+        raise Halt()
+
+    monkeypatch.setattr(srv, "resolve_engine_python", slow_engine_search)
+    with pytest.raises(Halt):
+        srv.serve(project_root=str(proj), out_root="out", port=0, open_browser=False)
+    url = seen["gui"]["url"]
+    assert re.match(r"^http://127\.0\.0\.1:\d+/$", url) and not url.endswith(":8713/")
+    assert seen["gui"]["project_root"] == str(proj) and seen["connected"]
+    assert seen["second"] == 0
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        f"Biome Brain is already open: {url}", "Use that window. Only one can run on this PC."]
+    assert f"  Watch:   {url}" in seen["busy"]
+    # it did not come up after all: nothing is left behind
+    assert runlock.read_gui() is None and not runlock.probe("gui")
+    assert not os.path.exists(os.path.join(runlock.state_dir(), "gui.json"))
+
+
+WAITER = r"""
+import sys, time
+from biome_brain import runlock
+def body():
+    print("waiter in", flush=True)
+    time.sleep(float(sys.argv[1]))
+    return 0
+while True:                      # a script that keeps trying until the PC is free
+    rc = runlock.locked_run("run", "Small map: waiter", body, cmd=["biome-brain", "waiter"])
+    if rc != runlock.BUSY_RC:
+        sys.exit(rc)
+    time.sleep(0.05)
+"""
+
+
+def test_stop_with_another_build_waiting_in_line(gui, holders, tmp_path):
+    # The moment the stopped build is gone, a waiting one takes the PC. The
+    # stopped one must still end up "stopped" (not "ended, not known how"),
+    # once, and the new one must show as a run of its own.
+    p = holders.start(label="Big map: first", kind="run_full")
+    rid = p.rec["run_id"]
+    call(gui.base, "GET", "/api/runs")
+    script = tmp_path / "waiter.py"
+    script.write_text(WAITER, encoding="ascii")
+    waiter = subprocess.Popen([sys.executable, "-u", str(script), "3"], env=child_env(),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.0)
+        assert waiter.poll() is None and runlock.current()[1]["run_id"] == rid
+        code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+        assert code == 200 and j == {"cancelled": True}
+        end = runlock.read_end(rid)
+        assert end["cancelled"] is True and end["rc"] == 1
+        wait_for(lambda: (runlock.current()[1] or {}).get("label") == "Small map: waiter",
+                 what="the waiting build to start")
+        code, runs = call(gui.base, "GET", "/api/runs")
+        by = {r["id"]: r for r in runs["runs"]}
+        assert len(runs["runs"]) == len(by) == 2
+        assert by[rid]["done"] and by[rid]["cancelled"] and by[rid]["rc"] == 1
+        other = by[runs["active_run_id"]]
+        assert other["id"] != rid and other["label"] == "Small map: waiter" and not other["done"]
+        assert waiter.wait(timeout=60) == 0
+        wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+                 what="the second build to end")
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert sorted((r["rc"], r["cancelled"]) for r in runs["runs"]) == [(0, False), (1, True)]
+        assert runlock.read_end(rid)["cancelled"] is True       # and it stayed that way
+    finally:
+        if waiter.poll() is None:
+            waiter.kill()
+        waiter.wait()
+
+
+def test_refused_gui_start_shows_the_winner(gui, holders, monkeypatch):
+    # A terminal build and a GUI build start in the same instant and the
+    # terminal wins: the GUI's child exits 75. That is not a build: no History
+    # record for it, and the winner is the active run right away.
+    make_bundle(gui.out, "tee")
+    real_sync = gui.app.sync_machine
+    gui.app.sync_machine = lambda: None              # the server has not looked yet
+    p = holders.start(label="Big map: winner", kind="run_full")
+    monkeypatch.setenv("STUB_RC", "75")
+    code, j = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    assert code == 200
+    gui.app.sync_machine = real_sync
+    run = wait_done(gui.app, j["run_id"])
+    assert run.rc == 75
+    wait_for(lambda: gui.app.active_run_id == p.rec["run_id"], what="the winner to show")
+    time.sleep(0.3)
+    assert runlock.read_end(j["run_id"]) is None
+    code, b = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    assert code == 409 and b["active_run_id"] == p.rec["run_id"]
+    assert holders.finish(p) == 0
+
+
+# -------------------------------------------------------------------------
+# One build per PC: the Workbench scripts (enfusion/tools/RunLock.ps1), with a
+# real PowerShell that takes the lock. A stand-in script, never Workbench.
+# -------------------------------------------------------------------------
+from lockhelp import PS, PS_ARGS, PS_HOLDER, TOOLS                 # noqa: E402
+
+needs_ps = pytest.mark.skipif(PS is None or os.name != "nt", reason="needs Windows PowerShell")
+
+
+@needs_ps
+def test_build_script_in_a_terminal_shows_with_its_log(gui, holders):
+    make_bundle(gui.out, "tee")
+    p = holders.start_ps(world="pointsur", args=("-TileSize", 1024),
+                         env={"HOLDER_OUT": str(gui.addons / "My Map")})
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and [r["id"] for r in runs["runs"]] == [rid]
+    r = runs["runs"][0]
+    assert r["external"] is True and r["host"] == "powershell" and r["kind"] == "workbench_build"
+    assert r["label"] == "Workbench: pointsur" and r["started_by"] == "command_line"
+    assert r["pid"] == p.pid and r["can_stop"] is True and r["stop_hint"] == ""
+    assert (r["bundle"], r["addon"], r["world"]) == ("b", "my addon", "pointsur")
+    assert r["out_dir"] == str(gui.addons / "My Map") and r["out_here"] is True
+    assert r["log_path"] == p.rec["log_path"]
+    # the log arrives while it runs, without the transcript's header (user
+    # name, PC name), and with the line the page reads the tile size from
+    wait_lines(gui.app, rid, "tick 3")
+    live = gui.app.runs[rid].snapshot(0)
+    assert live[0] == "$ Workbench: pointsur"
+    assert live[1].startswith("$ ") and "holder.ps1" in live[1] and " -TileSize 1024" in live[1]
+    assert live[2:6] == ["holder up", "", "== step one", "tick 0"]
+    assert not any("*****" in ln or "Username" in ln or "Machine:" in ln for ln in live)
+    # every start is refused with its id, a Workbench build too
+    for req in ({"kind": "workbench_build", "bundle": "tee", "addon": "My Map", "world": "w1"},
+                {"kind": "trees", "bundle": "tee"}):
+        code, b = call(gui.base, "POST", "/api/task", req)
+        assert code == 409 and b["active_run_id"] == rid, b
+    assert p.poll() is None and gui.kills == []
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the script end")
+    run = wait_done(gui.app, rid)
+    assert run.rc == 0 and not run.cancelled
+    logs, done = read_stream(gui.base, rid)
+    lines = [ln for _, ln in logs]
+    assert lines[:3] == live[:3] and lines[-1] == "holder out"
+    assert not any("*****" in ln or "transcript" in ln for ln in lines)
+    assert done["rc"] == 0 and done["cancelled"] is False
+
+
+@needs_ps
+def test_stop_a_real_build_script_leaves_what_it_started(gui, holders, tmp_path):
+    # The real thing end to end: the real process list, the real taskkill, on
+    # a script of our own that has started another program (as the build
+    # script starts Workbench). Only the script's PowerShell ends.
+    out = open(tmp_path / "out.txt", "wb")
+    p = holders.start_ps(mode="child", stdout=out, env={"HOLDER_CHILD": sys.executable})
+    out.close()
+    rid = p.rec["run_id"]
+    child = int(wait_for(lambda: __import__("re").search(
+        r"CHILD=(\d+)", (tmp_path / "out.txt").read_text("utf-8", "replace")),
+        what="the script's child").group(1))
+    token = runlock.pid_token(child)
+    try:
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert runs["runs"][0]["id"] == rid and runs["runs"][0]["can_stop"] is True
+        gui.app.process_table = srv._win_process_table
+        kills = []
+
+        def taskkill(argv, **kw):
+            kills.append(list(argv))
+            return subprocess.run(argv, **kw)
+
+        gui.app.run_kill = taskkill
+        code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+        assert code == 200 and j == {"cancelled": True}, j
+        assert kills[0] == ["taskkill", "/PID", str(p.pid), "/F"]
+        assert all(k[2] != str(child) for k in kills)
+        assert p.wait(timeout=30) != 0
+        run = wait_done(gui.app, rid)
+        assert run.cancelled and not runlock.probe()
+        end = runlock.read_end(rid)
+        assert end["cancelled"] is True and end["rc"] == 1 and end["host"] == "powershell"
+        assert token and runlock.pid_alive(child, token) is True      # left running
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert runs["active_run_id"] is None and len(runs["runs"]) == 1
+    finally:
+        if token:
+            runlock.kill_process(child, token)                        # ours: started above
+
+
+@needs_ps
+def test_gui_started_workbench_build_is_one_run(gui):
+    # The GUI starts the build script; the script takes the lock itself, under
+    # the GUI's run id and label. One run here, one in the records.
+    make_bundle(gui.out, "tee")
+    script = gui.tmp / "holder.ps1"
+    script.write_text(PS_HOLDER, encoding="ascii")
+    stops = [gui.tmp / "wb-stop-0", gui.tmp / "wb-stop-1"]
+    n = [0]
+
+    def as_holder(argv):
+        assert "Build-EnfusionMap.ps1" in argv[argv.index("-File") + 1]
+        stop = stops[n[0]]
+        n[0] += 1
+        return [PS, *PS_ARGS, "-File", str(script), "-Tools", TOOLS, "-StopFile", str(stop),
+                "-Seconds", "60", "-World", "w1"]
+
+    gui.app.argv_filter = as_holder
+    code, j = _wb(gui)
+    assert code == 200, j
+    rid = j["run_id"]
+    rec = wait_for(lambda: runlock.current()[1], timeout=60, what="the script to take the lock")
+    assert rec["run_id"] == rid and rec["started_by"] == "gui" and rec["host"] == "powershell"
+    assert rec["label"] == j["label"] == "Workbench build: tee -> My Map / w1"
+    assert rec["pid"] == gui.app.runs[rid].proc.pid
+    wait_lines(gui.app, rid, "tick 2")
+    for _ in range(3):
+        gui.app.sync_machine()
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and [r["id"] for r in runs["runs"]] == [rid]
+    assert runs["runs"][0]["external"] is False and runs["runs"][0]["started_by"] == "gui"
+    assert not isinstance(gui.app.runs[rid], ExternalRun)
+    code, b = _wb(gui, world="w2")
+    assert code == 409 and b["active_run_id"] == rid
+    # its own log is being written too: a server that starts now picks it up
+    app2 = second_app(gui)
+    app2.sync_machine()
+    assert app2.active_run_id == rid and app2.runs[rid].host == "powershell"
+    wait_for(lambda: "tick 2" in app2.runs[rid].snapshot(0), what="the adopted log")
+    assert app2.runs[rid].snapshot(0)[0] == "$ Workbench build: tee -> My Map / w1"
+    stops[0].write_text("stop")
+    run = wait_done(gui.app, rid)
+    assert run.rc == 0 and not run.cancelled
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    assert runlock.read_end(rid)["rc"] == 0 and runlock.read_end(rid)["started_by"] == "gui"
+    app2.sync_machine()
+    assert wait_done(app2, rid).rc == 0
+
+    # Stop on the GUI's own Workbench build: the script dies without a word,
+    # and the server records how it ended.
+    code, j = _wb(gui)
+    assert code == 200, j
+    rid2 = j["run_id"]
+    wait_for(lambda: (runlock.current()[1] or {}).get("run_id") == rid2, timeout=60,
+             what="the second script to take the lock")
+    code, c = call(gui.base, "POST", f"/api/runs/{rid2}/cancel", {})
+    assert c == {"cancelled": True}
+    run2 = wait_done(gui.app, rid2)
+    assert run2.cancelled
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    end = wait_for(lambda: runlock.read_end(rid2), what="the stopped run's end record")
+    assert end["cancelled"] is True and end["started_by"] == "gui"
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] is None and [r["id"] for r in runs["runs"]] == [rid2, rid]
+    assert [e["run_id"] for e in runlock.list_ended()] == [rid2, rid]
+
