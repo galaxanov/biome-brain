@@ -233,7 +233,7 @@ how many trees may stand outside the mapped forests with
 total (6,000 on a map without lidar).
 
 With a lidar canopy-height raster (`sources.canopy.path`, made by
-`biome-brain lidar`) the map's total is 6,000 trees per km² of land, each
+`biome-brain lidar-canopy`) the map's total is 6,000 trees per km² of land, each
 forest area's density is its real canopy cover, and the trees outside the
 forests are read from the lidar too:
 

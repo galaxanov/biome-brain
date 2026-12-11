@@ -80,7 +80,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    imagery refine is on (OSM trees kept, satellite ones thinned evenly to the
    cap below). One tree total covers the forests and the lone trees: 60,000
    per map, or with a lidar canopy raster (`sources.canopy.path`, made by
-   `biome-brain lidar`) 6,000 per km2 of land. `output.scattered_trees: <N>`
+   `biome-brain lidar-canopy`) 6,000 per km2 of land. `output.scattered_trees: <N>`
    is how many of those stand outside the mapped forests (default: a tenth of
    the total, so 6,000 without lidar; `point-sur-20k` sets 120,000); the
    forests are scaled to the total less the lone trees placed.
