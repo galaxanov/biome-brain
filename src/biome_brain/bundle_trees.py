@@ -60,18 +60,27 @@ LONE_SHORE_M = 20.0            # the surf zone and the bluff edge
 # has taken since the lidar flight are not.
 LONE_NDVI_MIN = 0.15
 LONE_NDVI_REACH_M = 4.0
+# The rock-face and bare-ground tests are for small, low tops. A big crown
+# (LONE_SURE_HEIGHT_M at the top, LONE_SURE_CROWN_M2 of crown around it) is a
+# tree: on bare ground it stays (in the Big Sur valley these were buckeyes and
+# oaks, leafless grey in the summer air photo and green on the satellite map),
+# and on steep ground it stays where the imagery shows green (a tree on a
+# creek bank, not a rock face; village window: 122 of them, 10 to 34 m tall).
+LONE_SURE_HEIGHT_M = 10.0
+LONE_SURE_CROWN_M2 = 30.0
 LONE_BUILDING_M = 2.5          # not against a wall
-# Under the cap the tallest, broadest crowns stay, taken in turn from squares
-# of LONE_SPREAD_M so no district is emptied, and trees out in the open before
-# those within LONE_FOREST_EDGE_M of a forest area (the forest reads as forest
-# without them; the open hillside does not).
+# Under the cap every square of LONE_SPREAD_M takes its turn, so no district
+# is emptied, and in each square trees out in the open go before those within
+# LONE_FOREST_EDGE_M of a forest area (the forest reads as forest without
+# them; the open hillside does not), the tallest, broadest crowns first.
 LONE_SPREAD_M = 250.0
 LONE_FOREST_EDGE_M = 16.0
 LONE_TREE_HEIGHT_M = 9.0       # a crown top this high is scale 1 (the range stays 0.7..1.4)
 LONE_BUSH_GAP_M = 2.5          # scrub bushes this close to a tree go (features.export_scrub)
 STRIP_ROWS = 1024
-# why a spot can hold no tree (tree_ground)
-SEA, CLIFF, BARE = 1, 2, 3
+# why a spot can hold no tree (tree_ground); STEEP is steep ground the imagery
+# shows green, where only a big crown is taken for a tree
+SEA, CLIFF, BARE, STEEP = 1, 2, 3, 4
 
 
 def bundle_area(manifest: dict) -> TerrainArea:
@@ -142,11 +151,9 @@ def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
     from scipy import ndimage
     mask = None
     bed_png = os.path.join(bundle, "handoff", "surface_road_bed.png")
-    if os.path.exists(bed_png):
-        from PIL import Image
-        bed = np.asarray(Image.open(bed_png).convert("L")) > 0
-        if bed.shape == area.shape and bed.any():
-            mask = ndimage.binary_dilation(bed)
+    bed = _png_mask(bed_png, area.shape)      # a big map's mask is past Pillow's size guard
+    if bed is not None and bed.any():
+        mask = ndimage.binary_dilation(bed > 0)
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         import rasterio.features
@@ -203,10 +210,11 @@ def _png_mask(path: str, shape) -> np.ndarray | None:
 
 def tree_ground(bundle: str, area: TerrainArea, sea_level_m: float | None = None) -> np.ndarray:
     """Where no tree can stand, on the terrain grid (uint8, 0 = fine): SEA (the
-    sea and LONE_SHORE_M beside it), CLIFF (over LONE_MAX_SLOPE_DEG) and BARE
-    (the build's NDVI, handoff/ndvi.png, under LONE_NDVI_MIN all around).
-    Heights come from heightmap.tif, read in strips; a bundle without one, or
-    without NDVI, simply has no such ground."""
+    sea and LONE_SHORE_M beside it), CLIFF (over LONE_MAX_SLOPE_DEG), BARE
+    (the build's NDVI, handoff/ndvi.png, under LONE_NDVI_MIN all around) and
+    STEEP (as steep as CLIFF, but green in the NDVI: only a big crown stands
+    there, see LONE_SURE_HEIGHT_M). Heights come from heightmap.tif, read in
+    strips; a bundle without one, or without NDVI, simply has no such ground."""
     import rasterio
     from rasterio.windows import Window
     from scipy import ndimage
@@ -238,18 +246,18 @@ def tree_ground(bundle: str, area: TerrainArea, sea_level_m: float | None = None
     if ndvi is not None:
         low = 1 + int(np.ceil((LONE_NDVI_MIN + 1) * 127 - 1e-9))     # the first green value
         reach = max(1, int(round(LONE_NDVI_REACH_M / area.cell_m)))
-        bare = (ndvi > 0) & (ndimage.maximum_filter(ndvi, size=2 * reach + 1) < low)
-        out[bare & (out == 0)] = BARE
+        green = ndimage.maximum_filter(ndvi, size=2 * reach + 1) >= low
+        out[(ndvi > 0) & ~green & (out == 0)] = BARE
+        out[(ndvi > 0) & green & (out == CLIFF)] = STEEP
     return out
 
 
-def grove_ground(bundle: str, area: TerrainArea, shape, cell_m: float,
-                 sea_level_m: float | None = None) -> np.ndarray:
+def grove_ground(ground: np.ndarray, area: TerrainArea, shape, cell_m: float) -> np.ndarray:
     """Where a grove may stand, on the forest merge grid (`shape`, cell_m cells
-    from the map's SW corner, row 0 north): everywhere tree_ground has no
-    objection. Tall "canopy" on a rock face, in the surf or on bare ground is
-    not a wood."""
-    ok = tree_ground(bundle, area, sea_level_m) == 0
+    from the map's SW corner, row 0 north): everywhere `ground` (tree_ground,
+    on the terrain grid of `area`) has no objection. Tall "canopy" on a rock
+    face, in the surf or on bare ground is not a wood."""
+    ok = ground == 0
     if ok.shape == tuple(shape) and abs(area.cell_m - cell_m) < 1e-6:
         return ok
     rows, cols = shape
@@ -260,13 +268,16 @@ def grove_ground(bundle: str, area: TerrainArea, shape, cell_m: float,
     return ok[r[:, None], c[None, :]]
 
 
-def lidar_tree_tops(chm_path: str, bounds, *, strip_rows: int = STRIP_ROWS):
+def lidar_tree_tops(chm_path: str, bounds, *, strip_rows: int = STRIP_ROWS,
+                    crowns: bool = False):
     """Crown tops of a lidar canopy-height raster (lidar.canopy_height: uint8
     half metres, 255 = unsurveyed, in the CRS of `bounds`) inside `bounds`, as
     (x, z, score, height): local metres from the SW corner, the smoothed canopy
     height at the top (tall and broad scores high; a pole about 0.7) and the
     crown's top height in metres. See the LONE_* numbers above for what counts
-    as a top. Read in strips with a margin, never whole.
+    as a top. Read in strips with a margin, never whole. With `crowns` a fifth
+    array is returned: the m2 of crown (LONE_MIN_HEIGHT_M or taller) in the
+    square of the gap around each top.
 
     No two tops are within LONE_TREE_GAP_M: a top is the one cell with the
     highest key in a disc of that radius, and the key (the smoothed height in
@@ -278,7 +289,7 @@ def lidar_tree_tops(chm_path: str, bounds, *, strip_rows: int = STRIP_ROWS):
     from scipy import ndimage
     from .lidar import CHM_NODATA, CHM_STEP_M
     left, bottom, right, top = bounds
-    xs, zs, scores, heights = [], [], [], []
+    xs, zs, scores, heights, sizes = [], [], [], [], []
     with rasterio.open(chm_path) as ds:
         t = ds.transform
         res = abs(t.a)
@@ -325,27 +336,53 @@ def lidar_tree_tops(chm_path: str, bounds, *, strip_rows: int = STRIP_ROWS):
             zs.append(t.f - (a0 + r + 0.5) * res - bottom)
             scores.append(hs[r, c])
             heights.append(top_m[ok])
+            sizes.append(crown_m2[ok])
+    kinds = ("float64", "float64", "float32", "float32", "float32")[:5 if crowns else 4]
     if not xs:
-        return tuple(np.zeros(0, d) for d in ("float64", "float64", "float32", "float32"))
+        return tuple(np.zeros(0, d) for d in kinds)
     x, z = np.concatenate(xs), np.concatenate(zs)
     inside = (x >= 0) & (x < right - left) & (z >= 0) & (z < top - bottom)
-    return x[inside], z[inside], np.concatenate(scores)[inside], np.concatenate(heights)[inside]
+    out = (x[inside], z[inside], np.concatenate(scores)[inside], np.concatenate(heights)[inside])
+    return out + (np.concatenate(sizes)[inside],) if crowns else out
 
 
-def _sample_heights(tif: str, row, col) -> np.ndarray:
-    """heightmap.tif at the given cells, read in strips (zeros without the file)."""
-    out = np.zeros(len(row), "float32")
-    if not os.path.exists(tif) or not len(row):
+def _sample_heights(tif: str, frow, fcol) -> np.ndarray:
+    """The ground of heightmap.tif at the given places: `frow` and `fcol` count
+    cells from the centre of the top-left one and need not be whole (a lidar
+    tree stands on a 1 m cell, half a metre off the centre of its 2 m terrain
+    cell, which is up to 0.9 m of height on a slope). Bilinear between the
+    four cells around, read in strips; cells without a height are left out.
+    Zeros without the file."""
+    out = np.zeros(len(frow), "float32")
+    if not os.path.exists(tif) or not len(frow):
         return out
     import rasterio
     from rasterio.windows import Window
     with rasterio.open(tif) as ds:
-        for r0 in range(0, ds.height, STRIP_ROWS):
-            sel = (row >= r0) & (row < r0 + STRIP_ROWS)
-            if sel.any():
-                a = ds.read(1, window=Window(0, r0, ds.width, min(STRIP_ROWS, ds.height - r0)))
-                out[sel] = a[row[sel] - r0, np.minimum(col[sel], ds.width - 1)]
-    return np.nan_to_num(out)
+        fr = np.clip(np.asarray(frow, "float64"), 0, ds.height - 1)
+        fc = np.clip(np.asarray(fcol, "float64"), 0, ds.width - 1)
+        r0 = np.minimum(np.floor(fr).astype(int), max(ds.height - 2, 0))
+        c0 = np.minimum(np.floor(fc).astype(int), max(ds.width - 2, 0))
+        r1, c1 = np.minimum(r0 + 1, ds.height - 1), np.minimum(c0 + 1, ds.width - 1)
+        tr, tc = fr - r0, fc - c0
+        for s0 in range(0, ds.height, STRIP_ROWS):
+            sel = (r0 >= s0) & (r0 < s0 + STRIP_ROWS)
+            if not sel.any():
+                continue
+            a = ds.read(1, window=Window(0, s0, ds.width, min(STRIP_ROWS + 1, ds.height - s0)))
+            a = a.astype("float32")
+            if ds.nodata is not None:
+                a[a == ds.nodata] = np.nan
+            total = np.zeros(int(sel.sum()), "float64")
+            weight = np.zeros(int(sel.sum()), "float64")
+            for rr, cc, w in ((r0, c0, (1 - tr) * (1 - tc)), (r0, c1, (1 - tr) * tc),
+                              (r1, c0, tr * (1 - tc)), (r1, c1, tr * tc)):
+                v = a[rr[sel] - s0, cc[sel]]
+                known = np.isfinite(v)
+                total += np.where(known, v, 0.0) * w[sel]
+                weight += known * w[sel]
+            out[sel] = np.where(weight > 1e-9, total / np.maximum(weight, 1e-9), 0.0)
+    return out
 
 
 def _water_shapes(bundle: str, area: TerrainArea) -> list:
@@ -391,14 +428,15 @@ def _building_mask(bundle: str, area: TerrainArea, grid, notes: list) -> np.ndar
                          grid, all_touched=True) > 0
             mask = near if mask is None else mask | near
     elif mask is None:
-        notes.append("no building footprints in this bundle (it was built before "
-                     "handoff/buildings_mask.png, without the object export): "
-                     "trees are not kept off buildings")
+        notes.append("no building footprints recorded for this bundle (no "
+                     "handoff/buildings_mask.png, no objects/buildings.geojson): "
+                     "trees are not kept off buildings, if it has any")
     return mask
 
 
 def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: str,
-                      max_count: int, *, sea_level_m: float | None = None) -> dict:
+                      max_count: int, *, sea_level_m: float | None = None,
+                      ground: np.ndarray | None = None) -> dict:
     """Write objects/trees.csv: the mapped trees of objects/trees_osm.csv plus
     one tree per lidar crown top (lidar_tree_tops), at most max_count in all.
 
@@ -406,9 +444,13 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     inside a tree area, so the lone trees and the forest generators never
     plant the same ground. Nor on a road (the painted road bed and the
     corridors of roads.layer), in river or lake water or a creek bed, in the
-    sea or on its edge, on a rock face, on ground the imagery shows bare, on or
-    against a building, or within LONE_TREE_GAP_M of a mapped tree. Under the
-    cap see LONE_SPREAD_M. Scrub bushes inside a tree area or within LONE_BUSH_GAP_M
+    sea or on its edge, on a rock face, on ground the imagery shows bare (a
+    big crown stays on bare or green steep ground, see LONE_SURE_HEIGHT_M), on
+    or against a building, or within LONE_TREE_GAP_M of a mapped tree. `ground`
+    is tree_ground when the caller has it already. The mapped trees
+    themselves are written as they are, wherever they stand (the count of
+    those inside a forest area is reported). Under the cap see LONE_SPREAD_M.
+    Scrub bushes inside a tree area or within LONE_BUSH_GAP_M
     of a tree are taken out of objects/scrub.csv (from objects/scrub_all.csv,
     every bush the export placed, so a re-run starts from the same bushes).
     Returns the counts."""
@@ -428,7 +470,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         return (np.clip(((height_m - pz) / cell).astype(int), 0, area.rows - 1),
                 np.clip((px / cell).astype(int), 0, area.cols - 1))
 
-    x, z, score, height = lidar_tree_tops(chm_path, area.bounds)
+    x, z, score, height, crown = lidar_tree_tops(chm_path, area.bounds, crowns=True)
+    sure = (height >= LONE_SURE_HEIGHT_M) & (crown >= LONE_SURE_CROWN_M2)
     row, col = cells(x, z)
     keep = np.ones(len(x), bool)
     dropped: dict = {}
@@ -450,6 +493,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     reach = max(1, int(round(LONE_FOREST_EDGE_M / cell)))
     at_edge = ndimage.maximum_filter(forest.view("uint8"), size=2 * reach + 1)[row, col] > 0
     bush_gone = forest[cells(bush_xz[:, 0], bush_xz[:, 1])]
+    mapped = _read_rows(os.path.join(obj, "trees_osm.csv"))
+    mapped_xz = np.array([[t["x"], t["z"]] for t in mapped], "float64").reshape(-1, 2)
+    mapped_in_forest = int(forest[cells(mapped_xz[:, 0], mapped_xz[:, 1])].sum())
     del forest
     roads = _road_mask(bundle, area)
     if roads is not None:
@@ -461,10 +507,13 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         water |= bed > 0
     drop("in water", water[row, col])
     del water, bed
-    ground = tree_ground(bundle, area, sea_level_m)[row, col]
+    if ground is None:
+        ground = tree_ground(bundle, area, sea_level_m)
+    ground = ground[row, col]
     drop("in the sea or on its edge", ground == SEA)
-    drop("on a rock face", ground == CLIFF)
-    drop("on bare ground", ground == BARE)
+    drop("on a rock face", (ground == CLIFF) | ((ground == STEEP) & ~sure))
+    drop("on bare ground", (ground == BARE) & ~sure)
+    big_kept = keep & sure & ((ground == STEEP) | (ground == BARE))
     if not os.path.exists(os.path.join(hoff, NDVI_PNG)):
         notes.append("no NDVI in this bundle (handoff/ndvi.png): dead or burnt stands "
                      "and bare ground under tall lidar returns are not told from trees")
@@ -473,11 +522,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         drop("on or against a building", built[row, col])
     del built
 
-    osm_csv = os.path.join(obj, "trees_osm.csv")
-    mapped = _read_rows(osm_csv)
     xz = np.c_[x, z]
     if mapped and len(xz):
-        near, _ = cKDTree([[t["x"], t["z"]] for t in mapped]).query(xz)
+        near, _ = cKDTree(mapped_xz).query(xz)
         drop("a mapped tree", near < LONE_TREE_GAP_M)
     # never two within the gap, whatever the raster: the lower of a pair goes
     idx = np.nonzero(keep)[0]
@@ -496,21 +543,22 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         drop("too close to a taller one", close)
         idx = idx[keep[idx]]
 
-    # the cap: open-country trees first, each square of the map in turn, best first
+    # the cap: each square of the map takes its turn; within a square the
+    # open-country trees go first, then the forest-edge ones, best first
     room = max(0, int(max_count) - len(mapped))
     square = (z[idx] // LONE_SPREAD_M).astype("int64") * 1_000_000 + (x[idx] // LONE_SPREAD_M)
-    group = square * 2 + at_edge[idx]
-    order = np.lexsort((-score[idx], group))
-    g_sorted = group[order]
-    first = np.r_[0, np.nonzero(g_sorted[1:] != g_sorted[:-1])[0] + 1] if len(order) else []
+    order = np.lexsort((-score[idx], at_edge[idx], square))
+    s_sorted = square[order]
+    first = np.r_[0, np.nonzero(s_sorted[1:] != s_sorted[:-1])[0] + 1] if len(order) else []
     turn = np.empty(len(idx), "int64")
     if len(order):
         turn[order] = np.arange(len(order)) - np.repeat(first, np.diff(np.r_[first, len(order)]))
-    chosen = idx[np.lexsort((-score[idx], turn, at_edge[idx]))[:room]]
+    chosen = idx[np.lexsort((-score[idx], at_edge[idx], turn))[:room]]
     chosen = chosen[np.lexsort((x[chosen], -z[chosen]))]          # north to south, west to east
 
     prefab = mapped[0]["prefab"] if mapped else DEFAULT_TREE_PREFAB
-    y = _sample_heights(os.path.join(bundle, "heightmap.tif"), row[chosen], col[chosen])
+    y = _sample_heights(os.path.join(bundle, "heightmap.tif"),
+                        (height_m - z[chosen]) / cell - 0.5, x[chosen] / cell - 0.5)
     yaw = np.random.default_rng(0).uniform(0, 360, len(chosen))
     found = [{"prefab": prefab, "kind": "tree", "x": float(x[i]), "z": float(z[i]),
               "y": float(y[k]), "yaw": float(yaw[k]),
@@ -521,14 +569,16 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     write_object_csv(mapped + found, trees_csv)
 
     if len(bushes):
-        trees_xz = np.array([[t["x"], t["z"]] for t in mapped + found], "float64").reshape(-1, 2)
+        trees_xz = np.r_[mapped_xz, xz[chosen].reshape(-1, 2)]
         if len(trees_xz):
             near, _ = cKDTree(trees_xz).query(bush_xz)
             bush_gone |= near < LONE_BUSH_GAP_M
         write_object_csv([b for b, gone in zip(bushes, bush_gone) if not gone], scrub_csv)
-    rep = {"osm": len(mapped), "lidar": len(found), "crown_tops": int(len(x)),
+    rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
+           "crown_tops": int(len(x)),
            "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,
            "open_country": int((~at_edge[chosen]).sum()),
+           "big_crowns_on_bare_or_steep": int(big_kept[chosen].sum()),
            "bushes_removed": int(bush_gone.sum()) if len(bushes) else 0, "notes": notes}
     for note in notes:
         print(f"  trees  : note: {note}")
@@ -554,8 +604,9 @@ def _read_rows(path: str) -> list[dict]:
     return rows
 
 
-def _mapped_trees_csv(bundle: str) -> tuple[str, str]:
-    """(trees.csv, trees_osm.csv) of a bundle, trees_osm.csv made if missing."""
+def _mapped_trees_csv(bundle: str, make_empty: bool = True) -> tuple[str, str]:
+    """(trees.csv, trees_osm.csv) of a bundle, trees_osm.csv made if missing
+    (from trees.csv; with neither, an empty one unless make_empty is False)."""
     obj = os.path.join(bundle, "objects")
     os.makedirs(obj, exist_ok=True)
     trees_csv = os.path.join(obj, "trees.csv")
@@ -565,7 +616,7 @@ def _mapped_trees_csv(bundle: str) -> tuple[str, str]:
         # no trees_osm.csv; its trees.csv stands in for the mapped trees, once.
         if os.path.exists(trees_csv):
             shutil.copyfile(trees_csv, osm_csv)
-        else:
+        elif make_empty:
             open(osm_csv, "w").close()
     return trees_csv, osm_csv
 
@@ -587,17 +638,25 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
         manifest = json.load(f)
     area = bundle_area(manifest)
     hoff = os.path.join(bundle, "handoff")
-    trees_csv, osm_csv = _mapped_trees_csv(bundle)
     canopy, _land = enfusion._forest_inputs(hoff)
-    if canopy and os.path.exists(canopy):
+    lidar = bool(canopy and os.path.exists(canopy))
+    # a lidar bundle built without the feature export has no lone trees from
+    # any command: trees_osm.csv is what the export leaves, so none is made up
+    trees_csv, osm_csv = _mapped_trees_csv(bundle, make_empty=not lidar)
+    if lidar:
         if ndvi_path:
             enfusion.write_ndvi_png(hoff, _ndvi_from_file(ndvi_path, area))
         areas = enfusion.write_bundle_vegetation_outlines(bundle, scattered=scattered)
         rep = enfusion.tree_budget_report(bundle)
         lone = rep.get("lone") or {}
-        return {"source": "lidar", "osm": lone.get("osm", 0), "found": lone.get("lidar", 0),
-                "total": rep.get("lone_trees", 0), "trees_csv": trees_csv, "areas": areas,
-                "forest_trees": rep.get("forest_trees"), "map_total": rep.get("total")}
+        out = {"source": "lidar", "osm": lone.get("osm", 0), "found": lone.get("lidar", 0),
+               "total": rep.get("lone_trees", 0), "trees_csv": trees_csv, "areas": areas,
+               "forest_trees": rep.get("forest_trees"), "map_total": rep.get("total")}
+        if not os.path.exists(osm_csv):
+            out["note"] = ("this bundle was built without the feature export (no "
+                           "objects/trees_osm.csv), so it has no lone trees: build it "
+                           "with --features")
+        return out
 
     ground = read_asc(os.path.join(bundle, "heightmap.asc"))
     if ground.shape != area.shape:

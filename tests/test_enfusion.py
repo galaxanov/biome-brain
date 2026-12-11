@@ -613,3 +613,34 @@ def test_rock_paint_only_where_steep_and_bare(tmp_path):
     assert masks["rock"][2].all()                 # missing NDVI: slope-only rule
     assert masks["rock"][50].max() == 0           # flat ground is never rock
     assert E.ROCK_NDVI_MAX == pytest.approx(0.2)
+
+
+def test_export_enfusion_leaves_the_tree_step_its_inputs(tmp_path):
+    # what the forest and tree step reads later, from the bundle alone: the
+    # scattered-tree number, the NDVI (bare ground) and the building footprints
+    from PIL import Image
+    prof = _prof(tmp_path)
+    prof.output["scattered_trees"] = 700
+    area = _area()
+    bid = np.ones((100, 100), np.uint8); bid[50:, :] = 2
+    dclass = np.full((100, 100), 2, np.uint8)
+    built = np.zeros((100, 100), bool); built[10:14, 20:26] = True
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32"),
+           "buildings": built}
+    ndvi = np.full((100, 100), 0.5, "float32"); ndvi[0, 0] = np.nan; ndvi[5, 5] = -1.0
+    out = tmp_path / "handoff"
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out), ndvi=ndvi, outlines=False)
+    assert not (out / E.VEG_OUTLINES).exists()            # the step writes those, later
+    assert E._scattered_setting(str(out)) == 700
+    assert E._forest_inputs(str(out)) == (None, pytest.approx(0.01))
+    got = np.asarray(Image.open(out / E.NDVI_PNG))
+    assert got.shape == (100, 100) and got[0, 0] == 0 and got[5, 5] == 1   # unknown, lowest
+    assert got[50, 50] == 1 + round(1.5 * 127)
+    mask = np.asarray(Image.open(out / E.BUILDINGS_PNG))
+    assert ((mask > 0) == built).all()
+    # a rebuild without imagery or buildings does not keep the last build's
+    del reg["buildings"]
+    del prof.output["scattered_trees"]
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out), outlines=False)
+    assert not (out / E.NDVI_PNG).exists() and not (out / E.BUILDINGS_PNG).exists()
+    assert E._scattered_setting(str(out)) is None

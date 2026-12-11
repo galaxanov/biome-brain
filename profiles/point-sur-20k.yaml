@@ -398,7 +398,9 @@ output:
   # open ground (they become forest areas) plus the lone trees of trees.csv.
   # They come out of the map's tree total (6,000 per km2 of land, 1.12 million
   # here), not on top of it: the forests are thinned about 10% to pay for them.
-  # Left out, it is a tenth of the total.
+  # Left out, it is a tenth of the total. It is a number of trees for the
+  # whole map: a --window test build, or a PC without the canopy raster above,
+  # uses a tenth of its own total instead.
   scattered_trees: 120000
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).

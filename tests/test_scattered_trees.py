@@ -191,6 +191,18 @@ def test_a_grove_touching_a_forest_joins_it():
     assert len(with_grove) == len(without)                     # no area more
 
 
+def test_a_grove_beside_an_oak_patch_folded_into_redwood_is_an_oak_grove():
+    # the 0.75 ha oak patch is planted by the redwood generator around it (the
+    # fold of small patches), but a grove that touches it is oak-height trees
+    # on open ground: broadleaf, not a tall redwood stand
+    without = _merge(VEG, None)
+    assert [ft for ft, _, _ in _at(without, 175, 75)] == ["redwood"]
+    pieces = _merge(VEG, _cells((200, 40, 240, 80)))           # 1,600 m2 on the scrub beside it
+    assert [(ft, biome) for ft, biome, _ in _at(pieces, 220, 60)] == [("deciduous", "oak_woodland")]
+    assert _at(pieces, 220, 60)[0][2] == pytest.approx(1.0, abs=0.05)
+    assert [ft for ft, _, _ in _at(pieces, 175, 75)] == ["redwood"]     # the patch itself as before
+
+
 def test_a_small_clump_is_no_grove_and_tree_cover_beats_scrub():
     pieces = _merge(VEG, _cells((300, 300, 330, 330),          # 900 m2: lone trees instead
                                 (150, 300, 180, 330),          # 900 m2 against the redwoods
@@ -219,6 +231,11 @@ GOOD = [(240, 240), (350, 230), (230, 380), (300, 262)]        # crowns that sho
 ROAD_X = 210.0                                                 # a road running north
 BAD = {"road": (210, 300), "water": (370, 290), "building": (245, 325),
        "bare": (385, 240), "cliff": (340, 385), "unsurveyed": (390, 190)}
+SMALL = ("bare", "cliff")                                      # low crowns, 6 m wide and 8 m tall
+# big crowns (8 m wide, 12 m tall): trees whatever the air photo says of the
+# ground, also on steep ground that is green; not on a rock face that is not
+BIG = {"bare": (376, 249), "steep": (346, 368)}
+BIG_ON_ROCK = (336, 394)
 
 
 def _bundle(tmp_path, groves=True, mapped_tree=None, more_crowns=()):
@@ -259,8 +276,12 @@ def _bundle(tmp_path, groves=True, mapped_tree=None, more_crowns=()):
         c.block(260, 60, 300, 100)                             # a wood in the scrub
         c.block(150, 200, 190, 240)                            # one against the pines
     c.block(250, 150 + 40, 270, 150 + 60)                      # 400 m2: too small for a grove
-    for x, z in GOOD + list(BAD.values()) + list(more_crowns):
+    for x, z in GOOD + list(more_crowns):
         c.crown(x, z)
+    for why, (x, z) in BAD.items():
+        c.crown(x, z, **({"radius": 3.0, "top": 8.0} if why in SMALL else {}))
+    for x, z in list(BIG.values()) + [BIG_ON_ROCK]:
+        c.crown(x, z, radius=4.0, top=12.0)
     c.block(225, 350, 290, 351, top=12.0)                      # a power line
     c.no_survey(380, 180, 400, 200)
     chm = c.write(tmp_path / "chm.tif")
@@ -277,7 +298,9 @@ def _bundle(tmp_path, groves=True, mapped_tree=None, more_crowns=()):
         return Image.fromarray(a)
     mask(360, 280, 380, 300).save(hoff / "surface_riverbed.png")
     mask(240, 320, 250, 330).save(hoff / "buildings_mask.png")
-    mask(370, 225, 400, 255, inside=90, outside=200).save(hoff / "ndvi.png")   # bare in the green
+    ndvi = np.asarray(mask(370, 225, 400, 255, inside=90, outside=200)).copy()  # bare in the green
+    ndvi[0:6, 163:173] = 90                                    # and the north of the rock face
+    Image.fromarray(ndvi).save(hoff / "ndvi.png")
 
     (obj / "trees_osm.csv").write_text(
         "" if mapped_tree is None else
@@ -322,6 +345,13 @@ def _rows(bundle, name):
     return out
 
 
+def _planted(bundle) -> float:
+    """The forest trees of a bundle, counted from the outlines file alone: area
+    x trees per ha x the written scale, one rule for every tree area."""
+    return sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
+               for ft, _, scale, p in _areas(bundle) if ft != "scrub")
+
+
 def _budget(bundle):
     with open(os.path.join(bundle, "handoff", "tree_budget.json")) as f:
         return json.load(f)
@@ -346,8 +376,11 @@ def test_lone_trees_stand_on_crowns_outside_the_forests_only(tmp_path):
     assert trees and forests
     for x, z in GOOD:                                          # one tree on each good crown
         assert sum(abs(tx - x - 0.5) <= 1 and abs(tz - z - 0.5) <= 1 for tx, tz, _ in trees) == 1
-    for why, (x, z) in BAD.items():                            # none anywhere near a bad one
+    for why, (x, z) in list(BAD.items()) + [("rock", BIG_ON_ROCK)]:   # none anywhere near a bad one
         assert not any(np.hypot(tx - x, tz - z) < 4 for tx, tz, _ in trees), why
+    for why, (x, z) in BIG.items():                            # a big crown is a tree all the same
+        assert sum(abs(tx - x - 0.5) <= 1 and abs(tz - z - 0.5) <= 1 for tx, tz, _ in trees) == 1, why
+    assert _budget(bundle)["lone"]["big_crowns_on_bare_or_steep"] == 2
     for tx, tz, scale in trees:
         p = Point(tx, tz)
         assert not any(f.contains(p) for f in forests)         # the generators plant those
@@ -399,16 +432,39 @@ def test_forests_and_lone_trees_add_up_to_the_one_total(tmp_path):
     lone = len(_rows(bundle, "trees.csv"))
     assert lone == rep["lone_trees"] >= len(in_the_scrub) > 0.1 * total
     # the forests, counted from the file: area x trees per ha x the written scale
-    planted = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
-                  for ft, _, scale, p in _areas(bundle) if ft != "scrub")
+    planted = _planted(bundle)
     assert planted + lone == pytest.approx(total, rel=0.01)
+    assert planted + lone <= total                             # never over, by rounding either
     assert rep["forest_trees"] == pytest.approx(planted, abs=1)
-    # with groves: they are paid from the scattered budget, and the sum stays
+    # with groves: they are paid from the scattered budget, and the sum stays,
+    # counted from the files as above (a grove is counted like any forest)
     bundle2, chm2 = _bundle(tmp_path / "g")
     _build(bundle2, chm2)
     rep2 = _budget(bundle2)
-    assert rep2["forest_trees"] + rep2["lone_trees"] == pytest.approx(total, rel=0.01)
+    assert rep2["grove_areas"] == 2
+    assert _planted(bundle2) + len(_rows(bundle2, "trees.csv")) == pytest.approx(total, rel=0.01)
+    assert rep2["forest_trees"] == pytest.approx(_planted(bundle2), abs=1)
+    assert rep2["forest_trees"] + rep2["lone_trees"] <= total
     assert rep2["grove_trees"] + rep2["lone_trees"] <= rep2["scattered_budget"] + 1
+
+
+def test_a_grove_is_planted_and_counted_like_a_forest_of_the_same_cover(tmp_path):
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm)
+    areas = _areas(bundle)
+
+    def one(x, z):
+        hit = [(scale, p) for ft, _, scale, p in areas if ft != "scrub" and p.contains(Point(x, z))]
+        assert len(hit) == 1
+        return hit[0]
+    pine_scale, _ = one(75, 200)                               # closed canopy, 6 ha
+    grove_scale, grove = one(320, 320)                         # closed canopy, 0.16 ha, alone
+    assert grove.area == pytest.approx(1600, rel=0.1)
+    assert grove_scale == pytest.approx(pine_scale, abs=0.02)  # same cover, same density
+    # the report's grove trees are those two small woods and the one that joined
+    # the pines, by area: no more
+    by_area = 3 * 1600 / 10_000 * E.FOREST_TREES_PER_HA * grove_scale
+    assert _budget(bundle)["grove_trees"] == pytest.approx(by_area, rel=0.1)
 
 
 def test_a_small_scattered_budget_caps_the_lone_trees_and_the_forests_take_the_rest(tmp_path):
@@ -430,19 +486,59 @@ def test_a_small_scattered_budget_caps_the_lone_trees_and_the_forests_take_the_r
 def test_groves_are_paid_from_the_scattered_budget_before_the_lone_trees(tmp_path):
     crowns = [(x, z) for x in range(310, 395, 16) for z in range(20, 175, 16)]
     bundle, chm = _bundle(tmp_path, more_crowns=crowns)
-    _build(bundle, chm, scattered=140)
+    _build(bundle, chm, scattered=100)
     rep = _budget(bundle)
     assert rep["grove_trees"] > 50
     assert 0 < rep["lone_trees"] == rep["lone"]["budget"] < rep["lone"]["candidates"]
-    # groves and lone trees together are the scattered trees: 140, no more
-    assert rep["grove_trees"] + rep["lone_trees"] == pytest.approx(140, abs=3)
-    assert rep["forest_trees"] + rep["lone_trees"] == pytest.approx(960, rel=0.01)
+    # groves and lone trees together are the scattered trees: 100, no more
+    assert rep["grove_trees"] + rep["lone_trees"] == pytest.approx(100, abs=3)
+    assert _planted(bundle) + rep["lone_trees"] == pytest.approx(960, rel=0.01)
+    assert rep["notes"] == []
     # room for every crown: what the crowns do not use goes back to the forests
     _build(bundle, chm, scattered=600)
     rep = _budget(bundle)
     assert rep["lone_trees"] == rep["lone"]["candidates"] >= len(crowns)
     assert rep["grove_trees"] + rep["lone_trees"] < 600
-    assert rep["forest_trees"] + rep["lone_trees"] == pytest.approx(960, rel=0.01)
+    assert _planted(bundle) + rep["lone_trees"] == pytest.approx(960, rel=0.01)
+
+
+def test_no_scattered_trees_means_no_groves_and_too_few_is_said(tmp_path):
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm, scattered=0)                           # 0 turns the groves off too
+    rep = _budget(bundle)
+    assert rep["grove_trees"] == 0 and rep["grove_areas"] == 0 and rep["lone_trees"] == 0
+    at = lambda x, z: [ft for ft, _, _, p in _areas(bundle) if p.contains(Point(x, z))]  # noqa: E731
+    assert at(320, 320) == [] and at(280, 80) == ["scrub"]     # open ground and scrub, as mapped
+    assert _planted(bundle) == pytest.approx(960, rel=0.01)
+    # a number the groves alone pass: they are planted, no lone tree is, the
+    # map total holds, and the report says so
+    _build(bundle, chm, scattered=20)
+    rep = _budget(bundle)
+    assert rep["grove_trees"] > 20 and rep["lone_trees"] == 0
+    assert any("groves alone" in n for n in rep["notes"])
+    assert _planted(bundle) == pytest.approx(960, rel=0.01) and _planted(bundle) <= 960
+
+
+def test_lone_trees_never_take_what_the_thinnest_forest_needs(tmp_path):
+    # a forest area is never thinned under FOREST_MIN_SCALE; with a scattered
+    # number near the total the lone trees used to push the map over it
+    crowns = [(x, z) for x in range(228, 395, 12) for z in range(16, 176, 12)]
+    bundle, chm = _bundle(tmp_path, groves=False, more_crowns=crowns)
+    total = E.FOREST_TREES_PER_KM2_MAX * 0.02                  # 120 trees
+    E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
+                                       land_km2=0.02, scattered=10 ** 9)
+    rep = _budget(bundle)
+    lone = len(_rows(bundle, "trees.csv"))
+    assert rep["total"] == rep["scattered_budget"] == total
+    assert rep["lone"]["candidates"] > total                   # crowns enough to take it all
+    floor = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * E.FOREST_MIN_SCALE
+                for ft, _, _, p in _areas(bundle) if ft != "scrub")
+    assert floor > 50
+    assert 0 < lone <= total - floor
+    assert _planted(bundle) + lone <= total
+    assert _planted(bundle) + lone == pytest.approx(total, rel=0.02)
+    assert any("more than the map's tree total" in n for n in rep["notes"])
+    assert any("lone trees are held" in n for n in rep["notes"])
 
 
 def test_mapped_trees_stay_count_as_lone_and_keep_lidar_trees_off(tmp_path):
@@ -453,9 +549,25 @@ def test_mapped_trees_stay_count_as_lone_and_keep_lidar_trees_off(tmp_path):
     assert sum(np.hypot(x - GOOD[1][0], z - GOOD[1][1]) < 6 for x, z, _ in trees) == 1
     rep = _budget(bundle)
     assert rep["lone"]["osm"] == 1 and rep["lone_trees"] == len(trees)
+    assert rep["lone"]["osm_in_forest"] == 0
     _build(bundle, chm, scattered=0)                           # the mapped tree stays under any cap
     assert [t[:2] for t in _rows(bundle, "trees.csv")] == [trees[0][:2]]
     assert _budget(bundle)["forest_trees"] + 1 == pytest.approx(960, rel=0.01)
+
+
+def test_a_mapped_tree_inside_a_forest_stays_and_is_reported(tmp_path):
+    # someone mapped that tree: it is kept where it is, counted as a lone tree
+    # (so the total holds), and the report says how many stand in a forest area
+    bundle, chm = _bundle(tmp_path, groves=False, mapped_tree=(50.0, 50.0))
+    _build(bundle, chm)
+    trees = _rows(bundle, "trees.csv")
+    assert trees[0][:2] == (50.0, 50.0)
+    rep = _budget(bundle)
+    assert rep["lone"]["osm"] == 1 and rep["lone"]["osm_in_forest"] == 1
+    forests = [p for ft, _, _, p in _areas(bundle) if ft != "scrub"]
+    inside = [t for t in trees if any(f.contains(Point(t[0], t[1])) for f in forests)]
+    assert inside == [trees[0]]                                # the lidar trees never are
+    assert _planted(bundle) + len(trees) == pytest.approx(960, rel=0.01)
 
 
 def test_every_command_gives_the_same_forests_and_trees(tmp_path, capsys):
@@ -488,6 +600,36 @@ def test_every_command_gives_the_same_forests_and_trees(tmp_path, capsys):
     capsys.readouterr()
 
 
+def test_a_build_without_features_has_no_lone_trees_from_any_command(tmp_path, capsys):
+    from biome_brain import cli
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm)                                        # a build with --features
+    assert len(_rows(bundle, "trees.csv")) > 5
+    # the same folder built again without the feature export: `run` and
+    # `bundle-full` clear the old trees and bushes first, then run the step
+    assert sorted(E.remove_old_trees(bundle)) == ["scrub.csv", "scrub_all.csv", "trees.csv",
+                                                  "trees_osm.csv"]
+    assert E.remove_old_trees(bundle) == []
+    _build(bundle, chm)
+    obj = os.path.join(bundle, "objects")
+    assert sorted(os.listdir(obj)) == []                       # nothing placed, nothing left over
+    rep = _budget(bundle)
+    assert rep["lone_trees"] == 0 and "lone" not in rep
+    assert _planted(bundle) == pytest.approx(960, rel=0.01)    # the forests get the whole total
+    with open(os.path.join(bundle, "handoff", "vegetation_outlines.txt"), "rb") as f:
+        built = f.read()
+    # `enfusion --write` and `trees` agree with that build: no tree made up
+    assert cli.main(["enfusion", bundle, "--write"]) == 0
+    assert cli.main(["trees", bundle]) == 0
+    assert "built without the feature export" in capsys.readouterr().out
+    assert sorted(os.listdir(obj)) == []
+    assert cli.main(["enfusion", bundle, "--write"]) == 0
+    with open(os.path.join(bundle, "handoff", "vegetation_outlines.txt"), "rb") as f:
+        assert f.read() == built
+    assert _budget(bundle)["lone_trees"] == 0
+    capsys.readouterr()
+
+
 def test_both_builds_end_in_the_one_forest_and_tree_step():
     # `run` and `bundle-full` cannot run offline here: hold them to the call
     # the commands above share, with the profile's number, and to nothing else
@@ -496,7 +638,9 @@ def test_both_builds_end_in_the_one_forest_and_tree_step():
     for mod in (pipeline, bundle_full):
         src = inspect.getsource(mod)
         assert src.count("write_bundle_vegetation_outlines(") == 1, mod.__name__
-        assert "scattered=scattered_setting(profile)" in src, mod.__name__
+        assert "scattered = scattered_setting(profile, list(area.bounds), notes)" in src, mod.__name__
+        assert "scattered=scattered)" in src, mod.__name__
+        assert 'if "features" not in report:' in src and "remove_old_trees(" in src, mod.__name__
         assert "outlines=False" in src, mod.__name__           # export_enfusion writes none itself
         assert "write_vegetation_outlines(" not in src.replace(
             "write_bundle_vegetation_outlines(", ""), mod.__name__
@@ -551,12 +695,75 @@ def test_under_the_cap_open_country_trees_outlast_forest_edge_trees(tmp_path):
     assert rep["lidar"] == 7 and rep["open_country"] == 4
 
 
+def test_under_the_cap_a_square_of_forest_edge_trees_keeps_its_turn(tmp_path):
+    # open-country trees go first inside each square, not across the whole map:
+    # a district whose lone trees all stand by a forest is not emptied
+    c = Canopy(500, 250)
+    for i in range(8):
+        c.crown(30 + 25 * i, 120, top=9.0 + 0.1 * i)           # west square: out in the open
+    forest = box(440, 0, 500, 250)
+    for i in range(6):
+        c.crown(430, 20 + 40 * i, top=12.0 + 0.1 * i)          # east square: 10 m from the forest
+    bundle, chm, area = _open_bundle(tmp_path, c, 500, 250)
+    blocks = [{"type": "coniferous", "local": forest}]
+    rep = BT.place_lidar_trees(bundle, area, blocks, chm, 4)
+    assert rep["lidar"] == 4 and rep["candidates"] == 14 and rep["open_country"] == 2
+    xs = sorted(x for x, _, _ in _rows(bundle, "trees.csv"))
+    assert [int(x // 250) for x in xs] == [0, 0, 1, 1]
+
+
+def test_a_lone_tree_stands_on_the_ground_under_it(tmp_path):
+    # a lidar tree is on a 1 m cell, off the centre of its 2 m terrain cell: its
+    # height is read between the cells, not from the nearest one
+    c = Canopy(250, 250).crown(100, 100).crown(60, 180)
+    bundle, chm, area = _open_bundle(tmp_path, c, 250, 250)
+    slope = (np.arange(125) * 2.0 + 1.0)[None, :] * 0.8 + np.zeros((125, 1))   # 0.8 m up per m east
+    with rasterio.open(os.path.join(bundle, "heightmap.tif"), "r+") as ds:
+        ds.write(slope.astype("float32"), 1)
+    BT.place_lidar_trees(bundle, area, [], chm, 10)
+    with open(os.path.join(bundle, "objects", "trees.csv")) as f:
+        got = sorted((float(v[1]), float(v[2])) for v in (ln.split() for ln in f))
+    assert [x for x, _ in got] == [60.5, 100.5]
+    for x, y in got:
+        assert y == pytest.approx(0.8 * x, abs=0.01)           # the nearest cell would be 0.4 m off
+
+
+def test_the_road_mask_reads_a_big_maps_png(tmp_path, monkeypatch):
+    # Pillow refuses a PNG of over 179 million pixels (a 27 km map at 2 m) unless
+    # it is opened as this tool's own file; the road paint was not
+    import PIL.Image
+    bundle, chm = _bundle(tmp_path)
+    bed = np.zeros((SIZE // 2, SIZE // 2), "uint8")
+    bed[:, 105] = 255                                          # the road of roads.layer, painted
+    PIL.Image.fromarray(bed).save(os.path.join(bundle, "handoff", "surface_road_bed.png"))
+    monkeypatch.setattr(PIL.Image, "MAX_IMAGE_PIXELS", 100)    # every mask here is "too big"
+    _build(bundle, chm)
+    assert _budget(bundle)["lone"]["dropped"]["on a road"] >= 1
+    assert PIL.Image.MAX_IMAGE_PIXELS == 100
+
+
+def test_the_ground_tests_run_once_for_groves_and_lone_trees(tmp_path, monkeypatch):
+    bundle, chm = _bundle(tmp_path)
+    calls = []
+    real = BT.tree_ground
+    monkeypatch.setattr(BT, "tree_ground", lambda *a, **k: calls.append(1) or real(*a, **k))
+    _build(bundle, chm)
+    assert len(calls) == 1
+    assert len(_rows(bundle, "trees.csv")) > 5
+
+
 # -- the numbers -----------------------------------------------------------------
 
 def test_tree_total_and_scattered_budget():
     assert E.tree_total(None) == E.FOREST_TREE_BUDGET == 60_000
     assert E.scattered_budget(60_000) == 6_000                 # a tenth, as the cap was before
     assert E.scattered_budget(60_000, 120_000) == 60_000       # never more than the map holds
+    # scales are written to 3 decimals; cut off, they can only plant less
+    areas = [("coniferous", 0.37, 10_000.0 * i) for i in range(1, 40)]
+    for budget in (20_000, 50_000, 123_456):
+        down = E.forest_density_scale(areas, budget, {}, down=True)
+        assert E.expected_forest_trees(areas, down) <= budget
+        assert E.expected_forest_trees(areas, down) == pytest.approx(budget, rel=0.02)
     assert E.scattered_budget(1_120_704, 120_000) == 120_000
     assert E.scattered_budget(60_000, 0) == 0
     assert E.forest_budget(60_000, 6_000) == 54_000
@@ -601,7 +808,67 @@ def test_profile_scattered_trees_is_a_validated_number(tmp_path):
             _profile(tmp_path, "{scattered_trees: %s}" % bad)
     here = os.path.dirname(os.path.abspath(__file__))
     big = load_profile(os.path.join(here, "..", "profiles", "point-sur-20k.yaml"))
-    assert E.scattered_setting(big) == 120_000
+    assert big.output["scattered_trees"] == 120_000
+
+
+def test_scattered_trees_is_a_count_not_a_share_and_finite(tmp_path, capsys):
+    from biome_brain import cli
+    from biome_brain.profile import scattered_count
+    for bad in ("0.1", "0.5", ".inf", "-.inf", "-0.5"):
+        with pytest.raises(ProfileError, match="scattered_trees"):
+            _profile(tmp_path, "{scattered_trees: %s}" % bad)
+    with pytest.raises(ProfileError, match="not a share"):
+        _profile(tmp_path, "{scattered_trees: 0.1}")
+    assert E.scattered_setting(_profile(tmp_path, "{scattered_trees: 1e6}")) == 1_000_000   # YAML text
+    assert E.scattered_setting(_profile(tmp_path, "{scattered_trees: 120_000}")) == 120_000
+    assert E.scattered_setting(_profile(tmp_path, "{scattered_trees: -0.0}")) == 0
+    assert scattered_count("9646") == 9646 and scattered_count(1.5) == 1.5
+    # the command line takes the same numbers only, and records nothing else
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm)
+    before = _snapshot(bundle)
+    for cmd in (["trees", bundle], ["enfusion", bundle, "--write"]):
+        for bad in ("-5", "nan", "inf", "0.5", "many"):
+            with pytest.raises(SystemExit):
+                cli.main(cmd + ["--scattered", bad])
+    assert _snapshot(bundle) == before
+    assert E._scattered_setting(os.path.join(bundle, "handoff")) == 300
+    capsys.readouterr()
+
+
+_BIG_MAP = """\
+profile: t
+aoi: {crs: "EPSG:32610", bounds_utm: [600000, 4000000, 620000, 4020000]}
+sources: {canopy: {path: %s}}
+biomes:
+  annual_grassland: {kind: grass, weight: 0.0, when: null}
+fallback: {biome: annual_grassland}
+output: {scattered_trees: 120000}
+"""
+
+
+def test_a_number_for_the_whole_lidar_map_is_not_used_where_it_does_not_fit(tmp_path):
+    chm = Canopy(20, 20).write(tmp_path / "c.tif").replace("\\", "/")
+    whole = [600000, 4000000, 620000, 4020000]
+    window = [605000, 4005000, 610000, 4009000]                # 5% of the map
+    p = tmp_path / "big.yaml"
+    p.write_text(_BIG_MAP % chm)
+    prof = load_profile(str(p))
+    assert E.scattered_setting(prof) == E.scattered_setting(prof, whole) == 120_000
+    assert E.lone_tree_cap(prof, 186.8, whole) == 120_000      # of 1.12 million
+    notes: list = []
+    assert E.scattered_setting(prof, window, notes) is None    # a window: a tenth of its own total
+    assert len(notes) == 1 and "window" in notes[0]
+    assert E.lone_tree_cap(prof, 15.0, window) == 9_000        # not the window's whole 90,000
+    # the same profile on a PC without the lidar raster: the 60,000-tree total,
+    # and 6,000 lone trees as on any map without lidar, not all 60,000
+    p.write_text(_BIG_MAP % (str(tmp_path / "missing.tif").replace("\\", "/")))
+    prof = load_profile(str(p))
+    notes = []
+    assert E.scattered_setting(prof, whole, notes) is None
+    assert len(notes) == 1 and "missing" in notes[0]
+    assert E.lone_tree_cap(prof, 186.8, whole) == 6_000
+    assert E.lone_tree_cap(prof, None) == 6_000
 
 
 def test_lone_tree_cap_of_a_profile(tmp_path):
@@ -613,7 +880,7 @@ def test_lone_tree_cap_of_a_profile(tmp_path):
 
 # -- no lidar: as before, but one total ------------------------------------------
 
-def test_without_lidar_the_trees_are_untouched_and_come_out_of_the_map_budget(tmp_path):
+def test_without_lidar_the_trees_are_untouched_and_come_out_of_the_map_budget(tmp_path, capsys):
     hoff, obj = tmp_path / "handoff", tmp_path / "objects"
     hoff.mkdir()
     obj.mkdir()
@@ -639,9 +906,61 @@ def test_without_lidar_the_trees_are_untouched_and_come_out_of_the_map_budget(tm
     planted = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
                   for ft, _, scale, p in _areas(str(tmp_path)) if ft != "scrub")
     assert planted + 3000 == pytest.approx(60_000, rel=0.01)
+    assert rep["notes"] == []
+    # `enfusion --write --scattered N` cannot find or thin trees without lidar:
+    # it says so and changes nothing (`trees --scattered N` is the command)
+    from biome_brain import cli
+    (tmp_path / "heightmap.asc").write_text(
+        "ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 1000\nNODATA_value -9999\n1 1\n1 1\n")
+    before = ((hoff / "vegetation_outlines.txt").read_bytes(), (hoff / "tree_budget.json").read_bytes())
+    assert cli.main(["enfusion", str(tmp_path), "--write", "--scattered", "50"]) == 1
+    assert "needs a bundle built with a lidar canopy" in capsys.readouterr().out
+    assert ((hoff / "vegetation_outlines.txt").read_bytes(),
+            (hoff / "tree_budget.json").read_bytes()) == before
+    assert E._scattered_setting(str(hoff)) is None
+    # more lone trees than the total leaves room for beside the forests at
+    # their lowest density: the report says the map is over its total
+    (obj / "trees.csv").write_text("".join(
+        '"PLACEHOLDER_TREE" %.3f 10.000 1900.000 0.000 0 0 1\n' % (10 + 0.03 * i)
+        for i in range(58_000)))
+    E.write_bundle_vegetation_outlines(str(tmp_path))
+    rep = _budget(str(tmp_path))
+    assert rep["forest_trees"] == 360 * 500 * E.FOREST_MIN_SCALE == 3_600
+    assert rep["forest_trees"] + rep["lone_trees"] > 60_000
+    assert len(rep["notes"]) == 1 and "more than its total" in rep["notes"][0]
     # without any lone tree the forests get the whole budget, as they always did
     (obj / "trees.csv").write_text("")
     E.write_bundle_vegetation_outlines(str(tmp_path))
     planted = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
                   for ft, _, scale, p in _areas(str(tmp_path)) if ft != "scrub")
     assert planted == pytest.approx(60_000, rel=0.01)
+    assert _budget(str(tmp_path))["notes"] == []
+    capsys.readouterr()
+
+
+# -- the build's report ------------------------------------------------------------
+
+def test_the_build_report_and_manifest_take_the_lidar_tree_counts(tmp_path):
+    from biome_brain import manifest
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm)
+    n = len(_rows(bundle, "trees.csv"))
+    left = len(_rows(bundle, "scrub.csv"))
+    assert n > 5 and left == 1
+    # what the feature export reported before the step ran: mapped trees only
+    report = {"features": {"counts": {"trees": 0, "scrub_bushes": 3, "water_polygons": 0,
+                                      "waterways": 0, "locations": 0},
+                           "tree_sources": {"osm_points": 0, "osm_rows": 0, "satellite_canopy": 0}}}
+    budget = E.tree_budget_report(bundle, report)
+    assert budget == _budget(bundle) and report["tree_budget"] == budget
+    counts = report["features"]["counts"]
+    assert counts["trees"] == n
+    assert counts["scrub_bushes"] == 3 and counts["bushes_left"] == left   # 2 made way for trees
+    assert report["features"]["tree_sources"]["lidar_canopy"] == n
+    assert report["features"]["tree_sources"]["lidar_canopy_found"] == budget["lone"]["candidates"]
+    layers, empty = manifest._layers(report)
+    trees = [lyr for lyr in layers if lyr["layer"] == "trees"]
+    assert trees == [{"layer": "trees", "file": "objects/trees.csv", "count": n,
+                      "source": "OSM/lidar"}]
+    assert "trees" not in empty
+    assert E.tree_budget_report(str(tmp_path / "nowhere"), {}) == {}

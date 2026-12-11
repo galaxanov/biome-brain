@@ -55,7 +55,7 @@ An agent loop is just: run `doctor --json` → run `next_command` → repeat unt
 | `run <profile>` | 0 | Window pipeline (one DEM). |
 | `run-full <profile>` | 0 | Tiled full-map run over the AOI (`--bundle` also writes the bundle). |
 | `bundle-full <profile>` | 0 | Enfusion bundle for a big map from its `run-full` output. |
-| `enfusion <bundle> [--write]` | 0 | Import sheet; `--write` rewrites `ENFUSION_IMPORT.md` + `handoff/vegetation_outlines.txt` (lidar bundle: its lone trees too; `--scattered N`). |
+| `enfusion <bundle> [--write]` | 0 | Import sheet; `--write` rewrites `ENFUSION_IMPORT.md` + `handoff/vegetation_outlines.txt` (lidar bundle: its lone trees too, and `--scattered N`; refused without lidar). |
 | `trees <bundle>` | 0 | Place a built bundle's lone trees again and rescale its forests (lidar crowns, else NAIP; off roads; `--scattered N`, default the profile's `output.scattered_trees` or a tenth of the tree total). |
 | `profiles [--json]` | 0 | List the presets. |
 | `inspect <path>` | 0 | Report a raster/vector's CRS/res/bounds. |

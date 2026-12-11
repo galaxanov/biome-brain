@@ -393,7 +393,9 @@ FOREST_TREE_BUDGET = 60_000
 # Planted trees per hectare at density scale 1, measured on the village's
 # merged areas (254 ha): scale 0.06 planted 29/ha and scale 0.36 planted
 # 180/ha, both ~500/ha per unit of scale. Small areas plant more per hectare
-# (their outline rows are a bigger part of them).
+# (their outline rows are a bigger part of them); how much more has not been
+# counted in Workbench, so every tree area, a small grove too, is counted by
+# this one number: area x 500 x its written scale.
 FOREST_TREES_PER_HA = 500.0
 DENSITY_CLASS_SCALE = {0: 0.75, 1: 0.5, 2: 0.75, 3: 1.0}
 # How much of the budget each forest type keeps, relative to the rest. Redwood
@@ -442,12 +444,6 @@ SCATTERED_SHARE = 0.10
 # smaller clumps get lone trees (bundle_trees.place_lidar_trees).
 GROVE_MIN_HEIGHT_M = 5.0
 GROVE_MIN_M2 = 1000.0
-# A generator plants extra rows along its outline: (from m, to m inside the
-# outline, trees per ha at scale 1) of the stock broadleaf generator's outline
-# levels. In a wide forest they are a small part of FOREST_TREES_PER_HA; a
-# stand-alone grove some 20 m across is nearly all outline, so its expected
-# count adds them. Read from the generator, not yet counted in Workbench.
-FOREST_OUTLINE_LEVELS = ((0.0, 10.0, 700.0), (6.0, 18.0, 600.0))
 TREE_BUDGET_FILE = "tree_budget.json"
 
 
@@ -473,16 +469,42 @@ def scattered_budget(total: float, setting: float | None = None) -> float:
     return min(float(total), max(0.0, float(setting)))
 
 
-def scattered_setting(profile) -> float | None:
-    """output.scattered_trees of a profile, or None when it is not set."""
+def scattered_setting(profile, bounds=None, notes: list | None = None) -> float | None:
+    """output.scattered_trees of a profile for a build over `bounds`, or None
+    (the default share of the total) when it is not set or does not fit this
+    build. The number is a count for the profile's whole map with its lidar
+    canopy, so it is left aside, with a line in `notes`, when
+    - the profile names a canopy raster (sources.canopy) that is missing: the
+      map then has the small no-lidar total, and the number could be all of it;
+    - `bounds` cover only a part of the profile's map (its aoi.bounds_utm): a
+      window's land is not known as a share of the whole map's."""
     v = (getattr(profile, "output", None) or {}).get("scattered_trees")
-    return None if v is None else float(v)
+    if v is None:
+        return None
+    why = None
+    c = (getattr(profile, "sources", None) or {}).get("canopy") or {}
+    named = c.get("path") if isinstance(c, dict) else c
+    if named and not os.path.exists(named):
+        why = f"its lidar canopy ({named}) is missing"
+    aoi = ((getattr(profile, "raw", None) or {}).get("aoi") or {}).get("bounds_utm")
+    if why is None and bounds is not None and aoi and len(aoi) == 4:
+        part = ((bounds[2] - bounds[0]) * (bounds[3] - bounds[1])
+                / max(1.0, (aoi[2] - aoi[0]) * (aoi[3] - aoi[1])))
+        if part < 0.98:
+            why = f"this build is a window, {100 * part:.2g}% of the map"
+    if why is None:
+        return float(v)
+    if notes is not None:
+        notes.append(f"output.scattered_trees ({float(v):,.0f}) is for the whole map with "
+                     f"its lidar canopy; {why}: using a tenth of this build's tree total")
+    return None
 
 
-def lone_tree_cap(profile, land_km2: float | None) -> int:
-    """The most rows objects/trees.csv may hold for this profile and land area."""
+def lone_tree_cap(profile, land_km2: float | None, bounds=None) -> int:
+    """The most trees the feature export may find for objects/trees.csv, for
+    this profile, land area and build bounds (mapped trees are never capped)."""
     canopy = canopy_path(profile) if land_km2 is not None else None
-    return int(scattered_budget(tree_total(canopy, land_km2), scattered_setting(profile)))
+    return int(scattered_budget(tree_total(canopy, land_km2), scattered_setting(profile, bounds)))
 
 
 def _planted(trees, f: float) -> float:
@@ -505,7 +527,7 @@ def _density_factor(trees, budget: float) -> float:
 
 
 def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET,
-                         weights: dict | None = None) -> list[float]:
+                         weights: dict | None = None, down: bool = False) -> list[float]:
     """Generator density scale per area. `areas` is a list of (forest_type,
     density_class, area_m2); a float in place of the class is its share
     directly (a merged area's area-weighted DENSITY_CLASS_SCALE). Scrub areas
@@ -513,7 +535,9 @@ def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET,
     DENSITY_CLASS_SCALE times FOREST_TYPE_WEIGHT times one factor f, each at
     most 1, with f chosen so the expected planted count meets `budget`:
     sum(ha * TREES_PER_HA * min(1, class * weight * f)) = budget. `weights`
-    replaces FOREST_TYPE_WEIGHT ({} for none)."""
+    replaces FOREST_TYPE_WEIGHT ({} for none). Scales are written to 3
+    decimals: rounded, or with `down` cut off, so the sum cannot pass the
+    budget by rounding."""
     weights = FOREST_TYPE_WEIGHT if weights is None else weights
 
     def share(dc):
@@ -522,9 +546,12 @@ def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET,
     f = _density_factor([(a / 10_000.0 * FOREST_TREES_PER_HA,
                           share(dc) * weights.get(ft, 1.0))
                          for ft, dc, a in areas if ft != "scrub"], budget)
+    def written(v):                 # 3 decimals; `down` never rounds a scale up
+        return np.floor(v * 1000 + 1e-9) / 1000 if down else round(v, 3)
+
     return [1.0 if ft == "scrub" else
-            round(min(1.0, max(FOREST_MIN_SCALE,
-                               share(dc) * weights.get(ft, 1.0) * f)), 3)
+            float(written(min(1.0, max(FOREST_MIN_SCALE,
+                                       share(dc) * weights.get(ft, 1.0) * f))))
             for ft, dc, _ in areas]
 
 
@@ -656,10 +683,8 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
     """The forest generator areas of a map, before any density is chosen: one
     dict per outline with `type`, `dc` (density class), `share` (class share),
     `biome`, `prefab`, `area` (m2), `pts` and `local` (the outline, local
-    metres), `poly` (the same in map metres), `grove` (the share of it that
-    came from `groves`) and `count_m2` (the ground its expected tree count is
-    worked out on: its area, plus the outline rows of a stand-alone grove, see
-    FOREST_OUTLINE_LEVELS). Arguments as write_vegetation_outlines."""
+    metres), `poly` (the same in map metres) and `grove` (the share of it that
+    came from `groves`). Arguments as write_vegetation_outlines."""
     from shapely import affinity
     from .forestmerge import merge_forests
 
@@ -681,22 +706,17 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
         # the outline is already simplified: this only drops the cuts' extra points
         # (snapped to the written precision in local metres, see _snapped_rings)
         for local in _snapped_rings(piece.exterior.simplify(0.5), left, bottom):
-            count_m2 = local.area
-            if grove >= 0.5 and ft != "scrub":       # a stand-alone grove: mostly outline
-                count_m2 += sum((local.buffer(-near).area - local.buffer(-far).area)
-                                * per_ha / FOREST_TREES_PER_HA
-                                for near, far, per_ha in FOREST_OUTLINE_LEVELS)
             blocks.append({"type": ft, "dc": dc, "share": share, "biome": biome,
                            "prefab": (fg_prefabs or {}).get(ft) or "-", "area": local.area,
                            "pts": list(local.exterior.coords)[:-1], "local": local,
                            "poly": affinity.translate(local, xoff=left, yoff=bottom),
-                           "grove": grove, "count_m2": count_m2})
+                           "grove": grove})
     return blocks
 
 
 def forest_shares(blocks: list, canopy: str | None = None):
     """(areas, weights) for forest_density_scale: each block as (forest type,
-    share of a closed forest, counted m2). With `canopy` (a lidar canopy-height
+    share of a closed forest, m2). With `canopy` (a lidar canopy-height
     raster that exists) the share is the block's real canopy cover and no
     forest type is favoured; else it is its density-class share and
     FOREST_TYPE_WEIGHT applies."""
@@ -704,8 +724,8 @@ def forest_shares(blocks: list, canopy: str | None = None):
         covers = canopy_cover([b["poly"] for b in blocks], canopy)
         return [(b["type"], b["share"] if c is None else
                  max(FOREST_MIN_SCALE, c * CANOPY_SCALE_PER_COVER.get(b["type"], 1.0)),
-                 b["count_m2"]) for b, c in zip(blocks, covers)], {}
-    return [(b["type"], b["share"], b["count_m2"]) for b in blocks], None
+                 b["area"]) for b, c in zip(blocks, covers)], {}
+    return [(b["type"], b["share"], b["area"]) for b in blocks], None
 
 
 def write_outline_file(blocks: list, scales: list, out_path: str) -> None:
@@ -782,6 +802,21 @@ def _keep_user_prefabs(mapping: dict, path: str) -> None:
 FOREST_INPUTS = "forest_inputs.json"
 
 
+def remove_old_trees(bundle_dir: str) -> list:
+    """Delete the lone trees and bushes an earlier build left in bundle_dir. A
+    build without the feature export calls this before the forest and tree
+    step: the step would otherwise place lone trees again, count the old rows
+    against the forests and rewrite the bushes, all from another build (maybe
+    of another window). Returns the names removed."""
+    gone = []
+    for name in ("trees.csv", "trees_osm.csv", "scrub.csv", "scrub_all.csv"):
+        path = os.path.join(bundle_dir, "objects", name)
+        if os.path.exists(path):
+            os.remove(path)
+            gone.append(name)
+    return gone
+
+
 def remove_old_layers(bundle_dir: str) -> None:
     """Delete the roads and rivers an earlier build left in bundle_dir. A build
     calls this before writing: one without roads or features would otherwise cut
@@ -849,14 +884,19 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     given and read from it when not.
 
     With a lidar canopy: the groves it shows outside the mapped forests become
-    forest areas (canopy_mask, forestmerge._add_groves). The scattered budget
-    less the trees those groves are expected to plant is the lone-tree budget;
+    forest areas (canopy_mask, forestmerge._add_groves), unless the scattered
+    budget is 0. The scattered budget less the trees those groves are expected
+    to plant (area x FOREST_TREES_PER_HA x scale, as any forest area) is the
+    lone-tree budget, held to what the forest areas leave at FOREST_MIN_SCALE;
     lone trees go on lidar crowns outside the final tree areas
     (bundle_trees.place_lidar_trees, when the feature export left
-    objects/trees_osm.csv). The forests are then scaled to the total less the
-    lone trees placed. Without lidar the lone trees are the rows trees.csv
-    already holds, and the forests get the rest of the total.
-    handoff/tree_budget.json records the sums."""
+    objects/trees_osm.csv: a build without it has no lone trees). The forests
+    are then scaled to the total less the lone trees placed. Without lidar the
+    lone trees are the rows trees.csv already holds, and the forests get the
+    rest of the total. handoff/tree_budget.json records the sums, and in
+    `notes` whatever did not go as the numbers asked (a scattered number over
+    the total, groves that alone pass it, lone trees held back, a map that
+    ends over its total)."""
     import geopandas as gpd
     hoff = os.path.join(bundle_dir, "handoff")
     src = os.path.join(hoff, "biome_forests.geojson")
@@ -890,16 +930,25 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     else:
         print(f"  forest density: {FOREST_TREE_BUDGET:,.0f}-tree map budget (no lidar canopy"
               + (f": {canopy} is missing)" if canopy else ")"))
+    notes: list = []
+    total = tree_total(canopy if lidar else None, land_km2, bounds)
+    setting = _scattered_setting(hoff)
+    budget = scattered_budget(total, setting)
+    if setting is not None and setting > total:
+        notes.append(f"the scattered-tree number ({setting:,.0f}) is more than the map's "
+                     f"tree total: using the total ({total:,.0f})")
     from .roadlayer import river_channels, riparian_strip, road_corridors
     layer = os.path.join(bundle_dir, "rivers.layer")
-    area = groves = None
+    area = groves = ground = None
     if lidar:
         from . import bundle_trees
         from .forestmerge import CELL_M
         area = bundle_trees.step_area(bundle_dir, crs, bounds)
-        groves = canopy_mask(canopy, bounds, CELL_M)
-        groves &= bundle_trees.grove_ground(bundle_dir, area, groves.shape, CELL_M,
-                                            inputs.get("sea_level_m"))
+        # where no tree can stand: once, for the groves and the lone trees
+        ground = bundle_trees.tree_ground(bundle_dir, area, inputs.get("sea_level_m"))
+        if budget > 0:                    # 0 scattered trees: no groves either
+            groves = canopy_mask(canopy, bounds, CELL_M)
+            groves &= bundle_trees.grove_ground(ground, area, groves.shape, CELL_M)
     blocks = forest_blocks(veg, crs, bounds, fg_prefabs=_fg_prefabs(mapping),
                            clear=river_channels(layer),
                            riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
@@ -907,8 +956,6 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                            groves=groves)
     del veg, groves
     areas, weights = forest_shares(blocks, canopy if lidar else None)
-    total = tree_total(canopy if lidar else None, land_km2, bounds)
-    budget = scattered_budget(total, _scattered_setting(hoff))
     trees_csv = os.path.join(bundle_dir, "objects", "trees.csv")
     osm_csv = os.path.join(bundle_dir, "objects", "trees_osm.csv")
     report = {"total": round(total), "scattered_budget": round(budget),
@@ -921,33 +968,60 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         f = _density_factor([(n * (1.0 - g), w) for n, w, g in trees], max(1.0, total - budget))
         in_groves = _planted([(n * g, w) for n, w, g in trees], f)
         report["grove_trees"] = round(in_groves)
+        room = budget - in_groves
+        if in_groves > budget + 0.5:
+            notes.append(f"the groves alone plant about {in_groves:,.0f} trees, more than "
+                         f"the scattered-tree number ({budget:,.0f}): no lone trees are "
+                         "placed (mapped ones stay) and the forests give up the difference")
+        # a forest area is never thinned under FOREST_MIN_SCALE, so the lone
+        # trees may not take what that floor needs
+        floor = _planted([(n, w) for n, w, _ in trees], 0.0)
+        if room > total - floor:
+            room = total - floor
+            notes.append(f"lone trees are held to {max(0, int(room)):,}: the forest areas "
+                         f"keep at least {floor:,.0f} trees (density scale "
+                         f"{FOREST_MIN_SCALE:g})")
         if os.path.exists(osm_csv):
             report["lone"] = bundle_trees.place_lidar_trees(
                 bundle_dir, area, blocks, canopy,
-                max(_count_rows(osm_csv), int(round(budget - in_groves))),
-                sea_level_m=inputs.get("sea_level_m"))
+                max(_count_rows(osm_csv), int(max(0.0, room))),
+                sea_level_m=inputs.get("sea_level_m"), ground=ground)
+    del ground
     n_lone = _count_rows(trees_csv)
     room = target = forest_budget(total, n_lone)
     scales = forest_density_scale(areas, target, weights)
-    for _ in range(4):          # scales are written to 3 decimals: never round the map over
+    for _ in range(8):          # scales are written to 3 decimals: never round the map over
         over = expected_forest_trees(areas, scales) - room
         if not room or over <= 0 or target <= 1:
             break
         target = max(1.0, target - over - 1.0)
         scales = forest_density_scale(areas, target, weights)
+    else:
+        if room and expected_forest_trees(areas, scales) > room:
+            scales = forest_density_scale(areas, room, weights, down=True)
     write_outline_file(blocks, scales, os.path.join(hoff, VEG_OUTLINES))
+    forest_trees = expected_forest_trees(areas, scales)
+    if total and forest_trees + n_lone > total + 1:
+        notes.append(f"the map holds {forest_trees + n_lone:,.0f} trees, more than its total "
+                     f"of {total:,.0f}: " + (
+                         f"{n_lone:,} lone trees and " if n_lone else "")
+                     + f"the forest areas at their lowest density (scale {FOREST_MIN_SCALE:g}) "
+                     "do not fit in it")
     report.update({
         "lone_trees": n_lone,
-        "forest_trees": round(expected_forest_trees(areas, scales)),
+        "forest_trees": round(forest_trees),
         "areas": len(blocks),
         "tree_areas": sum(b["type"] != "scrub" for b in blocks),
-        "grove_areas": sum(b["grove"] >= 0.5 and b["type"] != "scrub" for b in blocks)})
+        "grove_areas": sum(b["grove"] >= 0.5 and b["type"] != "scrub" for b in blocks),
+        "notes": notes})
     if lidar:      # the groves' trees at the scales written
         report["grove_trees"] = round(sum(
             a / 10_000.0 * FOREST_TREES_PER_HA * s * b["grove"]
             for (ft, _, a), s, b in zip(areas, scales, blocks) if ft != "scrub"))
     with open(os.path.join(hoff, TREE_BUDGET_FILE), "w") as f:
         json.dump(report, f, indent=2)
+    for note in notes:
+        print(f"  trees  : note: {note}")
     print(f"  trees  : {report['forest_trees']:,} in {report['tree_areas']:,} forest areas "
           f"+ {n_lone:,} lone = {report['forest_trees'] + n_lone:,} of a total of "
           f"{report['total']:,}")
@@ -967,7 +1041,11 @@ def tree_budget_report(bundle_dir: str, report: dict | None = None) -> dict:
         report["tree_budget"] = budget
         feat = report.get("features")
         if isinstance(feat, dict) and isinstance(budget.get("lone"), dict):
-            feat.setdefault("counts", {})["trees"] = budget["lone_trees"]
+            counts = feat.setdefault("counts", {})
+            counts["trees"] = budget["lone_trees"]
+            # the bush counts are the export's; this is what scrub.csv holds
+            # once the groves and lone trees have cleared their ground
+            counts["bushes_left"] = _count_rows(os.path.join(bundle_dir, "objects", "scrub.csv"))
             feat.setdefault("tree_sources", {}).update(
                 lidar_canopy=budget["lone"]["lidar"],
                 lidar_canopy_found=budget["lone"]["candidates"])
@@ -1034,7 +1112,8 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     canopy = canopy_path(profile)
     land_km2 = float(reg["land"].sum()) * area.cell_m ** 2 / 1e6
     from .terrain import TerrainParams
-    _record_forest_inputs(out_dir, canopy, land_km2, scattered_setting(profile),
+    _record_forest_inputs(out_dir, canopy, land_km2,
+                          scattered_setting(profile, list(area.bounds)),
                           TerrainParams.from_profile(profile.raw).sea_level_m)
     # what the lone-tree step may not plant on, for every command that reruns it
     write_ndvi_png(out_dir, ndvi)

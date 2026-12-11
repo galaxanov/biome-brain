@@ -137,9 +137,12 @@ def _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code, tree_typ
     `groves` cells of min_cells or more that is not tree forest already (scrub
     and open ground: tree cover wins over scrub) takes the forest type and
     biome of the tree forest it shares the most edge with, touching or one cell
-    apart, so the two trace as one area. A patch that touches none becomes the
-    map's most widespread broadleaf (deciduous) biome, or its most widespread
-    tree type when it has no broadleaf. Changes types, dcs and bio in place,
+    apart, so the two trace as one area. The type is the one that forest's
+    biome has in the vegetation map, not the one a small patch was folded into
+    (_fold_small): a grove beside an oak patch that is planted with the
+    redwoods around it is an oak grove, not more redwood. A patch that touches
+    none becomes the map's most widespread broadleaf (deciduous) biome, or its
+    most widespread tree type when it has no broadleaf. Changes types, dcs and bio in place,
     adds what is new to code, biomes and biome_code, and returns the grove
     cells."""
     from scipy import ndimage
@@ -148,7 +151,10 @@ def _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code, tree_typ
     if n:
         keep = np.bincount(lab.ravel(), minlength=n + 1) >= min_cells
         keep[0] = False
-        lab[~keep[lab]] = 0
+        # number the groves 1..n: the tables below are sized by them, not by
+        # every clump of tree cover (100,000 on a 20 km map)
+        lab = (np.cumsum(keep) * keep).astype("int32")[lab]
+        n = int(keep.sum())
     grove = lab > 0
     if not grove.any():
         return grove
@@ -172,6 +178,11 @@ def _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code, tree_typ
         biomes.append(alone_biome)
         biome_code[alone_biome] = len(biomes)
 
+    # the forest type each biome has in the vegetation map (0: not a tree biome)
+    own = np.zeros(256, "int64")
+    for ft, _, b, _ in src:
+        if ft in tree_types:
+            own[biome_code[b]] = code[ft]
     # (grove, forest type, biome) of every edge shared with a tree forest
     rows, cols = types.shape
     keys = []
@@ -179,8 +190,10 @@ def _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code, tree_typ
         for a, b in ((np.s_[:rows - dr, :cols - dc], np.s_[dr:, dc:]),
                      (np.s_[dr:, dc:], np.s_[:rows - dr, :cols - dc])):
             sel = (lab[a] > 0) & (lab[b] == 0) & np.isin(types[b], tree_codes)
+            there = types[b][sel].astype("int64")
+            kind = own[bio[b][sel]]
             keys.append(lab[a][sel].astype("int64") * 65536
-                        + types[b][sel].astype("int64") * 256 + bio[b][sel])
+                        + np.where(kind > 0, kind, there) * 256 + bio[b][sel])
     key, shared = np.unique(np.concatenate(keys), return_counts=True)
     new_type = np.full(n + 1, code[alone], "uint8")
     new_bio = np.full(n + 1, biome_code[alone_biome], "uint8")

@@ -269,12 +269,22 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     t0 = time.time()
-    from .enfusion import (canopy_path, scattered_setting, tree_budget_report,
-                           write_bundle_vegetation_outlines)
+    from .enfusion import (canopy_path, remove_old_trees, scattered_setting,
+                           tree_budget_report, write_bundle_vegetation_outlines)
+    if "features" not in report:
+        # no feature export, no lone trees: not an earlier build's either
+        gone = remove_old_trees(out_dir)
+        if gone:
+            print(f"  trees  : removed an earlier build's {', '.join(gone)} "
+                  "(this build has no feature export)")
+    notes: list = []
+    scattered = scattered_setting(profile, list(area.bounds), notes)
+    for note in notes:
+        print(f"  trees  : note: {note}")
     report["handoff"]["vegetation_outlines"] = write_bundle_vegetation_outlines(
         out_dir, crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
         canopy=canopy_path(profile), land_km2=float(land.sum()) * area.cell_m ** 2 / 1e6,
-        scattered=scattered_setting(profile))
+        scattered=scattered)
     tree_budget_report(out_dir, report)
     t["forests"] = time.time() - t0
     print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")

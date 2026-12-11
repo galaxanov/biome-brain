@@ -17,6 +17,15 @@ import os
 from . import __version__
 
 
+def _scattered_arg(text: str) -> float:
+    """--scattered N: the same check as the profile's output.scattered_trees."""
+    from .profile import scattered_count
+    try:
+        return scattered_count(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="biome-brain", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -148,10 +157,11 @@ def main(argv: list[str] | None = None) -> int:
                        help="also (re)write ENFUSION_IMPORT.md and handoff/vegetation_outlines.txt "
                             "into the bundle, and with a lidar canopy its lone trees "
                             "(objects/trees.csv), as the build did")
-    p_enf.add_argument("--scattered", type=float, default=None, metavar="N",
-                       help="with --write: trees outside the mapped forests (groves plus lone "
-                            "trees), out of the map's tree total; default: what the bundle "
-                            "was built with")
+    p_enf.add_argument("--scattered", type=_scattered_arg, default=None, metavar="N",
+                       help="with --write, for a bundle built with a lidar canopy: trees "
+                            "outside the mapped forests (groves plus lone trees), out of the "
+                            "map's tree total; 0 for none; default: what the bundle was "
+                            "built with")
 
     p_trees = sub.add_parser("trees",
                              help="Re-place a built bundle's lone trees, no re-run needed: on "
@@ -165,9 +175,10 @@ def main(argv: list[str] | None = None) -> int:
     p_trees.add_argument("--year", type=int, default=None, help="NAIP year when fetching")
     p_trees.add_argument("--dark-max", type=float, default=None,
                          help="brightness (0-255) a crown must stay under; default: automatic")
-    p_trees.add_argument("--scattered", type=float, default=None, metavar="N",
+    p_trees.add_argument("--scattered", type=_scattered_arg, default=None, metavar="N",
                          help="trees outside the mapped forests (groves plus lone trees), out "
-                              "of the map's tree total; default: what the bundle was built with")
+                              "of the map's tree total; 0 for none (mapped trees stay); "
+                              "default: what the bundle was built with")
     p_lid = sub.add_parser("lidar-canopy",
                            help="Canopy height (1 m) from USGS 3DEP lidar point clouds "
                                 "(EPT on AWS), for real tree density")
@@ -202,11 +213,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: no heightmap.asc in {args.bundle} "
                   "(point at a built bundle directory)")
             return 1
+        from .enfusion import VEG_OUTLINES, _forest_inputs, write_bundle_vegetation_outlines
+        if args.write and args.scattered is not None:
+            canopy = _forest_inputs(os.path.join(args.bundle, "handoff"))[0]
+            if not (canopy and os.path.exists(canopy)):
+                # without lidar this command only counts the trees trees.csv
+                # holds; it cannot find or thin them to a new number
+                print("error: --scattered needs a bundle built with a lidar canopy. "
+                      "For this one, `biome-brain trees <bundle> --scattered N` "
+                      "finds the lone trees again under the new number.")
+                return 1
         print(build_sheet(args.bundle))
         if args.write:
             out = write_sheet(args.bundle)
             print(f"\n(wrote {out})")
-            from .enfusion import VEG_OUTLINES, write_bundle_vegetation_outlines
             areas = write_bundle_vegetation_outlines(args.bundle, scattered=args.scattered)
             if areas is not None:
                 print(f"(wrote handoff/{VEG_OUTLINES}: {areas} vegetation areas for the "
@@ -220,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"trees: {rep['osm']} from OpenStreetMap + {rep['found']} from "
               f"{'the lidar canopy' if rep['source'] == 'lidar' else 'imagery'} "
               f"= {rep['total']} -> {rep['trees_csv']}")
+        if rep.get("note"):
+            print(f"note: {rep['note']}")
         if rep.get("areas") is not None:
             print(f"forests: {rep['areas']} areas rewritten for {rep['forest_trees']:,} trees "
                   f"(map total {rep['map_total']:,})")

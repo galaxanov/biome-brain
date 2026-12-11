@@ -438,21 +438,21 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
 TREE_MIN_GAP_M = 3.0      # a crown this close to a mapped tree is that tree
 # Every lone tree is its own World Editor entity that every client loads on
 # join. Crown detection on 2 m cells finds ~16,000 on the 20 km map; this caps
-# the whole of trees.csv (mapped OSM trees kept first, satellite crowns thinned
-# evenly to fit). It is the default: a build passes its own cap, the scattered
-# trees of the map's tree total (enfusion.lone_tree_cap: a tenth of the total,
-# which is this number on a map without lidar, or the profile's
-# output.scattered_trees).
+# the trees found for trees.csv (the mapped OSM trees all stay and count
+# first, satellite crowns are thinned evenly to the room left). It is the
+# default: a build passes its own cap, the scattered trees of the map's tree
+# total (enfusion.lone_tree_cap: a tenth of the total, which is this number on
+# a map without lidar, or the profile's output.scattered_trees).
 LONE_TREE_MAX = 6_000
 
 
 def cap_lone_trees(mapped: list, found: list, max_count: int = LONE_TREE_MAX):
-    """(mapped, found) thinned so together they hold at most max_count trees.
-    The mapped (OSM) trees are kept whole while they fit; the satellite crowns
-    in `found` are thinned evenly (_thin) to the room left."""
-    if len(mapped) > max_count:
-        return _thin(mapped, max_count), []
-    return mapped, _thin(found, max_count - len(mapped))
+    """(mapped, found) with `found` thinned so together they hold at most
+    max_count trees. The mapped (OSM) trees always stay, also when they alone
+    pass max_count (they count as lone trees and come out of the forests'
+    share); the satellite crowns in `found` are thinned evenly (_thin) to the
+    room left, none when there is no room."""
+    return mapped, _thin(found, max(0, max_count - len(mapped)))
 
 
 def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
@@ -478,8 +478,8 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
     an NDVI grid is supplied, isolated canopy blobs in open ground are added too
-    (a tree in the middle of a field that nobody mapped). At most max_count
-    trees in all. With `lidar` (the map has a lidar canopy) only the mapped
+    (a tree in the middle of a field that nobody mapped), as many as max_count
+    leaves room for beside the mapped ones (which all stay). With `lidar` (the map has a lidar canopy) only the mapped
     trees are written here: the lone trees come from the lidar once the forest
     areas are known (bundle_trees.place_lidar_trees), outside them."""
     rep = {"counts": {}, "files": {}, "sources": {}}
@@ -744,7 +744,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     lidar = canopy_path(profile) is not None
     land = reg.get("land")
     max_trees = lone_tree_cap(profile, None if land is None else
-                              float(land.sum()) * area.cell_m ** 2 / 1e6)
+                              float(land.sum()) * area.cell_m ** 2 / 1e6, list(area.bounds))
     os.makedirs(out_dir, exist_ok=True)
     shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
