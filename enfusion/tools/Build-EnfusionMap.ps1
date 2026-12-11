@@ -35,8 +35,11 @@
   rivers waits 15 s for their generators to finish reshaping the ground before
   it is saved; other tiles save at once. The world is reopened (which frees the
   import's undo history and generator caches) only once Workbench's memory has
-  grown by -ReopenGrowthGB (2) since the last reopen, or after
-  -ReopenEveryTiles (10) tiles. Workbench's memory after each tile is printed.
+  grown by -ReopenGrowthGB (6) since the last reopen, the PC's memory is
+  -ReopenAtUsedPct (80) percent full, or after -ReopenEveryTiles (40) tiles.
+  Workbench's memory after each tile is printed. (Until 2026-12-11 the
+  defaults were 2 GB and 10 tiles: on the 20 km map Workbench peaked at 10 GB
+  of 32 and reopening took a third of the tile time.)
   On the 20 km Point Sur map the old way (wait, save and reopen after every
   tile) took 3.5 h, of which about 30 min was importing.
 
@@ -114,8 +117,9 @@ param(
     # a tiled build reopens the world (dropping undo history and generator
     # caches) once Workbench has grown this much since the last reopen, or
     # after this many tiles, whichever comes first
-    [double] $ReopenGrowthGB = 2,
-    [int] $ReopenEveryTiles = 10,
+    [double] $ReopenGrowthGB = 6,
+    [int] $ReopenEveryTiles = 40,
+    [double] $ReopenAtUsedPct = 80,
     # memory guard between tiles: Workbench may use at most this much (0 =
     # 60% of the PC's memory) and the PC must keep this much free
     [double] $MaxWorkbenchGB = 0,
@@ -407,7 +411,9 @@ try {
                 # reopening drops the import's undo history and generator caches;
                 # only worth its 10-30 s once memory has grown or a while has passed
                 $script:sinceReopen++
-                if (($after - $script:memBase) -ge $ReopenGrowthGB -or $script:sinceReopen -ge $ReopenEveryTiles) {
+                $pc = Get-MemoryState
+                $pcFull = $pc.Total -gt 0 -and (100 * (1 - $pc.Free / $pc.Total)) -ge $ReopenAtUsedPct
+                if (($after - $script:memBase) -ge $ReopenGrowthGB -or $script:sinceReopen -ge $ReopenEveryTiles -or $pcFull) {
                     $sw.Restart()
                     Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
                     Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null

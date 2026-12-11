@@ -353,7 +353,8 @@ keeps them raw).
   memory follows the tile, not the map. Empty tiles (open sea) are passed
   over, only tiles with roads or rivers wait for their generators before the
   save, and the world is reopened only when memory has grown (`-ReopenGrowthGB
-  2`, `-ReopenEveryTiles 10`). The 20 km map took 3.5 hours (12 GB peak)
+  6`), the PC's memory is 80% full (`-ReopenAtUsedPct 80`) or 40 tiles have
+  passed (`-ReopenEveryTiles 40`). The 20 km map took 3.5 hours (12 GB peak)
   before this; most of that was waiting, and about 1 to 1.25 hours is
   expected now. A 2.56 km tile builds in about 3 minutes.
 - Memory guard: before each tile the script checks Workbench's memory and the
