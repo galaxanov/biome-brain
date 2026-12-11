@@ -11,7 +11,7 @@
 // generator under each spline, its Width from the file. Spline Y is the
 // channel bed from the file (never rising downstream), not the live terrain.
 //
-// Objects: reads objects/{buildings,fences,walls,trees,powerlines,powertowers}.csv
+// Objects: reads objects/{buildings,fences,walls,trees,powerlines,powertowers,guardrails,sites}.csv
 // rows `"prefab" X Y Z Yaw Pitch Roll Scale` (yaw = compass bearing, clockwise
 // from north/+Z). A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
 // key <key> in objects/prefab_mapping.json, and that key's "yaw_offset" is
@@ -1439,7 +1439,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers"};
+		array<string> files = {"buildings", "fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers", "guardrails", "sites"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
