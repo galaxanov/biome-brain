@@ -185,11 +185,11 @@ same `objects/` folder:
   any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
   lines. With *Satellite refine* on, it also places trees found from the imagery
   (isolated canopy blobs the map never recorded). Each tree is an entity, so a
-  map holds at most 6,000 (`LONE_TREE_MAX`): OSM trees are kept first (thinned
-  only if they alone pass 6,000) and the satellite-found ones are thinned evenly
-  to fit. `biome-brain trees <bundle>`
-  re-places a built bundle's satellite trees (off the roads, same cap) without
-  a re-run.
+  map holds at most 6,000 unless the profile says otherwise (see *Scattered
+  trees* below): OSM trees are kept first (thinned only if they alone pass
+  the limit) and the satellite-found ones are thinned evenly to fit.
+  `biome-brain trees <bundle>` places a built bundle's lone trees again
+  (off the roads, same limit) without a re-run.
 - `scrub.csv`: **scrub bushes**, one row per bush filling the scrub biomes
   (coastal sage, chaparral). Reforger's brushland generators leave scrub almost
   bare and mix in pines, so the bushes are placed one by one, and the scrub
@@ -224,6 +224,34 @@ clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
 793 areas down to 74). A tree patch under 2 ha that touches a bigger patch of
 another tree type is planted by that neighbour instead, so the village has 38
 forest generators.
+
+**Scattered trees.** The lone trees of `trees.csv` come out of the same tree
+budget as the forests, not on top of it: the forests are thinned a little to
+pay for them, so the number of trees on a map stays the same. A profile says
+how many trees may stand outside the mapped forests with
+`output.scattered_trees: <number>`; left out, it is a tenth of the map's
+total (6,000 on a map without lidar).
+
+With a lidar canopy-height raster (`sources.canopy.path`, made by
+`biome-brain lidar`) the map's total is 6,000 trees per km² of land, each
+forest area's density is its real canopy cover, and the trees outside the
+forests are read from the lidar too:
+
+- A **grove** is tree cover of 1,000 m² or more that the vegetation map calls
+  scrub or open ground. It becomes a forest area: part of the forest it
+  touches, or an oak wood of its own. It replaces the scrub under it.
+- Smaller clumps and single crowns get **lone trees**, one per crown top
+  (5 m or taller, at least 4 m apart), never inside a forest area, on a road,
+  in water, on a building, on a cliff, on the shore or on ground the satellite
+  image shows bare. Power lines, poles and tall brush are left out.
+- Groves are paid first from the scattered-tree number, lone trees from the
+  rest. If there are more crowns than that, trees out in the open stay before
+  trees at a forest's edge, the biggest first, spread over the whole map.
+  What the crowns do not use goes back to the forests.
+
+`handoff/tree_budget.json` in the bundle shows the sums. `biome-brain trees
+<bundle> --scattered <number>` tries another number on a built bundle in a
+few minutes, forests included.
 
 **Californian species.** Every Reforger forest generator mixes in silver
 birch, which California has none of. The plugin swaps each birch for a tree of
@@ -289,7 +317,7 @@ The GUI drives more than the one-window build:
   last four can be skipped). The bundle step takes 10-15 minutes at 20 km.
 - **Bundle tools.** Every bundle in `out/` is listed, newest first, with its
   size and cell. For one bundle you can rewrite the forest outlines
-  (`enfusion --write`) or re-place its satellite trees (`trees`, optional NAIP
+  (`enfusion --write`) or place its lone trees again (`trees`, optional NAIP
   year) without rebuilding.
 - **Check a profile.** Runs `doctor` and shows what the profile has and needs.
   This also works while a build is running.
@@ -378,7 +406,7 @@ biome-brain run   profiles/big-sur.yaml --objects --features --roads --out out
 biome-brain run-full profiles/point-sur-20k.yaml --out out     # big map, tile by tile
 biome-brain bundle-full profiles/point-sur-20k.yaml --out out  # its Enfusion bundle
 biome-brain enfusion out/point-sur-20k --write         # rewrite the forest outlines
-biome-brain trees out/point-sur-20k                    # re-place satellite trees
+biome-brain trees out/point-sur-20k                    # place the lone trees again
 biome-brain doctor profiles/big-sur.yaml --out out     # sanity-check a result
 biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
 ```
