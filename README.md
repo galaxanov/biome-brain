@@ -300,8 +300,19 @@ The GUI drives more than the one-window build:
   ticked. **Resume** finishes a build that stopped. The panel shows whether
   Workbench is running. Stopping a build stops the script only, never
   Workbench. Run it again with Resume to finish the world.
-- **One build at a time.** A second build is refused while one runs, so two
-  builds never write the same files. Checks still run.
+- **One build at a time, on the whole PC.** It does not matter where a build
+  was started: in the GUI, with `biome-brain run` in a terminal, or with the
+  Workbench build script. While one runs, a second one is refused, so two
+  builds never write the same files. In a terminal the second one says what
+  is running and exits with code 75. Checks still run. `biome-brain status`
+  says what is running. Only one GUI runs too: a second `biome-brain gui`
+  tells you the address of the first one and exits.
+- **The GUI shows whatever is running.** A build you started in a terminal
+  appears in the GUI by itself: what it is, that it came from the command
+  line, when it started, and its log as it runs. This also works when you
+  open the GUI or reload the page in the middle of a build. **Stop** works for
+  it too. One exception: a build script you typed into an open PowerShell
+  window is stopped in that window, with Ctrl+C.
 - **One status box.** It shows only what matters for the build running now:
   the step and a bar for a small map; tile k of N and time left for a big map
   or a tiled Workbench build; Workbench memory only when it passes 10 GB. When
@@ -309,9 +320,13 @@ The GUI drives more than the one-window build:
   step), or why it stopped and what to do. The log is folded under **Show
   log**, with the latest line as a preview; it opens by itself when a build
   fails.
-- **History.** Past and running jobs stay listed after you reload the page.
-  Open one to see its log again; a running one keeps streaming. Every log is
-  also saved to `out/_gui_logs/<run id>.log`.
+- **History.** Past and running builds stay listed after you reload the page
+  or restart the GUI, also the ones started in a terminal (marked "command
+  line"). Open one to see its log again; a running one keeps streaming. A
+  build that died (the PC restarted, the program was killed) shows as "Ended".
+  Every log is saved to `~/BiomeBrain/state/logs/<run id>.log` (the newest 30
+  are kept); builds started in the GUI also keep one in
+  `out/_gui_logs/<run id>.log`.
 
 Addons go in `%USERPROFILE%\BiomeBrain\addons` (`~/BiomeBrain/addons`) by
 default, outside OneDrive. Pick another folder with
@@ -358,6 +373,10 @@ keeps them raw).
   `-Resume` cannot go together.
 - Also: `-Title`, `-NoRoads`, `-NoObjects`, `-NoVegetation`, `-NoAutoApprove`
   (answer Workbench's script prompt yourself).
+- One build at a time: if another Biome Brain build is running on the PC (a
+  `biome-brain run`, a build from the GUI, another copy of this script), the
+  script says what is running and exits with code 75 without changing
+  anything. Its own run shows in the GUI with its log.
 
 To take an import out without rebuilding, close the world (or the editor) and
 run `enfusion/tools/Remove-BiomeBrainImport.ps1 -AddonDir <addon> -World <world>`.
@@ -381,7 +400,12 @@ biome-brain enfusion out/point-sur-20k --write         # rewrite the forest outl
 biome-brain trees out/point-sur-20k                    # re-place satellite trees
 biome-brain doctor profiles/big-sur.yaml --out out     # sanity-check a result
 biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
+biome-brain status                                     # what is building on this PC right now
 ```
+
+Only one build runs at a time on a PC. A command that would start a second
+one prints what is running and exits with code 75; run it again when the first
+has finished. `biome-brain status --json` is the same answer for scripts.
 
 Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
 run, export objects, check results, all machine-readable). To make your own

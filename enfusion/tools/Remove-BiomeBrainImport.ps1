@@ -21,6 +21,11 @@
   Edits you made TO imported entities (a moved road point, a reshaped forest)
   go with them: the next import puts the bundle's version back.
 
+  One build at a time on this PC: run on its own, this script is refused while
+  another Biome Brain build runs (it prints what is running and exits with
+  code 75), and other builds are refused while it runs. It shows in the GUI
+  like any build. -WhatIf changes nothing, so it runs at any time.
+
 .EXAMPLE
   ./Remove-BiomeBrainImport.ps1 -AddonDir "C:/Users/me/BiomeBrain/addons/point sur" -World pointsur
 #>
@@ -33,6 +38,7 @@ param(
     [ValidateRange(1, 100)] [int] $KeepBackups = 3
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'RunLock.ps1')
 
 if (-not ('BiomeBrain.LayerStrip' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -126,6 +132,18 @@ $files = @(Get-ChildItem $layers -Filter *.layer |
     Where-Object { Select-String -Path $_.FullName -Pattern 'BB_(Road|River|Veg|Obj)_' -List -Quiet })
 if (-not $files) { Write-Host "no Biome Brain import in $layers"; return }
 
+# One build at a time on this PC (RunLock.ps1), from here to the end of the
+# file. -WhatIf writes nothing and takes no lock. Under Build-EnfusionMap.ps1
+# -Update the build script holds the lock already and Enter-BBRunLock says so.
+$bbRun = $null; $bbRc = -1                 # -1: cut short (Ctrl+C), recorded as stopped
+try {
+if (-not $WhatIf) {
+    $bbRun = Enter-BBRunLock -Kind 'remove_import' -Label "Remove import: $World" -ScriptPath $PSCommandPath -Arguments $PSBoundParameters -Fields @{
+        out_dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AddonDir)
+        addon = (Split-Path $AddonDir -Leaf); world = $World }
+    if ($bbRun -eq 'busy') { $bbRun = $null; Write-Host (Format-BBBusy); exit 75 }
+}
+
 if (-not $WhatIf -and -not $NoBackup) {
     New-Item -ItemType Directory -Force $BackupRoot | Out-Null
     $prefix = (Split-Path $AddonDir -Leaf) + "-${World}_Layers-"
@@ -147,3 +165,11 @@ foreach ($f in $files) {
     Write-Host ("{0}: {1} roads, {2} rivers, {3} forest areas, {4} objects{5}" -f $f.Name, $n['Road'], $n['River'], $n['Veg'], $n['Obj'], $(if ($WhatIf) { ' (would be removed)' } else { ' removed' }))
 }
 [pscustomobject]$total
+$bbRc = 0
+} catch {
+    $bbRc = 1
+    if ($bbRun) { Write-Host "!! $($_.Exception.Message)" }     # for the log; a calling script prints its own
+    throw
+} finally {
+    Exit-BBRunLock $bbRun $bbRc
+}

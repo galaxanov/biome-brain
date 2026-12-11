@@ -1653,3 +1653,162 @@ def test_refused_gui_start_shows_the_winner(gui, holders, monkeypatch):
     code, b = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
     assert code == 409 and b["active_run_id"] == p.rec["run_id"]
     assert holders.finish(p) == 0
+
+
+# -------------------------------------------------------------------------
+# One build per PC: the Workbench scripts (enfusion/tools/RunLock.ps1), with a
+# real PowerShell that takes the lock. A stand-in script, never Workbench.
+# -------------------------------------------------------------------------
+from lockhelp import PS, PS_ARGS, PS_HOLDER, TOOLS                 # noqa: E402
+
+needs_ps = pytest.mark.skipif(PS is None or os.name != "nt", reason="needs Windows PowerShell")
+
+
+@needs_ps
+def test_build_script_in_a_terminal_shows_with_its_log(gui, holders):
+    make_bundle(gui.out, "tee")
+    p = holders.start_ps(world="pointsur", args=("-TileSize", 1024),
+                         env={"HOLDER_OUT": str(gui.addons / "My Map")})
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and [r["id"] for r in runs["runs"]] == [rid]
+    r = runs["runs"][0]
+    assert r["external"] is True and r["host"] == "powershell" and r["kind"] == "workbench_build"
+    assert r["label"] == "Workbench: pointsur" and r["started_by"] == "command_line"
+    assert r["pid"] == p.pid and r["can_stop"] is True and r["stop_hint"] == ""
+    assert (r["bundle"], r["addon"], r["world"]) == ("b", "my addon", "pointsur")
+    assert r["out_dir"] == str(gui.addons / "My Map") and r["out_here"] is True
+    assert r["log_path"] == p.rec["log_path"]
+    # the log arrives while it runs, without the transcript's header (user
+    # name, PC name), and with the line the page reads the tile size from
+    wait_lines(gui.app, rid, "tick 3")
+    live = gui.app.runs[rid].snapshot(0)
+    assert live[0] == "$ Workbench: pointsur"
+    assert live[1].startswith("$ ") and "holder.ps1" in live[1] and " -TileSize 1024" in live[1]
+    assert live[2:6] == ["holder up", "", "== step one", "tick 0"]
+    assert not any("*****" in ln or "Username" in ln or "Machine:" in ln for ln in live)
+    # every start is refused with its id, a Workbench build too
+    for req in ({"kind": "workbench_build", "bundle": "tee", "addon": "My Map", "world": "w1"},
+                {"kind": "trees", "bundle": "tee"}):
+        code, b = call(gui.base, "POST", "/api/task", req)
+        assert code == 409 and b["active_run_id"] == rid, b
+    assert p.poll() is None and gui.kills == []
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the script end")
+    run = wait_done(gui.app, rid)
+    assert run.rc == 0 and not run.cancelled
+    logs, done = read_stream(gui.base, rid)
+    lines = [ln for _, ln in logs]
+    assert lines[:3] == live[:3] and lines[-1] == "holder out"
+    assert not any("*****" in ln or "transcript" in ln for ln in lines)
+    assert done["rc"] == 0 and done["cancelled"] is False
+
+
+@needs_ps
+def test_stop_a_real_build_script_leaves_what_it_started(gui, holders, tmp_path):
+    # The real thing end to end: the real process list, the real taskkill, on
+    # a script of our own that has started another program (as the build
+    # script starts Workbench). Only the script's PowerShell ends.
+    out = open(tmp_path / "out.txt", "wb")
+    p = holders.start_ps(mode="child", stdout=out, env={"HOLDER_CHILD": sys.executable})
+    out.close()
+    rid = p.rec["run_id"]
+    child = int(wait_for(lambda: __import__("re").search(
+        r"CHILD=(\d+)", (tmp_path / "out.txt").read_text("utf-8", "replace")),
+        what="the script's child").group(1))
+    token = runlock.pid_token(child)
+    try:
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert runs["runs"][0]["id"] == rid and runs["runs"][0]["can_stop"] is True
+        gui.app.process_table = srv._win_process_table
+        kills = []
+
+        def taskkill(argv, **kw):
+            kills.append(list(argv))
+            return subprocess.run(argv, **kw)
+
+        gui.app.run_kill = taskkill
+        code, j = call(gui.base, "POST", f"/api/runs/{rid}/cancel", {})
+        assert code == 200 and j == {"cancelled": True}, j
+        assert kills[0] == ["taskkill", "/PID", str(p.pid), "/F"]
+        assert all(k[2] != str(child) for k in kills)
+        assert p.wait(timeout=30) != 0
+        run = wait_done(gui.app, rid)
+        assert run.cancelled and not runlock.probe()
+        end = runlock.read_end(rid)
+        assert end["cancelled"] is True and end["rc"] == 1 and end["host"] == "powershell"
+        assert token and runlock.pid_alive(child, token) is True      # left running
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert runs["active_run_id"] is None and len(runs["runs"]) == 1
+    finally:
+        if token:
+            runlock.kill_process(child, token)                        # ours: started above
+
+
+@needs_ps
+def test_gui_started_workbench_build_is_one_run(gui):
+    # The GUI starts the build script; the script takes the lock itself, under
+    # the GUI's run id and label. One run here, one in the records.
+    make_bundle(gui.out, "tee")
+    script = gui.tmp / "holder.ps1"
+    script.write_text(PS_HOLDER, encoding="ascii")
+    stops = [gui.tmp / "wb-stop-0", gui.tmp / "wb-stop-1"]
+    n = [0]
+
+    def as_holder(argv):
+        assert "Build-EnfusionMap.ps1" in argv[argv.index("-File") + 1]
+        stop = stops[n[0]]
+        n[0] += 1
+        return [PS, *PS_ARGS, "-File", str(script), "-Tools", TOOLS, "-StopFile", str(stop),
+                "-Seconds", "60", "-World", "w1"]
+
+    gui.app.argv_filter = as_holder
+    code, j = _wb(gui)
+    assert code == 200, j
+    rid = j["run_id"]
+    rec = wait_for(lambda: runlock.current()[1], timeout=60, what="the script to take the lock")
+    assert rec["run_id"] == rid and rec["started_by"] == "gui" and rec["host"] == "powershell"
+    assert rec["label"] == j["label"] == "Workbench build: tee -> My Map / w1"
+    assert rec["pid"] == gui.app.runs[rid].proc.pid
+    wait_lines(gui.app, rid, "tick 2")
+    for _ in range(3):
+        gui.app.sync_machine()
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid and [r["id"] for r in runs["runs"]] == [rid]
+    assert runs["runs"][0]["external"] is False and runs["runs"][0]["started_by"] == "gui"
+    assert not isinstance(gui.app.runs[rid], ExternalRun)
+    code, b = _wb(gui, world="w2")
+    assert code == 409 and b["active_run_id"] == rid
+    # its own log is being written too: a server that starts now picks it up
+    app2 = second_app(gui)
+    app2.sync_machine()
+    assert app2.active_run_id == rid and app2.runs[rid].host == "powershell"
+    wait_for(lambda: "tick 2" in app2.runs[rid].snapshot(0), what="the adopted log")
+    assert app2.runs[rid].snapshot(0)[0] == "$ Workbench build: tee -> My Map / w1"
+    stops[0].write_text("stop")
+    run = wait_done(gui.app, rid)
+    assert run.rc == 0 and not run.cancelled
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    assert runlock.read_end(rid)["rc"] == 0 and runlock.read_end(rid)["started_by"] == "gui"
+    app2.sync_machine()
+    assert wait_done(app2, rid).rc == 0
+
+    # Stop on the GUI's own Workbench build: the script dies without a word,
+    # and the server records how it ended.
+    code, j = _wb(gui)
+    assert code == 200, j
+    rid2 = j["run_id"]
+    wait_for(lambda: (runlock.current()[1] or {}).get("run_id") == rid2, timeout=60,
+             what="the second script to take the lock")
+    code, c = call(gui.base, "POST", f"/api/runs/{rid2}/cancel", {})
+    assert c == {"cancelled": True}
+    run2 = wait_done(gui.app, rid2)
+    assert run2.cancelled
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    end = wait_for(lambda: runlock.read_end(rid2), what="the stopped run's end record")
+    assert end["cancelled"] is True and end["started_by"] == "gui"
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] is None and [r["id"] for r in runs["runs"]] == [rid2, rid]
+    assert [e["run_id"] for e in runlock.list_ended()] == [rid2, rid]
+
