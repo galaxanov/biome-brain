@@ -231,6 +231,27 @@ $ownRes = Join-Path $repo 'enfusion/addon'
 Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
 
 # 3. Workbench
+# A Workbench that crashed (say on "GPU error!") leaves Bohemia's Crash Reporter
+# window open, and that window keeps the dead Workbench's NET API port: the
+# port looks open, nothing answers on it, and a Workbench started now gets no
+# NET API at all. Closing the window (nothing is sent) frees the port.
+function Clear-StaleNetApi {
+    $l = Get-NetTCPConnection -LocalPort 5775 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $l) { return }
+    if (Get-Process -Id $l.OwningProcess -ErrorAction SilentlyContinue) { return }      # a live program owns it
+    $reporters = @(Get-Process CrashReporter -ErrorAction SilentlyContinue)
+    if (-not $reporters.Count) {
+        throw "The NET API port (127.0.0.1:5775) is held by a program that has ended (pid $($l.OwningProcess)), so Workbench cannot use it. Sign out of Windows and in again, then run this again."
+    }
+    Write-Host 'Workbench crashed earlier: closing its Crash Reporter window (nothing is sent), which still holds the NET API port'
+    foreach ($r in $reporters) { try { [void]$r.CloseMainWindow(); [void]$r.WaitForExit(15000) } catch { } }
+    foreach ($n in 1..20) {
+        if (-not (Get-NetTCPConnection -LocalPort 5775 -State Listen -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Seconds 1
+    }
+    throw 'The Crash Reporter window of a crashed Workbench still holds the NET API port (127.0.0.1:5775). Close that window, then run this again.'
+}
+Clear-StaleNetApi
 if (-not (NetApiUp)) {
     Step 'starting Workbench'
     & (Join-Path $tools 'Start-Workbench.ps1') -Gproj (Join-Path $AddonDir 'addon.gproj') -Wait
