@@ -1012,12 +1012,25 @@ class App:
                     time.sleep(0.05)       # "just starting": look once more
                     busy, rec = runlock.current()
                 rid = rec["run_id"] if rec else None
-                if ext is not None and ext.id != rid:
+                # The build on screen is over only on proof: the lock is free,
+                # the record names another build, or its own process is gone.
+                # A lock that is held with a record nobody can read right now
+                # (another program has the file open, or it is damaged) proves
+                # nothing: keep the build and look again next time.
+                if ext is not None and (
+                        not busy or (rid is not None and rid != ext.id)
+                        or (rid is None and self.process_alive(
+                            ext.pid(), ext.rec.get("pid_token")) is False)):
                     ext.end()
                 new = None
                 if rid is not None:
                     with self._lock:
                         run = self.runs.get(rid)
+                        if isinstance(run, ExternalRun) and run.done and run.live:
+                            # Shown as ended, yet it holds the lock, its record
+                            # has no end and its process is alive: it never
+                            # ended. Follow it again, from its first line.
+                            run = None
                         if run is None:
                             run = new = ExternalRun(self, rec, live=True)
                             self.runs[rid] = run
@@ -2151,6 +2164,27 @@ def _already_open(project_root: str, out_root: str, open_browser: bool) -> int:
 
 def _serve(project_root: str, profiles_dir: str, out_root: str, upload_dir: str,
            addons_root: str, host: str, port: int, open_browser: bool, debug: bool) -> int:
+    # The address first: take the port and write gui.json before the slow
+    # part of the start (looking for the engine's Python takes seconds), so a
+    # second `biome-brain gui` or a refused build started meanwhile can say
+    # where this one is. A browser sent there waits until the page is served.
+    port = _free_port(port)
+    httpd = ThreadingHTTPServer((host, port), BaseHTTPRequestHandler)
+    try:
+        url = f"http://{host}:{httpd.server_address[1]}/"
+        try:
+            runlock.write_gui(url, out_root, project_root)
+        except (OSError, RuntimeError):
+            pass
+        return _serve_on(httpd, url, project_root, profiles_dir, out_root, upload_dir,
+                         addons_root, host, open_browser, debug)
+    finally:
+        httpd.server_close()
+
+
+def _serve_on(httpd, url: str, project_root: str, profiles_dir: str, out_root: str,
+              upload_dir: str, addons_root: str, host: str, open_browser: bool,
+              debug: bool) -> int:
     engine_python, verified = resolve_engine_python(project_root)
     warning = "" if verified else (
         f"The engine Python ({engine_python}) cannot load rasterio/geopandas, so "
@@ -2170,13 +2204,7 @@ def _serve(project_root: str, profiles_dir: str, out_root: str, upload_dir: str,
               f"from {upload_dir}:")
         for p in gone[:20]:
             print(f"    {p}")
-    port = _free_port(port)
-    httpd = ThreadingHTTPServer((host, port), make_handler(app))
-    url = f"http://{host}:{port}/"
-    try:
-        runlock.write_gui(url, out_root, project_root)
-    except (OSError, RuntimeError):
-        pass
+    httpd.RequestHandlerClass = make_handler(app)
     app.sync_machine()                 # a build may be running already: show it
     watcher = app.start_watcher()
     print(f"Biome Brain GUI  ->  {url}")
@@ -2200,5 +2228,4 @@ def _serve(project_root: str, profiles_dir: str, out_root: str, upload_dir: str,
         print("\nstopped.")
     finally:
         watcher.set()
-        httpd.server_close()
     return 0

@@ -112,6 +112,24 @@ def test_second_build_exits_75_with_a_plain_message(holders, tmp_path, capsys):
     assert [e["label"] for e in ended()] == ["Big map: point-sur-20k"]
 
 
+def test_damaged_record_under_a_held_lock_is_still_busy_not_a_crash(holders, tmp_path, capsys):
+    # The lock is held, so a start must exit 75 (agents key on it) and
+    # `status` must answer, whatever build.json holds.
+    p = holders.start()
+    with open(os.path.join(runlock.state_dir(), "build.json"), "w") as f:
+        f.write('{"run_id": "aaaaaaaaaaa7", "pid": 1e999, "pid_token": "1", "started": 1e999}')
+    assert cli.main(["status"]) == 0
+    cap = capsys.readouterr()
+    assert cap.out.splitlines()[0] == "Biome Brain is running a build." and cap.err == ""
+    assert cli.main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["busy"] is True
+    assert cli.main(["trees", str(tmp_path)]) == 75
+    cap = capsys.readouterr()
+    assert cap.err.splitlines()[0] == "Biome Brain is already running a build on this PC."
+    assert "Traceback" not in cap.err
+    assert holders.finish(p) == 0
+
+
 def test_busy_message_names_the_gui_when_one_is_up(holders, tmp_path, capsys):
     code = ("import sys, time\nfrom biome_brain import runlock\n"
             "assert runlock.acquire_gui()\n"

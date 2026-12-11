@@ -7,7 +7,9 @@ entry point. Library functions (run_pipeline, run_full, ...) take no lock.
 
 On disk (the protocol the PowerShell side shares)
 -------------------------------------------------
-State folder: $BIOME_BRAIN_STATE_DIR, else ~/BiomeBrain/state.
+State folder: $BIOME_BRAIN_STATE_DIR, else ~/BiomeBrain/state. A value that
+is not a full path is taken from the home folder, never from the folder a
+command happens to run in: one PC, one lock.
 
   build.lock          never deleted, never written (it may stay empty). An OS
                       lock on byte 0 means "a build is running". Windows: a
@@ -85,7 +87,10 @@ _gui_fd: int | None = None
 def state_dir() -> str:
     d = os.environ.get(STATE_ENV, "").strip()
     if d:
-        return os.path.abspath(os.path.expanduser(d))
+        # Not a full path: from the home folder, so every command (and the
+        # GUI and the builds it starts) means the same folder whatever folder
+        # it runs in. RunLock.ps1 does the same.
+        return os.path.abspath(os.path.join(os.path.expanduser("~"), os.path.expanduser(d)))
     if os.environ.get("PYTEST_CURRENT_TEST"):
         # A test must never take (or wait on) the real lock of this PC.
         raise RuntimeError(f"tests must set {STATE_ENV} (see tests/conftest.py)")
@@ -122,7 +127,26 @@ def read_json(path: str) -> dict | None:
     return None
 
 
-def write_json(path: str, obj: dict) -> None:
+def _move_new(tmp: str, path: str) -> None:
+    """Move tmp to path only if nothing is there (FileExistsError if there
+    is): one step for the OS, so two writers cannot both win."""
+    if os.name == "nt":
+        os.rename(tmp, path)           # Windows never renames over a file
+    else:
+        try:
+            os.link(tmp, path)         # nor does a hard link, anywhere
+        except FileExistsError:
+            raise
+        except OSError:                # a file system without hard links
+            with open(tmp, "rb") as src, open(path, "xb") as dst:
+                dst.write(src.read())
+        os.remove(tmp)
+
+
+def write_json(path: str, obj: dict, replace: bool = True) -> bool:
+    """Write a record: beside the file first, then moved over it, so a reader
+    never sees half of one. replace=False: only if there is no such file yet
+    (False when there is one; it is left alone)."""
     tmp = f"{path}.{os.getpid()}.tmp"
     with _io_lock:
         with open(tmp, "w", encoding="ascii", newline="\n") as f:
@@ -130,8 +154,20 @@ def write_json(path: str, obj: dict) -> None:
         err: OSError | None = None
         for _ in range(10):
             try:
-                os.replace(tmp, path)
-                return
+                if replace:
+                    os.replace(tmp, path)
+                else:
+                    _move_new(tmp, path)
+                return True
+            except FileExistsError as e:
+                if not replace:        # somebody's record is there: it stays
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    return False
+                err = e
+                time.sleep(0.05)
             except OSError as e:
                 err = e
                 time.sleep(0.05)
@@ -312,9 +348,14 @@ def pid_alive(pid, token) -> bool | None:
     pid now belongs to another process). None: cannot tell."""
     try:
         pid = int(pid)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):     # text, null, 1e999
         return None
-    now = pid_token(pid)
+    if not 0 < pid < 2 ** 32:
+        return None
+    try:
+        now = pid_token(pid)
+    except Exception:
+        return None
     if now is None:
         return False
     if not now or not token:
@@ -384,7 +425,10 @@ def read_end(run_id: str) -> dict | None:
 
 def write_end(rec: dict, rc: int | None, cancelled: bool = False) -> bool:
     """Write a run's end record, unless it has one. A record that only says
-    "ended, not known how" (rc null) gives way to one that knows."""
+    "ended, not known how" (rc null) gives way to one that knows, and is
+    itself only ever written where there is no record: it cannot land on top
+    of "stopped" written a moment before (whoever sees a killed build's free
+    lock writes it, while Stop writes how it really ended)."""
     rid = rec.get("run_id")
     if not isinstance(rid, str) or not RUN_ID_RE.match(rid):
         return False
@@ -395,12 +439,12 @@ def write_end(rec: dict, rc: int | None, cancelled: bool = False) -> bool:
             return False
     out = {k: v for k, v in rec.items() if k not in ("ended", "rc", "cancelled")}
     out.update(ended=int(time.time()), rc=rc, cancelled=bool(cancelled))
+    unknown = rc is None and not cancelled
     try:
         os.makedirs(_p("runs"), exist_ok=True)
-        write_json(_p("runs", rid + ".json"), out)
+        return write_json(_p("runs", rid + ".json"), out, replace=not unknown)
     except OSError:
         return False
-    return True
 
 
 def close_dead() -> dict | None:
@@ -454,10 +498,20 @@ def list_ended(known=()) -> list[dict]:
 
 
 def _num(v) -> float:
+    """A number from a record; 0 for anything else (text, null, infinity)."""
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return f if f == f and abs(f) != float("inf") else 0.0
+
+
+def _clock(ts: float, fmt: str) -> str:
+    """A time of day for people; "?" for a time no clock can show."""
+    try:
+        return time.strftime(fmt, time.localtime(ts))
+    except (OverflowError, OSError, ValueError):
+        return "?"
 
 
 def _prune() -> None:
@@ -645,7 +699,7 @@ def _run_lines(rec: dict | None, gui: dict | None, now: float | None = None) -> 
         started = _num(rec.get("started"))
         where = "from the GUI" if rec.get("started_by") == "gui" else "from the command line"
         lines = [f"  What:    {rec.get('label') or rec.get('kind') or 'a build'}",
-                 f"  Started: {time.strftime('%H:%M', time.localtime(started))} "
+                 f"  Started: {_clock(started, '%H:%M')} "
                  f"({_dur(now - started)} ago), {where}"]
         if rec.get("log_path"):
             lines.append(f"  Log:     {rec['log_path']}")
@@ -677,14 +731,28 @@ def emit(text: str, stream=None) -> None:
 
 
 def refuse(stream=None) -> int:
-    """Print the busy message and return the busy exit code."""
-    _busy, rec = current()
-    emit(busy_message(rec, read_gui()), stream if stream is not None else sys.stderr)
+    """Print the busy message and return the busy exit code. The lock is
+    held, so the answer is always 75: a record that cannot be read or shown
+    only costs the details."""
+    rec = gui = None
+    try:
+        _busy, rec = current()
+        gui = read_gui()
+        text = busy_message(rec, gui)
+    except Exception:
+        try:
+            text = busy_message(None, gui)
+        except Exception:
+            text = busy_message(None, None)
+    emit(text, stream if stream is not None else sys.stderr)
     return BUSY_RC
 
 
 def status() -> dict:
-    busy, rec = current()
+    try:
+        busy, rec = current()
+    except Exception:                  # a record nobody can make sense of
+        busy, rec = probe(), None
     run = None
     if rec is not None:
         run = dict(rec)
@@ -711,7 +779,7 @@ def format_status(st: dict) -> str:
             "done" if last.get("rc") == 0 else (
                 "ended, not known how" if last.get("rc") is None
                 else f"failed (exit {last.get('rc')})"))
-        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(_num(last.get("ended"))))
+        when = _clock(_num(last.get("ended")), "%Y-%m-%d %H:%M")
         lines.append(f"  Last:    {last.get('label') or 'a build'}: {how}, {when}")
     if gui:
         lines.append(f"  GUI:     {gui['url']}")
@@ -725,11 +793,17 @@ class _Tee:
     """Stands in for sys.stdout / sys.stderr during a locked run. The terminal
     gets every write as before; the log file gets it too, as UTF-8."""
 
-    def __init__(self, real, log, lock: threading.Lock):
+    def __init__(self, real, log, lock: threading.Lock, keep_going: bool = False):
         self._real = real
         self._log = log
         self._lock = lock
-        self.dead = False              # the real stream broke (its reader went away)
+        # The real stream broke (its reader went away). A build the GUI
+        # started goes on without it (the GUI server may have been closed;
+        # the log has it all). A build in a terminal ends there, as it always
+        # did: `biome-brain run ... | head` must not run on unseen for hours,
+        # holding the PC's one build.
+        self._keep_going = keep_going
+        self.dead = False
 
     def write(self, s) -> int:
         if not isinstance(s, str):
@@ -745,13 +819,20 @@ class _Tee:
                 except (OSError, ValueError, UnicodeError):
                     pass
             except (OSError, ValueError):
-                self.dead = True       # the build goes on; the log has it all
+                self.dead = True
+                if not self._keep_going:
+                    # the log keeps the line, and the reason starts a new one
+                    self._to_log(s if s.endswith("\n") else s + "\n")
+                    raise
+        self._to_log(s)
+        return len(s)
+
+    def _to_log(self, s: str) -> None:
         with self._lock:
             try:
                 self._log.write(s)
             except (OSError, ValueError):
                 pass
-        return len(s)
 
     def flush(self) -> None:
         real = self._real
@@ -760,6 +841,8 @@ class _Tee:
                 real.flush()
             except (OSError, ValueError):
                 self.dead = True
+                if not self._keep_going:
+                    raise
         with self._lock:
             try:
                 self._log.flush()
@@ -808,7 +891,8 @@ def _install_tee(rec: dict):
         except (OSError, ValueError):
             pass
     lock = threading.Lock()
-    sys.stdout, sys.stderr = _Tee(old[0], log, lock), _Tee(old[1], log, lock)
+    keep = rec.get("started_by") == "gui"
+    sys.stdout, sys.stderr = _Tee(old[0], log, lock, keep), _Tee(old[1], log, lock, keep)
     return old, log, (sys.stdout, sys.stderr)
 
 
@@ -817,7 +901,10 @@ def _remove_tee(state) -> None:
         return
     old, log, tees = state
     for t in tees:
-        t.flush()
+        try:
+            t.flush()
+        except (OSError, ValueError):  # its reader went away: marked dead
+            pass
     # A stream whose reader went away stays wrapped, so Python's last flush
     # at exit does not turn a good run into a failed one.
     if sys.stdout is tees[0] and not tees[0].dead:
@@ -862,7 +949,12 @@ def locked_run(kind: str, label: str, fn, *, cmd: list[str] | None = None, **fie
             emit("Stopped (Ctrl+C).", sys.stderr)
             rc, cancelled = 130, True
         except Exception:
-            traceback.print_exc()
+            text = traceback.format_exc()
+            try:                       # in one piece: the log gets it whole
+                if sys.stderr is not None:
+                    sys.stderr.write(text)
+            except (OSError, ValueError):
+                pass                   # nobody reads stderr either
             rc = 1
     finally:
         try:

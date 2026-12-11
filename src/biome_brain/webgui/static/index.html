@@ -1823,16 +1823,39 @@
 
   // ---- Console -----------------------------------------------------
   const MAX_DOM_LINES = 5000;     // the full log stays in view.lines for copy/download
+  // Lines wait here and go on the page together, a few times a second. A long
+  // log arrives all at once (the page opened mid-build, a run from History):
+  // one line at a time, each with its own layout, froze the page for minutes.
+  const LOG_FLUSH_MS = 60;
+  let logQueue = [], logTimer = null;
   function logLine(text) {
+    logQueue.push(text);
+    if (logTimer == null) logTimer = setTimeout(flushLog, LOG_FLUSH_MS);
+  }
+  function dropLogQueue() { logQueue = []; clearTimeout(logTimer); logTimer = null; }
+  function flushLog() {
+    clearTimeout(logTimer); logTimer = null;
+    if (!logQueue.length) return;
+    let lines = logQueue; logQueue = [];
     const first = el.console.querySelector(".empty"); if (first) first.remove();
     const stick = el.console.scrollTop + el.console.clientHeight >= el.console.scrollHeight - 40;
-    const div = document.createElement("div"); div.className = "ln";
-    if (text.startsWith("$")) div.classList.add("cmd");
-    else if (/WARNING|FAILED|error|Traceback|^!!/i.test(text)) div.classList.add("warn");
-    else if (/TOTAL=|out\s*:|mosaic|merge|^==/i.test(text)) div.classList.add("ok");
-    div.textContent = text; el.console.appendChild(div);
+    if (lines.length >= MAX_DOM_LINES) {       // only the last ones would stay anyway
+      lines = lines.slice(-MAX_DOM_LINES); el.console.textContent = "";
+    }
+    const frag = document.createDocumentFragment();
+    for (const text of lines) {
+      const div = document.createElement("div"); div.className = "ln";
+      if (text.startsWith("$")) div.classList.add("cmd");
+      else if (/WARNING|FAILED|error|Traceback|^!!/i.test(text)) div.classList.add("warn");
+      else if (/TOTAL=|out\s*:|mosaic|merge|^==/i.test(text)) div.classList.add("ok");
+      div.textContent = text; frag.appendChild(div);
+    }
+    el.console.appendChild(frag);
     while (el.console.childElementCount > MAX_DOM_LINES) el.console.firstElementChild.remove();
     if (stick) el.console.scrollTop = el.console.scrollHeight;
+    // the folded log's one-line preview and its line count, once per batch
+    if (view.lastText && !view.done) { el.stLast.textContent = view.lastText; el.stLast.classList.remove("hidden"); }
+    if (view.lines.length) el.logSum.textContent = `Show log (${view.lines.length.toLocaleString()} lines)`;
   }
   // A note from this page (not from the build) in the log.
   const noteLine = text => logLine("» " + text);
@@ -1844,13 +1867,21 @@
   // view = the run whose log is on screen. busyId = the server's active run
   // (not a profile check); while it is set every build form is locked.
   const view = { id: null, kind: "", label: "", lines: [], es: null, done: false,
-                 retry: 0, timer: null, log_path: "", external: false };
+                 retry: 0, timer: null, log_path: "", external: false, lastText: "" };
   let busyId = null, runsById = {};
   const isLocked = () => !!busyId;
-  // A build this window did not start (the server found it running on this
-  // PC): where it was started, in words. "" for a build of our own.
+  // Exit code 75: another build was running, so this one did not start.
+  // lostRaceId: a build of this window that just ended that way, until
+  // something else is put in the box.
+  const BUSY_RC = 75;
+  const LOST_RACE_NOTE = "Another build started first, so yours did not start. Showing it.";
+  let lostRaceId = null;
+  // A build the server did not start itself (it found it running on this PC,
+  // or in its records): where it was started, in words. "" for a build of our
+  // own. "From the GUI": one this GUI started before it was closed and opened
+  // again (there is only one GUI per PC), the words the command line uses too.
   const startedWhere = r => !r || !r.external ? ""
-    : r.started_by === "gui" ? "in another Biome Brain window" : "from the command line";
+    : r.started_by === "gui" ? "from the GUI" : "from the command line";
   const clockTime = s => new Date(s * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   function renderFrom(r) {
     const w = startedWhere(r);
@@ -1944,8 +1975,10 @@
   }
   function attach(run) {
     detach();
+    dropLogQueue();                 // lines of the run that was on screen
+    lostRaceId = null;
     Object.assign(view, { id: run.id, kind: run.kind || "", label: run.label || "",
-                          lines: [], done: false, retry: 0, log_path: run.log_path || "",
+                          lines: [], lastText: "", done: false, retry: 0, log_path: run.log_path || "",
                           external: !!run.external,
                           started: run.started || (runsById[run.id] || {}).started || Date.now() / 1000,
                           ended: run.ended || (runsById[run.id] || {}).ended || null });
@@ -2025,6 +2058,7 @@
       openStream();
     }, delay);
   }
+  // Called once per line, so it only takes notes: flushLog puts them on the page.
   function onLine(ln) {
     view.lines.push(ln);
     logLine(ln);
@@ -2032,19 +2066,23 @@
     parseProg(ln);
     // the folded log's one-line preview: the latest line with something in it
     const t = ln.trim();
-    if (t && !view.done) { el.stLast.textContent = t; el.stLast.classList.remove("hidden"); }
-    el.logSum.textContent = `Show log (${view.lines.length.toLocaleString()} lines)`;
+    if (t) view.lastText = t;
   }
   function onDone(d) {
+    flushLog();                     // the whole log is on the page before the result
     view.done = true;
     view.ended = d.ended || view.ended || Date.now() / 1000;
     const rc = d.rc, cancelled = !!d.cancelled;
     // rc null: the build is over, but nothing says how (it was killed, or
     // the PC went down). That is not the same as a failure.
     const unknown = rc == null && !cancelled;
+    // Exit 75: a build started somewhere else at the same moment got the PC
+    // first, so this one did not start.
+    const lostRace = rc === BUSY_RC && !cancelled;
     if (cancelled) setStatus("", "Stopped");
     else if (rc === 0) setStatus("ok", "Done");
     else if (unknown) setStatus("", "Ended");
+    else if (lostRace) setStatus("", "Did not start");
     else setStatus("err", `Failed (exit ${rc})`);
     el.logCopy.disabled = el.logDownload.disabled = !view.lines.length;
     if (runsById[view.id]) Object.assign(runsById[view.id], { done: true, rc, cancelled });
@@ -2060,19 +2098,20 @@
       // A check run during a build: show the build's log again.
       if (busyId && busyId !== id) attach(runsById[busyId] || { id: busyId });
     }
-    else showTaskResult(id, kind, ok, cancelled, unknown);
+    else showTaskResult(id, kind, ok, cancelled, unknown, lostRace);
     if (kind === "workbench_build") { refreshAddons(); refreshWorkbench(); }
     if (kind === "run_full") runChain(id, ok);
-    // Exit 75 from a build of our own: a build started somewhere else at the
-    // same moment got the PC first. Show that one.
-    const lostRace = rc === 75 && !cancelled && !view.external;
+    // Show the build that won. refreshRuns does it (it puts any build that
+    // started elsewhere in the box) and, because of lostRaceId, says that
+    // ours did not start; the lines after it cover a History menu left open.
+    if (lostRace && !view.external) lostRaceId = id;
     refreshRuns().then(data => {
       if (data) processChains();
-      const r = lostRace && view.id === id && busyId && busyId !== id && runsById[busyId];
+      const r = lostRaceId === id && view.id === id && busyId && busyId !== id && runsById[busyId];
       if (r) {
         if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
         attach(r);
-        notify("Another build started first. Showing it.", "info");
+        notify(LOST_RACE_NOTE, "info");
       }
     });
   }
@@ -2082,6 +2121,7 @@
     if (!r.done) return ["live", "running"];
     if (r.cancelled) return ["", "stopped"];
     if (r.rc === 0) return ["ok", "done"];
+    if (r.rc === BUSY_RC) return ["", "did not start"];     // another build had the PC
     return r.rc == null ? ["", "ended"] : ["err", `failed (exit ${r.rc})`];
   }
   // The running build this page has already put in the status box once (so a
@@ -2110,14 +2150,20 @@
     // A build that started somewhere else (the command line, another window,
     // another tab): show it, unless the box is busy with a profile check or
     // the person is looking through History.
-    if (busyId && view.id === busyId) autoShown = busyId;
+    if (busyId && view.id === busyId) {
+      autoShown = busyId;
+      // In the box as ended, yet the server follows it again (its record
+      // could not be read for a while): it never ended. Show it running.
+      if (view.done && runsById[busyId] && !runsById[busyId].done) attach(runsById[busyId]);
+    }
     else if (busyId && autoShown !== busyId && runsById[busyId] && (!view.id || view.done)
              && !el.histMenu.open) {
       const r = runsById[busyId];
+      const lost = !!lostRaceId && view.id === lostRaceId;
       if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
       attach(r);
       const w = startedWhere(r);
-      notify(`A build was started${w ? " " + w : ""}. Showing its log.`, "info");
+      notify(lost ? LOST_RACE_NOTE : `A build was started${w ? " " + w : ""}. Showing its log.`, "info");
     }
     renderRuns();
     // A queued bundle step must start even if the page was showing another
@@ -2452,7 +2498,7 @@
               ["of wet creek", km(f.river_wet_stream_m)]];
     } catch (e) { console.warn("could not read the bundle report", e); return []; }
   }
-  async function showTaskResult(id, kind, ok, cancelled, unknown) {
+  async function showTaskResult(id, kind, ok, cancelled, unknown, notStarted) {
     const meta = runMeta(id);
     el.taskCard.classList.remove("hidden");
     el.taskOpen.classList.add("hidden"); el.taskNext.classList.add("hidden");
@@ -2461,6 +2507,12 @@
     if (unknown) {
       el.taskTitle.textContent = "Ended";
       el.taskMsg.textContent = "The build ended, but how it ended is not known. Check the log.";
+      return;
+    }
+    if (notStarted) {
+      el.taskTitle.textContent = "Did not start";
+      el.taskMsg.textContent = "Another build was running on this PC, so this one did not start. "
+        + "Nothing was changed. Start it again when that build has ended.";
       return;
     }
     if (!ok) {

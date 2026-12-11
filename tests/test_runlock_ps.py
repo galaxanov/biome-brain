@@ -465,6 +465,151 @@ def test_a_log_that_cannot_be_written_costs_the_log_not_the_build(holders):
     assert runlock.read_end("abcdef012345")["rc"] == 0 and _free()
 
 
+def test_a_state_folder_with_brackets_in_its_name_still_gets_a_log(tmp_path, monkeypatch, holders):
+    # [ and ] are wildcards to Start-Transcript -Path: with a user name such
+    # as "me [work]" the build ran, but the GUI had no log to show.
+    monkeypatch.setenv(runlock.STATE_ENV, str(tmp_path / "st [x] \u00e9t\u00e9"))
+    p = holders.start_ps(seconds=0.5, wait=False, stdout=subprocess.PIPE)
+    assert p.wait(timeout=120) == 0
+    out = p.stdout.read().decode("utf-8", "replace")
+    assert "this build has no log file" not in out and "holder out" in out
+    (end,) = _ends()
+    assert end["rc"] == 0 and "[x]" in end["log_path"]
+    log = open(end["log_path"], encoding="utf-8-sig").read().splitlines()
+    assert log[0] == "$ Workbench: w" and "holder up" in log and "holder out" in log
+    assert any(ln.startswith("tick ") for ln in log)
+    # the GUI reads it like any other script log
+    run = srv.ExternalRun(srv.App(str(tmp_path), str(tmp_path), str(tmp_path / "out"),
+                                  str(tmp_path / "up"), engine_python=sys.executable,
+                                  addons_root=str(tmp_path / "addons")), end, live=False)
+    lines = run.snapshot(0)
+    assert lines[0] == "$ Workbench: w" and "holder out" in lines and "*" * 22 not in lines
+
+
+@pytest.mark.parametrize("broken", ["state is a file", "build.json is a folder",
+                                    "build.lock is a folder"])
+def test_a_state_folder_that_cannot_be_used_is_said_plainly(tmp_path, monkeypatch, holders, broken):
+    state = tmp_path / "state"
+    if broken == "state is a file":
+        state.write_text("not a folder")
+    else:
+        (state / broken.split()[0]).mkdir(parents=True)
+    p = holders.start_ps(seconds=0.2, wait=False, stdout=subprocess.PIPE)
+    assert p.wait(timeout=120) == 1
+    out = " ".join(p.stdout.read().decode("utf-8", "replace").split())
+    # the words `biome-brain` uses, with the way out; no raw .NET text
+    assert f"!! Biome Brain could not use its state folder ({state}): " in out
+    assert "Set BIOME_BRAIN_STATE_DIR to a folder you can write to, then try again." in out
+    assert "Exception calling" not in out and "holder up" not in out
+    if broken != "state is a file":
+        assert _free() and _ends() == []           # nothing stays held
+    # Python says the same thing in the same case
+    r = subprocess.run([sys.executable, "-c",
+                        "import sys\nfrom biome_brain import runlock\n"
+                        "sys.exit(runlock.locked_run('run', 'x', lambda: 0, cmd=['x']))"],
+                       env=child_env(), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "Biome Brain could not use its state folder" in r.stderr
+    assert "Set BIOME_BRAIN_STATE_DIR to a folder you can write to, then try again." in r.stderr
+
+
+def test_a_relative_state_folder_is_the_same_folder_as_pythons(tmp_path, monkeypatch):
+    # Not one lock per working folder: a value that is not a full path is
+    # taken from the home folder, by both halves alike.
+    home = tmp_path / "home"
+    for d in ("home", "a", "b"):
+        (tmp_path / d).mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    values = ["relstate", os.path.join("sub", "..", "st"), "~", "~/x/state", "~\\y",
+              "\\rooted\\state", "/rooted/state", str(tmp_path / "full"), ".\\dot"]
+    for cwd in ("a", "b"):
+        monkeypatch.chdir(tmp_path / cwd)
+        want = []
+        for v in values:
+            monkeypatch.setenv(runlock.STATE_ENV, v)
+            want.append(runlock.state_dir())
+        monkeypatch.setenv(runlock.STATE_ENV, "unused")
+        r = _ps("\n".join(f"$env:BIOME_BRAIN_STATE_DIR = '{v}'; Write-Output ('DIR=' + (Get-BBStateDir))"
+                          for v in values))
+        assert r.returncode == 0, r.stderr
+        got = [ln[4:] for ln in r.stdout.splitlines() if ln.startswith("DIR=")]
+        assert got == want, cwd
+        assert want[0] == str(home / "relstate") and want[2] == str(home)
+        assert want[7] == str(tmp_path / "full") and want[8] == str(home / "dot")
+    # and so one script in folder a blocks one in folder b
+    monkeypatch.setenv(runlock.STATE_ENV, "relstate")
+    monkeypatch.chdir(tmp_path / "a")
+    rec = runlock.acquire("run", "in a", ["x"])
+    try:
+        monkeypatch.chdir(tmp_path / "b")
+        r = _ps("Set-Location -LiteralPath '" + str(tmp_path / "b") + "'\n"
+                "$r = Enter-BBRunLock -Kind 'workbench_build' -Label 'in b'\n"
+                "Write-Output ('GOT=' + $r)\nWrite-Output (Format-BBBusy)")
+        assert "GOT=busy" in r.stdout and "What:    in a" in r.stdout, r.stdout + r.stderr
+    finally:
+        runlock.release(0)
+    assert not (tmp_path / "b" / "relstate").exists()
+
+
+def test_ended_not_known_how_never_lands_on_top_of_stopped(tmp_path):
+    # As in test_runlock.py: "stopped" is written between another program's
+    # look ("no end record yet") and its write of "ended, not known how".
+    os.makedirs(os.path.join(runlock.state_dir(), "runs"))
+    path = os.path.join(runlock.state_dir(), "runs", "c" * 12 + ".json")
+    r = _ps(f"""
+$rec = @{{ v = 1; run_id = '{'c' * 12}'; kind = 'run'; label = 'stopped one' }}
+$real = ${{function:Read-BBEnd}}
+$global:raced = $false
+function Read-BBEnd($RunId) {{
+    if (-not $global:raced) {{
+        $global:raced = $true
+        Write-Output ('STOP=' + (Write-BBEnd $rec 1 $true)) | Out-Host
+        return $null                       # what the slow writer saw before
+    }}
+    & $real $RunId
+}}
+Write-Output ('NULL=' + (Write-BBEnd $rec $null))
+Write-Output ('AGAIN=' + (Write-BBEnd $rec $null))
+$rec2 = @{{ v = 1; run_id = '{'d' * 12}'; kind = 'run'; label = 'died' }}
+Write-Output ('FIRST=' + (Write-BBEnd $rec2 $null))
+Write-Output ('KNOWS=' + (Write-BBEnd $rec2 1 $true))
+Write-Output ('NEW1=' + (Write-BBJson '{tmp_path / 'n.json'}' @{{ a = 1 }} -OnlyNew))
+Write-Output ('NEW2=' + (Write-BBJson '{tmp_path / 'n.json'}' @{{ a = 2 }} -OnlyNew))
+""")
+    assert r.returncode == 0, r.stderr
+    for want in ("STOP=True", "NULL=False", "AGAIN=False", "FIRST=True", "KNOWS=True",
+                 "NEW1=True", "NEW2=False"):
+        assert want in r.stdout, r.stdout
+    end = runlock.read_json(path)
+    assert (end["rc"], end["cancelled"]) == (1, True)
+    end = runlock.read_end("d" * 12)
+    assert (end["rc"], end["cancelled"]) == (1, True)
+    assert runlock.read_json(str(tmp_path / "n.json")) == {"a": 1}
+    left = os.listdir(tmp_path) + os.listdir(os.path.join(runlock.state_dir(), "runs"))
+    assert [fn for fn in left if fn.endswith(".tmp")] == []
+
+
+def test_a_record_with_numbers_nobody_can_use_still_gives_the_busy_message(holders):
+    p = holders.start(label="Big map: odd")
+    with open(os.path.join(runlock.state_dir(), "build.json"), "w") as f:
+        f.write('{"run_id": "aaaaaaaaaaa7", "pid": 1e999, "pid_token": "1", "started": 1e999, '
+                '"label": "odd"}')
+    q = holders.start_ps(seconds=0.2, wait=False, stdout=subprocess.PIPE)
+    assert q.wait(timeout=120) == 75
+    out = q.stdout.read().decode("utf-8", "replace")
+    assert "Biome Brain is already running a build on this PC." in out and "!!" not in out
+    r = _ps("""
+Write-Output (Format-BBBusy -Run ([pscustomobject]@{ label = 'odd'; started = 1e300; pid = 1e300 }) -GuiUrl '')
+Write-Output (Format-BBBusy -Run ([pscustomobject]@{ label = 'odd2'; started = 'soon' }) -GuiUrl '')
+Write-Output (Format-BBBusy -Run ([pscustomobject]@{ label = 'odd3'; started = [double]::PositiveInfinity }) -GuiUrl '')
+""")
+    assert r.returncode == 0, r.stderr
+    for what in ("odd", "odd2", "odd3"):
+        assert f"  What:    {what}\n" in r.stdout.replace("\r\n", "\n")
+    assert r.stdout.count("Only one build can run at a time.") == 3
+    assert holders.finish(p) == 0
+
+
 # -------------------------------------------------------------------------
 # the real scripts, as far as they go without Workbench
 # -------------------------------------------------------------------------

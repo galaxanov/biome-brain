@@ -56,6 +56,18 @@ def body():
 sys.exit(runlock.locked_run("run", "pipe", body, cmd=["biome-brain", "pipe"]))
 '''
 
+# A build that prints a line every 50 ms for 10 s.
+SLOW = r'''
+import sys, time
+from biome_brain import runlock
+def body():
+    for i in range(200):
+        print("line", i, flush=True)
+        time.sleep(0.05)
+    return 0
+sys.exit(runlock.locked_run("run", "slow", body, cmd=["biome-brain", "slow"]))
+'''
+
 
 def state(*parts):
     return os.path.join(runlock.state_dir(), *parts)
@@ -76,6 +88,38 @@ def test_state_dir_is_the_tests_own_and_guarded(tmp_path, monkeypatch):
         runlock.state_dir()
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     assert runlock.state_dir() == os.path.join(os.path.expanduser("~"), "BiomeBrain", "state")
+
+
+def test_relative_state_dir_is_one_folder_whatever_the_working_folder(tmp_path, monkeypatch):
+    # "relstate" must not mean one lock per working folder: two builds would
+    # run at once, and the GUI (another working folder) would watch a lock
+    # its own builds never take.
+    home = tmp_path / "home"
+    for d in ("home", "a", "b"):
+        (tmp_path / d).mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv(runlock.STATE_ENV, "relstate")
+    monkeypatch.chdir(tmp_path / "a")
+    assert runlock.state_dir() == str(home / "relstate")
+    rec = runlock.acquire("run", "in a", ["x"])
+    try:
+        monkeypatch.chdir(tmp_path / "b")
+        assert runlock.state_dir() == str(home / "relstate")
+        assert runlock.current() == (True, rec)
+        # a start from another folder is refused
+        r = run_py(tmp_path, "second.py", "import sys\nfrom biome_brain import runlock\n"
+                   "sys.exit(runlock.locked_run('run', 'in b', lambda: 0, cmd=['x']))\n",
+                   cwd=str(tmp_path / "b"))
+        assert r.returncode == runlock.BUSY_RC and b"What:    in a" in r.stderr
+    finally:
+        runlock.release(0)
+    assert not (tmp_path / "a" / "relstate").exists() and not (tmp_path / "b" / "relstate").exists()
+    for value, want in (("~", home), ("~/x/state", home / "x" / "state"),
+                        (os.path.join("sub", "..", "st"), home / "st"),
+                        (str(tmp_path / "full"), tmp_path / "full")):
+        monkeypatch.setenv(runlock.STATE_ENV, value)
+        assert runlock.state_dir() == str(want)
 
 
 def test_acquire_release_and_end_record():
@@ -334,6 +378,118 @@ def test_garbage_record_is_tolerated(holders):
     wait_for(lambda: not runlock.probe(), what="the lock to be free")
 
 
+def test_record_with_numbers_nobody_can_use_is_tolerated(holders, capsys):
+    # JSON lets a number be 1e999; Python reads that as infinity. Such a
+    # record (written by hand, or by something else) must not turn "busy"
+    # (exit 75) into a crash (exit 1), nor break `status`.
+    assert runlock.pid_alive(float("inf"), "1") is None
+    assert runlock.pid_alive(10 ** 40, "1") is None
+    assert runlock.pid_alive(-5, "1") is None
+    assert runlock.pid_alive("12", None) in (None, False)
+    p = holders.start()
+    for junk in ('{"run_id": "aaaaaaaaaaa7", "pid": 1e999, "pid_token": "1", "started": 1e999, '
+                 '"label": "odd"}',
+                 '{"run_id": "aaaaaaaaaaa7", "pid": 1e400, "started": -1e30, "label": 7}',
+                 '{"run_id": "aaaaaaaaaaa7", "pid": 123456789012345678901234567890, '
+                 '"pid_token": 1e999, "started": 99999999999999999999}'):
+        with open(state("build.json"), "w") as f:
+            f.write(junk)
+        busy, rec = runlock.current()
+        assert busy is True
+        st = runlock.status()
+        assert st["busy"] is True
+        assert runlock.format_status(st).startswith("Biome Brain is running a build.")
+        assert runlock.locked_run("run", "second", lambda: 0, cmd=["x"]) == runlock.BUSY_RC
+        err = capsys.readouterr().err
+        assert err.startswith("Biome Brain is already running a build on this PC.")
+        assert "Traceback" not in err and "Only one build can run at a time." in err
+    # the words survive a time no clock can show
+    text = runlock.busy_message({"label": "odd", "started": float("inf")}, None)
+    assert "What:    odd" in text
+    text = runlock.busy_message({"label": "odd", "started": 1e30}, None)
+    assert "What:    odd" in text and "Started: " in text
+    assert "Last:" in runlock.format_status({"busy": False, "last": {"label": "x", "rc": 0,
+                                                                     "ended": 1e30}})
+    assert holders.finish(p) == 0
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+
+
+def test_a_refused_start_is_always_75_even_if_the_record_cannot_be_shown(monkeypatch, capsys):
+    rec = runlock.acquire("run", "holder", ["x"])
+    try:
+        def boom():
+            raise OverflowError("cannot convert float infinity to integer")
+        real = runlock.current
+        monkeypatch.setattr(runlock, "current", boom)
+        assert runlock.refuse() == runlock.BUSY_RC
+        err = capsys.readouterr().err
+        assert "What:    a build that is just starting" in err and "Traceback" not in err
+    finally:
+        monkeypatch.setattr(runlock, "current", real)
+        runlock.release(0)
+    assert rec is not None
+
+
+def test_ended_not_known_how_never_lands_on_top_of_stopped(monkeypatch):
+    # After a Stop the build is killed. Everybody who then sees the free lock
+    # (status, a refused start, the GUI's watcher) decides to write "ended,
+    # not known how"; Stop writes "stopped" a moment later. A slow one of the
+    # first kind must not replace it: decide and write are one step.
+    rec = {"v": 1, "run_id": "c" * 12, "kind": "run", "label": "stopped one"}
+    os.makedirs(state("runs"))
+    real = runlock.read_end
+    raced = []
+
+    def read_end(rid):
+        if not raced:                      # Stop lands between the look and the write
+            raced.append(rid)
+            assert real(rid) is None
+            assert runlock.write_end(rec, 1, cancelled=True) is True
+            return None
+        return real(rid)
+
+    monkeypatch.setattr(runlock, "read_end", read_end)
+    assert runlock.write_end(rec, None) is False
+    monkeypatch.setattr(runlock, "read_end", real)
+    end = runlock.read_end("c" * 12)
+    assert (end["rc"], end["cancelled"]) == (1, True)
+    assert [fn for fn in os.listdir(state("runs")) if fn.endswith(".tmp")] == []
+    # the plain rules still hold: unknown first, then one that knows
+    rec2 = dict(rec, run_id="d" * 12)
+    assert runlock.write_end(rec2, None) is True
+    assert runlock.write_end(rec2, None) is False
+    assert runlock.read_end("d" * 12)["rc"] is None
+    assert runlock.write_end(rec2, 1, cancelled=True) is True
+    assert runlock.write_end(rec2, 0) is False
+    assert runlock.read_end("d" * 12)["cancelled"] is True
+    # write_json itself: replace=False leaves a file that is there alone
+    path = state("runs", "x.json")
+    assert runlock.write_json(path, {"a": 1}, replace=False) is True
+    assert runlock.write_json(path, {"a": 2}, replace=False) is False
+    assert runlock.read_json(path) == {"a": 1}
+    assert runlock.write_json(path, {"a": 3}) is True and runlock.read_json(path) == {"a": 3}
+    assert [fn for fn in os.listdir(state("runs")) if fn.endswith(".tmp")] == []
+
+
+def test_many_writers_of_one_end_record_keep_the_one_that_knows():
+    rec = {"v": 1, "run_id": "e" * 12, "kind": "run", "label": "raced"}
+    os.makedirs(state("runs"))
+    for i in range(30):
+        rec["run_id"] = f"{i:012x}"
+        go = threading.Event()
+        threads = [threading.Thread(target=lambda: (go.wait(), runlock.write_end(dict(rec), None)))
+                   for _ in range(6)]
+        threads.append(threading.Thread(
+            target=lambda: (go.wait(), runlock.write_end(dict(rec), 1, cancelled=True))))
+        for t in threads:
+            t.start()
+        go.set()
+        for t in threads:
+            t.join()
+        end = runlock.read_end(rec["run_id"])
+        assert (end["rc"], end["cancelled"]) == (1, True), i
+
+
 def test_probing_never_blocks_a_starter():
     stop = threading.Event()
     seen = []
@@ -387,14 +543,39 @@ def test_build_outlives_whoever_read_its_output(tmp_path, unbuffered):
     script = tmp_path / "pipe.py"
     script.write_text(PIPE, encoding="ascii")
     argv = [sys.executable] + (["-u"] if unbuffered else []) + [str(script)]
-    p = subprocess.Popen(argv, env=child_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    env = child_env(BIOME_BRAIN_RUN_ID="abcdef012345", BIOME_BRAIN_ORIGIN="gui")
+    p = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert p.stdout.readline().strip() == b"first"
     p.stdout.close()                                   # the reader goes away
     assert p.wait(timeout=60) == 0
     [end] = ended()
-    assert end["rc"] == 0
+    assert end["rc"] == 0 and end["run_id"] == "abcdef012345" and end["started_by"] == "gui"
     lines = open(end["log_path"], encoding="utf-8").read().splitlines()
     assert lines[2] == "first" and lines[-1] == "line 299" and len(lines) == 303
+
+
+@pytest.mark.parametrize("unbuffered", [True, False])
+def test_command_line_build_ends_when_its_output_pipe_closes(tmp_path, unbuffered):
+    # `biome-brain run-full p.yaml | head -1`: as before the lock, the build
+    # ends at its next line (exit code 1). It must not run on for hours with
+    # nobody watching, holding the PC's one build.
+    script = tmp_path / "slow.py"
+    script.write_text(SLOW, encoding="ascii")
+    argv = [sys.executable] + (["-u"] if unbuffered else []) + [str(script)]
+    t0 = time.time()
+    p = subprocess.Popen(argv, env=child_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert p.stdout.readline().strip() == b"line 0"
+    p.stdout.close()                                   # head has what it wanted
+    assert p.wait(timeout=60) == 1
+    assert time.time() - t0 < 8                        # not the whole 10 s build
+    wait_for(lambda: not runlock.probe(), what="the lock to be free")
+    [end] = ended()
+    assert end["rc"] == 1 and end["cancelled"] is False and end["started_by"] == "command_line"
+    lines = open(end["log_path"], encoding="utf-8").read().splitlines()
+    # the log has what was printed, and why it ended
+    assert lines[2] == "line 0" and "line 199" not in lines
+    assert "Traceback (most recent call last):" in lines
+    assert lines[-1].startswith(("OSError", "BrokenPipeError"))
 
 
 def test_gui_lock_and_record(tmp_path):

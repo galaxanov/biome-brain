@@ -4,7 +4,9 @@
 # lock, the same records, so a build started here blocks `biome-brain run`
 # (and the other way round) and shows in the GUI with its log.
 #
-# State folder: $env:BIOME_BRAIN_STATE_DIR, else ~/BiomeBrain/state.
+# State folder: $env:BIOME_BRAIN_STATE_DIR, else ~/BiomeBrain/state. A value
+# that is not a full path is taken from the home folder, never from the folder
+# a command happens to run in (one PC, one lock).
 #   build.lock          never written, never deleted. A lock on its byte 0
 #                       (FileStream.Lock(0, 1)) means "a build is running".
 #                       Windows drops it when the holder dies: it cannot go stale.
@@ -29,12 +31,20 @@
 # Keep this file plain ASCII: PowerShell 5.1 reads a script with no BOM as ANSI.
 
 function Get-BBStateDir {
-    $d = "$env:BIOME_BRAIN_STATE_DIR".Trim()
-    if ($d) { return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($d) }
-    # a test must never take (or wait on) the real lock of this PC
-    if ($env:PYTEST_CURRENT_TEST) { throw 'tests must set BIOME_BRAIN_STATE_DIR (see tests/conftest.py)' }
     $userHome = $env:USERPROFILE
     if (-not $userHome) { $userHome = [Environment]::GetFolderPath('UserProfile') }
+    $d = "$env:BIOME_BRAIN_STATE_DIR".Trim()
+    if ($d) {
+        # Not a full path: from the home folder, as runlock.py does, so every
+        # command means the same folder whatever folder it runs in.
+        if ($d -eq '~') { $d = $userHome }
+        elseif ($d -match '^~[\\/]') { $d = Join-Path $userHome $d.Substring(2) }
+        elseif ($d -match '^[\\/](?![\\/])') { $d = Join-Path ([IO.Path]::GetPathRoot($userHome)) $d.Substring(1) }
+        elseif (-not [IO.Path]::IsPathRooted($d)) { $d = Join-Path $userHome $d }
+        return [IO.Path]::GetFullPath($d)
+    }
+    # a test must never take (or wait on) the real lock of this PC
+    if ($env:PYTEST_CURRENT_TEST) { throw 'tests must set BIOME_BRAIN_STATE_DIR (see tests/conftest.py)' }
     Join-Path $userHome 'BiomeBrain\state'
 }
 
@@ -102,12 +112,20 @@ function Read-BBJson([string] $Path) {
 }
 
 # Written beside the file and moved over it, so a reader never sees half a record.
-function Write-BBJson([string] $Path, $Obj) {
+# -OnlyNew: only if there is no such file yet. Then it answers $true (written)
+# or $false (a file is there; it is left alone). File.Move never moves over a
+# file, and it is one step for Windows: two writers cannot both win.
+function Write-BBJson([string] $Path, $Obj, [switch] $OnlyNew) {
     $tmp = "$Path.$PID.tmp"
     [IO.File]::WriteAllText($tmp, (ConvertTo-BBJson $Obj), (New-Object Text.UTF8Encoding $false))
     $err = $null
     for ($i = 0; $i -lt 10; $i++) {
         try {
+            if ($OnlyNew) {
+                if ([IO.File]::Exists($Path)) { [IO.File]::Delete($tmp); return $false }
+                [IO.File]::Move($tmp, $Path)
+                return $true
+            }
             if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
             else { [IO.File]::Move($tmp, $Path) }
             return
@@ -167,7 +185,8 @@ function Read-BBEnd($RunId) {
 }
 
 # Write a run's end record, unless it has one. A record that only says "ended,
-# not known how" (rc null) gives way to one that knows.
+# not known how" (rc null) gives way to one that knows, and is itself only
+# written where there is no record: it cannot land on top of "stopped".
 function Write-BBEnd($Rec, $Rc, [bool] $Cancelled = $false) {
     $out = [ordered]@{}
     if ($Rec -is [Collections.IDictionary]) { foreach ($k in @($Rec.Keys)) { $out[[string]$k] = $Rec[$k] } }
@@ -186,6 +205,7 @@ function Write-BBEnd($Rec, $Rc, [bool] $Cancelled = $false) {
     try {
         $runs = Join-Path (Get-BBStateDir) 'runs'
         [void][IO.Directory]::CreateDirectory($runs)
+        if ($null -eq $Rc -and -not $Cancelled) { return [bool](Write-BBJson (Join-Path $runs "$rid.json") $out -OnlyNew) }
         Write-BBJson (Join-Path $runs "$rid.json") $out
     } catch { return $false }
     $true
@@ -243,7 +263,8 @@ function Read-BBGuiUrl {
 }
 
 function Format-BBDuration([double] $Seconds) {
-    $s = [long][math]::Max(0, [math]::Floor($Seconds))
+    if ([double]::IsNaN($Seconds)) { $Seconds = 0 }
+    $s = [long][math]::Min(1e15, [math]::Max([double]0, [math]::Floor($Seconds)))
     if ($s -lt 60) { return "$s s" }
     $m = [long][math]::Floor($s / 60)
     if ($m -lt 60) { return "$m min" }
@@ -253,8 +274,9 @@ function Format-BBDuration([double] $Seconds) {
 # What a refused start prints: the same words as `biome-brain` (runlock.py).
 # With no -Run it reads who holds the lock now.
 function Format-BBBusy($Run, $GuiUrl) {
-    if (-not $PSBoundParameters.ContainsKey('Run')) { $Run = Read-BBRun }
-    if (-not $PSBoundParameters.ContainsKey('GuiUrl')) { $GuiUrl = Read-BBGuiUrl }
+    # the lock is held whatever the records say: one that cannot be read only costs the details
+    if (-not $PSBoundParameters.ContainsKey('Run')) { try { $Run = Read-BBRun } catch { $Run = $null } }
+    if (-not $PSBoundParameters.ContainsKey('GuiUrl')) { try { $GuiUrl = Read-BBGuiUrl } catch { $GuiUrl = '' } }
     $lines = @('Biome Brain is already running a build on this PC.')
     if ($null -eq $Run) { $lines += '  What:    a build that is just starting' }
     else {
@@ -263,9 +285,11 @@ function Format-BBBusy($Run, $GuiUrl) {
         if (-not $what) { $what = 'a build' }
         $started = 0.0
         try { $started = [double](Get-BBField $Run 'started') } catch { }
+        if ([double]::IsNaN($started) -or [double]::IsInfinity($started)) { $started = 0.0 }
         $where = 'from the command line'
         if ((Get-BBField $Run 'started_by') -eq 'gui') { $where = 'from the GUI' }
-        $clock = (New-Object DateTime 1970, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc)).AddSeconds($started).ToLocalTime().ToString('HH:mm')
+        $clock = '?'                       # a time no clock can show
+        try { $clock = (New-Object DateTime 1970, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc)).AddSeconds($started).ToLocalTime().ToString('HH:mm') } catch { }
         $lines += "  What:    $what"
         $lines += "  Started: $clock ($(Format-BBDuration ((Get-BBNow) - $started)) ago), $where"
         $log = [string](Get-BBField $Run 'log_path')
@@ -315,6 +339,15 @@ function Test-BBDedicated([string] $ScriptPath) {
     } catch { return $false }
 }
 
+# What a script says when the state folder cannot be used: one plain line,
+# the same words as `biome-brain` (runlock.locked_run).
+function Format-BBStateError([string] $State, $Err) {
+    $why = ''
+    try { $why = $Err.Exception.GetBaseException().Message } catch { $why = [string]$Err }
+    "Biome Brain could not use its state folder ($State): $why " +
+        'Set BIOME_BRAIN_STATE_DIR to a folder you can write to, then try again.'
+}
+
 # Take the build lock for a script.
 #   $null     a script further up the call stack holds it: carry on, nothing to release
 #   'busy'    another build is running: print Format-BBBusy and exit 75
@@ -344,15 +377,17 @@ function Enter-BBRunLock {
     }
 
     $state = Get-BBStateDir
-    [void][IO.Directory]::CreateDirectory((Join-Path $state 'runs'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $state 'logs'))
-    $lockPath = Join-Path $state 'build.lock'
     $fs = $null; $err = $null
-    for ($i = 0; $i -lt 10 -and -not $fs; $i++) {
-        try { $fs = New-Object IO.FileStream($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite) }
-        catch { $err = $_; Start-Sleep -Milliseconds 50 }      # a scanner has it open for a moment
-    }
-    if (-not $fs) { throw $err }
+    try {
+        [void][IO.Directory]::CreateDirectory((Join-Path $state 'runs'))
+        [void][IO.Directory]::CreateDirectory((Join-Path $state 'logs'))
+        $lockPath = Join-Path $state 'build.lock'
+        for ($i = 0; $i -lt 10 -and -not $fs; $i++) {
+            try { $fs = New-Object IO.FileStream($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite) }
+            catch { $err = $_; Start-Sleep -Milliseconds 50 }      # a scanner has it open for a moment
+        }
+    } catch { $err = $_ }
+    if (-not $fs) { throw (Format-BBStateError $state $err) }
     try { $fs.Lock(0, 1) } catch { $fs.Dispose(); return 'busy' }
 
     $sidecar = Join-Path $state 'build.json'
@@ -390,7 +425,7 @@ function Enter-BBRunLock {
         }
         foreach ($k in 'out_dir', 'profile', 'bundle', 'addon', 'world') { $rec[$k] = [string]$Fields[$k] }
         # Our record goes in first, so nobody reads a dead holder's as ours.
-        Write-BBJson $sidecar $rec
+        try { Write-BBJson $sidecar $rec } catch { throw (Format-BBStateError $state $_) }
         $wrote = $true
         $run = @{ Rec = $rec; Transcript = $false }
         $global:BBRunLock = @{ Handle = $fs; Owner = $ScriptPath; RunId = $rid; Run = $run }
@@ -402,7 +437,8 @@ function Enter-BBRunLock {
             $line = ($cmd | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
             # the BOM makes Start-Transcript -Append go on in UTF-8
             [IO.File]::WriteAllText($log, "`$ $Label`r`n`$ $line`r`n", (New-Object Text.UTF8Encoding $true))
-            Start-Transcript -Path $log -Append -Force -ErrorAction Stop | Out-Null
+            # -LiteralPath: a folder name may hold [ or ], which -Path reads as a pattern
+            Start-Transcript -LiteralPath $log -Append -Force -ErrorAction Stop | Out-Null
             $run.Transcript = $true
         } catch { Write-Host "(this build has no log file: $($_.Exception.Message))" }
         $ok = $true

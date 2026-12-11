@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import threading
@@ -1248,6 +1250,135 @@ def test_server_started_mid_run_adopts_it(gui, holders):
         watcher.set()
 
 
+def test_a_record_that_cannot_be_read_does_not_end_the_build_on_screen(gui, holders, monkeypatch):
+    # Another program holds build.json open (or it is damaged) while the lock
+    # is held: the GUI must keep showing the build, not call it "ended" and
+    # unlock the forms for the rest of a multi-hour build.
+    make_bundle(gui.out, "tee")
+    p = holders.start(label="Big map: tee", kind="run_full")
+    rid = p.rec["run_id"]
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid
+    ext = gui.app.runs[rid]
+    real = runlock.read_sidecar
+    monkeypatch.setattr(runlock, "read_sidecar", lambda: None)       # nobody can read it
+    try:
+        assert runlock.current() == (True, None)
+        for _ in range(4):
+            gui.app.sync_machine()
+            time.sleep(0.1)
+        code, runs = call(gui.base, "GET", "/api/runs")
+        assert runs["active_run_id"] == rid and runs["runs"][0]["done"] is False
+        code, b = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+        assert code == 409 and b["active_run_id"] == rid
+    finally:
+        monkeypatch.setattr(runlock, "read_sidecar", real)
+    gui.app.sync_machine()
+    assert gui.app.runs[rid] is ext and not ext.done and gui.app.active_run_id == rid
+    # The same with the record damaged for good: still shown until the lock is free.
+    with open(os.path.join(runlock.state_dir(), "build.json"), "w") as f:
+        f.write("{{{")
+    for _ in range(3):
+        gui.app.sync_machine()
+    assert not ext.done and gui.app.active_run_id == rid
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the build end")
+    run = wait_done(gui.app, rid)
+    assert run.rc == 0 and run.snapshot(0)[-1] == "holder out"
+
+
+def test_unreadable_record_and_its_process_gone_is_over(gui, holders, monkeypatch):
+    # Proof of the other kind: the build's own process is gone and something
+    # else holds the lock (its record not readable yet). Then it is over.
+    p = holders.start()
+    rid = p.rec["run_id"]
+    call(gui.base, "GET", "/api/runs")
+    ext = gui.app.runs[rid]
+    real = runlock.read_sidecar
+    monkeypatch.setattr(runlock, "read_sidecar", lambda: None)
+    gui.app.process_alive = lambda pid_, token_: False
+    try:
+        gui.app.sync_machine()
+        wait_done(gui.app, rid)
+        assert ext.done and gui.app.active_run_id is None
+    finally:
+        monkeypatch.setattr(runlock, "read_sidecar", real)
+        gui.app.process_alive = runlock.pid_alive
+
+
+def test_a_build_wrongly_shown_as_ended_is_followed_again(gui, holders):
+    make_bundle(gui.out, "tee")
+    p = holders.start(label="Big map: tee", kind="run_full")
+    rid = p.rec["run_id"]
+    call(gui.base, "GET", "/api/runs")
+    old = gui.app.runs[rid]
+    wait_lines(gui.app, rid, "tick 2")
+    old.end()                                   # as if something had called it over
+    wait_done(gui.app, rid)
+    assert old.done and old.rc is None and gui.app.active_run_id is None
+    assert runlock.current()[1]["run_id"] == rid          # yet it runs, and has no end record
+    code, runs = call(gui.base, "GET", "/api/runs")
+    assert runs["active_run_id"] == rid
+    assert [(r["id"], r["done"]) for r in runs["runs"]] == [(rid, False)]
+    new = gui.app.runs[rid]
+    assert new is not old and isinstance(new, ExternalRun)
+    wait_lines(gui.app, rid, "tick 2")
+    assert new.snapshot(0)[:3] == ["$ Big map: tee", "$ biome-brain run t.yaml", "holder up"]
+    code, b = call(gui.base, "POST", "/api/task", {"kind": "trees", "bundle": "tee"})
+    assert code == 409 and b["active_run_id"] == rid
+    assert holders.finish(p) == 0
+    wait_for(lambda: call(gui.base, "GET", "/api/runs")[1]["active_run_id"] is None,
+             what="the server to see the build end")
+    run = wait_done(gui.app, rid)
+    assert run is new and run.rc == 0
+    # a build that did end is never taken up again
+    gui.app.sync_machine()
+    assert gui.app.runs[rid] is new and gui.app.active_run_id is None
+
+
+def _page_fn(page: str, name: str) -> str:
+    """The source of one of the page's functions."""
+    m = re.search(r"\n  (?:async )?function %s\(.*?\n  }\n" % re.escape(name), page, re.S)
+    assert m, name
+    return m.group(0)
+
+
+def test_page_shows_a_long_log_in_batches_and_says_what_happened(gui):
+    code, body = call(gui.base, "GET", "/")
+    assert code == 200
+    page = body.decode("utf-8").replace("\r\n", "\n")
+    # A log is replayed from line 1 whenever the page attaches to a build
+    # (opened mid-run, History). One layout per line froze the page: 3,000
+    # lines took 23 s. Per line the page only takes notes; it touches the
+    # document once per batch.
+    on_line, log_line, flush = (_page_fn(page, n) for n in ("onLine", "logLine", "flushLog"))
+    for touch in ("scrollHeight", "scrollTop", "appendChild", "createElement", "textContent",
+                  "classList", "el.logSum", "el.stLast"):
+        assert touch not in on_line and touch not in log_line, touch
+    assert "logLine(ln)" in on_line and "logQueue.push(text)" in log_line
+    assert "setTimeout(flushLog" in log_line
+    assert "createDocumentFragment" in flush and flush.count("el.console.scrollHeight") == 2
+    assert "MAX_DOM_LINES" in flush and "el.logSum.textContent" in flush
+    # the whole log is on the page before a result is shown; a new run starts clean
+    assert _page_fn(page, "onDone").lstrip().split("\n")[1].strip().startswith("flushLog();")
+    assert "dropLogQueue();" in _page_fn(page, "attach")
+    # A build of this window that lost the start (exit 75) is explained, by
+    # whichever path puts the winner in the box, and History does not call
+    # it a failure.
+    note = "Another build started first, so yours did not start. Showing it."
+    assert page.count(f'"{note}"') == 1 and "const BUSY_RC = 75;" in page
+    refresh = _page_fn(page, "refreshRuns")
+    assert "view.id === lostRaceId" in refresh and "LOST_RACE_NOTE" in refresh
+    assert "LOST_RACE_NOTE" in _page_fn(page, "onDone")
+    assert 'if (r.rc === BUSY_RC) return ["", "did not start"];' in _page_fn(page, "runState")
+    assert "Did not start" in _page_fn(page, "showTaskResult")
+    # There is one GUI per PC: a build it started before a restart came "from
+    # the GUI" (the command line's words), not from "another window".
+    assert "in another Biome Brain window" not in page
+    assert 'r.started_by === "gui" ? "from the GUI" : "from the command line"' in page
+
+
 def test_killed_command_line_build_ends_as_unknown(gui, holders):
     make_bundle(gui.out, "tee")
     p = holders.start()
@@ -1578,6 +1709,43 @@ def test_second_gui_points_at_the_first(tmp_path):
     assert runlock.read_gui() is None
     assert runlock.acquire_gui() is True
     runlock.release_gui()
+
+
+def test_gui_address_is_known_while_it_is_still_starting(tmp_path, monkeypatch, capsys):
+    # Starting takes seconds (it looks for a Python that can load the engine).
+    # A second `biome-brain gui` in that time (a double click) must still be
+    # told the address, a refused build must name it, and a browser sent
+    # there must find a port that takes the connection.
+    proj = tmp_path / "proj"
+    (proj / "profiles").mkdir(parents=True)
+    seen = {}
+
+    class Halt(Exception):
+        pass
+
+    def slow_engine_search(project_root):
+        g = runlock.read_gui()
+        seen["gui"] = g
+        seen["second"] = srv._already_open(str(proj), str(proj / "out"), False)
+        seen["busy"] = runlock.busy_message(None, g)
+        host, port = g["url"][len("http://"):].rstrip("/").split(":")
+        with socket.create_connection((host, int(port)), timeout=5):
+            seen["connected"] = True
+        raise Halt()
+
+    monkeypatch.setattr(srv, "resolve_engine_python", slow_engine_search)
+    with pytest.raises(Halt):
+        srv.serve(project_root=str(proj), out_root="out", port=0, open_browser=False)
+    url = seen["gui"]["url"]
+    assert re.match(r"^http://127\.0\.0\.1:\d+/$", url) and not url.endswith(":8713/")
+    assert seen["gui"]["project_root"] == str(proj) and seen["connected"]
+    assert seen["second"] == 0
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        f"Biome Brain is already open: {url}", "Use that window. Only one can run on this PC."]
+    assert f"  Watch:   {url}" in seen["busy"]
+    # it did not come up after all: nothing is left behind
+    assert runlock.read_gui() is None and not runlock.probe("gui")
+    assert not os.path.exists(os.path.join(runlock.state_dir(), "gui.json"))
 
 
 WAITER = r"""

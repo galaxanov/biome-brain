@@ -213,11 +213,12 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    Every build writes its output, as it runs, to `<state>/logs/<run_id>.log`
    (UTF-8, newest 30 kept; a `.ps1` build's log is a PowerShell transcript).
    Lines GDAL or duckdb print straight to the console are not in it. `<state>`
-   is `~/BiomeBrain/state`; set `BIOME_BRAIN_STATE_DIR=<dir>` to move it (the
-   tests do). Builds with different state folders do not see each other. The
-   lock is held by the running process, so a killed build, a crash or a reboot
-   never leaves the PC blocked. A checkout from before this rule takes no lock:
-   it is neither refused nor shown.
+   is `~/BiomeBrain/state`; set `BIOME_BRAIN_STATE_DIR=<full path>` to move it
+   (the tests do; a path that is not full is taken from the home folder, not
+   the working folder). Builds with different state folders do not see each
+   other. The lock is held by the running process, so a killed build, a crash
+   or a reboot never leaves the PC blocked. A checkout from before this rule
+   takes no lock: it is neither refused nor shown.
 
 ## Web GUI
 
