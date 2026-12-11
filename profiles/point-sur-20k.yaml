@@ -410,3 +410,5 @@ output:
   # shrubs through the asphalt of every road).
   surface_materials:
     road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"
+    # the Santa Lucia cliffs and scree are buff, not grey granite
+    rock: "{052265C991D509EE}Terrains/BiomeBrain/BB_Rock_01.emat"

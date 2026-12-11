@@ -68,18 +68,22 @@ _LEAF_TYPE = {"coniferous": "needleleaved", "deciduous": "broadleaved", "mixed":
 TREE_FOREST_TYPES = ("coniferous", "deciduous", "mixed", "redwood", "riparian")
 
 # Surface class per biome key (generator surface vocabulary). Woody floors +
-# grass/crop/water_edge. Unlisted biomes fall back by kind.
+# grass/crop/water_edge. Unlisted biomes fall back by key words (surface_for),
+# then by kind. California's summer-dry ground has classes of its own:
+# dry_grass (golden annual grass), oak_floor (leaf litter and dry grass under
+# open oaks), redwood_floor (dark duff and ferns), sage_scrub (coastal sage).
 SURFACE_BY_BIOME = {
-    "redwood": "pine_floor", "closed_cone_pine_cypress": "pine_floor",
+    "redwood": "redwood_floor", "closed_cone_pine_cypress": "pine_floor",
     "santa_lucia_mixed_conifer": "pine_floor", "ponderosa_pine": "pine_floor",
-    "montane_hardwood": "forest_floor", "blue_oak_woodland": "forest_floor",
-    "coastal_oak_woodland": "forest_floor", "valley_oak_woodland": "forest_floor",
+    "montane_hardwood": "forest_floor", "blue_oak_woodland": "oak_floor",
+    "coastal_oak_woodland": "oak_floor", "valley_oak_woodland": "oak_floor",
     "valley_foothill_riparian": "forest_floor", "eucalyptus": "forest_floor",
     "montane_hardwood_conifer": "forest_floor",
     "deciduous_orchard": "crop", "vineyard": "crop",
     "mixed_chaparral": "chaparral", "chamise_redshank_chaparral": "chaparral",
-    "coastal_scrub": "scrub",
-    "annual_grassland": "grass", "perennial_grassland": "grass",
+    "coastal_scrub": "sage_scrub",
+    "annual_grassland": "dry_grass", "perennial_grassland": "dry_grass",
+    "valley_grassland": "dry_grass", "coastal_grassland": "dry_grass",
     "pasture": "grass", "wet_meadow": "grass",
     "saline_emergent_wetland": "water_edge",
 }
@@ -90,7 +94,8 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
                 "rock": 200, "sand": 220, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
-                "chaparral": 85}
+                "chaparral": 85, "dry_grass": 110, "oak_floor": 75,
+                "redwood_floor": 60, "sage_scrub": 95}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
 # beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
@@ -143,10 +148,30 @@ def forest_type_for(biome) -> str | None:
     return None
 
 
+# Forest keys with a needle floor that name no conifer word of their own.
+_PINE_FLOOR_WORDS = {"ponderosa", "subalpine"}
+
+
 def surface_for(biome) -> str:
-    if biome.key not in SURFACE_BY_BIOME and biome.kind == "scrub" and "chaparral" in biome.key:
-        return "chaparral"           # chamise_chaparral, montane_chaparral, ...
-    return SURFACE_BY_BIOME.get(biome.key) or SURFACE_BY_KIND.get(biome.kind, "grass")
+    """Surface class of a biome: the explicit map, else key words (whole words of
+    the key, so any profile's `live_oak_woodland` or `redwood_canyon` gets the
+    right floor without being listed), else the biome's kind."""
+    if biome.key in SURFACE_BY_BIOME:
+        return SURFACE_BY_BIOME[biome.key]
+    words = set(biome.key.split("_"))
+    if biome.kind == "scrub":
+        if "chaparral" in biome.key:
+            return "chaparral"       # chamise_chaparral, montane_chaparral, ...
+        if words & {"sage", "sagebrush", "coastal"}:
+            return "sage_scrub"      # coastal_sage_scrub, sagebrush_steppe, ...
+    elif biome.kind == "forest":
+        if "redwood" in words:
+            return "redwood_floor"   # redwood_canyon, redwood_forest
+        if "oak" in words and words & {"woodland", "savanna"}:
+            return "oak_floor"       # open oak stands; an oak *forest* keeps forest_floor
+        if words & (set(_CONIFER_TOKENS) | _PINE_FLOOR_WORDS):
+            return "pine_floor"      # mixed_conifer_forest, pinyon_juniper, ...
+    return SURFACE_BY_KIND.get(biome.kind, "grass")
 
 
 # --------------------------------------------------------------------------- #
@@ -253,7 +278,9 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
     coast fringe adds `sand` if dist_coast is in the registry. Scrub holds on
     far steeper ground than forest does (Big Sur's coastal sage covers 40-55
-    degree slopes), so scrub cells turn to rock only from scrub_rock_slope_deg."""
+    degree slopes), so scrub cells turn to rock only from scrub_rock_slope_deg.
+    So do dry-grass cells: golden grass is under ROCK_NDVI_MAX all summer, so
+    the satellite cannot tell it from rock, and it covers slopes that steep."""
     land = reg["land"]
     masks = {}
 
@@ -265,15 +292,18 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     surf_of_code = {spec.code: surface_for(spec) for spec in biomes}
     for code, name in surf_of_code.items():
         _add(name, (biome_id == code) & land)
-    _add("dune", dune_mask(biome_id, reg, ndvi))
+    dune = dune_mask(biome_id, reg, ndvi)
+    built = developed_mask(reg, biome_id.shape)
+    _add("dune", dune)
     # built-up land with no biome (a ranch, a light station) is grass between the
     # buildings; unpainted it shows the terrain's bare base layer as a pale block
-    _add("grass", land & (biome_id == 0) & developed_mask(reg, biome_id.shape))
+    _add("grass", land & (biome_id == 0) & built)
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
     if slope is not None:
-        scrub_codes = [b.code for b in biomes if forest_type_for(b) == "scrub"]
+        scrub_codes = [b.code for b in biomes if forest_type_for(b) == "scrub"
+                       or surf_of_code[b.code] == "dry_grass"]
         limit = np.where(np.isin(biome_id, scrub_codes), scrub_rock_slope_deg,
                          rock_slope_deg)
         rock = land & (slope >= limit)
@@ -286,11 +316,22 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
             m[rock] = 0                       # steep cells leave their ground class
         _add("rock", rock)
 
-    # sand: a thin shoreline fringe (optional, needs dist_coast)
+    # sand: a thin shoreline fringe (optional, needs dist_coast), and the bare
+    # no-biome coast behind it (beach, sand spit, bare dune sand: the dune
+    # zone's cells that are neither dune plants nor built up). Unpainted, a
+    # beach showed the base layer's grass.
     dc = reg.get("dist_coast_m")
     if dc is not None:
         sand = land & (dc <= max(area.cell_m, 2.0) * 3)
-        _add("sand", sand)
+        bare = land & (biome_id == 0) & (dc <= DUNE_MAX_COAST_M) & ~dune & ~built
+        elev = reg.get("elev", reg.get("dem"))
+        if elev is not None:
+            bare &= np.nan_to_num(elev, nan=1e9) < DUNE_MAX_ELEV_M
+        if ndvi is not None and ndvi.shape == biome_id.shape:
+            # behind the beach band only where the satellite saw bare ground:
+            # a cell with no NDVI is unknown, not sand
+            bare &= (dc <= BEACH_BAND_M) | np.isfinite(ndvi)
+        _add("sand", sand | bare)
 
     # road beds: bare ground under every road and trail, over whatever ground
     # class sat there, so the terrain's grass clutter does not grow through
@@ -350,7 +391,8 @@ def build_mapping(biomes) -> dict:
 # Paint order for the terrain material stack: bottom (base) first, each later
 # layer painted over it where its mask is set. Ground before cover before hard
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
-SURFACE_PAINT_ORDER = ["grass", "crop", "dirt", "scrub", "chaparral", "forest_floor", "pine_floor",
+SURFACE_PAINT_ORDER = ["grass", "dry_grass", "crop", "dirt", "scrub", "sage_scrub", "chaparral",
+                       "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "dune", "water_edge", "gravel", "asphalt", "sand", "rock",
                        "riverbed", "road_bed"]
 

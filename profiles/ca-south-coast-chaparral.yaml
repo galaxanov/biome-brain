@@ -110,3 +110,7 @@ geometry:
 output:
   splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
   enfusion: true
+  # This profile's grassland is summer-dry: golden grass, not the green lawn
+  # the `grass` surface gets by default.
+  surface_materials:
+    grass: "{7359F9BFE135331F}Terrains/BiomeBrain/BB_GoldenGrass_01.emat"

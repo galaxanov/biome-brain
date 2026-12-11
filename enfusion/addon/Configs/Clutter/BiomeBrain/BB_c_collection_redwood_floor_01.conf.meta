@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{18BCF7A0B4C5AB8C}Configs/Clutter/BiomeBrain/BB_c_collection_redwood_floor_01.conf"
+ Configurations {
+  CONFResourceClass PC {
+  }
+  CONFResourceClass XBOX_ONE : PC {
+  }
+  CONFResourceClass XBOX_SERIES : PC {
+  }
+  CONFResourceClass PS4 : PC {
+  }
+  CONFResourceClass PS5 : PC {
+  }
+  CONFResourceClass HEADLESS : PC {
+  }
+ }
+}

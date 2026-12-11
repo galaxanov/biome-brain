@@ -49,8 +49,9 @@ def test_forest_type_and_surface_maps(tmp_path):
     assert E.forest_type_for(by["redwood"]) == "redwood"      # tall spruce in the plugin
     assert E.forest_type_for(by["coastal_scrub"]) == "scrub"
     assert E.forest_type_for(by["annual_grassland"]) is None   # grass -> no veg spline
-    assert E.surface_for(by["redwood"]) == "pine_floor"
-    assert E.surface_for(by["annual_grassland"]) == "grass"
+    assert E.surface_for(by["redwood"]) == "redwood_floor"     # dark duff and ferns
+    assert E.surface_for(by["coastal_scrub"]) == "sage_scrub"
+    assert E.surface_for(by["annual_grassland"]) == "dry_grass"   # golden, not a lawn
 
 
 # Regression: non-Big-Sur profiles (the worldwide Fetch profile and the ca-*
@@ -103,15 +104,15 @@ def test_vegetation_features_woody_only(tmp_path):
 def test_surface_masks_encoding(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
-    bid = np.ones((100, 100), np.uint8)            # all redwood -> pine_floor
+    bid = np.ones((100, 100), np.uint8)            # all redwood -> redwood_floor
     bid[0, 0] = 3                                   # one grass cell
     reg = {"land": np.ones((100, 100), bool),
            "slope_deg": np.zeros((100, 100), "float32")}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes)
-    assert "pine_floor" in masks and "grass" in masks
-    assert masks["pine_floor"].dtype == np.uint8
-    assert set(np.unique(masks["pine_floor"])) <= {0, 255}
-    assert masks["grass"][0, 0] == 255
+    assert "redwood_floor" in masks and "dry_grass" in masks
+    assert masks["redwood_floor"].dtype == np.uint8
+    assert set(np.unique(masks["redwood_floor"])) <= {0, 255}
+    assert masks["dry_grass"][0, 0] == 255
 
 
 def test_surface_rock_from_slope(tmp_path):
@@ -122,7 +123,7 @@ def test_surface_rock_from_slope(tmp_path):
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0)
     assert "rock" in masks and masks["rock"][0, 0] == 255
-    assert masks["pine_floor"][0, 0] == 0          # steep cell ceded to rock
+    assert masks["redwood_floor"][0, 0] == 0       # steep cell ceded to rock
 
 
 def test_empty_vegetation_is_wgs84_with_schema(tmp_path):
@@ -138,12 +139,12 @@ def test_empty_vegetation_is_wgs84_with_schema(tmp_path):
 def test_rock_fully_covers_drops_ground_mask(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
-    bid = np.ones((100, 100), np.uint8)            # all redwood -> pine_floor
+    bid = np.ones((100, 100), np.uint8)            # all redwood -> redwood_floor
     slope = np.full((100, 100), 45.0, "float32")   # everywhere steep -> all rock
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0)
     assert "rock" in masks
-    assert "pine_floor" not in masks               # fully ceded -> dropped, no all-zero PNG
+    assert "redwood_floor" not in masks            # fully ceded -> dropped, no all-zero PNG
 
 
 def test_surface_layers_paint_order_and_empty_prefabs():
@@ -275,12 +276,12 @@ def test_road_beds_are_bare_ground_on_top(tmp_path):
     # painted its own bare class, last, and taken out of every other class
     prof = _prof(tmp_path)
     bid = np.full((100, 100), 3, np.uint8)            # grass everywhere
-    slope = np.zeros((100, 100), "float32"); slope[:, 50:] = 45.0   # rock east
+    slope = np.zeros((100, 100), "float32"); slope[:, 50:] = 60.0   # rock east
     bed = np.zeros((100, 100), bool); bed[40:44, :] = True          # a road across
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope, "road_bed": bed}
     masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
     assert (masks["road_bed"][40:44, :] == 255).all()
-    assert not masks["grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
+    assert not masks["dry_grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
     order = [l["surface"] for l in E.build_surface_layers(masks)["layers"]]
     assert order[-1] == "road_bed"
 
@@ -608,8 +609,8 @@ def test_rock_paint_only_where_steep_and_bare(tmp_path):
     ndvi[50, :] = 0.05                    # bare but flat
     masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0,
                                   ndvi=ndvi)
-    assert masks["rock"][0].all() and masks["pine_floor"][0].max() == 0
-    assert masks["rock"][1].max() == 0 and masks["pine_floor"][1].all()
+    assert masks["rock"][0].all() and masks["redwood_floor"][0].max() == 0
+    assert masks["rock"][1].max() == 0 and masks["redwood_floor"][1].all()
     assert masks["rock"][2].all()                 # missing NDVI: slope-only rule
     assert masks["rock"][50].max() == 0           # flat ground is never rock
     assert E.ROCK_NDVI_MAX == pytest.approx(0.2)
