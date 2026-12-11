@@ -69,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
                             "power always come from OSM.")
     p_run.add_argument("--features", action="store_true",
                        help="also export water, rivers, named places, lone trees "
-                            "(max 6,000), bushes (max 40,000) and river boulders "
+                            "(a tenth of the map's tree total unless the profile "
+                            "sets output.scattered_trees), bushes (max 40,000) and river boulders "
                             "under out/<profile>/objects/, plus rivers.layer; "
                             "carves the channels into heightmap.asc")
     p_run.add_argument("--roads", action="store_true",
@@ -144,11 +145,19 @@ def main(argv: list[str] | None = None) -> int:
     p_enf.add_argument("bundle",
                        help="path to a built bundle dir (the one holding heightmap.asc)")
     p_enf.add_argument("--write", action="store_true",
-                       help="also (re)write ENFUSION_IMPORT.md and handoff/vegetation_outlines.txt into the bundle")
+                       help="also (re)write ENFUSION_IMPORT.md and handoff/vegetation_outlines.txt "
+                            "into the bundle, and with a lidar canopy its lone trees "
+                            "(objects/trees.csv), as the build did")
+    p_enf.add_argument("--scattered", type=float, default=None, metavar="N",
+                       help="with --write: trees outside the mapped forests (groves plus lone "
+                            "trees), out of the map's tree total; default: what the bundle "
+                            "was built with")
 
     p_trees = sub.add_parser("trees",
-                             help="Re-place a built bundle's trees from satellite imagery "
-                                  "(crowns from NAIP NDVI + colour), no re-run needed")
+                             help="Re-place a built bundle's lone trees, no re-run needed: on "
+                                  "lidar crowns when it was built with a lidar canopy, else "
+                                  "from satellite imagery (NAIP NDVI + colour). Rewrites the "
+                                  "forest outlines to match: one tree total covers both")
     p_trees.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
     p_trees.add_argument("--ndvi", default=None,
                          help="NDVI GeoTIFF covering the bundle (e.g. a naip_cache/ndvi_*.tif); "
@@ -156,6 +165,9 @@ def main(argv: list[str] | None = None) -> int:
     p_trees.add_argument("--year", type=int, default=None, help="NAIP year when fetching")
     p_trees.add_argument("--dark-max", type=float, default=None,
                          help="brightness (0-255) a crown must stay under; default: automatic")
+    p_trees.add_argument("--scattered", type=float, default=None, metavar="N",
+                         help="trees outside the mapped forests (groves plus lone trees), out "
+                              "of the map's tree total; default: what the bundle was built with")
     p_lid = sub.add_parser("lidar-canopy",
                            help="Canopy height (1 m) from USGS 3DEP lidar point clouds "
                                 "(EPT on AWS), for real tree density")
@@ -195,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             out = write_sheet(args.bundle)
             print(f"\n(wrote {out})")
             from .enfusion import VEG_OUTLINES, write_bundle_vegetation_outlines
-            areas = write_bundle_vegetation_outlines(args.bundle)
+            areas = write_bundle_vegetation_outlines(args.bundle, scattered=args.scattered)
             if areas is not None:
                 print(f"(wrote handoff/{VEG_OUTLINES}: {areas} vegetation areas for the "
                       "Workbench plugin)")
@@ -204,9 +216,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "trees":
         from .bundle_trees import refresh_bundle_trees
         rep = refresh_bundle_trees(args.bundle, ndvi_path=args.ndvi, year=args.year,
-                                   dark_max=args.dark_max)
-        print(f"trees: {rep['osm']} from OpenStreetMap + {rep['satellite']} from imagery "
+                                   dark_max=args.dark_max, scattered=args.scattered)
+        print(f"trees: {rep['osm']} from OpenStreetMap + {rep['found']} from "
+              f"{'the lidar canopy' if rep['source'] == 'lidar' else 'imagery'} "
               f"= {rep['total']} -> {rep['trees_csv']}")
+        if rep.get("areas") is not None:
+            print(f"forests: {rep['areas']} areas rewritten for {rep['forest_trees']:,} trees "
+                  f"(map total {rep['map_total']:,})")
         return 0
     if args.cmd == "fetch":
         import yaml

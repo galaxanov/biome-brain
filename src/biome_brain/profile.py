@@ -146,6 +146,13 @@ def _validate(prof: Profile) -> None:
                 raise ProfileError(f"refine[{i}]: unknown biome {k!r} (biomes: {keys})")
         if not r.sources:
             raise ProfileError(f"refine[{i}] needs from: [biome, ...]")
+    # output.scattered_trees: how many of the map's trees stand outside the
+    # mapped forests (enfusion.scattered_budget). A count, not a share.
+    n = prof.output.get("scattered_trees") if isinstance(prof.output, dict) else None
+    if n is not None and (isinstance(n, bool) or not isinstance(n, (int, float))
+                          or n != n or n < 0):
+        raise ProfileError(f"output.scattered_trees must be a number of trees, 0 or more "
+                           f"(got {n!r})")
     # Weights should be non-increasing so 'weight-primary' == 'declaration-order' (decision 3).
     ws = [b.weight for b in prof.biomes]
     if any(a < b for a, b in zip(ws, ws[1:])):
