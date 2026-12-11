@@ -203,7 +203,9 @@ class BB_FeatureImporter
 	//! (entities). Values were copied from EmptyArland's layer text. A new world
 	//! has none of them: no water, and terrain that renders white with no light.
 	//! Settings already set and entities already present are left alone.
-	void ApplyEnvironment()
+	//! environment is the profile's air preset (manifest.json "environment"):
+	//! "ca-coast" gives a new world a cool blue-white haze in place of the grey.
+	void ApplyEnvironment(string environment = "")
 	{
 		IEntitySource world = FindByClass("GenericWorldEntity");
 		if (!world)
@@ -211,6 +213,12 @@ class BB_FeatureImporter
 			Note("environment: no GenericWorldEntity in the world, skipped");
 			return;
 		}
+		// A world this has not run on has no light yet. What every stock world has
+		// and Biome Brain's did not (lens flares, wet shore, a sky probe) goes to
+		// such a world only: an existing world keeps the air it has.
+		bool fresh = true;
+		if (FindByClass("GenericWorldLightEntity"))
+			fresh = false;
 
 		m_API.BeginEntityAction("Biome Brain environment");
 		int added = 0;
@@ -225,50 +233,80 @@ class BB_FeatureImporter
 		// material's foam threshold (a low one turns the whole sea white).
 		added += SetIfEmpty(world, "OceanMaterial", "{5A5C7EAD2A305E51}Terrains/BiomeBrain/BB_Ocean_01.emat");
 		added += SetIfEmpty(world, "OceanSimulation", "{3E540F41717BDE37}Terrains/BiomeBrain/BB_OceanSimSwell_01.emat");
+		if (fresh)
+		{
+			// lens flares and the wet band along the shore: the values Everon,
+			// Arland and Kolguyev share (GenericWorld_Eden.et)
+			added += SetIfEmpty(world, "LensFlaresConfig", "{92489E4CCCB3D82F}Configs/LensFlares/LensFlares.conf");
+			added += SetIfEmpty(world, "ShoreWetnessHeightAbove", "0.5");
+			added += SetIfEmpty(world, "ShoreWetnessFadeAbove", "3");
+			added += SetIfEmpty(world, "ShoreWetnessHeightBelow", "0.25");
+			added += SetIfEmpty(world, "ShoreWetnessFadeBelow", "5");
+			added += SetIfEmpty(world, "ShoreWetnessFadeCoef", "8");
+		}
 
 		int layer = m_API.GetCurrentEntityLayerId();
 		vector mid = Vector(m_fMapSize * 0.5, 0, m_fMapSize * 0.5);
 
-		// sun light and exposure
+		// sun light and exposure: Everon's (Lighting_Eden.et)
 		if (!FindByClass("GenericWorldLightEntity"))
 		{
 			IEntitySource light = m_API.CreateEntity("GenericWorldLightEntity", "Lighting", layer, null, vector.Zero, Vector(-45, -155, 0));
 			SetAll(light, {"DirectLightLV=15", "DirectLightColor=1 1 1 0", "IndirectLightLV=14", "IndirectLightColor=1 1 1 0",
-				"ShadowFactor=1", "PenumbraMultiplier=50", "TargetEV=1.7", "TargetEVLimitBright=1", "TargetEVLimitDark=0", "ManualHDRBrightnessLV=13"});
+				"ShadowFactor=1", "PenumbraMultiplier=50", "SunAngularSize=0.5", "TargetEV=1.75", "TargetEVLimitBright=0.5", "TargetEVLimitDark=-0.5", "ManualHDRBrightnessLV=13"});
 			added++;
 		}
 
-		// post-process stack: one parent effect with the rest as children
+		// post-process stack: one parent effect with the rest as children, as
+		// the stock worlds have it (GenericWorldPP_Default.et)
 		if (!FindByClass("GenericWorldPPEffect"))
 		{
 			IEntitySource pp = m_API.CreateEntity("GenericWorldPPEffect", "PP_SSR", layer, null, vector.Zero, vector.Zero);
 			SetAll(pp, {"Priority=0", "Profile=4"});
-			PPChild(pp, layer, "GodRays", {"Priority=1", "Profile=1"});
-			PPChild(pp, layer, "UnderWater", {"Priority=2", "Profile=5"});
+			PPChild(pp, layer, "HeightmapAO", {"Priority=1", "Material={A71F44A2FFA0FEA7}Common/Postprocess/HeightmapAO.emat"});
+			PPChild(pp, layer, "GodRays", {"Priority=2", "Profile=1"});
+			PPChild(pp, layer, "UnderWater", {"Priority=3", "Profile=5"});
+			PPChild(pp, layer, "RainEffect", {"Priority=4", "Profile=7", "Material={FA4DE95A7276143D}Common/Postprocess/rain.emat"});
 			PPChild(pp, layer, "SSDO", {"Priority=14", "Profile=3"});
 			PPChild(pp, layer, "HBAO", {"Priority=15", "Profile=0"});
 			PPChild(pp, layer, "HDR", {"Priority=16", "Profile=2"});
-			PPChild(pp, layer, "RainEffect", {"Priority=3", "Material={FA4DE95A7276143D}Common/Postprocess/rain.emat"});
 			PPChild(pp, layer, "PPAA", {"Priority=17", "Profile=6"});
+			PPChild(pp, layer, "PP_Noise", {"Priority=19", "Material={BA5DE2A5962C178C}Common/Postprocess/NightNoise.emat"});
 			added++;
 		}
 
-		// distance and height fog
+		// distance and height fog: the stock densities (FogHaze_Default.et, which
+		// Everon uses unchanged). The coast preset turns the grey toward the cool
+		// blue-white of a Big Sur clear day: bright haze toward the sun, clear
+		// horizon blue away from it, at the stock brightness.
 		if (!FindByClass("GenericWorldFogEntity"))
 		{
+			string fogColor = "Color=0.5 0.5 0.5 0";
+			string fogBack = "ColorBack=0.4 0.4 0.4 0";
+			if (environment == "ca-coast")
+			{
+				fogColor = "Color=0.47 0.50 0.55 0";
+				fogBack = "ColorBack=0.29 0.42 0.54 0";
+			}
 			IEntitySource fog = m_API.CreateEntity("GenericWorldFogEntity", "Fog_Haze", layer, null, mid, vector.Zero);
-			SetAll(fog, {"FakeDistFog=1", "HeightDensity=0.94", "DistanceDensity=0.362", "HeightOffset=0", "Color=0.5 0.5 0.5 0", "ColorBack=0.4 0.4 0.4 0"});
+			SetAll(fog, {"FakeDistFog=1", "HeightDensity=0.94", "DistanceDensity=0.362", "HeightOffset=0", fogColor, fogBack});
 			added++;
 		}
 
 		// game-side managers (prefabs)
 		added += AddPrefabOnce("SCR_CameraManager", "{33F9FD881E3700CC}Prefabs/World/Game/SCR_CameraManager.et", "CameraManager", vector.Zero);
 		added += AddPrefabOnce("TimeAndWeatherManager", "{A3BAF78F6F03315B}Prefabs/World/Game/TimeAndWeatherManager.et", "TimeAndWeatherManager", vector.Zero);
-		added += AddPrefabOnce("AmbientSounds", "{56DA7A01AE88C7D6}Prefabs/Sounds/Environment/Arland/AmbientSounds_Arland.et", "AmbientSounds", vector.Zero);
+		// Everon's ambient sounds: the base set (Arland's is this one without the
+		// distant sounds and the crop-field bed; the game ships no coast set)
+		added += AddPrefabOnce("AmbientSounds", "{434AFBBE90F2B078}Prefabs/Sounds/Environment/AmbientSounds_Everon.et", "AmbientSounds", vector.Zero);
 		added += AddPrefabOnce("ForestSyncManager", "{7699E66077068406}Prefabs/World/Game/ForestSyncManager.et", "ForestSyncManager", mid);
+		// the sky probe every stock world has (Everon's), 100 m over the middle of
+		// the map: it lights the shadows and the reflections with the sky's colour
+		if (fresh)
+			added += AddPrefabOnce("EnvironmentProbe", "{CEEBCF612761AF3E}Prefabs/World/Game/Eden/EnvProbe_Eden.et", "EnvProbe", Vector(mid[0], Math.Max(GroundY(mid[0], mid[2]), 0) + 100, mid[2]));
 
 		m_API.EndEntityAction("Biome Brain environment");
-		Note(string.Format("environment: %1 item(s) added (sky, sun/moon, clouds, ocean, lighting, post-process, fog, camera, time and weather, ambient sound, forest sync)", added));
+		Note(string.Format("environment: %1 item(s) added (sky, sun/moon, clouds, ocean, lighting, post-process, fog, camera, time and weather, ambient sound, forest sync, sky probe)", added));
 	}
 
 	//! First entity whose class name is cls.
@@ -338,6 +376,21 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
+	//! A text value of the bundle's manifest.json ("" when the file or the
+	//! field is missing): "environment", the profile's air preset.
+	string ManifestField(string bundleDir, string field)
+	{
+		FileHandle f = FileIO.OpenFile(bundleDir + "/manifest.json", FileMode.READ);
+		if (!f)
+			return "";
+		string all, line;
+		while (f.ReadLine(line) >= 0)
+			all += line + " ";
+		f.Close();
+		return StringField(all, field);
+	}
+
+	//------------------------------------------------------------------------
 	//! Put the sun, moon and clock where the map really is: read "location"
 	//! (lat, lon, utc_offset_h) from the bundle's manifest.json and set them on
 	//! the time-and-weather manager. Without it the manager keeps its prefab's
@@ -379,8 +432,15 @@ class BB_FeatureImporter
 		}
 		m_API.BeginEntityAction("Biome Brain location");
 		SetAll(tw, {"Latitude=" + lat.ToString(), "Longitude=" + lon.ToString(), "UTC TimeZone=" + utc.ToString()});
+		// the map's own weather, when its profile names one (output.weather): a
+		// state machine config, in place of the stock one the manager came with
+		string machine = StringField(all, "weather_machine");
+		if (!machine.IsEmpty())
+			SetAll(tw, {"WeatherStateMachine=" + machine});
 		m_API.EndEntityAction("Biome Brain location");
 		Note(string.Format("location: sun and clock set to lat %1, lon %2, UTC%3", lat, lon, utc));
+		if (!machine.IsEmpty())
+			Note("weather: state machine " + machine);
 	}
 
 	//------------------------------------------------------------------------
