@@ -346,13 +346,11 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     remove_old_layers(os.path.join(out_root, profile.name))
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
-        # with features or roads on, the forest outlines are written once,
-        # after them (river water, bank trees and roads are cut in)
-        outlines_later = bool(run_features or run_roads or (profile.output or {}).get("features")
-                              or (profile.output or {}).get("roads"))
+        # the forest outlines are written once, last: river water, bank trees
+        # and roads are cut in, and the lone trees share their tree total
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"),
-                               ndvi=ndvi, outlines=not outlines_later)
+                               ndvi=ndvi, outlines=False)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the
@@ -395,15 +393,29 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug)
         report["roads"] = rrep
 
-    # the forest outlines, once the river water, bank trees and roads are known
-    if (profile.output or {}).get("enfusion", True) and outlines_later:
-        from .enfusion import canopy_path, write_bundle_vegetation_outlines
+    # the forest outlines and, with a lidar canopy, the lone trees, once the
+    # river water, bank trees and roads are known
+    if (profile.output or {}).get("enfusion", True):
+        from .enfusion import (canopy_path, remove_old_trees, scattered_setting,
+                               tree_budget_report, write_bundle_vegetation_outlines)
+        if "features" not in report:
+            # no feature export, no lone trees: not an earlier build's either
+            gone = remove_old_trees(os.path.join(out_root, profile.name))
+            if gone:
+                print(f"  trees  : removed an earlier build's {', '.join(gone)} "
+                      "(this build has no feature export)")
+        notes: list = []
+        scattered = scattered_setting(profile, list(area.bounds), notes)
+        for note in notes:
+            print(f"  trees  : note: {note}")
         n = write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
                                              crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
                                              canopy=canopy_path(profile),
-                                             land_km2=float(reg["land"].sum()) * area.cell_m ** 2 / 1e6)
+                                             land_km2=float(reg["land"].sum()) * area.cell_m ** 2 / 1e6,
+                                             scattered=scattered)
         if isinstance(report.get("handoff"), dict):
             report["handoff"]["vegetation_outlines"] = n
+        tree_budget_report(os.path.join(out_root, profile.name), report)
 
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:

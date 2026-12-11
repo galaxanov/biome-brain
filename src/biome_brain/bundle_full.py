@@ -233,11 +233,11 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     import geopandas as gpd
     from .enfusion import export_enfusion
     veg = gpd.read_file(os.path.join(full_dir, "biome_forests.geojson")).to_crs(area.crs)
-    # with features on, the forest outlines are written once, after the rivers
-    # (their water and bank trees are cut in), not twice
+    # the forest outlines are written once, last: river water, bank trees and
+    # roads are cut in, and the lone trees share their tree total
     report["handoff"] = export_enfusion(reg, biome_id, density_class, area, profile,
                                         os.path.join(out_dir, "handoff"), ndvi=ndvi, veg=veg,
-                                        outlines=not (run_features or run_roads))
+                                        outlines=False)
     del veg
     t["handoff"] = time.time() - t0
     print(f"  handoff: {len(report['handoff']['surface_masks'])} ground masks ({t['handoff']:.0f}s)")
@@ -266,14 +266,27 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                             ref_csv_path=os.path.join(odir, "roads_reference.csv"),
                                             debug=debug)
         t["roads"] = time.time() - t0
-    # the forest outlines, once the river water, bank trees and roads are known
-    if run_features or run_roads:
-        t0 = time.time()
-        from .enfusion import canopy_path, write_bundle_vegetation_outlines
-        report["handoff"]["vegetation_outlines"] = write_bundle_vegetation_outlines(
-            out_dir, crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
-            canopy=canopy_path(profile), land_km2=float(land.sum()) * area.cell_m ** 2 / 1e6)
-        t["forests"] = time.time() - t0
+    # the forest outlines and, with a lidar canopy, the lone trees, once the
+    # river water, bank trees and roads are known
+    t0 = time.time()
+    from .enfusion import (canopy_path, remove_old_trees, scattered_setting,
+                           tree_budget_report, write_bundle_vegetation_outlines)
+    if "features" not in report:
+        # no feature export, no lone trees: not an earlier build's either
+        gone = remove_old_trees(out_dir)
+        if gone:
+            print(f"  trees  : removed an earlier build's {', '.join(gone)} "
+                  "(this build has no feature export)")
+    notes: list = []
+    scattered = scattered_setting(profile, list(area.bounds), notes)
+    for note in notes:
+        print(f"  trees  : note: {note}")
+    report["handoff"]["vegetation_outlines"] = write_bundle_vegetation_outlines(
+        out_dir, crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
+        canopy=canopy_path(profile), land_km2=float(land.sum()) * area.cell_m ** 2 / 1e6,
+        scattered=scattered)
+    tree_budget_report(out_dir, report)
+    t["forests"] = time.time() - t0
     print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
 
     with open(os.path.join(out_dir, "report.json"), "w") as f:

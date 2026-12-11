@@ -552,7 +552,7 @@
       <div class="field">
         <div class="toggle">
           <div>
-            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes, under objects/: water.geojson (lakes), rivers.geojson, locations.geojson/.csv (named places), trees.csv (lone trees, at most 6,000: OSM trees kept first, satellite trees thinned evenly), scrub.csv (single bushes, at most 40,000; dunes and grass get at most a tenth) and rocks.csv (boulders in and beside channels). It also writes rivers.layer (water splines), carves the river channels into the heightmap and paints the riverbeds as pebbles (handoff/surface_riverbed.png). Every creek gets water, steep gullies too. Workbench places the trees, bushes and boulders only when Export objects is on too (it writes objects/prefab_mapping.json).</span></span></label>
+            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes, under objects/: water.geojson (lakes), rivers.geojson, locations.geojson/.csv (named places), trees.csv (lone trees, at most a tenth of the map's tree total, 6,000 without lidar, unless the profile sets output.scattered_trees; with a lidar canopy they stand on the crowns the lidar shows outside the forests, else OSM trees are kept first and satellite trees thinned evenly; the forests are thinned to pay for them), scrub.csv (single bushes, at most 40,000; dunes and grass get at most a tenth) and rocks.csv (boulders in and beside channels). It also writes rivers.layer (water splines), carves the river channels into the heightmap and paints the riverbeds as pebbles (handoff/surface_riverbed.png). Every creek gets water, steep gullies too. Workbench places the trees, bushes and boulders only when Export objects is on too (it writes objects/prefab_mapping.json).</span></span></label>
           </div>
           <span class="switch"><input type="checkbox" id="features"><span class="slider"></span></span>
         </div>
@@ -823,8 +823,8 @@
           <button class="run ghost small" id="toolOutlines" type="button">Rewrite forest outlines</button>
         </div>
         <div class="field tool">
-          <div class="tool-title">Re-place satellite trees</div>
-          <div class="pdesc">Finds the lone trees again from NAIP satellite imagery (US only) and rewrites objects/trees.csv. Trees stay off roads. OSM-mapped trees are kept first; at most 6,000 per map.</div>
+          <div class="tool-title">Re-place lone trees</div>
+          <div class="pdesc">Places the lone trees again and rewrites objects/trees.csv and the forest outlines, so the map's tree total stays the same. A bundle built with a lidar canopy takes them from the lidar; any other finds them in NAIP satellite imagery (US only). Trees stay off roads. OSM-mapped trees all stay; the limit is the profile's scattered_trees (a tenth of the map's tree total if it sets none: 6,000 without lidar). A bundle built without Export features has no lone trees.</div>
           <input class="txt" id="toolTreesYear" inputmode="numeric" maxlength="4" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:9px">
           <button class="run ghost small" id="toolTrees" type="button">Re-place trees</button>
         </div>
@@ -2544,7 +2544,7 @@
                       : "The tiles are built (the out folder, <profile>_full). Next: make the bundle.",
       bundle_full: "The Enfusion bundle is ready. Next: build it in Workbench.",
       enfusion_write: "Forest outlines and ENFUSION_IMPORT.md were rewritten.",
-      trees: "The satellite trees were placed again (objects/trees.csv).",
+      trees: "The lone trees were placed again (objects/trees.csv) and the forest outlines rewritten.",
       run: "The map is built.",
       fetch: "The data was downloaded.",
       build_dem: "The DEM was built.",
@@ -3011,7 +3011,7 @@
         pct = pg.wbStep === "done" ? 100 : i < 0 ? 3 : Math.round(100 * (i + 1) / (order.length + 1));
       }
     } else if (pg.kind === "enfusion_write" || pg.kind === "trees") {
-      step = pg.kind === "trees" ? "Finding trees in the satellite image" : "Rewriting forest outlines";
+      step = pg.kind === "trees" ? "Placing lone trees" : "Rewriting forest outlines";
       pct = 50;
     } else {
       const stages = STAGES[pg.part];
@@ -3072,7 +3072,7 @@
   // ---- Get-started checklist --------------------------------------
   // Each step points at a control (sel = element id) that the ring highlights.
   const MORE_STEP = {t:"Big maps and Workbench", sel:"modeSeg", opt:true, done:()=>false,
-    d:"For a 16 to 20 km map, use Big map: it builds the tiles, then the Enfusion bundle. Bundle tools rewrite forest outlines, re-place satellite trees or check a profile. Workbench turns any bundle into a world: roads, rivers, forests and objects are imported for you (lone trees, bushes and boulders need Export objects on)."};
+    d:"For a 16 to 20 km map, use Big map: it builds the tiles, then the Enfusion bundle. Bundle tools rewrite forest outlines, re-place lone trees or check a profile. Workbench turns any bundle into a world: roads, rivers, forests and objects are imported for you (lone trees, bushes and boulders need Export objects on)."};
   const WIZARD = {
     supplied: [
       {t:"Choose a profile", sel:"profile", done:()=>!!el.profile.value,
@@ -3096,7 +3096,7 @@
       {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
        d:"Optional: also write buildings plus fences, walls and power lines. Build in Workbench places them for you."},
       {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
-       d:"Optional: also write water, rivers and named places, lone trees (OSM and satellite, up to 6,000), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
+       d:"Optional: also write water, rivers and named places, lone trees (OSM, and lidar or satellite; a tenth of the map's tree total, 6,000 without lidar, unless the profile says otherwise), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
       {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
        d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
       {t:"Build the map", sel:"run", action:true, done:()=>false,
@@ -3113,7 +3113,7 @@
       {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
        d:"Optional: also write buildings plus fences, walls and power lines. Build in Workbench places them for you."},
       {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
-       d:"Optional: also write water, rivers and named places, lone trees (OSM and satellite, up to 6,000), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
+       d:"Optional: also write water, rivers and named places, lone trees (OSM, and lidar or satellite; a tenth of the map's tree total, 6,000 without lidar, unless the profile says otherwise), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
       {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
        d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
       {t:"Build the map", sel:"run", action:true, done:()=>false,

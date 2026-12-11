@@ -3,9 +3,10 @@
 Doing this with polygon buffers and unions took hours on a 20 km map (one
 forest of one type is a single huge polygon, intersected again and again). On a
 grid each step is one pass over the cells: close the narrow gaps, fold small
-tree patches into the forest around them, fill small clearings, cut out water,
-trace the outlines. Only the roads are cut from the outlines themselves, so
-trees reach the verge without a cell of slack."""
+tree patches into the forest around them, fill small clearings, add the groves
+the lidar sees outside the mapped forest, cut out water, trace the outlines.
+Only the roads are cut from the outlines themselves, so trees reach the verge
+without a cell of slack."""
 
 from __future__ import annotations
 
@@ -21,7 +22,8 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
                   min_area_m2: float, min_clearing_m2: float, simplify_m: float = 2.0,
                   clear=None, riparian=None, roads=None,
                   riparian_biome: str = "valley_foothill_riparian",
-                  cell_m: float = CELL_M) -> list:
+                  cell_m: float = CELL_M, groves=None, grove_min_m2: float = 1000.0,
+                  grove_share: list | None = None) -> list:
     """Forest generator areas as (forest_type, density_class, class share, biome,
     polygon), polygons without holes, sorted by forest type.
 
@@ -30,7 +32,13 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
     the metric CRS of `bounds`. Tree patches under fold_m2 take the type of the
     bigger tree patch they touch, clearings under min_clearing_m2 are filled,
     patches under min_area_m2 are dropped. class_share is the piece's mean
-    class_scale over the ground it came from."""
+    class_scale over the ground it came from.
+
+    `groves` is real tree cover (a bool grid on the merge grid, row 0 north:
+    enfusion.canopy_mask). Where it lies outside the tree forests, on scrub or
+    open ground, in patches of grove_min_m2 or more, it becomes forest too
+    (_add_groves); smaller patches are left to the lone trees. `grove_share`,
+    a list, gets the share of each returned piece that came from groves."""
     from rasterio.transform import from_origin
 
     left, bottom, right, top = bounds
@@ -41,7 +49,9 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
 
     src = _source_rows(veg)                       # (forest_type, dc, biome, geometry)
     names = sorted({r[0] for r in src} | ({"riparian"} if _some(riparian) else set()))
-    if not names:
+    if groves is not None and (groves.shape != (rows, cols) or not groves.any()):
+        groves = None
+    if not names and groves is None:
         return []
     biomes = sorted({r[2] for r in src} | {riparian_biome})
     code = {n: i + 1 for i, n in enumerate(names)}
@@ -57,6 +67,17 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
     _fold_small(types, [code[n] for n in names if n in tree_types and n != "riparian"],
                 fold_m2 / cell_m2)
     _fill_clearings(types, min_clearing_m2 / cell_m2)
+    grove = None
+    if groves is not None:
+        grove = _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code,
+                            tree_types, grove_min_m2 / cell_m2)
+        names = sorted(code, key=code.get)
+        if grove.any():                           # a grove one cell from its forest joins it
+            for c in code.values():
+                types[_close_one_cell(types == c) & (types == 0)] = c
+            _fill_clearings(types, min_clearing_m2 / cell_m2)
+        else:
+            grove = None
 
     water = _burn([(clear, 1)], grid, all_touched=True) > 0 if _some(clear) else None
     if water is not None:
@@ -68,6 +89,8 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
         types[strip] = code["riparian"]
         dcs[strip] = 3 + 1
         bio[strip] = biome_code[riparian_biome]
+        if grove is not None:
+            grove &= ~strip                       # bank trees, as along any creek
     del water
 
     pieces = []                                   # (forest_type, polygon)
@@ -94,6 +117,8 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
     by_dc = np.bincount(key + dcs[has], minlength=n).reshape(-1, 256)
     by_bio = np.bincount(key + bio[has], minlength=n).reshape(-1, 256)
     scale = np.array([0.0] + [class_scale.get(v - 1, 0.75) for v in range(1, 256)])
+    from_grove = (np.bincount(ids[grove & has], minlength=len(pieces) + 1)
+                  if grove is not None else np.zeros(len(pieces) + 1))
     out = []
     for i, (name, p) in enumerate(pieces, start=1):
         w = by_dc[i].sum()
@@ -101,7 +126,92 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
             continue
         out.append((name, int(by_dc[i].argmax()) - 1, float(by_dc[i] @ scale / w),
                     biomes[int(by_bio[i].argmax()) - 1], p))
+        if grove_share is not None:
+            grove_share.append(float(from_grove[i]) / float(w))
     return out
+
+
+def _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code, tree_types,
+                min_cells: float) -> np.ndarray:
+    """Turn real tree cover outside the tree forests into forest. Each patch of
+    `groves` cells of min_cells or more that is not tree forest already (scrub
+    and open ground: tree cover wins over scrub) takes the forest type and
+    biome of the tree forest it shares the most edge with, touching or one cell
+    apart, so the two trace as one area. The type is the one that forest's
+    biome has in the vegetation map, not the one a small patch was folded into
+    (_fold_small): a grove beside an oak patch that is planted with the
+    redwoods around it is an oak grove, not more redwood. A patch that touches
+    none becomes the map's most widespread broadleaf (deciduous) biome, or its
+    most widespread tree type when it has no broadleaf. Changes types, dcs and bio in place,
+    adds what is new to code, biomes and biome_code, and returns the grove
+    cells."""
+    from scipy import ndimage
+    tree_codes = [c for n, c in code.items() if n in tree_types]
+    lab, n = ndimage.label(groves & ~np.isin(types, tree_codes))
+    if n:
+        keep = np.bincount(lab.ravel(), minlength=n + 1) >= min_cells
+        keep[0] = False
+        # number the groves 1..n: the tables below are sized by them, not by
+        # every clump of tree cover (100,000 on a 20 km map)
+        lab = (np.cumsum(keep) * keep).astype("int32")[lab]
+        n = int(keep.sum())
+    grove = lab > 0
+    if not grove.any():
+        return grove
+
+    # the stand-alone grove: the biggest biome of the broadleaf type
+    cells = np.bincount(bio.ravel(), minlength=len(biomes) + 1)
+    of_type = {}
+    for ft, _, b, _ in src:
+        if ft in tree_types:
+            of_type[ft] = max(of_type.get(ft, b), b, key=lambda k: cells[biome_code[k]])
+    if "deciduous" in of_type:
+        alone = "deciduous"
+    elif of_type:
+        alone = max(of_type, key=lambda t: cells[biome_code[of_type[t]]])
+    else:
+        alone = "deciduous"                       # a map of scrub and grass only
+    alone_biome = of_type.get(alone, "-")
+    if alone not in code:
+        code[alone] = max(code.values(), default=0) + 1
+    if alone_biome not in biome_code:
+        biomes.append(alone_biome)
+        biome_code[alone_biome] = len(biomes)
+
+    # the forest type each biome has in the vegetation map (0: not a tree biome)
+    own = np.zeros(256, "int64")
+    for ft, _, b, _ in src:
+        if ft in tree_types:
+            own[biome_code[b]] = code[ft]
+    # (grove, forest type, biome) of every edge shared with a tree forest
+    rows, cols = types.shape
+    keys = []
+    for dr, dc in ((0, 1), (1, 0), (0, 2), (2, 0)):
+        for a, b in ((np.s_[:rows - dr, :cols - dc], np.s_[dr:, dc:]),
+                     (np.s_[dr:, dc:], np.s_[:rows - dr, :cols - dc])):
+            sel = (lab[a] > 0) & (lab[b] == 0) & np.isin(types[b], tree_codes)
+            there = types[b][sel].astype("int64")
+            kind = own[bio[b][sel]]
+            keys.append(lab[a][sel].astype("int64") * 65536
+                        + np.where(kind > 0, kind, there) * 256 + bio[b][sel])
+    key, shared = np.unique(np.concatenate(keys), return_counts=True)
+    new_type = np.full(n + 1, code[alone], "uint8")
+    new_bio = np.full(n + 1, biome_code[alone_biome], "uint8")
+    if len(key):
+        g, t, b = key // 65536, (key // 256) % 256, key % 256
+        by_type = np.zeros((n + 1, 256), "int64")
+        np.add.at(by_type, (g, t), shared)
+        best = by_type.argmax(1)
+        touching = by_type.max(1) > 0
+        new_type[touching] = best[touching]
+        mine = (t == best[g]) & (b > 0)            # its biome: the longest edge of that type
+        order = np.lexsort((-shared[mine], g[mine]))
+        first = np.unique(g[mine][order], return_index=True)[1]
+        new_bio[g[mine][order][first]] = b[mine][order][first]
+    types[grove] = new_type[lab[grove]]
+    bio[grove] = new_bio[lab[grove]]
+    dcs[grove] = 3 + 1
+    return grove
 
 
 def _some(geom) -> bool:

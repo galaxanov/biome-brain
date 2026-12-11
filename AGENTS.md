@@ -42,8 +42,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `biome-brain bundle-full <profile.path> --out out` for its Enfusion bundle
    `out/<profile>` (`--no-objects --no-features --no-roads --no-seabed
    --no-osm --objects-source ...`; ~10-15 min at 20 km), or pass `--bundle` to
-   `run-full`. `biome-brain enfusion <bundle> --write` rewrites a bundle's
-   `ENFUSION_IMPORT.md` and `handoff/vegetation_outlines.txt`.
+   `run-full`. `biome-brain enfusion <bundle> --write [--scattered N]` rewrites
+   a bundle's `ENFUSION_IMPORT.md` and `handoff/vegetation_outlines.txt` (and,
+   with a lidar canopy, its lone trees: the same step as the build's last).
 
    **OSM source** (`sources.osm.source`) sets where water, buildings, and
    railways come from. `overpass` is live OSM, bounded to the AOI. It is best
@@ -76,10 +77,51 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `rivers.geojson` (waterway lines), `locations.geojson` + `locations.csv`
    (named places), `trees.csv`, and `scrub.csv`. `trees.csv` holds lone trees: OSM
    `natural=tree`/`tree_row`, plus satellite-found field trees when the
-   imagery refine is on, at most 6,000 per map (`features.LONE_TREE_MAX`: OSM
-   trees kept, satellite ones thinned evenly). `biome-brain trees <bundle>
-   [--year YYYY]` re-places a built bundle's satellite trees, off the roads,
-   same cap. `scrub.csv` fills the scrub biomes with single bushes
+   imagery refine is on (satellite ones thinned evenly to the cap below; OSM
+   trees all stay, wherever they stand, a forest area included, and count as
+   lone trees). One tree total covers the forests and the lone trees: 60,000
+   per map, or with a lidar canopy raster (`sources.canopy.path`, made by
+   `biome-brain lidar-canopy`) 6,000 per km2 of land. `output.scattered_trees: <N>`
+   is how many of those stand outside the mapped forests (default: a tenth of
+   the total, so 6,000 without lidar; `point-sur-20k` sets 120,000); the
+   forests are scaled to the total less the lone trees placed. N is a count
+   of trees for the whole map (not a share: 0.1 is refused; 0 = none, no
+   groves either). It is left aside for the default tenth when the build is a
+   `--window` of the profile's `aoi`, or when the profile's canopy raster is
+   missing (the build prints a note).
+   With a lidar canopy the lone trees come from the lidar, not the imagery:
+   one per crown top (5 m or taller, 4 m apart; wires, poles and brush left
+   out) outside the final forest areas, off roads, water, buildings, the
+   shore, cliffs over 55 degrees and ground the imagery shows bare (a crown
+   10 m tall with 30 m2 around its top stays on bare ground, and on steep
+   ground the imagery shows green). `PosY` is the ground under the tree
+   (bilinear in `heightmap.tif`). Tree cover
+   of 1,000 m2 or more outside the mapped forests becomes forest area (a
+   grove: the biome of the forest it touches and that biome's own forest
+   type, else the most widespread `deciduous` biome; it replaces scrub),
+   planted and counted like any forest area (area x 500/ha x its scale), and
+   is paid from the same N before the lone trees. Groves are planted whenever
+   N is over 0: if they alone pass N, no lone trees are placed and
+   `tree_budget.json` says so. When N is too small for every crown, the 250 m
+   squares take turns; in each, trees in open country go before those within
+   16 m of a forest, the biggest first. Lone trees never take what the forest
+   areas need at their lowest scale (0.02). Scrub bushes in a grove or within 2.5 m
+   of a lone tree are dropped (`objects/scrub_all.csv` keeps the full list).
+   `handoff/tree_budget.json` records the sums (`total`, `forest_trees`,
+   `lone_trees`, `grove_trees`, why crowns were dropped, `lone.osm_in_forest`,
+   `notes`: a number left aside, lone trees held back, a map over its total).
+   `biome-brain trees <bundle> [--scattered N] [--year YYYY]` places a built
+   bundle's lone trees again (lidar bundle: from the lidar, no imagery
+   needed; else from NAIP, off the roads) and rescales its forests. For a
+   bundle built with a lidar canopy, `run`, `bundle-full`, `enfusion --write`
+   and `trees` end in the same step and give the same `trees.csv`,
+   `scrub.csv` and outlines. Lone trees need `--features`: without it no
+   command places any, and a rebuild deletes the last build's `trees.csv`,
+   `trees_osm.csv`, `scrub.csv` and `scrub_all.csv`. Without lidar, `run` and
+   `trees` each find trees in the imagery their own way, and
+   `enfusion --write` only counts the rows of `trees.csv` (it refuses
+   `--scattered`; use `trees --scattered N`).
+   `scrub.csv` fills the scrub biomes with single bushes
    (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
    as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
    `prefab_mapping.json`, at most 40,000 per map (the spacing widens past
@@ -110,8 +152,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    roads of `roads.layer` (half the road width plus 1 m), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
    tree type they touch) and carry a density scale that keeps a
-   map near 60,000 trees (redwood and riparian are thinned least,
-   `FOREST_TYPE_WEIGHT`). Forest types are coniferous, deciduous, mixed,
+   map near 60,000 trees, lone trees included (redwood and riparian are
+   thinned least, `FOREST_TYPE_WEIGHT`; with a lidar canopy the scale is each
+   area's canopy cover, thinned alike to 6,000 trees per km2 of land). Forest types are coniferous, deciduous, mixed,
    redwood (tall spruce, its birch turned hornbeam for a tanoak/bay
    understory) and riparian (alder and crack willow: a ragged band about 7 m
    beyond each river bank, 6 m along creeks in open ground, cut out of the
@@ -138,7 +181,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
    optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
-   NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees.
+   NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees
+   (with a lidar canopy the lidar finds them; NDVI then only rules out bare
+   ground, saved as `handoff/ndvi.png`).
    It also gates rock paint: steep ground (38°, 55° under scrub) is painted
    rock only where NDVI is under 0.2 (`enfusion.ROCK_NDVI_MAX`); without
    imagery, slope alone decides. It does not change a biome's species, except:
