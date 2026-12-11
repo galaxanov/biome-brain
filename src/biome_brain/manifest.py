@@ -70,6 +70,11 @@ def _layers(report: dict) -> tuple[list, dict]:
                        "named in each // comment)"})
         if not rc.get("splines"):
             empty["roads"] = "no roads/trails in this AOI, or roads source not set"
+        rails = int((roads.get("guardrails") or {}).get("pieces", 0) or 0)
+        if rails:
+            layers.append({"layer": "guardrails", "file": "objects/guardrails.csv",
+                           "count": rails,
+                           "source": "main roads with a drop beside them (terrain)"})
 
     obj = report.get("objects") or {}
     if obj:
@@ -80,9 +85,14 @@ def _layers(report: dict) -> tuple[list, dict]:
                               ("fences", "fence", "objects/fences.csv"),
                               ("walls", "wall", "objects/walls.csv"),
                               ("powerlines", "powerline", "objects/powerlines.csv"),
-                              ("powertowers", "powertower", "objects/powertowers.csv")):
+                              ("powertowers", "powertower", "objects/powertowers.csv"),
+                              ("sites", "sites", "objects/sites.csv")):
+            if key == "sites" and key not in oc:
+                continue                     # a report from before sites.csv
             n = int(oc.get(key, 0) or 0)
-            layers.append({"layer": name, "file": fn, "count": n, "source": src})
+            layers.append({"layer": name, "file": fn, "count": n,
+                           "source": (obj.get("source_used", src) if name == "buildings"
+                                      else "osm")})
             if not n:
                 empty[name] = "none found by the object source in this AOI"
     else:

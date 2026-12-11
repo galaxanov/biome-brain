@@ -134,3 +134,15 @@ def test_file_backend_multilayer_gpkg_layer(tmp_path):
     g = roads.load_roads(prof, _area())
     assert len(g) == 2                      # 0 without the layer key (reads points)
     assert set(g["highway"]) == {"secondary", "track"}
+
+
+def test_file_backend_keeps_the_bridge_column(tmp_path):
+    """Geofabrik marks bridges T/F; guard rails stop at them (guardrails.py)."""
+    p = tmp_path / "roads.geojson"
+    _write_lines(p, "EPSG:26910", [
+        {"fclass": "primary", "bridge": "T", "geometry": LineString([(10, 10), (90, 90)])},
+        {"fclass": "primary", "bridge": "F", "geometry": LineString([(20, 80), (80, 20)])},
+    ])
+    prof = _Prof({"roads": {"source": "file", "file": {"path": str(p)}}})
+    g = roads.load_roads(prof, _area())
+    assert sorted(g["bridge"]) == ["F", "T"]
