@@ -139,7 +139,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
    optionally `sources.imagery.year: <YYYY>`) in the profile, then run. It pulls
    NAIP NDVI to sharpen canopy density, carve clearings, and detect lone trees.
-   It also gates rock paint: steep ground (38°, 55° under scrub) is painted
+   It also gates rock paint: steep ground (38°, 55° under scrub and dry grass) is painted
    rock only where NDVI is under 0.2 (`enfusion.ROCK_NDVI_MAX`); without
    imagery, slope alone decides. It does not change a biome's species, except:
    with `sources.imagery.open_scrub_to: <grass biome>` (set in `big-sur` and
@@ -214,11 +214,73 @@ soil without the clutter (shrubs must not grow through a road). New worlds get a
 (`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
 (set the world's `OceanMaterial` / `OceanSimulation` to change it).
 
-`output.surface_materials` maps a surface name (`chaparral`, `road_bed`, ...)
-to an Enfusion terrain material, `"{GUID}path.emat"`. Surfaces left out take
-`Write-SurfaceLayers.ps1`'s defaults. Biome Brain's own materials
-(`enfusion/addon/Terrains/BiomeBrain`, e.g. the red soil under chaparral) are
-copied into the addon when a layer uses them.
+`output.surface_materials` maps a surface name to an Enfusion terrain
+material, `"{GUID}path.emat"`. Surfaces left out take
+`Write-SurfaceLayers.ps1`'s defaults. Surface names, bottom to top
+(`enfusion.SURFACE_PAINT_ORDER`): `grass`, `dry_grass`, `crop`, `dirt`,
+`scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
+`pine_floor`, `redwood_floor`, `dune`, `water_edge`, `gravel`, `asphalt`,
+`sand`, `rock`, `riverbed`, `road_bed`. A biome's surface comes from
+`enfusion.surface_for`: the listed Big Sur keys, else whole words of the key
+(`redwood` -> `redwood_floor`; `oak` with `woodland` or `savanna` ->
+`oak_floor`; a conifer word, `ponderosa` or `subalpine` -> `pine_floor`;
+scrub with `chaparral` -> `chaparral`, with `sage`, `sagebrush` or `coastal`
+-> `sage_scrub`), else its kind. `dry_grass` is `annual_grassland`,
+`perennial_grassland`, `valley_grassland` and `coastal_grassland`; other
+grass stays `grass`, a green lawn (a profile whose grassland is summer-dry
+sets `surface_materials.grass` to `BB_GoldenGrass_01`, as
+`ca-south-coast-chaparral` and `ca-transverse-ranges` do).
+
+Biome Brain's own ground materials (`enfusion/addon/Terrains/BiomeBrain`,
+ground cover in `enfusion/addon/Configs/Clutter/BiomeBrain`) are copied into
+the addon when a layer uses them. Each is a stock material copied whole with
+a few lines changed, built from stock textures and ground-cover models: no
+entities, no cost to a server. Defaults: `dry_grass` = `BB_GoldenGrass_01`
+(tall dry grass and thistle, dry-grass footsteps; its blades,
+`BB_cp_GoldenGrass_01`, take half their colour from the satellite map and
+half from their own straw tint), `oak_floor` = `BB_OakFloor_01` (the same
+grass with leaf litter), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
+ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
+ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale, sand
+footsteps, nothing growing), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+`BB_RiverBed_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
+`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff, with rock debris).
+`grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
+(`Rock_01`), `forest_floor` and `pine_floor` stay stock. A bundle exported
+before these surfaces existed keeps its old masks and `surface_layers.json`:
+a build from it changes the sand only. Export again (`run`, `bundle-full`)
+for the new ground. Rules: steep land (38°; 55° under scrub and `dry_grass`)
+is `rock`; no-biome land by the sea (within 600 m, under 40 m) is `dune`
+where plants grow and `sand` where the satellite shows bare ground or in the
+30 m beach band. A terrain block (32 cells) holds 5 materials. Where more
+meet, the writer keeps the road and river beds and the strongest others,
+gives a dropped material's ground to a like one in the block, and prints
+`N of M blocks had more than 5 materials`. The base layer (the first surface
+in paint order) shows only where no mask paints.
+
+Air. A new world gets Everon's exposure (`Lighting_Eden.et` values), the
+stock post-process stack (`GenericWorldPP_Default.et`), lens flares and the
+wet shore band, Everon's ambient sounds, a sky probe (`EnvProbe_Eden.et`,
+100 m over the map centre) and the stock fog. An existing world keeps its
+air, also on `-Update`: `BB_ResetEnvironment` (NET API) removes the light,
+post-process, fog, managers and ambient sound so the next import adds them
+again. `output.environment: ca-coast` (set in `big-sur` and `point-sur-20k`;
+manifest key `environment`) turns a new world's fog from grey to a cool
+blue-white coast haze. `output.weather` (manifest key `weather_machine`)
+sets the time-and-weather manager's `WeatherStateMachine` on every import:
+`ca-coast-summer`, `ca-coast-shoulder`, `ca-coast-winter`, or a
+`"{GUID}path.conf"` of your own. No shipped profile sets it yet. The three
+machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
+one plus a `MarineLayer` state (fog, overcast, light wind), with these
+shares of time, clear / marine layer / cloud / rain: summer (June-September)
+58 / 35 / 7 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
+(November-March) 51 / 10 / 27 / 11. The summer one opens in the marine
+layer, clear by early afternoon, fog building again from the evening to
+dawn. The game's weather has no month or clock input: the season is the
+profile's choice, and a scenario that forces its own start hour or weather
+breaks the rhythm. Nothing in this paragraph and none of the new ground
+materials has been seen in Workbench yet; what to look at, with pass and
+fail signs, is in `docs/workbench-tests/ground-and-air.md`.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,

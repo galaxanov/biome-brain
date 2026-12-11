@@ -269,13 +269,32 @@ material-layer stack (base first, hard surfaces on top). Each
 `material_prefab` comes from the profile's `output.surface_materials` (one
 `"{GUID}path.emat"` per surface name, e.g. `road_bed`; `big-sur` puts its road
 and trail beds on the red soil); an empty one takes `Write-SurfaceLayers.ps1`'s
-default for the surface. Scrub and chaparral get their own `scrub` class, and land with no
-biome just behind the beach becomes `dune` (with satellite imagery, only where
-it is not bare sand). Built-up land with no biome (CALVEG `URB`, OSM urban) is
+default for the surface. California's summer-dry ground has surfaces of its
+own, each with a Biome Brain material built from Reforger's own textures and
+plants (ground cover, not placed objects, so it costs a server nothing):
+`dry_grass` (tall golden grass, not a lawn), `oak_floor` (the same grass with
+leaf litter under open oaks), `redwood_floor` (dark duff with ferns),
+`sage_scrub` (coastal sage) and `chaparral`; the beach is pale `sand` with
+sand footsteps. Land with no
+biome just behind the beach becomes `dune` where plants grow and `sand` where
+it is bare. Built-up land with no biome (CALVEG `URB`, OSM urban) is
 `grass`, never dune. Every road and trail bed, at its road prefab's width,
 is `road_bed`, painted last with `Dirt_01` so terrain grass does not grow
-through the road meshes. `Write-SurfaceLayers.ps1` paints scrub and dune
-with Reforger's `Heather_01` and `BeachGrass_01`.
+through the road meshes. `Write-SurfaceLayers.ps1` paints other scrub and dune
+with Reforger's `Heather_01` and `BeachGrass_01`. Reforger holds five
+materials in one terrain block (64 m at 2 m cells); where more meet, the
+writer keeps the road and river beds and the strongest others, hands a
+dropped material's ground to a similar one, and says how many blocks that
+happened in. A bundle made before these surfaces existed has to be exported
+again to get them.
+
+A new Workbench world also gets its air: Everon's light settings, a sky
+probe, and, for the Big Sur profiles (`output.environment: ca-coast`), a cool
+blue-white haze in place of the grey. Three weather sets for the Big Sur
+coast (summer with a morning marine layer and no rain, a shoulder season, a
+rainy winter) ship with the addon and are switched on per profile with
+`output.weather`. The new ground and air have not been checked in Workbench
+yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
 
 ### Big maps, bundle tools and Workbench in the GUI
 
