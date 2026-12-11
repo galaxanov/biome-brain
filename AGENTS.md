@@ -253,7 +253,8 @@ min_m2: 2000}` moves the `from` cells where `when:` holds; patches under
 
 Chaparral ground (`BB_RedSoil_01`) carries Biome Brain's dense shrub clutter
 (`enfusion/addon/Configs/Clutter/BiomeBrain`) and blends in the satellite colour
-past the clutter range. New worlds get a Pacific swell with shore breakers
+past the clutter range. Road and trail beds take `BB_RedSoilBare_01`, the same
+soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell with shore breakers
 (`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
 (set the world's `OceanMaterial` / `OceanSimulation` to change it).
 

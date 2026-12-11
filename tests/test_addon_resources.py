@@ -55,3 +55,21 @@ def test_chaparral_ground_carries_the_shrub_clutter():
     soil = open(os.path.join(ADDON, "Terrains", "BiomeBrain", "BB_RedSoil_01.emat"), encoding="utf-8").read()
     assert "BB_c_set_Chaparral_01.conf" in soil
     assert re.search(r"SatMapBlend\s+0\.[5-9]", soil)     # far slopes take the photo's brush colour
+
+
+def test_road_beds_take_the_red_soil_without_the_shrub_clutter():
+    # BB_RedSoil_01 under the roads grew chaparral shrubs through the asphalt
+    # (seen in the game on Highway 1, 2026-12-11): road beds take a bare copy
+    d = os.path.join(ADDON, "Terrains", "BiomeBrain")
+    soil = open(os.path.join(d, "BB_RedSoil_01.emat"), encoding="utf-8").read()
+    bare = open(os.path.join(d, "BB_RedSoilBare_01.emat"), encoding="utf-8").read()
+    assert "ClutterConfig" not in bare
+    assert [l for l in soil.splitlines() if "ClutterConfig" not in l] == bare.splitlines()
+    meta = open(os.path.join(d, "BB_RedSoilBare_01.emat.meta"), encoding="utf-8").read()
+    guid = re.search(r"\{([0-9A-F]{16})\}Terrains/BiomeBrain/BB_RedSoilBare_01\.emat", meta).group(1)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    from biome_brain.profile import load_profile
+    for name in ("big-sur", "point-sur-20k"):
+        prof = load_profile(os.path.join(root, "profiles", name + ".yaml"))
+        bed = prof.output["surface_materials"]["road_bed"] if isinstance(prof.output, dict) else prof.output.surface_materials["road_bed"]
+        assert bed == "{%s}Terrains/BiomeBrain/BB_RedSoilBare_01.emat" % guid, name

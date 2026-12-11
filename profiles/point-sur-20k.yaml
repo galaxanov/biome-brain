@@ -397,6 +397,8 @@ output:
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
-  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too.
+  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too:
+  # the bare copy, without the chaparral shrub clutter (BB_RedSoil_01 grew
+  # shrubs through the asphalt of every road).
   surface_materials:
-    road_bed: "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"
+    road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"
