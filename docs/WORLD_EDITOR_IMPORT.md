@@ -164,12 +164,17 @@ The bundle writes placement CSVs in `objects/`. Each row is
 `"prefab" PosX PosY PosZ Yaw 0 0 Scale`, in world metres from the map's SW corner
 (the same origin as the terrain, so no offset is needed).
 
-1. Edit `objects/prefab_mapping.json`: swap each placeholder prefab path for a
-   real resource in your Reforger install.
-2. Feed `objects/buildings.csv`, `fences.csv`, `trees.csv`, `scrub.csv`,
-   `rocks.csv` (and walls/power if present) to the **Object Import Tool**.
-   (`Build-EnfusionMap.ps1` places them for you, falling back to tested
-   Reforger prefabs for entries left as placeholders.)
+1. Buildings, fences, walls, power poles, sites and guard rails already name
+   models that ship with the game in their CSVs. To use others, edit
+   `objects/prefab_mapping.json` and run `biome-brain objects <bundle>`: the
+   models are written into the CSVs, so an edit alone changes nothing at
+   import. Bushes, rocks and trees stay `PLACEHOLDER_*` rows that the plugin
+   maps at import (`bush_a`, `rock_a`, `tree`, ... take one name each).
+2. Feed `objects/buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
+   `powertowers.csv`, `sites.csv`, `guardrails.csv`, `trees.csv`, `scrub.csv`
+   and `rocks.csv` to the **Object Import Tool**. (`Build-EnfusionMap.ps1`
+   places them for you, falling back to tested Reforger prefabs for bush,
+   rock and tree entries left as placeholders.)
 
 ---
 

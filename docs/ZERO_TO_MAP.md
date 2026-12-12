@@ -158,7 +158,7 @@ Under `out/mymap/<profile>/`:
 | `rivers.layer` | river, stream and canal splines (`--features`) | water generators |
 | `handoff/vegetation_outlines.txt` | merged forest areas + density scale | forest generators |
 | `objects/buildings.csv`, `fences.csv`, `trees.csv`, `scrub.csv`, `rocks.csv`, ... | object placements | placed by the build script (needs `objects/prefab_mapping.json`, which only the objects export writes), or the Object Import Tool |
-| `objects/prefab_mapping.json` | prefab path placeholders | swap in real resource names |
+| `objects/prefab_mapping.json` | the game models per class | edit, then `biome-brain objects <bundle>` |
 | `splines/biomes.geojson` | one spline set per biome | Forest Generator input |
 | `ENFUSION_IMPORT.md` | the exact terrain grid size + import checklist for this bundle | read this first |
 | `biome_id.tif`, `report.json`, `manifest.json` | biome index + run report + counts | reference |
@@ -172,8 +172,10 @@ grid size. Print it for any existing bundle with:
 biome-brain enfusion out/mymap/<profile>        # add --write to (re)write the file
 ```
 
-Prefab and material paths are **placeholders**. Biome Brain does not ship Reforger
-assets; you point each one at a resource in your own Reforger install.
+Object models are the game's own (buildings, fences, walls, poles, sites,
+guard rails; written into the CSVs, so after editing `prefab_mapping.json` run
+`biome-brain objects <bundle>`). Bushes, rocks and trees are placeholders the
+build script maps at import.
 
 ---
 
@@ -242,8 +244,9 @@ options, surface mask import, roads, diagnostics, troubleshooting) see
    `objects/roads_reference.csv` lists every road and its prefab.
 9. **Objects (buildings, fences, trees).** CSV rows are
    `"prefab" PosX PosY PosZ Yaw 0 0 Scale` in world metres from the SW corner.
-   Swap the placeholders in `objects/prefab_mapping.json` for real resource names,
-   then feed the CSVs to the **Object Import Tool**.
+   The CSVs name game models already (to change them, edit
+   `objects/prefab_mapping.json` and run `biome-brain objects <bundle>`); feed
+   them to the **Object Import Tool**.
 
 ### E. Finish and test
 

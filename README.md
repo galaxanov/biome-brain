@@ -115,19 +115,30 @@ Workbench* below) places them for you. They also work with the Arma Reforger
 **Object Import Tool** (or *Import Objects Extended*) if you import by hand:
 - `buildings.csv`: one building per footprint, turned to its longest wall. Each
   gets a house, cabin, barn, shed or garage from the game that fits its
-  outline, so a village is not the same house over and over.
+  outline, so a village is not the same house over and over. A town with
+  more doors, windows and furniture than the entity budget gets plainer
+  houses (still houses, with walls), and the export says how many.
 - `fences.csv`, `walls.csv`: fence and wall pieces laid end to end along each
-  mapped line.
-- `powerlines.csv`: poles along each power line (no wires yet).
-  `powertowers.csv`: mapped poles that stand on no line.
+  mapped line, open where the line crosses a road.
+- `powerlines.csv`: poles along each power line (no wires yet), one per spot
+  where ways meet, kept off the roads. `powertowers.csv`: mapped poles that
+  stand on no line.
 - `sites.csv`: the small things a map shows: a lighthouse, water towers, tanks,
-  radio masts, latrines, picnic tables and campfire rings.
+  radio masts, latrines and picnic tables (kept off roads, water and steep
+  ground). No campfires: the game's only one burns from server start; add a
+  `fireplace` entry to `prefab_mapping.json` if you want it.
 - `guardrails.csv` (with *Export roads*): crash barriers along main roads where
   the ground drops away beside them.
 
 Every row names a model that ships with Arma Reforger, so the objects appear
 without any setup. To use other models, edit `prefab_mapping.json` (each entry
-takes one model or a list to choose from) and run `biome-brain objects <bundle>`.
+takes one model or a list to choose from) and run `biome-brain objects <bundle>`
+before building: the models are written into the CSVs, so an edit alone
+changes nothing at import (the build script warns when the file was edited
+since). Bush, rock and tree entries take one name and are read at import. A
+mapping file with a typing mistake stops the command and is left as it is. A
+bundle built with an earlier version needs `biome-brain objects <bundle>`
+once (walls and poles were skipped at import, buildings had 4 models).
 
 Plus `buildings.geojson` + `vectors.geojson` (durable data). Buildings come from
 **Overture Maps** (OSM + Google + Microsoft + Esri, merged and de-duplicated),

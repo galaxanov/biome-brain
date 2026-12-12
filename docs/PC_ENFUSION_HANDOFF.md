@@ -150,9 +150,10 @@ the seabed imports flat, it is an import setting, not the data.
   command" below). By hand: load `roads.layer`, drag a `RoadGeneratorEntity`
   onto each spline as a **direct child**. Do not nest the generator in the file
   (hangs at 4 % on load). After roads edit terrain, `Manage -> Rebuild Height Map` (or Bake).
-- **Prefab/material paths are placeholders** (`objects/prefab_mapping.json`,
-  `handoff/surface_layers.json`). Swap in real resource paths from this Reforger
-  install.
+- **Object models** are the game's own and written into the CSVs (edit
+  `objects/prefab_mapping.json`, then `biome-brain objects <bundle>`); bush,
+  rock and tree rows stay placeholders mapped at import. Material paths in
+  `handoff/surface_layers.json` are placeholders.
 
 ---
 
@@ -231,8 +232,9 @@ Tested on addon `big sur test 5` with `map-coastal-full`. Result: heights, all
   `BB_Road_*` / `BB_Obj_*` entities first.
 - `BB_Features.c`: roads from `roads.layer` (one spline + a child generator
   prefab per road, points snapped to the terrain, clipped to the map) and
-  objects from the CSVs via `prefab_mapping.json` (`PLACEHOLDER_<KEY>` ->
-  mapping key, plus `yaw_offset`).
+  objects from the CSVs; only `PLACEHOLDER_<KEY>` rows (bushes, rocks, trees)
+  go through `prefab_mapping.json` (mapping key, plus `yaw_offset`). The other
+  classes carry their model in the row.
 - `BB_NetApi.c`: NET API commands `BB_Status`, `BB_Import`, `BB_Save`,
   `BB_FindResources` (search prefab names across all game data).
 - `tools/Invoke-Workbench.ps1`: NET API client (`127.0.0.1:5775`; enable NET API
@@ -266,7 +268,8 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    runs from X 1243 to 10997 and Z -4555 to 4353, mostly off the 2048 m map.
    `Road_4` also ends past the east edge. The plugin now clips roads to the
    map, and the exporter now clips roads, fences, buildings and trees too.
-3. The `prefab_mapping.json` placeholders need real defaults. These worked:
+3. (History: object models are now chosen in Python from the game's own,
+   `stockmodels.py`.) The `prefab_mapping.json` placeholders needed real defaults. These worked:
    shed `Shed_01`, small `House_Wooden_E_1I01`, medium `FarmHouse_E_1L01`,
    large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`,
    bushes (scrub.csv) `b_salix_cinerea_0`, `b_rosa_canina_0s`,
@@ -340,10 +343,13 @@ using `FileIO`. A box about any other script is left for you. Pass
 `ValidateScripts`; a script error shows as "Can't compile WorkbenchGame" in
 the log, and BB_* calls then answer "Undefined API func".
 
-**Prefabs:** a `prefab_mapping.json` entry left as `PLACEHOLDER_*` falls back to
-a tested Reforger prefab in the plugin (`DefaultObjectPrefab` in BB_Features.c:
-shed, three house sizes, pole fence with yaw_offset 270, Scots pine). Walls
-and power lines have no tested default yet and stay skipped. Forest areas
+**Prefabs:** buildings, fences, walls, poles, sites and guard rails carry game
+models in the CSV rows (run `biome-brain objects <bundle>` once on a bundle
+built before that). A `PLACEHOLDER_*` row (bushes, rocks, trees, or an old
+bundle) falls back to a tested Reforger prefab in the plugin
+(`DefaultObjectPrefab` in BB_Features.c: shed, three house sizes, pole fence
+with yaw_offset 270, Scots pine); old wall and power rows have none and stay
+skipped. Forest areas
 fall back the same way (`DefaultForestPrefab`).
 
 **Still to verify by eye:** building and fence yaw (adjust `yaw_offset`), and

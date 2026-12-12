@@ -45,8 +45,9 @@ No DEM yet? See **[Finding the open data](#finding-the-open-data)** below.
 
 > After the map builds, also export objects and features. Run with `--objects`
 > and `--features`. List what landed in `out/<profile>/objects/` (buildings,
-> fences, walls, power, water, rivers, locations, lone trees). Remind me that
-> the prefab paths in `prefab_mapping.json` are placeholders I must fill in.
+> fences, walls, power, sites, water, rivers, locations, lone trees). Remind me
+> that the models come from the game, and that after editing
+> `prefab_mapping.json` I run `biome-brain objects out/<profile>`.
 
 ## 5. Fetch OSM for a region once, then build offline
 
