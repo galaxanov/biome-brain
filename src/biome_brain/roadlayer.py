@@ -431,10 +431,13 @@ def _guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea, ref_csv_pat
 
 
 def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
-                      *, ref_csv_path: str | None = None, debug: bool = False) -> dict:
+                      *, ref_csv_path: str | None = None, debug: bool = False,
+                      guardrails: bool = True) -> dict:
     """Write `roads.layer` (and an optional reference CSV) from road LINES in the
     grid CRS (as `roads.load_roads` returns). Returns a report dict with counts,
-    the output files, and how many splines were skipped or chunked."""
+    the output files, and how many splines were skipped or chunked. With
+    ref_csv_path and `guardrails` on, objects/guardrails.csv on `dem` too (a
+    bundle build lays them later, on its final heights: place_bundle_objects)."""
     report = {"counts": {"roads": 0, "trails": 0, "splines": 0},
               "files": {}, "skipped": 0, "chunked": 0}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -443,7 +446,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         with open(out_path, "w") as f:
             f.write(_HEADER + "// No roads or trails found in this area.\n")
         report["files"]["roads.layer"] = os.path.basename(out_path)
-        if ref_csv_path:                      # no roads: no rails either
+        if ref_csv_path and guardrails:       # no roads: no rails either
             report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
         return report
 
@@ -523,7 +526,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         with open(ref_csv_path, "w") as f:
             f.write("\n".join(csv_rows) + "\n")
         report["files"]["roads_reference.csv"] = os.path.basename(ref_csv_path)
-        report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
+        if guardrails:
+            report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
 
     if debug:
         c = report["counts"]

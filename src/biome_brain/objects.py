@@ -105,6 +105,9 @@ FENCE_MAX = 6000              # pieces per map; the fences farthest from any
 WALL_MAX = 1500               # building go first
 ROAD_GAP_M = 1.0              # a fence or wall stops this far from a road's edge
 PATH_GAP_M = 0.5              # ... and this far from a foot path's
+ROAD_SIDE_M = 0.5             # a fence or wall along a road is moved out to
+                              # this far past its edge (half width + this
+                              # from the centreline)
 POLE_MAX = 1500               # power poles per map, on lines and loose together
 POLE_ON_LINE_M = 2.0          # a mapped pole this close to a line belongs to it
 POLE_SAME_M = 2.0             # two poles this close are one
@@ -1012,6 +1015,108 @@ class _Roads:
                  if not (vehicles and self.foot[i])]
         return shapely.unary_union(parts) if parts else None
 
+    def on_surface(self, e, n) -> bool:
+        """True when a point is on a road's or a trail's surface (within its
+        half width of the centreline)."""
+        from shapely.geometry import Point
+        if self.tree is None:
+            return False
+        pt = Point(e, n)
+        return any(self.lines[int(i)].distance(pt) < self.half[int(i)]
+                   for i in self.tree.query(pt.buffer(self.widest + 0.01)))
+
+    def off_surface(self, line, notes=None):
+        """`line` (a fence, a wall) with the stretches that run along a road
+        moved sideways off it: every point within a road's half width +
+        ROAD_SIDE_M of its centreline goes out to that distance, straight
+        away from the centreline on the side it is on (a point on the
+        centreline: the side most of the line is on). A point that cannot be
+        cleared (squeezed between two roads) splits the line there. Returns
+        the LineStrings; a line that keeps clear comes back as it is.
+        `notes` (a dict) gets `moved_off_road` (points moved)."""
+        import shapely
+        from shapely.geometry import LineString, Point
+        if self.tree is None:
+            return [line]
+        close = [i for i in self.near(line, ROAD_SIDE_M - 1e-6)]
+        if not close:
+            return [line]
+        near = self.near(line, ROAD_SIDE_M + 2.0 * self.widest + 1.0)
+        pts = list(shapely.segmentize(line, 1.0).coords)
+
+        def nearest_point(i, x, y):
+            road = self.lines[i]
+            p = road.interpolate(road.project(Point(x, y)))
+            return p.x, p.y
+
+        side = {}                                    # the line's side of each road
+        for i in close:
+            road, reach = self.lines[i], self.half[i] + ROAD_SIDE_M
+            total = 0.0
+            for x, y in pts:
+                d = road.project(Point(x, y))
+                if road.distance(Point(x, y)) > reach:
+                    continue
+                a = road.interpolate(max(0.0, d - 0.5))
+                b = road.interpolate(min(road.length, d + 0.5))
+                px, py = nearest_point(i, x, y)
+                total += (b.x - a.x) * (y - py) - (b.y - a.y) * (x - px)
+            side[i] = 1.0 if total >= 0 else -1.0
+
+        def worst(x, y):
+            """The road the point is deepest inside of (its index, the
+            distance wanted), or None."""
+            pt, best = Point(x, y), None
+            for i in near:
+                need = self.half[i] + ROAD_SIDE_M
+                short = need - self.lines[i].distance(pt)
+                if short > 1e-6 and (best is None or short > best[2]):
+                    best = (i, need, short)
+            return best
+
+        out, cur, moved = [], [], 0
+        for x, y in pts:
+            ok, was = True, (x, y)
+            for _ in range(4):
+                hit = worst(x, y)
+                if hit is None:
+                    break
+                i, need, _short = hit
+                px, py = nearest_point(i, x, y)
+                dx, dy = x - px, y - py
+                dist = math.hypot(dx, dy)
+                if dist < 0.05:                      # on the centreline: the line's side
+                    road = self.lines[i]
+                    d = road.project(Point(px, py))
+                    a = road.interpolate(max(0.0, d - 0.5))
+                    b = road.interpolate(min(road.length, d + 0.5))
+                    tx, ty = b.x - a.x, b.y - a.y
+                    tn = math.hypot(tx, ty) or 1.0
+                    dx, dy, dist = -ty / tn * side.get(i, 1.0), tx / tn * side.get(i, 1.0), 1.0
+                x, y = px + dx / dist * need, py + dy / dist * need
+            else:
+                ok = worst(x, y) is None
+            if not ok:
+                if len(cur) >= 2:
+                    out.append(cur)
+                cur = []
+                continue
+            if (x, y) != was:
+                moved += 1
+            cur.append((x, y))
+        if len(cur) >= 2:
+            out.append(cur)
+        if not moved and len(out) == 1:
+            return [line]
+        if notes is not None and moved:
+            notes["moved_off_road"] = notes.get("moved_off_road", 0) + moved
+        lines = []
+        for c in out:
+            ln = LineString(c).simplify(0.05)
+            if ln.length > 0:
+                lines.append(ln)
+        return lines
+
     def crossings(self, line):
         """Where `line` (a fence, a wall) crosses a road: [(from, to)] in
         metres along the line, each the stretch inside that road's width plus
@@ -1034,6 +1139,13 @@ class _Roads:
                     a, b = b, line.length                # a closed line ends where it starts
                 out.append((a, b))
         return out
+
+
+def _piece_middle(piece):
+    """(easting, northing) of the middle of a walk_pieces() piece."""
+    e, n, brg, ln = piece
+    r = math.radians(brg)
+    return e + math.sin(r) * ln / 2.0, n + math.cos(r) * ln / 2.0
 
 
 def _cut_line(line, spans):
@@ -1269,7 +1381,11 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
 
     roads (a _Roads): a line is opened where it crosses a road or trail, as
     wide as the road plus a margin, so a mapped gate or cattle grid does not
-    become a fence across the road. `notes` (a dict) gets `road_gaps`."""
+    become a fence across the road. A stretch that runs along a road on its
+    surface is moved sideways off it (_Roads.off_surface: half the road
+    width + ROAD_SIDE_M from the centreline), and a piece whose middle is
+    still on a road is left out. `notes` (a dict) gets `road_gaps`,
+    `moved_off_road` (line points moved) and `dropped_on_road`."""
     from shapely.geometry import box
     if gdf is None or len(gdf) == 0:
         return []
@@ -1282,7 +1398,8 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
     tol = (entry or {}).get("slope_tol_m")
     inside = box(*area.bounds)
     per_line = []
-    gaps = 0
+    gaps = on_road = 0
+    moved = {}
     for geom in gdf.geometry:
         if geom is None or geom.is_empty:
             continue
@@ -1290,14 +1407,27 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
         for ln in _lines_of(geom.intersection(inside)):
             spans = roads.crossings(ln) if roads is not None and len(roads) else []
             gaps += len(spans)
-            for part in _cut_line(ln, spans):
+            parts = _cut_line(ln, spans)
+            if roads is not None and len(roads):
+                # a stretch along a road: moved off its surface
+                parts = [q for part in parts for q in roads.off_surface(part, notes=moved)]
+            for part in parts:
                 got = walk_pieces(list(part.coords), [l for _p, l in pieces], tol=tol,
                                   height_at=lambda e, n: _dem_height(reg, area, e, n))
+                if roads is not None and len(roads):
+                    keep = [p for p in got if not roads.on_surface(*_piece_middle(p))]
+                    on_road += len(got) - len(keep)
+                    got = keep
                 rows += piece_rows(got, entry, kind, area, reg)
         if rows:
             per_line.append((geom, rows))
-    if gaps and notes is not None:
-        notes["road_gaps"] = notes.get("road_gaps", 0) + gaps
+    if notes is not None:
+        if gaps:
+            notes["road_gaps"] = notes.get("road_gaps", 0) + gaps
+        if moved:
+            notes["moved_off_road"] = notes.get("moved_off_road", 0) + moved["moved_off_road"]
+        if on_road:
+            notes["dropped_on_road"] = notes.get("dropped_on_road", 0) + on_road
     return [r for _g, rows in _cap_lines(per_line, cap, near) for r in rows]
 
 
@@ -2032,12 +2162,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     if waters is None:
         waters = _waters(out_dir, area)
     src = dict(src)
-    site = src.get("site")
-    rails = src.get("guard_rail")
-    if site is not None and "kind" in site.columns:
-        if rails is None or len(rails) == 0:
-            rails = site[site["kind"] == "guard_rail"]
-        site = site[site["kind"] != "guard_rail"]
+    site, rails = _split_sites(src)
     report["files"]["vectors_geojson"] = write_vectors_geojson(
         [("fence", src.get("fence")), ("wall", src.get("wall")),
          ("powerline", src.get("powerline")), ("powertower", src.get("powertower")),
@@ -2190,19 +2315,19 @@ def _kind_col(gdf, col, default):
     return gpd.GeoDataFrame({"kind": kinds}, geometry=list(gdf.geometry), crs=gdf.crs)
 
 
-def export_objects(reg, area, profile, out_dir, *, source="auto",
-                   cache_dir=None, debug=False, use_osm=True, roads=None):
-    """Export buildings, fences, walls, power poles and sites for a World
-    Editor import.
+def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
+                   debug=False, use_osm=True):
+    """The object sources of an export, without choosing any model: returns
+    (src, mapping, meta). src: `buildings` (footprints), `fence`, `wall`,
+    `powerline`, `powertower`, `site` (see place_objects); a class no source
+    answered is what the last export into out_dir read, or None. meta:
+    `source` and `source_used`.
 
-    Writes per-class CSVs (Object Import Tool format), buildings.geojson (the
-    footprints), vectors.geojson (the mapped lines and points), and an editable
-    prefab_mapping.json. Returns a report dict. Safe on an empty area; a source
-    that cannot be reached leaves its class as the last export wrote it.
     use_osm off (--no-osm) asks Overpass nothing: buildings and sites come
     from the Geofabrik extract when the profile uses one (as roads do) or
-    Overture, and every other class keeps what the last export read.
-    roads: the map's roads (a gdf with `highway`, see place_objects)."""
+    Overture, and every other class keeps what the last export read. A
+    prefab_mapping.json that does not parse stops here (MappingError),
+    before any download."""
     os.makedirs(out_dir, exist_ok=True)
     # let a profile override the prefab mapping / source
     out_cfg = (profile.output or {}).get("objects", {}) if profile else {}
@@ -2241,46 +2366,178 @@ def export_objects(reg, area, profile, out_dir, *, source="auto",
             if v is None and prev.get(cls) is not None and len(prev[cls]):
                 print(f"  objects: using the {cls} data of the last export")
                 src[cls] = prev[cls]
+    return src, mapping, {"source": source, "source_used": used[-1] if used else source}
 
+
+def export_objects(reg, area, profile, out_dir, *, source="auto",
+                   cache_dir=None, debug=False, use_osm=True, roads=None):
+    """Export buildings, fences, walls, power poles and sites for a World
+    Editor import, on the heights of reg["dem"] and the given roads.
+
+    Writes per-class CSVs (Object Import Tool format), buildings.geojson (the
+    footprints), vectors.geojson (the mapped lines and points), and an editable
+    prefab_mapping.json. Returns a report dict. Safe on an empty area; a source
+    that cannot be reached leaves its class as the last export wrote it.
+    roads: the map's roads (a gdf with `highway`, see place_objects).
+
+    A bundle build (`run`, `bundle-full`) does not call this: it gathers the
+    sources (gather_objects, write_object_sources) and picks the models last,
+    on the bundle's own files (place_bundle_objects), as `objects` does."""
+    src, mapping, meta = gather_objects(area, profile, out_dir, source=source,
+                                        cache_dir=cache_dir, debug=debug, use_osm=use_osm)
     report = place_objects(src, area, reg, mapping, out_dir, debug=debug, roads=roads)
-    report["source"] = source
-    report["source_used"] = used[-1] if used else source
+    report.update(meta)
     return report
 
 
-def refresh_bundle_objects(bundle: str) -> dict:
-    """Re-pick a built bundle's object models after prefab_mapping.json was
-    edited, without a new export or any download.
+def _split_sites(src):
+    """(site, guard_rail) of src: mapped guard rails that came with the sites
+    go to their own class."""
+    site = src.get("site")
+    rails = src.get("guard_rail")
+    if site is not None and "kind" in site.columns:
+        if rails is None or len(rails) == 0:
+            rails = site[site["kind"] == "guard_rail"]
+        site = site[site["kind"] != "guard_rail"]
+    return site, rails
 
-    Reads the bundle's manifest.json (grid), heightmap.asc, the footprints and
-    lines the export left in objects/ (buildings.geojson, vectors.geojson) and
-    roads.layer, and rewrites the object CSVs and guardrails.csv."""
-    from .bundle_trees import bundle_area, read_asc
-    with open(os.path.join(bundle, "manifest.json")) as f:
-        area = bundle_area(json.load(f))
+
+def write_object_sources(src, area, out_dir) -> set:
+    """Write the sources of gather_objects into out_dir as the files a
+    model pick reads (read_sources): buildings.geojson (the footprints, no
+    model chosen yet) and vectors.geojson. Returns the classes that had no
+    source at all (None): their CSVs stay as they are."""
+    os.makedirs(out_dir, exist_ok=True)
+    site, rails = _split_sites(src)
+    write_vectors_geojson(
+        [("fence", src.get("fence")), ("wall", src.get("wall")),
+         ("powerline", src.get("powerline")), ("powertower", src.get("powertower")),
+         ("site", site), ("guard_rail", rails)], os.path.join(out_dir, "vectors.geojson"))
+    unknown = {cls for cls in ("fence", "wall", "powerline", "powertower", "site")
+               if src.get(cls) is None}
+    if src.get("buildings") is None:
+        unknown.add("buildings")
+    else:
+        write_objects_geojson(_footprints(src["buildings"], area), [],
+                              os.path.join(out_dir, "buildings.geojson"))
+    return unknown
+
+
+ROAD_LINES_FILE = "road_lines.geojson"   # objects/: the roads of a bundle without roads.layer
+
+
+def write_road_lines(roads, area, out_dir) -> None:
+    """Keep the road lines the objects keep clear of in out_dir when the
+    bundle has no roads.layer (a build without --roads): a later re-pick
+    reads the same lines. roads None removes the file (the bundle's
+    roads.layer holds the lines)."""
+    path = os.path.join(out_dir, ROAD_LINES_FILE)
+    if roads is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    import geopandas as gpd
+    os.makedirs(out_dir, exist_ok=True)
+    if len(roads):
+        hws = list(roads["highway"]) if "highway" in roads.columns else [""] * len(roads)
+        g = gpd.GeoDataFrame({"highway": [h if isinstance(h, str) else "" for h in hws]},
+                             geometry=list(roads.geometry), crs=roads.crs or area.crs)
+        g = g[g.geometry.notna()]
+    else:
+        g = gpd.GeoDataFrame({"highway": []}, geometry=[], crs=area.crs)
+    if len(g) == 0:
+        with open(path, "w") as f:
+            json.dump({"type": "FeatureCollection", "features": []}, f)
+        return
+    _geojson_if_changed(g.to_crs("EPSG:4326"), path)
+
+
+def bundle_roads(bundle, area):
+    """[(LineString, highway)] the objects of a bundle keep clear of:
+    objects/road_lines.geojson when the build exported no roads, else the
+    final road lines of roads.layer (corners rounded, short trails left out).
+    Nothing when the bundle has neither."""
+    path = os.path.join(bundle, "objects", ROAD_LINES_FILE)
+    if os.path.exists(path):
+        import geopandas as gpd
+        g = gpd.read_file(path)
+        if not len(g):
+            return []
+        g = g.to_crs(area.crs)
+        hws = list(g["highway"]) if "highway" in g.columns else [""] * len(g)
+        return [(geom, h if isinstance(h, str) else "") for geom, h in zip(g.geometry, hws)
+                if geom is not None]
+    return roads_from_layer(os.path.join(bundle, "roads.layer"), area)
+
+
+def bundle_ground(bundle, area):
+    """The heights a bundle ships: heightmap.asc (river channels cut, sea
+    floor), float32, on the grid of `area`."""
+    from .bundle_trees import read_asc
     asc = os.path.join(bundle, "heightmap.asc")
     try:
         import rasterio
         with rasterio.open(asc) as ds:           # much faster than parsing the text
             dem = ds.read(1).astype("float32")
     except Exception:
-        dem = read_asc(asc)
+        dem = read_asc(asc).astype("float32")
     if dem.shape != area.shape:
         raise ValueError(f"heightmap.asc is {dem.shape}, manifest grid {area.shape}")
+    return dem
+
+
+def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unknown=(),
+                         debug=False) -> dict:
+    """Choose the object models of a bundle and lay its guard rails, from the
+    bundle's own final files: the heights of heightmap.asc (after the river
+    channels are cut), the road lines of roads.layer (or road_lines.geojson)
+    and the sources in objects/ (buildings.geojson, vectors.geojson).
+
+    The last object step of `run` and `bundle-full` (after the features and
+    roads) and all of `objects` (refresh_bundle_objects), so an export and a
+    later re-pick with nothing edited give the same CSVs.
+
+    area: the bundle's grid (None: from its manifest.json). objects off: the
+    guard rails only (a build with --roads and no --objects). unknown: classes
+    the export had no source for (write_object_sources): their CSVs stay.
+    Returns place_objects' report, with `guardrails` when roads.layer exists."""
+    if area is None:
+        from .bundle_trees import bundle_area
+        with open(os.path.join(bundle, "manifest.json")) as f:
+            area = bundle_area(json.load(f))
+    dem = bundle_ground(bundle, area)
     odir = os.path.join(bundle, "objects")
-    mapping = resolve_mapping(odir)
-    src = read_sources(odir, area)
-    for cls in ("buildings",) + _VECTOR_CLASSES:
-        src.setdefault(cls, None)
-    if src["site"] is None and src["buildings"] is not None:
-        import geopandas as gpd                  # a bundle from before sites.csv
-        src["site"] = gpd.GeoDataFrame({"kind": []}, geometry=[], crs=area.crs)
-    reg = {"dem": dem}
-    report = place_objects(src, area, reg, mapping, odir)
+    report = {}
+    if objects:
+        if mapping is None:
+            mapping = resolve_mapping(odir)
+        src = read_sources(odir, area)
+        for cls in ("buildings",) + _VECTOR_CLASSES:
+            src.setdefault(cls, None)
+        if src["site"] is None and src["buildings"] is not None:
+            import geopandas as gpd              # a bundle from before sites.csv
+            src["site"] = gpd.GeoDataFrame({"kind": []}, geometry=[], crs=area.crs)
+        for cls in unknown:
+            src[cls] = None
+        report = place_objects(src, area, {"dem": dem}, mapping, odir, debug=debug,
+                               roads=bundle_roads(bundle, area))
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
-        report["guardrails"] = write_guardrails(layer, dem, area, odir, mapping=mapping)
+        rep = write_guardrails(layer, dem, area, odir, mapping=mapping)
+        if rep["pieces"]:
+            print(f"  guard rails: {rep['pieces']} pieces on {rep['length_m']:.0f} m of main "
+                  f"road with a drop over {rep['drop_m']:g} m beside it")
+        report["guardrails"] = rep
+    return report
+
+
+def refresh_bundle_objects(bundle: str) -> dict:
+    """Re-pick a built bundle's object models after prefab_mapping.json was
+    edited, without a new export or any download: place_bundle_objects (the
+    same step the build ends its object export with), then the counts into
+    report.json and manifest.json."""
+    report = place_bundle_objects(bundle)
     _update_bundle_report(bundle, report)
     return report
 

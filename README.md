@@ -119,7 +119,8 @@ Workbench* below) places them for you. They also work with the Arma Reforger
   more doors, windows and furniture than the entity budget gets plainer
   houses (still houses, with walls), and the export says how many.
 - `fences.csv`, `walls.csv`: fence and wall pieces laid end to end along each
-  mapped line, open where the line crosses a road.
+  mapped line, open where the line crosses a road, and moved to the roadside
+  where a line mapped along a road would stand on it.
 - `powerlines.csv`: poles along each power line (no wires yet), one per spot
   where ways meet, kept off the roads. `powertowers.csv`: mapped poles that
   stand on no line.
@@ -135,7 +136,11 @@ without any setup. To use other models, edit `prefab_mapping.json` (each entry
 takes one model or a list to choose from) and run `biome-brain objects <bundle>`
 before building: the models are written into the CSVs, so an edit alone
 changes nothing at import (the build script warns when the file was edited
-since). Bush, rock and tree entries take one name and are read at import. A
+since). The build picks the models with the same step, last, on the
+finished heights and road lines, so `biome-brain objects <bundle>` with
+nothing edited changes nothing. The objects keep off the roads also when
+roads are not exported (the road lines are loaded anyway and kept in
+`objects/road_lines.geojson`). Bush, rock and tree entries take one name and are read at import. A
 mapping file with a typing mistake stops the command and is left as it is. A
 bundle built with an earlier version needs `biome-brain objects <bundle>`
 once (walls and poles were skipped at import, buildings had 4 models).

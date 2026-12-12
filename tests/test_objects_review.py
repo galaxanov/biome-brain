@@ -436,5 +436,5 @@ def test_the_plugin_imports_the_new_csvs():
 @pytest.mark.parametrize("module", ["pipeline", "bundle_full"])
 def test_no_osm_reaches_the_object_export(module):
     src = open(os.path.join(ROOT, "src", "biome_brain", module + ".py"), encoding="utf-8").read()
-    call = re.search(r"export_objects\((.*?)\)\n", src, re.S).group(1)
+    call = re.search(r"gather_objects\((.*?)\)\n", src, re.S).group(1)
     assert "use_osm=use_osm" in call

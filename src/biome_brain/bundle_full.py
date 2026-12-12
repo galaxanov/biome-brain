@@ -244,17 +244,18 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
 
     odir = os.path.join(out_dir, "objects")
     rgdf = None
+    obj_meta = obj_mapping = None
+    obj_unknown = set()
     if run_objects:
+        # the sources here; the models are chosen last, on the final heights
+        # and roads (place_bundle_objects, as in `run` and `objects`)
         t0 = time.time()
-        from .objects import export_objects
-        if run_roads:
-            # fences open where they cross a road; poles, camp tables and
-            # house models keep off it
-            from .roads import load_roads
-            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
-        report["objects"] = export_objects(reg, area, profile, odir, source=objects_source,
-                                           cache_dir=cache_dir, debug=debug, use_osm=use_osm,
-                                           roads=rgdf)
+        from .objects import gather_objects, write_object_sources
+        src, obj_mapping, obj_meta = gather_objects(area, profile, odir, source=objects_source,
+                                                    cache_dir=cache_dir, debug=debug,
+                                                    use_osm=use_osm)
+        obj_unknown = write_object_sources(src, area, odir)
+        del src
         t["objects"] = time.time() - t0
     if run_features:
         t0 = time.time()
@@ -264,16 +265,39 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                density_class=density_class)
         report["features"] = frep
         t["features"] = time.time() - t0
-    if run_roads:
+    if run_roads or run_objects:
+        # the object export needs the road lines too, roads exported or not:
+        # it keeps fences, poles and houses off them
         t0 = time.time()
         from .roads import load_roads
-        from .roadlayer import write_roads_layer
-        if rgdf is None:
+        try:
             rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
-        report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
-                                            ref_csv_path=os.path.join(odir, "roads_reference.csv"),
-                                            debug=debug)
+        except Exception as e:
+            if run_roads:
+                raise
+            print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
+                  "fences, poles and houses are not kept off roads")
+        if run_roads:
+            from .roadlayer import write_roads_layer
+            report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
+                                                ref_csv_path=os.path.join(odir, "roads_reference.csv"),
+                                                debug=debug, guardrails=False)
+        from .objects import write_road_lines
+        write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0
+    if run_roads or run_objects:
+        # object models and guard rails on the shipped heights (river channels
+        # cut) and the final road lines: the same step as `biome-brain objects`
+        t0 = time.time()
+        from .objects import place_bundle_objects
+        orep = place_bundle_objects(out_dir, area, objects=run_objects, mapping=obj_mapping,
+                                    unknown=obj_unknown, debug=debug)
+        rails = orep.pop("guardrails", None)
+        if run_objects:
+            report["objects"] = {**orep, **obj_meta}
+        if rails is not None and isinstance(report.get("roads"), dict):
+            report["roads"]["guardrails"] = rails
+        t["objects"] = t.get("objects", 0.0) + time.time() - t0
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     t0 = time.time()

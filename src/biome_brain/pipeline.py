@@ -354,31 +354,30 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the
-    # run_objects argument (the GUI toggle).
+    # run_objects argument (the GUI toggle). The sources are gathered here; the
+    # models are chosen last (below), on the bundle's final heights and roads.
     want_roads = bool(run_roads or (profile.output or {}).get("roads"))
+    want_objects = bool(run_objects or (profile.output or {}).get("objects"))
+    bundle = os.path.join(out_root, profile.name)
+    odir = os.path.join(bundle, "objects")
     rgdf = None
-    if run_objects or (profile.output or {}).get("objects"):
-        from .objects import export_objects
+    obj_meta = obj_mapping = None
+    obj_unknown = set()
+    if want_objects:
+        from .objects import gather_objects, write_object_sources
         cache_dir = _osm_cache_dir(profile, dem_path)
-        if want_roads:
-            # fences open where they cross a road; poles, camp tables and
-            # house models keep off it
-            from .roads import load_roads
-            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
-                              debug=debug)
-        orep = export_objects(reg, area, profile,
-                              os.path.join(out_root, profile.name, "objects"),
-                              source=objects_source, cache_dir=cache_dir,
-                              debug=debug, use_osm=use_osm, roads=rgdf)
-        report["objects"] = orep
+        src, obj_mapping, obj_meta = gather_objects(
+            area, profile, odir, source=objects_source, cache_dir=cache_dir,
+            debug=debug, use_osm=use_osm)
+        obj_unknown = write_object_sources(src, area, odir)
+        del src
 
     # Optional: water bodies, rivers, and named locations (OSM) into the same
     # handoff folder. Off by default; enable with output.features or run_features.
     if run_features or (profile.output or {}).get("features"):
         from .features import export_features
         cache_dir = _osm_cache_dir(profile, dem_path)
-        frep = export_features(reg, area, profile,
-                               os.path.join(out_root, profile.name, "objects"),
+        frep = export_features(reg, area, profile, odir,
                                cache_dir=cache_dir, debug=debug,
                                ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
                                density_class=density_class)
@@ -387,20 +386,42 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same
     # roads source as the vegetation carve (sources.roads), so trails come
-    # through when that source is Geofabrik/OSM.
-    if want_roads:
+    # through when that source is Geofabrik/OSM. The object export loads the
+    # road lines too when no roads are exported: it keeps things off them.
+    if want_roads or want_objects:
         from .roads import load_roads
-        from .roadlayer import write_roads_layer
         cache_dir = _osm_cache_dir(profile, dem_path)
-        if rgdf is None:
+        try:
             rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
                               debug=debug)
-        odir = os.path.join(out_root, profile.name, "objects")
+        except Exception as e:
+            if want_roads:
+                raise
+            print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
+                  "fences, poles and houses are not kept off roads")
+    if want_roads:
+        from .roadlayer import write_roads_layer
         rrep = write_roads_layer(
-            rgdf, area, reg["dem"],
-            os.path.join(out_root, profile.name, "roads.layer"),
-            ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug)
+            rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
+            ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
+            guardrails=False)
         report["roads"] = rrep
+    if want_roads or want_objects:
+        from .objects import write_road_lines
+        write_road_lines(None if want_roads else rgdf, area, odir)
+
+    # the object models and the guard rails, once the river channels are cut
+    # into heightmap.asc and the road lines are final: the same step as
+    # `biome-brain objects <bundle>`, so a re-pick with no edit changes nothing
+    if want_objects or want_roads:
+        from .objects import place_bundle_objects
+        orep = place_bundle_objects(bundle, area, objects=want_objects, mapping=obj_mapping,
+                                    unknown=obj_unknown, debug=debug)
+        rails = orep.pop("guardrails", None)
+        if want_objects:
+            report["objects"] = {**orep, **obj_meta}
+        if rails is not None and isinstance(report.get("roads"), dict):
+            report["roads"]["guardrails"] = rails
 
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known

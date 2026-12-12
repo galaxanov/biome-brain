@@ -103,7 +103,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      ends can take up the extra length (0.3 m per joint, a fifth of the short
      piece past each end); else it stays open, and a run much shorter than a
      piece gets none. A line opens where it crosses a road or trail (the road's
-     width plus 1 m, 0.5 m at a foot path). At most 6,000 fence and 1,500 wall
+     width plus 1 m, 0.5 m at a foot path). A stretch that runs along a road or
+     trail on its surface is moved sideways off it, to half the road width plus
+     0.5 m from the centreline (`ROAD_SIDE_M`); a piece whose middle is still on
+     a road (squeezed between two) is left out (`report.json`
+     `objects.notes.fence.moved_off_road` / `dropped_on_road`). At most 6,000 fence and 1,500 wall
      pieces (an entry's `max`, the same default without one; the lines
      farthest from any building go first; `"max": 0` turns a class off).
    - `powerlines.csv`: a pole at every mapped pole of a line and evenly between
@@ -147,7 +151,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    classes from the bundle's own files (no download, no re-run), rewrites
    the CSVs, `report.json` and the object rows of `manifest.json`, and leaves
    a file whose content does not change untouched (a stopped `-Resume` build
-   stays resumable). `objects/prefab_mapping.used` records the mapping the
+   stays resumable). The build makes its CSVs with this same step, last
+   (after `--features` and `--roads`): every class and the guard rails stand
+   on the heights the bundle ships (`heightmap.asc`, river channels cut) and
+   keep off the final road lines of `roads.layer`, so `objects` on a bundle
+   nobody edited gives the same CSVs. The road lines are loaded for the
+   objects also when no roads are exported (`--objects` without `--roads`,
+   `bundle-full --no-roads`): they are kept in `objects/road_lines.geojson`
+   (the raw OSM/TIGER lines, no `roads.layer` is written) for a later
+   re-pick. `objects/prefab_mapping.used` records the mapping the
    CSVs were made with; `Build-EnfusionMap.ps1` prints a WARNING when the
    mapping was edited since. A bundle built before this version (walls and
    poles skipped at import, 4 house models) needs `biome-brain objects
