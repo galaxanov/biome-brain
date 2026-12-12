@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 0.8 0.66 0.55 1
+ Color 0.58 0.52 0.44 1
  SpecularIBL 0.502 0.502 0.502 1
  SurfaceProperties "{E046E80D76B97814}Common/Materials/Game/soil_forest_coniferous.gamemat"
  BCRMap "{BC25E9C5D8982CA6}Terrains/Common/Surfaces/Data/ForestConiferous_base_BCR.edds"
