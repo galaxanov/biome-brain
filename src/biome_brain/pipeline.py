@@ -353,9 +353,10 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                ndvi=ndvi, outlines=False)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
-    # Off by default; enable with output.objects (true, or a config dict) or the
-    # run_objects argument (the GUI toggle). The sources are gathered here; the
-    # models are chosen last (below), on the bundle's final heights and roads.
+    # Off by default; enable with output.objects (true, or a settings dict
+    # without `enabled: false`: roadfence.objects_on) or the run_objects
+    # argument (the GUI toggle). The sources are gathered here; the models are
+    # chosen last (below), on the bundle's final heights and roads.
     want_roads = bool(run_roads or (profile.output or {}).get("roads"))
     from .roadfence import objects_on
     want_objects = bool(run_objects or objects_on(profile))
@@ -375,7 +376,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
 
     # Optional: water bodies, rivers, and named locations (OSM) into the same
     # handoff folder. Off by default; enable with output.features or run_features.
-    if run_features or (profile.output or {}).get("features"):
+    want_features = bool(run_features or (profile.output or {}).get("features"))
+    if want_features:
         from .features import export_features
         cache_dir = _osm_cache_dir(profile, dem_path)
         frep = export_features(reg, area, profile, odir,
@@ -414,10 +416,20 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     if want_objects:
         # the fences the imagery shows beside main roads, as lines beside
         # the other object sources (output.objects.roadside_fences)
+        # (they stop at every stream: without the features export the
+        # waterways are loaded for this step alone, as the road lines are)
         from .roadfence import export_roadside_fences
+        waters = None
+        if not want_features:
+            from .features import load_waters
+            wcache = _osm_cache_dir(profile, dem_path)
+
+            def waters():
+                return load_waters(area, profile, cache_dir=wcache, use_osm=use_osm,
+                                   debug=debug)
         roadside = export_roadside_fences(bundle, area, profile, biome_id=biome_id,
                                           dem=reg["dem"], ocean=reg.get("ocean"),
-                                          dem_path=dem_path, debug=debug)
+                                          dem_path=dem_path, waters=waters, debug=debug)
 
     # the object models and the guard rails, once the river channels are cut
     # into heightmap.asc and the road lines are final: the same step as

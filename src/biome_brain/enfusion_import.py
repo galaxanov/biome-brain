@@ -95,6 +95,9 @@ def _present(bundle_dir: str):
     items.append(("Fences", has("objects/fences.csv"),
                   f"objects/fences.csv ({objs.get('fence', '?')})"
                   if has("objects/fences.csv") else "objects/fences.csv (--objects)"))
+    if has("objects/roadside_fences.csv"):
+        items.append(("Road-side fences", True, "objects/roadside_fences.csv "
+                      f"({objs.get('roadside_fence', '?')})"))
     items.append(("Power poles", has("objects/powerlines.csv"),
                   f"objects/powerlines.csv ({objs.get('powerline', '?')})"
                   if has("objects/powerlines.csv") else "objects/powerlines.csv (--objects)"))

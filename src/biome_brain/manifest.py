@@ -95,6 +95,10 @@ def _layers(report: dict) -> tuple[list, dict]:
                                       else "osm")})
             if not n:
                 empty[name] = "none found by the object source in this AOI"
+        if "roadside_fence" in oc:           # output.objects.roadside_fences
+            layers.append({"layer": "roadside_fences", "file": "objects/roadside_fences.csv",
+                           "count": int(oc.get("roadside_fence", 0) or 0),
+                           "source": "fences beside main roads seen in the NAIP imagery"})
     else:
         empty["objects"] = "object export not run (enable Export objects)"
 

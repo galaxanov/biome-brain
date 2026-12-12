@@ -103,8 +103,8 @@ PIECE_OVERHANG = 0.2          # a run's end pieces reach this share of the
                               # shortest piece past its ends, at most
 FENCE_MAX = 6000              # pieces per map; the fences farthest from any
 WALL_MAX = 1500               # building go first
-ROADSIDE_FENCE_MAX = 3000     # road-side fence pieces per map (roadfence.py), a
-                              # cap of their own: the longest lines go first
+ROADSIDE_FENCE_MAX = 3000     # road-side fence pieces per map (roadfence.py,
+                              # roadside_fences.csv): the longest lines go first
 ROAD_GAP_M = 1.0              # a fence or wall stops this far from a road's edge
 PATH_GAP_M = 0.5              # ... and this far from a foot path's
 ROAD_SIDE_M = 0.5             # a fence or wall along a road is moved out to
@@ -174,8 +174,8 @@ MAPPING_NOTES = {
     "_note_max": ("\"max\" caps a class's pieces per map; 0 turns the class off. "
                   "power_pole's \"max\" counts every power pole of the map."),
     "_note_roadside": ("roadside_fence: the fences the imagery shows beside main roads "
-                       "(output.objects.roadside_fences), in fences.csv with a \"max\" "
-                       "of their own."),
+                       "(output.objects.roadside_fences), in roadside_fences.csv with a "
+                       "\"max\" of their own."),
     "_note_fire": ("Camp and picnic sites get a table. For a campfire beside it "
                    "add a \"fireplace\" entry; the game's only one, "
                    "{D9842C11742C00CF}Prefabs/Props/Civilian/Fireplace_01.et, "
@@ -2260,22 +2260,28 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
                               roads=roads, notes=lnotes)
         if lnotes:
             notes[cls] = lnotes
-        if cls == "fence" and src.get("roadside_fence") is not None:
-            # the fences the imagery shows beside main roads (roadfence.py):
-            # their own model and cap, after the mapped ones, so neither cap
-            # takes from the other
-            rnotes = {}
-            entry = mapping.get("roadside_fence") or mapping.get("fence")
-            rinst = line_instances(src["roadside_fence"], area, reg, entry, kind="fence",
-                                   cap=ROADSIDE_FENCE_MAX, roads=roads, notes=rnotes)
-            report["roadside_fences"] = {
-                "lines": int(len(src["roadside_fence"])),
-                "length_m": round(float(src["roadside_fence"].geometry.length.sum()), 1),
-                "pieces": len(rinst), **rnotes}
-            inst = inst + rinst
         c[cls] = len(inst)
         report["files"][csv_name] = write_object_csv(inst, path(csv_name))
         all_inst += inst
+
+    # --- road-side fences (roadfence.py): the fences the imagery shows beside
+    # main roads, a class of their own (model, cap and CSV), laid whatever
+    # happened to the mapped fences' source, so a build and a re-pick agree
+    from .roadfence import CSV as _RF_CSV
+    if src.get("roadside_fence") is not None:
+        rnotes = {}
+        entry = mapping.get("roadside_fence") or mapping.get("fence")
+        rinst = line_instances(src["roadside_fence"], area, reg, entry, kind="fence",
+                               cap=ROADSIDE_FENCE_MAX, roads=roads, notes=rnotes)
+        report["roadside_fences"] = {
+            "lines": int(len(src["roadside_fence"])),
+            "length_m": round(float(src["roadside_fence"].geometry.length.sum()), 1),
+            "pieces": len(rinst), **rnotes}
+        c["roadside_fence"] = len(rinst)
+        report["files"]["roadside_fences_csv"] = write_object_csv(rinst, path(_RF_CSV))
+        all_inst += rinst
+    elif os.path.exists(path(_RF_CSV)):
+        os.remove(path(_RF_CSV))              # the option is off, or none was found
 
     # --- power: poles along the lines, and poles mapped on no line ---
     layer = os.path.join(os.path.dirname(os.path.abspath(out_dir)), POWER_LAYER)
@@ -2332,8 +2338,8 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
               "(or output.objects.building_entity_budget) for the full models.")
     rf = report.get("roadside_fences")
     if rf:
-        print(f"           {rf['pieces']} of the fence pieces are road-side fences "
-              f"({rf['lines']} lines, {rf['length_m']:.0f} m, from the imagery)")
+        print(f"           {rf['pieces']} road-side fence pieces ({rf['lines']} lines, "
+              f"{rf['length_m']:.0f} m, from the imagery) -> {_RF_CSV}")
     for label, cap_note in (("mapped fence", (notes.get("fence") or {}).get("left_out_cap")),
                             ("road-side fence", (rf or {}).get("left_out_cap"))):
         if cap_note:
@@ -2587,8 +2593,8 @@ def refresh_bundle_objects(bundle: str) -> dict:
 
 
 # manifest.json layer rows the object export and the guard rails write
-_OBJECT_LAYERS = ("buildings", "fences", "walls", "powerlines", "powertowers", "sites",
-                  "guardrails")
+_OBJECT_LAYERS = ("buildings", "fences", "roadside_fences", "walls", "powerlines",
+                  "powertowers", "sites", "guardrails")
 
 
 def _update_bundle_report(bundle, report):

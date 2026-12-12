@@ -288,9 +288,18 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     roadside = None
     if run_objects:
         # the fences the imagery shows beside main roads (output.objects.roadside_fences)
+        # (they stop at every stream: without the features export the
+        # waterways are loaded for this step alone)
         from .roadfence import export_roadside_fences
+        waters = None
+        if not run_features:
+            from .features import load_waters
+
+            def waters():
+                return load_waters(area, profile, cache_dir=cache_dir, use_osm=use_osm,
+                                   debug=debug)
         roadside = export_roadside_fences(out_dir, area, profile, biome_id=biome_id, dem=dem,
-                                          ocean=ocean, debug=debug)
+                                          ocean=ocean, waters=waters, debug=debug)
     if run_roads or run_objects:
         # object models and guard rails on the shipped heights (river channels
         # cut) and the final road lines: the same step as `biome-brain objects`

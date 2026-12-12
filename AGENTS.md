@@ -68,7 +68,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `overture`, or `osm` (buildings only; the rest is always OSM). Output lands
    in `out/<profile>/objects/`:
    `buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
-   `powertowers.csv`, `sites.csv`, plus `buildings.geojson`, `vectors.geojson`,
+   `powertowers.csv`, `sites.csv` (and `roadside_fences.csv`, see Road-side
+   fences below), plus `buildings.geojson`, `vectors.geojson`,
    an editable `prefab_mapping.json` and `prefab_mapping.defaults.json` (the
    built-in mapping it was written from; do not edit).
    CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
@@ -190,29 +191,49 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `point-sur-20k`; `big-sur` has imagery off, so it places none). Fences
    beside main roads (`roads:`, default motorway, trunk, primary, secondary,
    tertiary) that OSM does not map, only through grassland (grass biomes;
-   forest, scrub, water, the sea, buildings within 20 m and the map edge end
-   a stretch) and only where the NAIP imagery confirms a line parallel to
-   the road: NDVI is read at 1 m in 512 m tiles along the main roads (the
-   profile's `sources.imagery` year and cache; needs `enabled: true`, else
-   one note and no fences), straightened along the road (1 m stations,
-   +-45 m across), filtered for a step or a thin line in greenness 11-35 m
-   from the centreline of a primary road (half width + `edge_clear_m` 7 out
-   to `max_offset_m` 35) that holds 100 m. A stretch of grassland with lines
-   on `min_share` (0.30) of it and `min_confirmed_m` (100) at least is fenced
-   whole, at the measured offset carried across the gaps and smoothed.
-   Left out: where a mapped fence runs along within 12 m, water and stream
-   crossings (8 m), the shore, ground over 35 degrees, tight inner bends;
-   junctions and driveways open as for any fence. The lines go to
-   `objects/roadside_fences.geojson` when the sources are gathered; the
-   pieces go into `fences.csv` with their own model (`roadside_fence` in
-   `prefab_mapping.json`: PoleFence_02, 8 m and 4 m pieces) and their own
-   `max` (3,000), after the mapped fences, so neither cap takes from the
-   other (`report.json` `objects.roadside_fences`: `pieces`, `left_out_cap`;
+   forest, scrub, water, the sea, buildings within 20 m, the map edge and
+   imagery that could not be read end a stretch) and only where the NAIP
+   imagery confirms a line parallel to the road: NDVI is read at 1 m in
+   512 m tiles along the main roads (the profile's `sources.imagery` year and
+   cache; needs `enabled: true`, else one note and no fences), straightened
+   along the road (1 m stations), filtered for a step or a thin line in
+   greenness that holds 100 m, from half width + `edge_clear_m` (7) out to
+   `max_offset_m` (20 m from the centreline of an 8 m road, scaled with the
+   road's width: 11-20 m beside a primary road, 10-15 m beside a tertiary
+   one, 14-35 m beside a motorway). Per stretch one line is taken: the
+   distance most of the found length agrees on; finds more than
+   `offset_tol_m` (3) from it do not count. A stretch is fenced whole when
+   that line covers `min_share` (0.30) of it and `min_confirmed_m` (100 m;
+   70 m when it covers 40%, 50 m for a stretch the map edge cuts), at that
+   line's distance held across the gaps (never more than 3 m from it) and
+   smoothed over 60 m. Left out: where a mapped fence runs along within
+   12 m, water and stream crossings (8 m), the shore, ground over 35
+   degrees, lidar canopy over 5 m (`sources.canopy.path`), any point nearer
+   the road than the fence's own distance (inside a tight bend or a sharp
+   corner), and lines under 60 m (`min_piece_m`). Where a main road ends on
+   another, its fences stop 2 m short of the other road's fence line; road
+   crossings and driveways open as for any fence. The waterways come from
+   the build's features export, or without `--features` are loaded for this
+   step alone (OSM cache, Geofabrik or Overpass; with `--no-osm` a fresh
+   cache only); when they cannot be loaded no road-side fence is placed (one
+   note). NAIP tiles that cannot be read get no fence and one note (tiles
+   read, with holes, failed); a NAIP mosaic with a failed image is not
+   cached (`imagery.ndvi_grid`), so the next build reads it again. The lines
+   go to `objects/roadside_fences.geojson` when the sources are gathered;
+   the pieces go into `objects/roadside_fences.csv`, a class of its own
+   (`roadside_fence` in `prefab_mapping.json`: PoleFence_02, 8 m and 4 m
+   pieces, `max` 3,000; the Workbench plugin imports the file like
+   `fences.csv`), laid whatever happened to the mapped fences' source, so a
+   build and `biome-brain objects <bundle>` give the same rows (`report.json`
+   `objects.roadside_fences`: `pieces`, `left_out_cap`;
    `objects.roadside_detection`: per road and side `grass_m`,
-   `confirmed_m`, `fenced_m`, offsets). `biome-brain objects <bundle>` lays
-   the same pieces. `output.objects` as a dict turns the object export on
-   unless it holds `enabled: false` (then it only holds settings for a build
-   with `--objects` or `bundle-full`).
+   `candidate_m`, `confirmed_m`, `fenced_m`, `no_imagery_m`, offsets; and
+   `ndvi_tiles`, `ndvi_tiles_failed`, `ndvi_tiles_partial`). Switching the
+   option off removes both files at the next build. Point Sur: 4.3 km of
+   fence and 747 pieces on the 5 km test window; 6.2 km and 1,085 pieces on the 20 km
+   map (2,382 mapped fence pieces). `output.objects` as a dict turns the object export on unless it holds
+   `enabled: false` (then it only holds settings for a build with
+   `--objects` or `bundle-full`).
 
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),

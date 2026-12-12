@@ -170,7 +170,7 @@ The bundle writes placement CSVs in `objects/`. Each row is
    models are written into the CSVs, so an edit alone changes nothing at
    import. Bushes, rocks and trees stay `PLACEHOLDER_*` rows that the plugin
    maps at import (`bush_a`, `rock_a`, `tree`, ... take one name each).
-2. Feed `objects/buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
+2. Feed `objects/buildings.csv`, `fences.csv`, `roadside_fences.csv`, `walls.csv`, `powerlines.csv`,
    `powertowers.csv`, `sites.csv`, `guardrails.csv`, `trees.csv`, `scrub.csv`
    and `rocks.csv` to the **Object Import Tool**. (`Build-EnfusionMap.ps1`
    places them for you, falling back to tested Reforger prefabs for bush,

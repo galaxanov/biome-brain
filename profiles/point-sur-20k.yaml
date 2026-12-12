@@ -415,11 +415,14 @@ output:
   # roadside_fences: Highway 1 runs between grazed pastures fenced with posts
   # and wire that OSM does not map (Street View). A fence is placed beside a
   # main road only through grassland and only where the NAIP imagery
-  # (sources.imagery above) shows a line parallel to the road: on the 5 km
-  # test window a line 11-35 m out was found on about half of the pasture
-  # stations beside Highway 1, against almost none on the same test 150-300 m
-  # into open pasture. Options (roadfence.DEFAULTS): roads (OSM classes),
-  # min_share, min_confirmed_m, step_min, max_offset_m, ...
+  # (sources.imagery above) shows one line parallel to the road at a steady
+  # distance: on the 5 km test window a line 11-20 m out was confirmed on 25%
+  # (left) and 30% (right) of the grassland beside Highway 1, against about 1%
+  # on the same test 150-300 m into open pasture; 4.3 km of fence. Without
+  # --features the waterways are loaded for this step alone; with the lidar
+  # canopy above no fence stands under trees over 5 m. Options
+  # (roadfence.DEFAULTS): roads (OSM classes), min_share, min_confirmed_m,
+  # max_offset_m (for an 8 m road), offset_tol_m, min_piece_m, ...
   objects:
     enabled: false
     roadside_fences: {enabled: true}

@@ -162,13 +162,220 @@ def test_the_settings_switch():
 
 
 # --------------------------------------------------------------------------- #
+# one line per run, imagery holes, junctions, corners, stubs, canopy
+# --------------------------------------------------------------------------- #
+def _dists(rows, road):
+    return np.array([road.distance(Point(q)) for g, _p in rows for q in g.coords])
+
+
+def test_a_far_line_is_never_taken_and_the_distance_is_held_across_a_gap():
+    road, dist = _straight()
+
+    def read(ta):
+        rows, cols = ta.shape
+        c, r = np.meshgrid(np.arange(cols) + 0.5, np.arange(rows) + 0.5)
+        x, y = ta.transform * (c, r)
+        d = dist(x, y)
+        v = 0.30 + _noise(x, y)
+        v = np.where(np.abs(d) < 6.0, 0.05, v)
+        gap = (x > E0 + 340) & (x < E0 + 460)               # the fence drops out here
+        v = v + 0.15 * ((d > 12.0) & ~gap)                    # the fence, 12 m out
+        v = v + 0.15 * ((d > 17.0) & gap)                     # a field edge in the gap only
+        v = v + 0.15 * (d > 30.0)                             # a track far out, all along
+        return v.astype("float32")
+    rows, rep = _lines(road, read)
+    d = _dists(rows, road)
+    assert len(d) and sum(g.length for g, _p in rows) > 0.9 * SIZE
+    # one line: held near 12 m through the gap, never the 17 m edge or the 30 m track
+    assert d.min() > 10.5 and d.max() < 14.0
+    assert rep["per_road"][0]["left"]["offset_max_m"] < 15.0
+
+
+def test_a_line_beyond_the_reach_for_the_road_width_is_not_a_fence():
+    road, dist = _straight()
+    rows, _rep = _lines(road, _reader(dist, fence=24.0))      # 24 m beside an 8 m road
+    assert rows == []
+    # ... but 24 m beside a 14 m motorway is (35 m reach)
+    rows, _rep = _lines(road, _reader(dist, fence=24.0, pave=8.0), hw="motorway")
+    assert rows and abs(np.median(_dists(rows, road)) - 24.0) < 1.0
+
+
+def test_no_fence_where_the_imagery_could_not_be_read():
+    road, dist = _straight()
+    good = _reader(dist, fence=14.0)
+    calls = []
+
+    def read(ta):                                   # the west tile fails
+        x0 = ta.transform.c
+        calls.append(x0)
+        return None if x0 < E0 + 1 else good(ta)
+    area = _area()
+    tiles = roadfence.NdviTiles(area, read)
+    rows, rep = roadfence.roadside_fence_lines([(road, "primary")], area,
+                                               dict(roadfence.DEFAULTS),
+                                               grass=np.ones(area.shape, bool), ndvi=tiles)
+    assert rows and tiles.tiles_failed == 1 and tiles.tiles_read == 1
+    assert len(calls) == 2                          # the failed tile is not asked again
+    xs = np.array([q[0] for g, _p in rows for q in g.coords])
+    assert xs.min() >= E0 + 512 - 1                 # nothing on the unread 512 m
+    assert rep["no_imagery_m"] > 900
+
+
+def test_a_partial_tile_counts_and_its_hole_is_not_fenced():
+    road, dist = _straight()
+    good = _reader(dist, fence=14.0)
+
+    def read(ta):
+        arr = good(ta)
+        x0 = ta.transform.c
+        if x0 > E0 + 1:
+            return arr, 0
+        arr[:, 200:] = np.nan                       # one NAIP image of it failed
+        return arr, 1
+    area = _area()
+    tiles = roadfence.NdviTiles(area, read)
+    rows, _rep = roadfence.roadside_fence_lines([(road, "primary")], area,
+                                                dict(roadfence.DEFAULTS),
+                                                grass=np.ones(area.shape, bool), ndvi=tiles)
+    assert tiles.tiles_partial == 1 and tiles.tiles_read == 2 and tiles.tiles_failed == 0
+    xs = np.array([q[0] for g, _p in rows for q in g.coords])
+    assert not ((xs > E0 + 205) & (xs < E0 + 505)).any()
+
+
+def test_ndvi_grid_does_not_cache_a_mosaic_with_a_failed_image(tmp_path, monkeypatch):
+    from biome_brain import imagery
+    area = _area(size=200, cell=1.0)
+    left, bottom, right, top = area.bounds
+    tif = tmp_path / "naip.tif"
+    prof = {"driver": "GTiff", "width": 200, "height": 200, "count": 4, "dtype": "uint8",
+            "crs": area.crs, "transform": area.transform}
+    with rasterio.open(tif, "w", **prof) as ds:
+        ds.write(np.full((4, 200, 200), 100, "uint8"))
+    monkeypatch.setattr(imagery, "stac_search_naip", lambda *a, **k: ["good", "bad"])
+    state = {"bad": None}
+    monkeypatch.setattr(imagery, "sign_href",
+                        lambda h, **k: str(tif) if h == "good" else state["bad"])
+    monkeypatch.setattr(imagery, "_cog_path", lambda p: p)
+    cache = tmp_path / "cache"
+    st = {}
+    arr = imagery.ndvi_grid(area, cache_dir=str(cache), status=st)
+    assert arr is not None and st["failed"] == 1
+    assert not list(cache.glob("*.tif"))            # not cached: read again next time
+    state["bad"] = str(tif)
+    st = {}
+    arr = imagery.ndvi_grid(area, cache_dir=str(cache), status=st)
+    assert st["failed"] == 0 and list(cache.glob("*.tif"))
+
+
+def test_a_side_road_stops_short_of_the_main_roads_fence_at_a_junction():
+    main = LineString([(E0 - 10, N0 + 400), (E0 + SIZE + 10, N0 + 400)])
+    side = LineString([(E0 + 400, N0 + 400), (E0 + 400, N0 + SIZE + 10)])
+
+    def read(ta):
+        rows, cols = ta.shape
+        c, r = np.meshgrid(np.arange(cols) + 0.5, np.arange(rows) + 0.5)
+        x, y = ta.transform * (c, r)
+        dm = y - (N0 + 400)
+        ds = np.where(y > N0 + 400, np.abs(x - (E0 + 400)), 1e9)
+        v = 0.30 + _noise(x, y)
+        v = np.where((np.abs(dm) < 6.0) | (ds < 4.0), 0.05, v)
+        v = v + 0.15 * ((np.abs(dm) > 14.0) & (ds > 12.0))   # fences: 14 m and 12 m out
+        return v.astype("float32")
+    area = _area()
+    tiles = roadfence.NdviTiles(area, read)
+    rows, _rep = roadfence.roadside_fence_lines(
+        [(main, "primary"), (side, "tertiary")], area, dict(roadfence.DEFAULTS),
+        grass=np.ones(area.shape, bool), ndvi=tiles)
+    by = {}
+    for g, p in rows:
+        by.setdefault(p["road"], []).append(g)
+    assert len(by.get("tertiary", [])) == 2                   # both sides of the side road
+    for g in by["tertiary"]:
+        ys = [q[1] for q in g.coords]
+        # the side road's fences end past the main road's fence line (14 m) + the gap
+        assert min(ys) - (N0 + 400) >= 14.0 + roadfence.DEFAULTS["junction_gap_m"] - 0.5
+        assert not g.intersects(main.buffer(14.5))
+    # the main road (the through road) keeps its fence across the side road's mouth
+    north = [g for g in by["primary"] if np.mean([q[1] for q in g.coords]) > N0 + 400]
+    assert any(min(q[0] for q in g.coords) < E0 + 380 and max(q[0] for q in g.coords) > E0 + 420
+               for g in north)
+
+
+def test_inside_a_sharp_corner_the_fence_keeps_off_the_other_leg():
+    corner = (E0 + 450, N0 + 250)
+    a = math.radians(120.0)                                     # turns 120 degrees left
+    end = (corner[0] + 500 * math.cos(a), corner[1] + 500 * math.sin(a))
+    road = LineString([(E0 - 10, N0 + 250), corner, end])
+
+    def dist(x, y):                                             # + left of travel
+        from shapely import points, distance
+        p = points(np.column_stack([x.ravel(), y.ravel()]))
+        d = distance(road, p).reshape(x.shape)
+        # left = inside the corner: north of leg 1 and left of leg 2
+        s1 = y - corner[1]
+        s2 = -(x - corner[0]) * math.sin(a) + (y - corner[1]) * math.cos(a)
+        left = np.where(x <= corner[0], s1 > 0, (s1 > 0) & (s2 < 0) | (s2 > 0) & (s1 > 0))
+        return np.where(left, d, -d)
+    rows, _rep = _lines(road, _reader(dist, fence=14.0))
+    d = _dists(rows, road)
+    assert len(d)
+    # no fence point comes onto the other leg (nearer the road than the fence's own
+    # distance less a little): before, the inside fence came within 0.8 m of it
+    assert d.min() > 11.5
+
+
+def test_a_short_stub_of_road_side_fence_is_left_out():
+    road, dist = _straight()
+    # a mapped fence along all but the last few metres of the road
+    mapped = [LineString([(E0 - 10, N0 + 414.5), (E0 + 770, N0 + 414.5)])]
+    rows, rep = _lines(road, _reader(dist, fence=14.0), mapped=mapped)
+    assert rows == [] and rep["short_left_out"] >= 1
+
+
+class _Canopy:
+    def __init__(self, x0, x1):
+        self.x0, self.x1 = x0, x1
+
+    def height(self, x, y):
+        return np.where((np.asarray(x) > self.x0) & (np.asarray(x) < self.x1), 20.0, 0.0)
+
+
+def test_no_fence_under_tall_lidar_canopy():
+    road, dist = _straight()
+    area = _area()
+    tiles = roadfence.NdviTiles(area, _reader(dist, fence=14.0))
+    rows, _rep = roadfence.roadside_fence_lines(
+        [(road, "primary")], area, dict(roadfence.DEFAULTS), grass=np.ones(area.shape, bool),
+        ndvi=tiles, canopy=_Canopy(E0 + 300, E0 + 330))
+    xs = np.array([q[0] for g, _p in rows for q in g.coords])
+    assert len(xs) and not ((xs > E0 + 300) & (xs < E0 + 330)).any()
+    assert ((xs > E0 + 330) & (xs < E0 + 400)).any()
+
+
+def test_the_canopy_raster_reader(tmp_path):
+    area = _area()
+    tif = tmp_path / "chm.tif"
+    data = np.zeros((800, 800), "float32")
+    data[100:110, 200:210] = 24.0                       # one tree, 1 m cells
+    with rasterio.open(tif, "w", driver="GTiff", width=800, height=800, count=1,
+                       dtype="float32", crs=area.crs,
+                       transform=Affine(1.0, 0, E0, 0, -1.0, N0 + SIZE)) as ds:
+        ds.write(data, 1)
+    can = roadfence.Canopy(str(tif), area.crs)
+    h = can.height(np.array([E0 + 205, E0 + 210.5, E0 + 300]),
+                   np.array([N0 + SIZE - 105, N0 + SIZE - 105, N0 + 10]))
+    can.close()
+    assert h[0] == 24.0 and h[1] == 24.0 and h[2] == 0.0      # 1 m around the crown too
+
+
+# --------------------------------------------------------------------------- #
 # the build step and a re-pick
 # --------------------------------------------------------------------------- #
-def _bundle(tmp_path, *, prof, reader):
+def _bundle(tmp_path, *, prof, reader, fence_source=True, waters=None):
     area = _area()
     b = tmp_path / "bundle"
     odir = b / "objects"
-    odir.mkdir(parents=True)
+    odir.mkdir(parents=True, exist_ok=True)
     left, bottom, right, top = area.bounds
     json.dump({"crs": CRS, "grid": {"bounds": [left, bottom, right, top], "cell_m": CELL,
                                     "rows": area.rows, "cols": area.cols}},
@@ -183,9 +390,10 @@ def _bundle(tmp_path, *, prof, reader):
     rg = gpd.GeoDataFrame({"highway": ["primary", "tertiary_link"]},
                           geometry=[road, side_road], crs=CRS)
     src = {"buildings": gpd.GeoDataFrame({"building": []}, geometry=[], crs=CRS),
-           "fence": gpd.GeoDataFrame({"kind": ["fence"]},
-                                     geometry=[LineString([(E0 + 50, N0 + 100),
-                                                           (E0 + 250, N0 + 100)])], crs=CRS),
+           "fence": (gpd.GeoDataFrame({"kind": ["fence"]},
+                                      geometry=[LineString([(E0 + 50, N0 + 100),
+                                                            (E0 + 250, N0 + 100)])], crs=CRS)
+                     if fence_source else None),
            "wall": gpd.GeoDataFrame({"kind": []}, geometry=[], crs=CRS),
            "powerline": gpd.GeoDataFrame({"kind": []}, geometry=[], crs=CRS),
            "powertower": gpd.GeoDataFrame({"kind": []}, geometry=[], crs=CRS),
@@ -194,9 +402,17 @@ def _bundle(tmp_path, *, prof, reader):
     objects.write_road_lines(rg, area, str(odir))
     biome = np.ones(area.shape, "uint8")
     rep = roadfence.export_roadside_fences(str(b), area, prof, biome_id=biome, dem=dem,
-                                           reader=reader)
+                                           reader=reader, waters=waters)
     orep = objects.place_bundle_objects(str(b), area, unknown=unknown)
     return b, area, rep, orep, road, side_road
+
+
+def _piece_rows(path):
+    out = []
+    for line in path.read_text().splitlines():
+        q = line.index('"', 1)
+        out.append((line[1:q], [float(t) for t in line[q + 1:].split()]))
+    return out
 
 
 def test_the_build_and_a_repick_lay_the_same_roadside_fences(tmp_path):
@@ -205,32 +421,43 @@ def test_the_build_and_a_repick_lay_the_same_roadside_fences(tmp_path):
         tmp_path, prof=_Prof(), reader=_reader(dist, fence=14.0))
     assert (b / "objects" / roadfence.FILE).exists() and rep["lines"] >= 1
     rf = orep["roadside_fences"]
-    assert rf["pieces"] > 60 and orep["counts"]["fence"] > rf["pieces"]
-    built = (b / "objects" / "fences.csv").read_bytes()
+    assert rf["pieces"] > 60 and orep["counts"]["roadside_fence"] == rf["pieces"]
+    built = (b / "objects" / roadfence.CSV).read_bytes()
+    mapped = (b / "objects" / "fences.csv").read_bytes()
     # the road-side pieces are the lighter post fence, beside the road, and
     # opened where the side road crosses them
     roads = objects._Roads(objects.bundle_roads(str(b), area))
-    names = {p for p, _l in objects._entry_pieces(objects.default_mapping()["roadside_fence"])}
-    n_road_side = 0
-    for line in built.decode().splitlines():
-        q = line.index('"', 1)
-        prefab = line[1:q]
-        if prefab not in names:
-            continue
-        n_road_side += 1
-        v = [float(t) for t in line[q + 1:].split()]
-        ln = dict((p, l) for p, l in objects._entry_pieces(
-            objects.default_mapping()["roadside_fence"]))[prefab]
-        e, n = objects._piece_middle((v[0] + E0, v[2] + N0, v[3] - 270.0, ln))
+    lengths = dict(objects._entry_pieces(objects.default_mapping()["roadside_fence"]))
+    rows = _piece_rows(b / "objects" / roadfence.CSV)
+    assert len(rows) == rf["pieces"]
+    for prefab, v in rows:
+        assert prefab in lengths
+        e, n = objects._piece_middle((v[0] + E0, v[2] + N0, v[3] - 270.0, lengths[prefab]))
         assert not roads.on_surface(e, n)
         assert abs(road.distance(Point(e, n)) - 14.0) < 1.5
         assert abs(e - (E0 + 400)) > 3.5                   # the side road crossing is open
-    assert n_road_side == rf["pieces"]
+    assert not any(p in lengths for p, _v in _piece_rows(b / "objects" / "fences.csv"))
     copy = tmp_path / "copy"
     shutil.copytree(b, copy)
     again = objects.refresh_bundle_objects(str(copy))
     assert again["roadside_fences"]["pieces"] == rf["pieces"]
-    assert (copy / "objects" / "fences.csv").read_bytes() == built
+    assert (copy / "objects" / roadfence.CSV).read_bytes() == built
+    assert (copy / "objects" / "fences.csv").read_bytes() == mapped
+
+
+def test_build_and_repick_agree_when_the_mapped_fence_source_is_unknown(tmp_path):
+    road, dist = _straight()
+    b, area, rep, orep, *_ = _bundle(tmp_path, prof=_Prof(), reader=_reader(dist, fence=14.0),
+                                     fence_source=False)
+    assert "fence" in orep["kept"]                         # the mapped fences: no source
+    rf = orep["roadside_fences"]
+    assert rf["pieces"] > 60
+    built = (b / "objects" / roadfence.CSV).read_bytes()
+    copy = tmp_path / "copy"
+    shutil.copytree(b, copy)
+    again = objects.refresh_bundle_objects(str(copy))
+    assert again["roadside_fences"]["pieces"] == rf["pieces"]
+    assert (copy / "objects" / roadfence.CSV).read_bytes() == built
 
 
 def test_no_imagery_or_option_off_gives_no_roadside_fence(tmp_path, capsys):
@@ -242,6 +469,7 @@ def test_no_imagery_or_option_off_gives_no_roadside_fence(tmp_path, capsys):
     b, _a, rep, orep, *_ = _bundle(tmp_path / "b", prof=_Prof(), reader=lambda ta: None)
     assert rep["lines"] == 0 and rep["note"] == "no imagery could be read"
     assert not (b / "objects" / roadfence.FILE).exists()
+    assert not (b / "objects" / roadfence.CSV).exists()
     b, _a, rep, orep, *_ = _bundle(tmp_path / "c", prof=_Prof(on=False),
                                    reader=_reader(dist, fence=14.0))
     assert rep is None and not (b / "objects" / roadfence.FILE).exists()
@@ -249,15 +477,69 @@ def test_no_imagery_or_option_off_gives_no_roadside_fence(tmp_path, capsys):
     assert mapped_only > 0 and "roadside_fences" not in orep
 
 
+def test_switching_the_option_off_after_a_build_removes_the_roadside_fences(tmp_path):
+    road, dist = _straight()
+    b, _a, rep, orep, *_ = _bundle(tmp_path, prof=_Prof(), reader=_reader(dist, fence=14.0))
+    assert (b / "objects" / roadfence.FILE).exists() and (b / "objects" / roadfence.CSV).exists()
+    mapped = (b / "objects" / "fences.csv").read_bytes()
+    b, _a, rep, orep, *_ = _bundle(tmp_path, prof=_Prof(on=False),
+                                   reader=_reader(dist, fence=14.0))
+    assert rep is None and "roadside_fences" not in orep
+    assert not (b / "objects" / roadfence.FILE).exists()
+    assert not (b / "objects" / roadfence.CSV).exists()
+    assert (b / "objects" / "fences.csv").read_bytes() == mapped
+
+
+def test_a_build_without_the_waterways_places_no_roadside_fence(tmp_path, capsys):
+    road, dist = _straight()
+    b, _a, rep, orep, *_ = _bundle(tmp_path, prof=_Prof(), reader=_reader(dist, fence=14.0),
+                                   waters=lambda: False)
+    assert rep["lines"] == 0 and rep["note"] == "no waterways"
+    out = capsys.readouterr().out
+    assert out.count("waterways could not be loaded") == 1
+    assert not (b / "objects" / roadfence.FILE).exists() and "roadside_fences" not in orep
+
+
+def test_a_build_without_features_loads_the_waterways_and_stops_at_a_stream(tmp_path,
+                                                                           monkeypatch):
+    from biome_brain import features
+    road, dist = _straight()
+    stream = LineString([(E0 + 600, N0 - 10), (E0 + 600, N0 + SIZE + 10)])
+    asked = []
+
+    def fetch(area, tags, name, **kw):
+        asked.append(name)
+        g = [stream] if name == "waterways" else []
+        return gpd.GeoDataFrame({"waterway": ["stream"] * len(g)}, geometry=g, crs=CRS)
+    monkeypatch.setattr(features, "_fetch", fetch)
+    prof = _Prof()
+    area = _area()
+    waters = features.load_waters(area, prof, cache_dir=str(tmp_path / "osm"))
+    assert sorted(asked) == ["water_poly", "waterways"] and waters.length > 0
+    b, _a, rep, orep, *_ = _bundle(tmp_path, prof=prof, reader=_reader(dist, fence=14.0),
+                                   waters=lambda: waters)
+    assert rep["lines"] >= 2                       # cut at the stream
+    gj = gpd.read_file(b / "objects" / roadfence.FILE).to_crs(CRS)
+    assert gj.geometry.distance(stream).min() >= roadfence.DEFAULTS["water_m"]
+    # no OSM and no fresh cache: none could be loaded
+    assert features.load_waters(area, prof, cache_dir=str(tmp_path / "none"),
+                                use_osm=False) is False
+
+    def broken(*a, **k):
+        raise RuntimeError("OSM download failed")
+    monkeypatch.setattr(features, "_fetch", broken)
+    assert features.load_waters(area, prof, cache_dir=str(tmp_path / "osm")) is False
+
+
 def test_the_roadside_cap_does_not_take_from_the_mapped_fences(tmp_path):
     road, dist = _straight()
     b, area, _rep, orep, *_ = _bundle(tmp_path, prof=_Prof(), reader=_reader(dist, fence=14.0))
     full = orep["roadside_fences"]["pieces"]
-    mapped = orep["counts"]["fence"] - full
+    mapped = orep["counts"]["fence"]
     m = json.load(open(b / "objects" / objects.MAPPING_FILE))
     m["roadside_fence"]["max"] = 10
     json.dump(m, open(b / "objects" / objects.MAPPING_FILE, "w"), indent=2)
     again = objects.refresh_bundle_objects(str(b))
     rf = again["roadside_fences"]
     assert rf["pieces"] <= 10 and rf["left_out_cap"] == full - rf["pieces"]
-    assert again["counts"]["fence"] - rf["pieces"] == mapped
+    assert again["counts"]["fence"] == mapped

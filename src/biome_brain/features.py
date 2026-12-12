@@ -224,6 +224,42 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
     return rep
 
 
+def load_waters(area, profile, *, cache_dir=None, ttl_days=30.0, use_osm=True, debug=False):
+    """The waterway lines and water areas of the map as one geometry in the
+    grid CRS (empty when there are none), from the same sources as
+    export_water (a fresh Overpass cache, the Geofabrik extract, live
+    Overpass), without writing any file: for a build without the features
+    export that still needs them (road-side fences). use_osm False: from a
+    fresh cache only. False when they could not be loaded."""
+    import shapely
+    geoms = []
+    for tags, name, keep in ((WATER_POLY_TAGS, "water_poly", "polygon"),
+                             (WATERWAY_TAGS, "waterways", "line")):
+        try:
+            if use_osm:
+                shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
+                g = _fetch(area, tags, name, cache_dir=cache_dir, ttl_days=ttl_days,
+                           keep_geom=keep, shp_dir=shp_dir)
+            else:
+                if not cache_dir:
+                    return False
+                path = osm._cache_path(cache_dir, name, area, tags)
+                if osm._fresh(path, ttl_days):
+                    import geopandas as gpd
+                    g = osm._postprocess(gpd.read_file(path), area, keep)
+                elif osm._fresh(path + ".none", ttl_days):
+                    g = None
+                else:
+                    return False
+        except Exception as e:
+            if debug:
+                print(f"  waters: {name} could not be loaded ({type(e).__name__}: {e})")
+            return False
+        if g is not None and len(g):
+            geoms += [x for x in g.to_crs(area.crs).geometry if x is not None and not x.is_empty]
+    return shapely.unary_union(geoms) if geoms else shapely.GeometryCollection()
+
+
 def export_locations(reg, area, out_dir, *, cache_dir=None, ttl_days=30.0,
                      debug=False, shp_dir=None):
     """Write locations.geojson + locations.csv (named places / landmarks)."""
