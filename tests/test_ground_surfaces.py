@@ -326,3 +326,34 @@ def test_a_crowded_block_keeps_its_road_and_takes_the_materials_with_it(tmp_path
     for name in (b"BB_GoldenGrass_01.emat", b"BB_OakFloor_01.emat", b"BB_RedwoodFloor_01.emat",
                  b"BB_SageScrub_01.emat", b"BB_RedSoilBare_01.emat", b"Rock_01.emat"):
         assert name in head
+    # grass blades (GRAS, GCTD): 64 m blocks in 6 x 6 cells; bit i of a cell =
+    # the block's material i grows grass there
+    import struct
+
+    def chunks(b):
+        o, out = 12, {}
+        while o + 8 <= len(b):
+            size = struct.unpack(">I", b[o + 4:o + 8])[0]
+            out[b[o:o + 4].decode()] = b[o + 8:o + 8 + size]
+            o += 8 + size
+        return out
+    assert struct.unpack("<fH", chunks(head)["GRAS"]) == (pytest.approx(64 / 6), 6)
+    names = [m.decode() for m in re.findall(rb"/(\w+)\.emat", chunks(head)["MATS"])]
+    tile = chunks((terr / ".Data" / "Terrain_0.ttile").read_bytes())
+    lrs, o, mats = tile["LRS2"], 0, {}
+    while o < len(lrs):
+        block, count = struct.unpack("<iH", lrs[o:o + 6])
+        mats[block] = [names[i] for i in struct.unpack(f"<{count}H", lrs[o + 6:o + 6 + 2 * count])]
+        o += 6 + 2 * count
+    g = tile["GCTD"]
+    assert struct.unpack("<H", g[:2])[0] == 37 and (len(g) - 2) % 41 == 0
+    cells = {}
+    for o in range(2, len(g), 41):
+        bx, bz = struct.unpack("<HH", g[o:o + 4])
+        c = np.frombuffer(g[o + 5:o + 41], np.uint8)
+        assert g[o + 4] == np.bitwise_or.reduce(c)
+        cells[bz * 4 + bx] = c.reshape(6, 6)
+    assert set(cells) == {0, 4, 8, 12}                  # the rock to the east grows nothing
+    grown = {mats[0][i] for i in range(5) if (cells[0] >> i & 1).any()}
+    assert grown and grown <= {"BB_GoldenGrass_01", "BB_SageScrub_01", "BB_OakFloor_01"}
+    assert cells[0][:, 0].all() and not cells[0][:, 5].any()      # grass in the west, rock in the east
