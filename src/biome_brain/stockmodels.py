@@ -14,6 +14,8 @@ long side lies on, centre offset X, centre offset Z, nested entities, house).
   * nested entities: the doors, windows and furniture a client loads with the
     model. A furnished house is 70-350 entities; a shed is 1-40.
   * house: a dwelling. Everything else is an outbuilding (shed, garage, barn).
+A model whose name says it has no walls (`nowalls`) is marked open: it is
+never what a house outline turns into when plain models are asked for.
 """
 from __future__ import annotations
 
@@ -110,10 +112,10 @@ BUILDING_ROWS = (
      70.56, 19.71, "z", 0.54, -10.04, 350, False),
 )
 
-# resource -> {"long", "short", "axis", "ox", "oz", "nested", "house"}
+# resource -> {"long", "short", "axis", "ox", "oz", "nested", "house", "open"}
 BUILDING_MODELS = {
     r[0]: {"long": r[1], "short": r[2], "axis": r[3], "ox": r[4], "oz": r[5],
-           "nested": r[6], "house": r[7]}
+           "nested": r[6], "house": r[7], "open": "nowalls" in r[0]}
     for r in BUILDING_ROWS
 }
 
@@ -192,8 +194,19 @@ SITES = {
     "mast": "{6A004A8F0571D456}" + _S + "Infrastructure/Towers/TransmitterTower_01/TransmitterTower_01_small.et",
     "toilet": "{7A04C0C85BEC7916}" + _S + "Civilian/Latrine_01.et",
     "picnic_table": "{C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et",
-    "fireplace": "{D9842C11742C00CF}Prefabs/Props/Civilian/Fireplace_01.et",
 }
+# The game's one campfire. Not placed by default: the prefab is lit when the
+# world starts (m_eInitialLightState LIT_ON_SPAWN), with a light, a looping
+# sound and network replication, and the game ships no unlit one. Whoever
+# wants a burning fire beside every camp table adds a "fireplace" entry with
+# this name to prefab_mapping.json.
+FIREPLACE_LIT = "{D9842C11742C00CF}Prefabs/Props/Civilian/Fireplace_01.et"
+
+# How wide each structure of SITES stands on the ground (m, the model's short
+# side): two of a kind mapped closer than this are one, and a tank model is
+# chosen by the mapped width (objects.site_instances).
+SITE_WIDTH_M = {"lighthouse": 10.1, "storage_tank_small": 1.4, "storage_tank": 4.6,
+                "storage_tank_large": 16.0, "water_tower": 7.8, "mast": 3.0}
 
 
 def all_resources() -> list[str]:
@@ -203,5 +216,5 @@ def all_resources() -> list[str]:
     out += list(GUARDRAIL_ALT)
     for pole, _sp, gen in POWER.values():
         out += [pole, gen]
-    out += list(SITES.values())
+    out += list(SITES.values()) + [FIREPLACE_LIT]
     return out

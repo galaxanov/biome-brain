@@ -147,6 +147,19 @@ function NetApiUp { try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127
 $Bundle = (Resolve-Path $Bundle).Path
 $asc = Join-Path $Bundle 'heightmap.asc'
 if (-not (Test-Path $asc)) { throw "no heightmap.asc in $Bundle" }
+# Buildings, fences, walls, poles, sites and guard rails carry their model
+# names in the CSVs; the plugin reads prefab_mapping.json only for bushes,
+# rocks and trees. objects/prefab_mapping.used holds the SHA-256 of the
+# mapping the CSVs were made with: a mapping edited since is not in them.
+$mapFile = Join-Path $Bundle 'objects/prefab_mapping.json'
+$mapUsed = Join-Path $Bundle 'objects/prefab_mapping.used'
+if (-not $NoObjects -and (Test-Path $mapFile) -and (Test-Path $mapUsed) -and
+    (Get-FileHash $mapFile -Algorithm SHA256).Hash -ne (Get-Content $mapUsed -TotalCount 1).Trim()) {
+    Write-Host ("WARNING: objects/prefab_mapping.json was edited after the object CSVs were made. " +
+        "Edits to buildings, fences, walls, power poles, sites or guard rails are not in this build: " +
+        "stop it, run 'biome-brain objects $Bundle', then build again. (Bush, rock and tree entries " +
+        "need nothing: the plugin reads them at import.)")
+}
 $hdr = @{}; Get-Content $asc -TotalCount 6 | % { $k, $v = $_ -split '\s+', 2; $hdr[$k.ToLower()] = [double]$v }
 $cells = [int]$hdr['ncols']
 if (-not $Title) { $Title = Split-Path $AddonDir -Leaf }

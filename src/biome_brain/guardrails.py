@@ -237,7 +237,7 @@ def guardrail_rows(layer_path: str, dem: np.ndarray, area: TerrainArea, entry: d
 def write_guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea,
                      objects_dir: str, *, mapping: dict | None = None) -> dict:
     """Write objects/guardrails.csv for a roads.layer (see the module text) and
-    return its report. A stale CSV is removed when no rail is made. The
+    return its report. A CSV from before is emptied when no rail is made. The
     mapping is objects_dir's prefab_mapping.json unless given; when rails are
     written and that file is missing it is written too, because the Workbench
     plugin imports no CSV without it."""
@@ -249,8 +249,10 @@ def write_guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea,
                                mapped=_mapped_rails(objects_dir, area))
     path = os.path.join(objects_dir, CSV_NAME)
     if not rows:
-        if os.path.exists(path):
-            os.remove(path)
+        # an empty file, not none: the build script copies the bundle over
+        # the addon's copy without deleting, so a removed CSV would leave the
+        # last build's rails to be placed again
+        objects.write_object_csv([], path)
         return rep
     objects.write_object_csv(rows, path)
     if not os.path.exists(os.path.join(objects_dir, objects.MAPPING_FILE)):

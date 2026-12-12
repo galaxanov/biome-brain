@@ -87,7 +87,9 @@ def test_no_drop_no_rail_and_a_stale_csv_goes(tmp_path):
     (tmp_path / "objects" / guardrails.CSV_NAME).write_text('"OLD" 1 2 3 0 0 0 1\n')
     rep, rows = _build(tmp_path, _dem(depth=2.0), _roads())
     assert rep["pieces"] == 0 and rows == []
-    assert not (tmp_path / "objects" / guardrails.CSV_NAME).exists()
+    # emptied, not removed: the build script's copy into the addon never
+    # deletes, so a removed file would leave the old rails to be placed again
+    assert (tmp_path / "objects" / guardrails.CSV_NAME).read_text() == ""
     assert not (tmp_path / "objects" / objects.MAPPING_FILE).exists()
 
 

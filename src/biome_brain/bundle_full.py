@@ -243,11 +243,18 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     print(f"  handoff: {len(report['handoff']['surface_masks'])} ground masks ({t['handoff']:.0f}s)")
 
     odir = os.path.join(out_dir, "objects")
+    rgdf = None
     if run_objects:
         t0 = time.time()
         from .objects import export_objects
+        if run_roads:
+            # fences open where they cross a road; poles, camp tables and
+            # house models keep off it
+            from .roads import load_roads
+            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
         report["objects"] = export_objects(reg, area, profile, odir, source=objects_source,
-                                           cache_dir=cache_dir, debug=debug, use_osm=use_osm)
+                                           cache_dir=cache_dir, debug=debug, use_osm=use_osm,
+                                           roads=rgdf)
         t["objects"] = time.time() - t0
     if run_features:
         t0 = time.time()
@@ -261,7 +268,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         t0 = time.time()
         from .roads import load_roads
         from .roadlayer import write_roads_layer
-        rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
+        if rgdf is None:
+            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
         report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
                                             ref_csv_path=os.path.join(odir, "roads_reference.csv"),
                                             debug=debug)

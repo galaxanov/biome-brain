@@ -357,13 +357,21 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a config dict) or the
     # run_objects argument (the GUI toggle).
+    want_roads = bool(run_roads or (profile.output or {}).get("roads"))
+    rgdf = None
     if run_objects or (profile.output or {}).get("objects"):
         from .objects import export_objects
         cache_dir = _osm_cache_dir(profile, dem_path)
+        if want_roads:
+            # fences open where they cross a road; poles, camp tables and
+            # house models keep off it
+            from .roads import load_roads
+            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
+                              debug=debug)
         orep = export_objects(reg, area, profile,
                               os.path.join(out_root, profile.name, "objects"),
                               source=objects_source, cache_dir=cache_dir,
-                              debug=debug, use_osm=use_osm)
+                              debug=debug, use_osm=use_osm, roads=rgdf)
         report["objects"] = orep
 
     # Optional: water bodies, rivers, and named locations (OSM) into the same
@@ -382,12 +390,13 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # Off by default; enable with output.roads or run_roads. Uses the same
     # roads source as the vegetation carve (sources.roads), so trails come
     # through when that source is Geofabrik/OSM.
-    if run_roads or (profile.output or {}).get("roads"):
+    if want_roads:
         from .roads import load_roads
         from .roadlayer import write_roads_layer
         cache_dir = _osm_cache_dir(profile, dem_path)
-        rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
-                          debug=debug)
+        if rgdf is None:
+            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
+                              debug=debug)
         odir = os.path.join(out_root, profile.name, "objects")
         rrep = write_roads_layer(
             rgdf, area, reg["dem"],

@@ -117,9 +117,10 @@ def test_pieces_stop_at_a_corner_and_never_overshoot():
     east = [p for p in got if abs(p[2] - 90) < 1]
     north = [p for p in got if abs(p[2]) < 1]
     assert len(east) + len(north) == len(got)
-    # 6 + 6, then the last 2 m closed by a 3 m piece laid back from the corner
-    assert sorted(round(p[0], 3) for p in east) == [0, 6, 11]
-    assert max(p[0] + p[3] for p in east) <= 14 + 1e-6
+    # 6 + 6, then the last 2 m closed by a 3 m piece: the 1 m surplus taken
+    # up by 0.3 m at each joint and 0.2 m past each end, nothing doubled
+    assert sorted(round(p[0], 3) for p in east) == [-0.2, 5.5, 11.2]
+    assert max(p[0] + p[3] for p in east) <= 14 + objects.PIECE_OVERHANG * 3 + 1e-6
     assert sorted(round(p[1], 3) for p in north) == [0, 6]
     assert max(p[1] + p[3] for p in north) <= 9 + 1e-6
 
@@ -376,7 +377,9 @@ def test_a_smaller_model_on_a_steep_slope():
     assert steep["long_m"] * steep["short_m"] < level["long_m"] * level["short_m"]
     rise = objects._relief(_reg(area, ramp), area, E0 + 100, N0 + 100, 90.0,
                            steep["long_m"], steep["short_m"])
-    assert rise <= objects.RELIEF_HARD_M + 1e-6
+    assert rise <= 6.6
+    # smaller, but never a garden shed on a house outline
+    assert steep["long_m"] * steep["short_m"] >= objects.FIT_MIN_FILL_LOW * 22 * 16 - 1e-6
 
 
 def test_the_entity_budget_swaps_in_plain_models_then_drops_outbuildings():
@@ -445,11 +448,16 @@ def test_sites_models_and_the_outline_under_a_structure():
         "storage_tank", "storage_tank_large", "storage_tank_small", "storage_tank_small",
         "storage_tank_small"]                                 # two side by side stay two
     assert got.count("toilet") == 1                           # not the one in the hut
-    assert got.count("picnic_table") == 1 and got.count("fireplace") == 1
-    table = next(r for r in rows if r["site"] == "picnic_table")
-    fire = next(r for r in rows if r["site"] == "fireplace")
-    assert abs(math.hypot(table["x"] - fire["x"], table["z"] - fire["z"]) - 2.5) < 1e-6
+    # a table, and no campfire: the game's only one burns from the start
+    assert got.count("picnic_table") == 1 and got.count("fireplace") == 0
+    assert "fireplace" not in m
     assert all(r["prefab"] == m[r["site"]]["prefab"] and r["kind"] == "sites" for r in rows)
+    # whoever wants the fire maps it
+    lit = dict(m, fireplace={"prefab": stockmodels.FIREPLACE_LIT})
+    rows2, _s = site_instances(sites, area, reg, lit, buildings=footprints.geometry)
+    table = next(r for r in rows2 if r["site"] == "picnic_table")
+    fire = next(r for r in rows2 if r["site"] == "fireplace")
+    assert abs(math.hypot(table["x"] - fire["x"], table["z"] - fire["z"]) - 2.5) < 1e-6
     # the lighthouse outline gets no house; the hut does
     import shapely
     b = building_instances(footprints, area, reg, m, exclude=shapely.unary_union(structures))
@@ -508,8 +516,8 @@ def test_mapping_keeps_user_edits_and_follows_new_defaults(tmp_path, monkeypatch
     assert got["wall"] == new_wall                    # an untouched entry follows the new default
     assert got["_settings"]["power_wires"] is True
     # the profile's mapping wins over both
-    prof = {"fence": {"prefab": "{1111111111111111}Prefabs/Profile/Fence.et"}}
-    assert objects.resolve_mapping(d, prof)["fence"] == prof["fence"]
+    prof = {"mapping": {"fence": {"prefab": "{1111111111111111}Prefabs/Profile/Fence.et"}}}
+    assert objects.resolve_mapping(d, prof)["fence"] == prof["mapping"]["fence"]
 
 
 def test_mapping_from_an_older_export_keeps_filled_entries_and_old_keys(tmp_path):
@@ -575,7 +583,7 @@ def test_export_writes_every_class_with_real_models(tmp_path, monkeypatch):
     out = str(tmp_path / "objects")
     rep = objects.export_objects(_reg(area), area, _Prof(), out, source="osm")
     c = rep["counts"]
-    assert c == {"sites": 3, "buildings": 2, "fence": 10, "wall": 3,
+    assert c == {"sites": 2, "buildings": 2, "fence": 10, "wall": 3,
                  "powerline": 7, "powertower": 1}
     assert rep["placeholders"] == 0 and rep["source_used"] == "osm" and rep["kept"] == []
     assert rep["dropped"] == {"under_a_site": 1}              # the outline under the lighthouse
