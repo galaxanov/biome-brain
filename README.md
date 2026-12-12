@@ -120,7 +120,12 @@ Workbench* below) places them for you. They also work with the Arma Reforger
   houses (still houses, with walls), and the export says how many.
 - `fences.csv`, `walls.csv`: fence and wall pieces laid end to end along each
   mapped line, open where the line crosses a road, and moved to the roadside
-  where a line mapped along a road would stand on it.
+  where a line mapped along a road would stand on it. With the profile's
+  `output.objects.roadside_fences` on (and the satellite refine), `fences.csv`
+  also holds the fences beside main roads that the map data leaves out: only
+  through grassland, only where the aerial imagery shows a fence line along
+  the road (`objects/roadside_fences.geojson`), in a lighter post fence with
+  a piece cap of its own. Open-field fences come from the map data only.
 - `powerlines.csv`: poles along each power line (no wires yet), one per spot
   where ways meet, kept off the roads. `powertowers.csv`: mapped poles that
   stand on no line.

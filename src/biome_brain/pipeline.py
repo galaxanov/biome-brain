@@ -357,7 +357,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # run_objects argument (the GUI toggle). The sources are gathered here; the
     # models are chosen last (below), on the bundle's final heights and roads.
     want_roads = bool(run_roads or (profile.output or {}).get("roads"))
-    want_objects = bool(run_objects or (profile.output or {}).get("objects"))
+    from .roadfence import objects_on
+    want_objects = bool(run_objects or objects_on(profile))
     bundle = os.path.join(out_root, profile.name)
     odir = os.path.join(bundle, "objects")
     rgdf = None
@@ -409,6 +410,14 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     if want_roads or want_objects:
         from .objects import write_road_lines
         write_road_lines(None if want_roads else rgdf, area, odir)
+    roadside = None
+    if want_objects:
+        # the fences the imagery shows beside main roads, as lines beside
+        # the other object sources (output.objects.roadside_fences)
+        from .roadfence import export_roadside_fences
+        roadside = export_roadside_fences(bundle, area, profile, biome_id=biome_id,
+                                          dem=reg["dem"], ocean=reg.get("ocean"),
+                                          dem_path=dem_path, debug=debug)
 
     # the object models and the guard rails, once the river channels are cut
     # into heightmap.asc and the road lines are final: the same step as
@@ -420,6 +429,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         rails = orep.pop("guardrails", None)
         if want_objects:
             report["objects"] = {**orep, **obj_meta}
+            if roadside is not None:
+                report["objects"]["roadside_detection"] = roadside
         if rails is not None and isinstance(report.get("roads"), dict):
             report["roads"]["guardrails"] = rails
 

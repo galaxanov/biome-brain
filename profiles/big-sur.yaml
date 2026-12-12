@@ -396,3 +396,15 @@ output:
   # shrubs through the asphalt of every road).
   surface_materials:
     road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"
+  # Object export settings (enabled: false: they apply when a build asks for
+  # objects with --objects; the export is not turned on by this block).
+  # roadside_fences: Highway 1 and the other main roads run between grazed
+  # pastures fenced with posts and wire that OSM does not map (Street View).
+  # A fence is placed beside a main road only through grassland and only
+  # where the NAIP imagery shows a line parallel to the road. It needs
+  # sources.imagery.enabled, which is off in this profile: without it the
+  # build prints a note and places none. Options (roadfence.DEFAULTS): roads
+  # (OSM classes), min_share, min_confirmed_m, step_min, max_offset_m, ...
+  objects:
+    enabled: false
+    roadside_fences: {enabled: true}

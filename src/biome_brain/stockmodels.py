@@ -147,6 +147,21 @@ FENCE_PIECES = (
     ("{AF1A678815A3E17A}" + _FENCE + "PoleFence_01_6m_C.et", 6.0),
     ("{46C94CC89A608559}" + _FENCE + "PoleFence_01_3m.et", 3.0),
 )
+# Road-side fences (roadfence.py): the real ones are wooden posts about 1.2 m
+# high, 4-5 m apart, with wire. The game has no plain post-and-wire fence (its
+# wire fences are the military NetFence_USSR); PoleFence_02 is the nearest:
+# a light wooden fence 1.25 m high in 4 m and 8 m pieces (fewer pieces per
+# metre than PoleFence_01), the same destructible prop class, built along +X
+# from its pivot like PoleFence_01. Not yet looked at in Workbench.
+_FENCE2 = _S + "Walls/Pole/PoleFence_02/"
+ROADSIDE_FENCE_PIECES = (
+    ("{8A96055ECB4E0721}" + _FENCE2 + "PoleFence_02_8m_A.et", 8.0),
+    ("{E6C231BE778A880F}" + _FENCE2 + "PoleFence_02_8m_B.et", 8.0),
+    ("{035E7D477B6F1F64}" + _FENCE2 + "PoleFence_02_8m_C.et", 8.0),
+    ("{3E6A587F0E039653}" + _FENCE2 + "PoleFence_02_8m_D.et", 8.0),
+    ("{A0034468130DC93D}" + _FENCE2 + "PoleFence_02_4m_A.et", 4.0),
+    ("{CC577088AFC94613}" + _FENCE2 + "PoleFence_02_4m_B.et", 4.0),
+)
 # dry stone, 1.2 m high and about 2 m thick: a field wall, not a garden wall
 _WALL = _S + "Walls/Stone/StoneWall_01/"
 WALL_PIECES = (
@@ -212,7 +227,8 @@ SITE_WIDTH_M = {"lighthouse": 10.1, "storage_tank_small": 1.4, "storage_tank": 4
 def all_resources() -> list[str]:
     """Every resource name in this file (the tests check their form)."""
     out = [r[0] for r in BUILDING_ROWS]
-    out += [p for p, _l in FENCE_PIECES + WALL_PIECES + GUARDRAIL_PIECES]
+    out += [p for p, _l in FENCE_PIECES + ROADSIDE_FENCE_PIECES + WALL_PIECES
+            + GUARDRAIL_PIECES]
     out += list(GUARDRAIL_ALT)
     for pole, _sp, gen in POWER.values():
         out += [pole, gen]

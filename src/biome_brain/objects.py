@@ -103,6 +103,8 @@ PIECE_OVERHANG = 0.2          # a run's end pieces reach this share of the
                               # shortest piece past its ends, at most
 FENCE_MAX = 6000              # pieces per map; the fences farthest from any
 WALL_MAX = 1500               # building go first
+ROADSIDE_FENCE_MAX = 3000     # road-side fence pieces per map (roadfence.py), a
+                              # cap of their own: the longest lines go first
 ROAD_GAP_M = 1.0              # a fence or wall stops this far from a road's edge
 PATH_GAP_M = 0.5              # ... and this far from a foot path's
 ROAD_SIDE_M = 0.5             # a fence or wall along a road is moved out to
@@ -171,6 +173,9 @@ MAPPING_NOTES = {
                      "rises under \"slope_tol_m\" along it."),
     "_note_max": ("\"max\" caps a class's pieces per map; 0 turns the class off. "
                   "power_pole's \"max\" counts every power pole of the map."),
+    "_note_roadside": ("roadside_fence: the fences the imagery shows beside main roads "
+                       "(output.objects.roadside_fences), in fences.csv with a \"max\" "
+                       "of their own."),
     "_note_fire": ("Camp and picnic sites get a table. For a campfire beside it "
                    "add a \"fireplace\" entry; the game's only one, "
                    "{D9842C11742C00CF}Prefabs/Props/Civilian/Fireplace_01.et, "
@@ -203,6 +208,8 @@ def default_mapping() -> dict:
                   "yaw_offset": 0.0, "scale": 1.0}
     m["fence"] = pieces(stockmodels.FENCE_PIECES, 0.3, FENCE_MAX)
     m["wall"] = pieces(stockmodels.WALL_PIECES, 0.3, WALL_MAX)
+    # Road-side fences (roadfence.py): a lighter post fence, its own cap.
+    m["roadside_fence"] = pieces(stockmodels.ROADSIDE_FENCE_PIECES, 0.3, ROADSIDE_FENCE_MAX)
     # Guard rails (guardrails.py): where a main road has a drop of drop_m
     # beside it. Bohemia's own Everon barrier is stockmodels.GUARDRAIL_ALT.
     m["guardrail"] = pieces(stockmodels.GUARDRAIL_PIECES, 0.25, 3000, drop_m=3.0)
@@ -1385,7 +1392,8 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
     surface is moved sideways off it (_Roads.off_surface: half the road
     width + ROAD_SIDE_M from the centreline), and a piece whose middle is
     still on a road is left out. `notes` (a dict) gets `road_gaps`,
-    `moved_off_road` (line points moved) and `dropped_on_road`."""
+    `moved_off_road` (line points moved), `dropped_on_road` and
+    `left_out_cap` (pieces the cap left out)."""
     from shapely.geometry import box
     if gdf is None or len(gdf) == 0:
         return []
@@ -1421,6 +1429,7 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
                 rows += piece_rows(got, entry, kind, area, reg)
         if rows:
             per_line.append((geom, rows))
+    kept = [r for _g, rows in _cap_lines(per_line, cap, near) for r in rows]
     if notes is not None:
         if gaps:
             notes["road_gaps"] = notes.get("road_gaps", 0) + gaps
@@ -1428,7 +1437,10 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
             notes["moved_off_road"] = notes.get("moved_off_road", 0) + moved["moved_off_road"]
         if on_road:
             notes["dropped_on_road"] = notes.get("dropped_on_road", 0) + on_road
-    return [r for _g, rows in _cap_lines(per_line, cap, near) for r in rows]
+        over = sum(len(rows) for _g, rows in per_line) - len(kept)
+        if over:
+            notes["left_out_cap"] = notes.get("left_out_cap", 0) + over
+    return kept
 
 
 def _sample_line_points(line, spacing):
@@ -2067,6 +2079,16 @@ def read_sources(out_dir, area) -> dict:
                 out[cls] = gpd.GeoDataFrame(sub[cols].reset_index(drop=True), crs=area.crs)
         except Exception:
             pass
+    from .roadfence import FILE as _RF_FILE
+    path = os.path.join(out_dir, _RF_FILE)
+    if os.path.exists(path):
+        try:
+            g = gpd.read_file(path)
+            g = g.to_crs(area.crs) if len(g) else g
+            out["roadside_fence"] = gpd.GeoDataFrame(
+                g[["geometry"]].reset_index(drop=True), crs=area.crs)
+        except Exception:
+            pass
     return out
 
 
@@ -2238,6 +2260,19 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
                               roads=roads, notes=lnotes)
         if lnotes:
             notes[cls] = lnotes
+        if cls == "fence" and src.get("roadside_fence") is not None:
+            # the fences the imagery shows beside main roads (roadfence.py):
+            # their own model and cap, after the mapped ones, so neither cap
+            # takes from the other
+            rnotes = {}
+            entry = mapping.get("roadside_fence") or mapping.get("fence")
+            rinst = line_instances(src["roadside_fence"], area, reg, entry, kind="fence",
+                                   cap=ROADSIDE_FENCE_MAX, roads=roads, notes=rnotes)
+            report["roadside_fences"] = {
+                "lines": int(len(src["roadside_fence"])),
+                "length_m": round(float(src["roadside_fence"].geometry.length.sum()), 1),
+                "pieces": len(rinst), **rnotes}
+            inst = inst + rinst
         c[cls] = len(inst)
         report["files"][csv_name] = write_object_csv(inst, path(csv_name))
         all_inst += inst
@@ -2295,6 +2330,15 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
               + (f" and {over} of the smallest were left out" if over else "")
               + ". Raise _settings.building_entity_budget in prefab_mapping.json "
               "(or output.objects.building_entity_budget) for the full models.")
+    rf = report.get("roadside_fences")
+    if rf:
+        print(f"           {rf['pieces']} of the fence pieces are road-side fences "
+              f"({rf['lines']} lines, {rf['length_m']:.0f} m, from the imagery)")
+    for label, cap_note in (("mapped fence", (notes.get("fence") or {}).get("left_out_cap")),
+                            ("road-side fence", (rf or {}).get("left_out_cap"))):
+        if cap_note:
+            print(f"           {cap_note} {label} pieces left out: over the class's \"max\" "
+                  "in prefab_mapping.json")
     pw = notes.get("power") or {}
     if pw.get("left_out"):
         print(f"           {pw['left_out']} power poles left out: the map holds more "
