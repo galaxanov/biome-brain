@@ -185,11 +185,12 @@ same `objects/` folder:
   any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
   lines. With *Satellite refine* on, it also places trees found from the imagery
   (isolated canopy blobs the map never recorded). Each tree is an entity, so a
-  map holds at most 6,000 (`LONE_TREE_MAX`): OSM trees are kept first (thinned
-  only if they alone pass 6,000) and the satellite-found ones are thinned evenly
-  to fit. `biome-brain trees <bundle>`
-  re-places a built bundle's satellite trees (off the roads, same cap) without
-  a re-run.
+  map holds at most a tenth of its tree total (6,000 without lidar) unless
+  the profile says otherwise (see *Scattered trees* below): OSM trees all
+  stay and count first, and the satellite-found ones are thinned evenly to
+  the room left.
+  `biome-brain trees <bundle>` places a built bundle's lone trees again
+  (off the roads, same limit) without a re-run.
 - `scrub.csv`: **scrub bushes**, one row per bush filling the scrub biomes
   (coastal sage, chaparral). Reforger's brushland generators leave scrub almost
   bare and mix in pines, so the bushes are placed one by one, and the scrub
@@ -224,6 +225,46 @@ clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
 793 areas down to 74). A tree patch under 2 ha that touches a bigger patch of
 another tree type is planted by that neighbour instead, so the village has 38
 forest generators.
+
+**Scattered trees.** The lone trees of `trees.csv` come out of the same tree
+budget as the forests, not on top of it: the forests are thinned a little to
+pay for them, so the number of trees on a map stays the same. A profile says
+how many trees may stand outside the mapped forests with
+`output.scattered_trees: <number>`; left out, it is a tenth of the map's
+total (6,000 on a map without lidar). It is a number of trees for the whole
+map, not a share (0.1 is refused); 0 means none. A test build of a window of
+the map, or a build on a PC that lacks the profile's lidar raster, uses the
+tenth instead and says so. Trees mapped in OpenStreetMap always stay, also
+inside a forest, and count towards the number.
+
+With a lidar canopy-height raster (`sources.canopy.path`, made by
+`biome-brain lidar-canopy`) the map's total is 6,000 trees per km² of land, each
+forest area's density is its real canopy cover, and the trees outside the
+forests are read from the lidar too:
+
+- A **grove** is tree cover of 1,000 m² or more that the vegetation map calls
+  scrub or open ground. It becomes a forest area: part of the forest it
+  touches, or an oak wood of its own (also beside a small oak patch that is
+  planted with the redwoods around it). It replaces the scrub under it, and
+  it is planted as densely as any forest with the same tree cover.
+- Smaller clumps and single crowns get **lone trees**, one per crown top
+  (5 m or taller, at least 4 m apart), never inside a forest area, on a road,
+  in water, on a building, on a cliff, on the shore or on ground the satellite
+  image shows bare. Power lines, poles and tall brush are left out. A big
+  crown (10 m tall or more) is kept on bare ground, and on steep ground that
+  is green: these are real trees, often leafless in the summer air photo.
+- Groves are paid first from the scattered-tree number, lone trees from the
+  rest. If there are more crowns than that, every 250 m square of the map
+  keeps its best trees in turn, trees out in the open before trees at a
+  forest's edge, the biggest first. What the crowns do not use goes back to
+  the forests. If the groves alone need more than the number, they are still
+  planted, no lone trees are, and the map's total holds.
+
+`handoff/tree_budget.json` in the bundle shows the sums, with a note when a
+number could not be used as given. `biome-brain trees <bundle> --scattered
+<number>` tries another number on a built bundle in a few minutes, forests
+included. Lone trees are part of the feature export (`--features`): a bundle
+built without it has none.
 
 **Californian species.** Every Reforger forest generator mixes in silver
 birch, which California has none of. The plugin swaps each birch for a tree of
@@ -308,7 +349,7 @@ The GUI drives more than the one-window build:
   last four can be skipped). The bundle step takes 10-15 minutes at 20 km.
 - **Bundle tools.** Every bundle in `out/` is listed, newest first, with its
   size and cell. For one bundle you can rewrite the forest outlines
-  (`enfusion --write`) or re-place its satellite trees (`trees`, optional NAIP
+  (`enfusion --write`) or place its lone trees again (`trees`, optional NAIP
   year) without rebuilding.
 - **Check a profile.** Runs `doctor` and shows what the profile has and needs.
   This also works while a build is running.
@@ -319,8 +360,19 @@ The GUI drives more than the one-window build:
   ticked. **Resume** finishes a build that stopped. The panel shows whether
   Workbench is running. Stopping a build stops the script only, never
   Workbench. Run it again with Resume to finish the world.
-- **One build at a time.** A second build is refused while one runs, so two
-  builds never write the same files. Checks still run.
+- **One build at a time, on the whole PC.** It does not matter where a build
+  was started: in the GUI, with `biome-brain run` in a terminal, or with the
+  Workbench build script. While one runs, a second one is refused, so two
+  builds never write the same files. In a terminal the second one says what
+  is running and exits with code 75. Checks still run. `biome-brain status`
+  says what is running. Only one GUI runs too: a second `biome-brain gui`
+  tells you the address of the first one and exits.
+- **The GUI shows whatever is running.** A build you started in a terminal
+  appears in the GUI by itself: what it is, that it came from the command
+  line, when it started, and its log as it runs. This also works when you
+  open the GUI or reload the page in the middle of a build. **Stop** works for
+  it too. One exception: a build script you typed into an open PowerShell
+  window is stopped in that window, with Ctrl+C.
 - **One status box.** It shows only what matters for the build running now:
   the step and a bar for a small map; tile k of N and time left for a big map
   or a tiled Workbench build; Workbench memory only when it passes 10 GB. When
@@ -328,9 +380,13 @@ The GUI drives more than the one-window build:
   step), or why it stopped and what to do. The log is folded under **Show
   log**, with the latest line as a preview; it opens by itself when a build
   fails.
-- **History.** Past and running jobs stay listed after you reload the page.
-  Open one to see its log again; a running one keeps streaming. Every log is
-  also saved to `out/_gui_logs/<run id>.log`.
+- **History.** Past and running builds stay listed after you reload the page
+  or restart the GUI, also the ones started in a terminal (marked "command
+  line"). Open one to see its log again; a running one keeps streaming. A
+  build that died (the PC restarted, the program was killed) shows as "Ended".
+  Every log is saved to `~/BiomeBrain/state/logs/<run id>.log` (the newest 30
+  are kept); builds started in the GUI also keep one in
+  `out/_gui_logs/<run id>.log`.
 
 Addons go in `%USERPROFILE%\BiomeBrain\addons` (`~/BiomeBrain/addons`) by
 default, outside OneDrive. Pick another folder with
@@ -357,7 +413,8 @@ keeps them raw).
   memory follows the tile, not the map. Empty tiles (open sea) are passed
   over, only tiles with roads or rivers wait for their generators before the
   save, and the world is reopened only when memory has grown (`-ReopenGrowthGB
-  2`, `-ReopenEveryTiles 10`). The 20 km map took 3.5 hours (12 GB peak)
+  6`), the PC's memory is 80% full (`-ReopenAtUsedPct 80`) or 40 tiles have
+  passed (`-ReopenEveryTiles 40`). The 20 km map took 3.5 hours (12 GB peak)
   before this; most of that was waiting, and about 1 to 1.25 hours is
   expected now. A 2.56 km tile builds in about 3 minutes.
 - Memory guard: before each tile the script checks Workbench's memory and the
@@ -377,6 +434,10 @@ keeps them raw).
   `-Resume` cannot go together.
 - Also: `-Title`, `-NoRoads`, `-NoObjects`, `-NoVegetation`, `-NoAutoApprove`
   (answer Workbench's script prompt yourself).
+- One build at a time: if another Biome Brain build is running on the PC (a
+  `biome-brain run`, a build from the GUI, another copy of this script), the
+  script says what is running and exits with code 75 without changing
+  anything. Its own run shows in the GUI with its log.
 
 To take an import out without rebuilding, close the world (or the editor) and
 run `enfusion/tools/Remove-BiomeBrainImport.ps1 -AddonDir <addon> -World <world>`.
@@ -397,10 +458,15 @@ biome-brain run   profiles/big-sur.yaml --objects --features --roads --out out
 biome-brain run-full profiles/point-sur-20k.yaml --out out     # big map, tile by tile
 biome-brain bundle-full profiles/point-sur-20k.yaml --out out  # its Enfusion bundle
 biome-brain enfusion out/point-sur-20k --write         # rewrite the forest outlines
-biome-brain trees out/point-sur-20k                    # re-place satellite trees
+biome-brain trees out/point-sur-20k                    # place the lone trees again
 biome-brain doctor profiles/big-sur.yaml --out out     # sanity-check a result
 biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
+biome-brain status                                     # what is building on this PC right now
 ```
+
+Only one build runs at a time on a PC. A command that would start a second
+one prints what is running and exits with code 75; run it again when the first
+has finished. `biome-brain status --json` is the same answer for scripts.
 
 Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
 run, export objects, check results, all machine-readable). To make your own

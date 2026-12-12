@@ -438,18 +438,21 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
 TREE_MIN_GAP_M = 3.0      # a crown this close to a mapped tree is that tree
 # Every lone tree is its own World Editor entity that every client loads on
 # join. Crown detection on 2 m cells finds ~16,000 on the 20 km map; this caps
-# the whole of trees.csv (mapped OSM trees kept first, satellite crowns thinned
-# evenly to fit).
+# the trees found for trees.csv (the mapped OSM trees all stay and count
+# first, satellite crowns are thinned evenly to the room left). It is the
+# default: a build passes its own cap, the scattered trees of the map's tree
+# total (enfusion.lone_tree_cap: a tenth of the total, which is this number on
+# a map without lidar, or the profile's output.scattered_trees).
 LONE_TREE_MAX = 6_000
 
 
 def cap_lone_trees(mapped: list, found: list, max_count: int = LONE_TREE_MAX):
-    """(mapped, found) thinned so together they hold at most max_count trees.
-    The mapped (OSM) trees are kept whole while they fit; the satellite crowns
-    in `found` are thinned evenly (_thin) to the room left."""
-    if len(mapped) > max_count:
-        return _thin(mapped, max_count), []
-    return mapped, _thin(found, max_count - len(mapped))
+    """(mapped, found) with `found` thinned so together they hold at most
+    max_count trees. The mapped (OSM) trees always stay, also when they alone
+    pass max_count (they count as lone trees and come out of the forests'
+    share); the satellite crowns in `found` are thinned evenly (_thin) to the
+    room left, none when there is no room."""
+    return mapped, _thin(found, max(0, max_count - len(mapped)))
 
 
 def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
@@ -470,12 +473,15 @@ def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
 
 def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
                  ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False,
-                 rgb=None, shp_dir=None):
+                 rgb=None, shp_dir=None, lidar=False, max_count=LONE_TREE_MAX):
     """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
     an NDVI grid is supplied, isolated canopy blobs in open ground are added too
-    (a tree in the middle of a field that nobody mapped)."""
+    (a tree in the middle of a field that nobody mapped), as many as max_count
+    leaves room for beside the mapped ones (which all stay). With `lidar` (the map has a lidar canopy) only the mapped
+    trees are written here: the lone trees come from the lidar once the forest
+    areas are known (bundle_trees.place_lidar_trees), outside them."""
     rep = {"counts": {}, "files": {}, "sources": {}}
     inst = []
 
@@ -495,14 +501,14 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
     rep["sources"]["osm_rows"] = len(osm_row)
 
     canopy = []
-    if ndvi is not None and biome_id is not None:
+    if ndvi is not None and biome_id is not None and not lidar:
         woody = _woody_codes(profile.biomes) if profile is not None else set()
         trees_only = _tree_type_codes(profile.biomes) if profile is not None else set()
         canopy = detect_canopy_trees(ndvi, biome_id, area, reg, woody, prefab=prefab,
                                      rgb=rgb, tree_codes=trees_only)
         canopy = drop_near(canopy, inst)
     n_found = len(canopy)
-    inst, canopy = cap_lone_trees(inst, canopy)
+    inst, canopy = cap_lone_trees(inst, canopy, max_count)
     rep["sources"]["satellite_canopy"] = len(canopy)
     if len(canopy) < n_found:
         rep["sources"]["satellite_canopy_found"] = n_found
@@ -715,6 +721,9 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
         scrub = scrub_instances(biome_id, density_class, area, reg,
                                 _scrub_codes(profile.biomes),
                                 max_count=max_count - len(dunes) - len(grass))
+        # every bush, before the trees clear their spots: the lidar tree step
+        # (bundle_trees.place_lidar_trees) filters scrub.csv again from this
+        write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub_all.csv"))
         scrub, dunes, grass = (drop_near(x, avoid or [], 2.5) for x in (scrub, dunes, grass))
     path = write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub.csv"))
     return {"counts": {"scrub_bushes": len(scrub), "dune_bushes": len(dunes),
@@ -728,7 +737,14 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
 
     Returns a combined report. `ndvi`/`biome_id` (optional) turn on the
     satellite tree detector on top of OSM trees; `rgb` (true colour on the
-    same grid) lets it find every crown, not just small isolated blobs."""
+    same grid) lets it find every crown, not just small isolated blobs. A
+    profile with a lidar canopy (sources.canopy) gets its lone trees from that
+    instead, later, in enfusion.write_bundle_vegetation_outlines."""
+    from .enfusion import canopy_path, lone_tree_cap
+    lidar = canopy_path(profile) is not None
+    land = reg.get("land")
+    max_trees = lone_tree_cap(profile, None if land is None else
+                              float(land.sum()) * area.cell_m ** 2 / 1e6, list(area.bounds))
     os.makedirs(out_dir, exist_ok=True)
     shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
@@ -736,7 +752,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug,
                             shp_dir=shp_dir)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
-                         shp_dir=shp_dir,
+                         shp_dir=shp_dir, lidar=lidar, max_count=max_trees,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
@@ -751,7 +767,9 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     ts = trees["sources"]
     print(f"  features: {c['water_polygons']} water + {c['waterways']} waterway "
           f"+ {c['locations']} named locations + {c['trees']} lone trees "
-          f"(osm {ts['osm_points'] + ts['osm_rows']}, sat {ts['satellite_canopy']}) "
+          f"(osm {ts['osm_points'] + ts['osm_rows']}, "
+          + ("lidar crowns follow with the forests) " if lidar
+             else f"sat {ts['satellite_canopy']}) ") +
           f"+ {c['scrub_bushes']} scrub / {c['dune_bushes']} dune / "
           f"{c['grassland_bushes']} grassland bushes -> {out_dir}")
     return report

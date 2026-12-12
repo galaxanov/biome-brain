@@ -688,12 +688,19 @@ def test_bundle_rewrite_passes_the_recorded_inputs_on(tmp_path, monkeypatch):
     (tmp_path / "manifest.json").write_text(json.dumps(
         {"crs": "EPSG:32610", "grid": {"bounds": [left, bottom, left + 200, bottom + 200]}}))
     seen = []
-    monkeypatch.setattr(enfusion, "write_vegetation_outlines",
-                        lambda *a, **k: seen.append((k["canopy"], k["land_km2"])) or 1)
+    real = enfusion.tree_total
+    monkeypatch.setattr(enfusion, "tree_total",
+                        lambda canopy, land_km2=None, *a, **k:
+                        seen.append(land_km2) or real(canopy, land_km2, *a, **k))
+    monkeypatch.chdir(tmp_path)
 
-    enfusion.write_bundle_vegetation_outlines(str(tmp_path), canopy="chm.tif", land_km2=4.5)
+    enfusion.write_bundle_vegetation_outlines(str(tmp_path), canopy="chm.tif", land_km2=4.5,
+                                              scattered=700)
     enfusion.write_bundle_vegetation_outlines(str(tmp_path))
-    assert seen[1] == (os.path.abspath("chm.tif"), 4.5)
+    assert seen == [4.5, 4.5]
+    assert enfusion._forest_inputs(str(hoff)) == (os.path.abspath("chm.tif"), 4.5)
+    assert enfusion._scattered_setting(str(hoff)) == 700
+    assert json.loads((hoff / enfusion.TREE_BUDGET_FILE).read_text())["scattered_budget"] == 700
 
 
 def test_trees_are_cleared_to_the_local_water_width_not_the_widest(tmp_path):

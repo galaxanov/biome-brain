@@ -97,7 +97,9 @@ def _layers(report: dict) -> tuple[list, dict]:
                               ("locations", "locations", "objects/locations.geojson"),
                               ("trees", "trees", "objects/trees.csv")):
             n = int(fc.get(key, 0) or 0)
-            layers.append({"layer": name, "file": fn, "count": n, "source": "OSM/NAIP"})
+            lidar = name == "trees" and "lidar_canopy" in (feat.get("tree_sources") or {})
+            layers.append({"layer": name, "file": fn, "count": n,
+                           "source": "OSM/lidar" if lidar else "OSM/NAIP"})
             if not n:
                 empty[name] = "none found in this AOI"
     else:

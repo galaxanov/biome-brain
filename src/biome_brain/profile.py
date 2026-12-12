@@ -134,6 +134,27 @@ def load_profile(path: str, allowed: frozenset = PHASE1_RASTERS) -> Profile:
     return prof
 
 
+def scattered_count(value) -> float:
+    """A scattered-tree number (output.scattered_trees, --scattered) as a
+    float, or ValueError saying what is wrong with it. It is a count of trees:
+    0 or more, finite, and not a share between 0 and 1 (0.1 would be a tenth
+    of one tree, not a tenth of the map's trees)."""
+    import math
+    bad = f"must be a number of trees, 0 or more (got {value!r})"
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(bad)
+    try:                                # text: the command line, or YAML's 1e6
+        n = float(value)
+    except ValueError:
+        raise ValueError(bad) from None
+    if not math.isfinite(n) or n < 0:
+        raise ValueError(bad)
+    if 0 < n < 1:
+        raise ValueError(f"is a count of trees, not a share of the total (got {value!r}): "
+                         "write the number of trees, for example 120000")
+    return n
+
+
 def _validate(prof: Profile) -> None:
     keys = [b.key for b in prof.biomes]
     if len(keys) != len(set(keys)):
@@ -146,6 +167,14 @@ def _validate(prof: Profile) -> None:
                 raise ProfileError(f"refine[{i}]: unknown biome {k!r} (biomes: {keys})")
         if not r.sources:
             raise ProfileError(f"refine[{i}] needs from: [biome, ...]")
+    # output.scattered_trees: how many of the map's trees stand outside the
+    # mapped forests (enfusion.scattered_budget). A count, not a share.
+    n = prof.output.get("scattered_trees") if isinstance(prof.output, dict) else None
+    if n is not None:
+        try:
+            scattered_count(n)
+        except ValueError as e:
+            raise ProfileError(f"output.scattered_trees {e}") from None
     # Weights should be non-increasing so 'weight-primary' == 'declaration-order' (decision 3).
     ws = [b.weight for b in prof.biomes]
     if any(a < b for a, b in zip(ws, ws[1:])):
