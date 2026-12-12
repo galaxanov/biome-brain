@@ -394,9 +394,19 @@ geometry:
 output:
   splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
   enfusion: true        # Phase 5 handoff: biome_forests.geojson + surface masks + mapping
+  # Trees outside the mapped forests: the groves the lidar shows in scrub and
+  # open ground (they become forest areas) plus the lone trees of trees.csv.
+  # They come out of the map's tree total (6,000 per km2 of land, 1.12 million
+  # here), not on top of it: the forests are thinned about 10% to pay for them.
+  # Left out, it is a tenth of the total. It is a number of trees for the
+  # whole map: a --window test build, or a PC without the canopy raster above,
+  # uses a tenth of its own total instead.
+  scattered_trees: 120000
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
-  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too.
+  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too:
+  # the bare copy, without the chaparral shrub clutter (BB_RedSoil_01 grew
+  # shrubs through the asphalt of every road).
   surface_materials:
-    road_bed: "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"
+    road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"

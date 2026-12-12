@@ -35,8 +35,11 @@
   rivers waits 15 s for their generators to finish reshaping the ground before
   it is saved; other tiles save at once. The world is reopened (which frees the
   import's undo history and generator caches) only once Workbench's memory has
-  grown by -ReopenGrowthGB (2) since the last reopen, or after
-  -ReopenEveryTiles (10) tiles. Workbench's memory after each tile is printed.
+  grown by -ReopenGrowthGB (6) since the last reopen, the PC's memory is
+  -ReopenAtUsedPct (80) percent full, or after -ReopenEveryTiles (40) tiles.
+  Workbench's memory after each tile is printed. (Until 2026-12-11 the
+  defaults were 2 GB and 10 tiles: on the 20 km map Workbench peaked at 10 GB
+  of 32 and reopening took a third of the tile time.)
   On the 20 km Point Sur map the old way (wait, save and reopen after every
   tile) took 3.5 h, of which about 30 min was importing.
 
@@ -81,6 +84,13 @@
   If Workbench is already running on a different project, close it first: only
   the first Workbench binds the NET API port.
 
+  One build at a time on this PC: while this script runs, `biome-brain run`,
+  the other writing commands and a second copy of this script are refused, and
+  this script is refused while one of them runs. A refused start prints what
+  is running and exits with code 75; nothing was changed. `biome-brain status`
+  says what is running. The build shows in the GUI (`biome-brain gui`) with its
+  log, which is also kept in ~/BiomeBrain/state/logs (RunLock.ps1).
+
 .EXAMPLE
   ./Build-EnfusionMap.ps1 -Bundle ./out/point-sur-20k -AddonDir "C:/Users/me/BiomeBrain/addons/point sur" -World pointsur -TileSize 1024 -Update
   Rebuilds an imported world from a new bundle, keeping your own entities.
@@ -107,8 +117,9 @@ param(
     # a tiled build reopens the world (dropping undo history and generator
     # caches) once Workbench has grown this much since the last reopen, or
     # after this many tiles, whichever comes first
-    [double] $ReopenGrowthGB = 2,
-    [int] $ReopenEveryTiles = 10,
+    [double] $ReopenGrowthGB = 6,
+    [int] $ReopenEveryTiles = 40,
+    [double] $ReopenAtUsedPct = 80,
     # memory guard between tiles: Workbench may use at most this much (0 =
     # 60% of the PC's memory) and the PC must keep this much free
     [double] $MaxWorkbenchGB = 0,
@@ -121,6 +132,7 @@ $repo = Split-Path (Split-Path $tools)
 $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
 . (Join-Path $tools 'BuildProgress.ps1')
+. (Join-Path $tools 'RunLock.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -163,6 +175,20 @@ if (-not $NoObjects -and (Test-Path $mapFile) -and (Test-Path $mapUsed) -and
 $hdr = @{}; Get-Content $asc -TotalCount 6 | % { $k, $v = $_ -split '\s+', 2; $hdr[$k.ToLower()] = [double]$v }
 $cells = [int]$hdr['ncols']
 if (-not $Title) { $Title = Split-Path $AddonDir -Leaf }
+if ($Update -and $Resume) { throw '-Update and -Resume do not go together: -Resume finishes a build (an -Update one too) that stopped.' }
+
+# One build at a time on this PC (RunLock.ps1). Everything from here to the
+# end of the file runs inside this try, so the lock is given back however the
+# build ends. The body keeps its indentation: the tests pull functions out of
+# it by their first column.
+$bbRun = $null; $bbRc = -1                 # -1: cut short (Ctrl+C), recorded as stopped
+try {
+$bbLabel = "Workbench: $World"
+if ($Resume) { $bbLabel += ' (resume)' } elseif ($Update) { $bbLabel += ' (update)' }
+$bbRun = Enter-BBRunLock -Kind 'workbench_build' -Label $bbLabel -ScriptPath $PSCommandPath -Arguments $PSBoundParameters -Fields @{
+    out_dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AddonDir)
+    bundle = (Split-Path $Bundle -Leaf); addon = (Split-Path $AddonDir -Leaf); world = $World }
+if ($bbRun -eq 'busy') { $bbRun = $null; Write-Host (Format-BBBusy); exit 75 }
 
 # 1. addon, world, terrain
 if (-not (Test-Path (Join-Path $AddonDir 'addon.gproj'))) {
@@ -174,7 +200,6 @@ $AddonDir = (Resolve-Path $AddonDir).Path
 # A world that already holds an import is not simply imported into again (see
 # the description): -Update takes the old import out first, -Resume carries on
 # its own build.
-if ($Update -and $Resume) { throw '-Update and -Resume do not go together: -Resume finishes a build (an -Update one too) that stopped.' }
 $imported = $null
 if (-not $Resume) {
     $imported = Get-ChildItem (Join-Path $AddonDir "${World}_Layers") -Filter *.layer -ErrorAction SilentlyContinue |
@@ -219,6 +244,27 @@ $ownRes = Join-Path $repo 'enfusion/addon'
 Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
 
 # 3. Workbench
+# A Workbench that crashed (say on "GPU error!") leaves Bohemia's Crash Reporter
+# window open, and that window keeps the dead Workbench's NET API port: the
+# port looks open, nothing answers on it, and a Workbench started now gets no
+# NET API at all. Closing the window (nothing is sent) frees the port.
+function Clear-StaleNetApi {
+    $l = Get-NetTCPConnection -LocalPort 5775 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $l) { return }
+    if (Get-Process -Id $l.OwningProcess -ErrorAction SilentlyContinue) { return }      # a live program owns it
+    $reporters = @(Get-Process CrashReporter -ErrorAction SilentlyContinue)
+    if (-not $reporters.Count) {
+        throw "The NET API port (127.0.0.1:5775) is held by a program that has ended (pid $($l.OwningProcess)), so Workbench cannot use it. Sign out of Windows and in again, then run this again."
+    }
+    Write-Host 'Workbench crashed earlier: closing its Crash Reporter window (nothing is sent), which still holds the NET API port'
+    foreach ($r in $reporters) { try { [void]$r.CloseMainWindow(); [void]$r.WaitForExit(15000) } catch { } }
+    foreach ($n in 1..20) {
+        if (-not (Get-NetTCPConnection -LocalPort 5775 -State Listen -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Seconds 1
+    }
+    throw 'The Crash Reporter window of a crashed Workbench still holds the NET API port (127.0.0.1:5775). Close that window, then run this again.'
+}
+Clear-StaleNetApi
 if (-not (NetApiUp)) {
     Step 'starting Workbench'
     & (Join-Path $tools 'Start-Workbench.ps1') -Gproj (Join-Path $AddonDir 'addon.gproj') -Wait
@@ -399,7 +445,9 @@ try {
                 # reopening drops the import's undo history and generator caches;
                 # only worth its 10-30 s once memory has grown or a while has passed
                 $script:sinceReopen++
-                if (($after - $script:memBase) -ge $ReopenGrowthGB -or $script:sinceReopen -ge $ReopenEveryTiles) {
+                $pc = Get-MemoryState
+                $pcFull = $pc.Total -gt 0 -and (100 * (1 - $pc.Free / $pc.Total)) -ge $ReopenAtUsedPct
+                if (($after - $script:memBase) -ge $ReopenGrowthGB -or $script:sinceReopen -ge $ReopenEveryTiles -or $pcFull) {
                     $sw.Restart()
                     Call BB_OpenWorld @{ WorldPath = $scratchWorld } | Out-Null
                     Call BB_OpenWorld @{ WorldPath = $worldRes } | Out-Null
@@ -465,3 +513,12 @@ $size = [double]$cells * $hdr['cellsize']
 Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null
 Stop-AssertWatch
 Step "done: $worldRes in '$Title' is ready in the World Editor"
+$bbRc = 0
+} catch {
+    # the log has no other copy of the error (the transcript stops before PowerShell prints it)
+    $bbRc = 1
+    Write-Host "!! $($_.Exception.Message)"
+    throw
+} finally {
+    try { Stop-AssertWatch } finally { Exit-BBRunLock $bbRun $bbRc }
+}

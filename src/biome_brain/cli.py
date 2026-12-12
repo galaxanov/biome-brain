@@ -3,18 +3,32 @@
 Build: run (one window -> bundle), run-full (big map, tile by tile),
 bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
 (import sheet; --write rewrites the vegetation outlines), trees (re-place
-satellite trees), objects (re-pick building, fence and pole models). Check: profiles, doctor. Data: inspect, fetch, build-dem,
-lidar-canopy. Front ends: gui (web control panel), wizard (terminal).
+satellite trees), objects (re-pick building, fence and pole models). Check:
+profiles, doctor, status. Data: inspect, fetch, build-dem, lidar-canopy.
+Front ends: gui (web control panel), wizard (terminal).
 Add --help to any command for its flags. README.md is for people,
 AGENTS.md for scripts and agents.
+
+One build at a time on a PC: while one runs, another command that writes
+exits with code 75 and says what is running. `status` shows it; the GUI too.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import sys
 
 from . import __version__
+
+
+def _scattered_arg(text: str) -> float:
+    """--scattered N: the same check as the profile's output.scattered_trees."""
+    from .profile import scattered_count
+    try:
+        return scattered_count(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,7 +83,8 @@ def main(argv: list[str] | None = None) -> int:
                             "power and sites always come from OSM.")
     p_run.add_argument("--features", action="store_true",
                        help="also export water, rivers, named places, lone trees "
-                            "(max 6,000), bushes (max 40,000) and river boulders "
+                            "(a tenth of the map's tree total unless the profile "
+                            "sets output.scattered_trees), bushes (max 40,000) and river boulders "
                             "under out/<profile>/objects/, plus rivers.layer; "
                             "carves the channels into heightmap.asc")
     p_run.add_argument("--roads", action="store_true",
@@ -144,11 +159,20 @@ def main(argv: list[str] | None = None) -> int:
     p_enf.add_argument("bundle",
                        help="path to a built bundle dir (the one holding heightmap.asc)")
     p_enf.add_argument("--write", action="store_true",
-                       help="also (re)write ENFUSION_IMPORT.md and handoff/vegetation_outlines.txt into the bundle")
+                       help="also (re)write ENFUSION_IMPORT.md and handoff/vegetation_outlines.txt "
+                            "into the bundle, and with a lidar canopy its lone trees "
+                            "(objects/trees.csv), as the build did")
+    p_enf.add_argument("--scattered", type=_scattered_arg, default=None, metavar="N",
+                       help="with --write, for a bundle built with a lidar canopy: trees "
+                            "outside the mapped forests (groves plus lone trees), out of the "
+                            "map's tree total; 0 for none; default: what the bundle was "
+                            "built with")
 
     p_trees = sub.add_parser("trees",
-                             help="Re-place a built bundle's trees from satellite imagery "
-                                  "(crowns from NAIP NDVI + colour), no re-run needed")
+                             help="Re-place a built bundle's lone trees, no re-run needed: on "
+                                  "lidar crowns when it was built with a lidar canopy, else "
+                                  "from satellite imagery (NAIP NDVI + colour). Rewrites the "
+                                  "forest outlines to match: one tree total covers both")
     p_trees.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
     p_trees.add_argument("--ndvi", default=None,
                          help="NDVI GeoTIFF covering the bundle (e.g. a naip_cache/ndvi_*.tif); "
@@ -156,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
     p_trees.add_argument("--year", type=int, default=None, help="NAIP year when fetching")
     p_trees.add_argument("--dark-max", type=float, default=None,
                          help="brightness (0-255) a crown must stay under; default: automatic")
+    p_trees.add_argument("--scattered", type=_scattered_arg, default=None, metavar="N",
+                         help="trees outside the mapped forests (groves plus lone trees), out "
+                              "of the map's tree total; 0 for none (mapped trees stay); "
+                              "default: what the bundle was built with")
     p_obj = sub.add_parser("objects",
                            help="Re-pick a built bundle's building, fence, wall, pole and "
                                 "guard rail models after editing objects/prefab_mapping.json "
@@ -182,8 +210,85 @@ def main(argv: list[str] | None = None) -> int:
                        help="folder holding the Workbench addons the GUI builds into "
                             "(default: ~/BiomeBrain/addons)")
 
+    p_stat = sub.add_parser("status",
+                            help="Say what is building on this PC right now (read-only)")
+    p_stat.add_argument("--json", action="store_true",
+                        help="emit the state as JSON (for agents)")
+
     args = parser.parse_args(argv)
 
+    # Checked before the build lock is taken: a typing mistake is not a build.
+    if args.cmd == "build-dem" and not args.bathy:
+        parser.error("build-dem needs at least one --bathy source")
+    if args.cmd == "run" and args.window:
+        try:
+            parts = [float(x) for x in args.window.split(",")]
+        except ValueError:
+            parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
+        if len(parts) != 4:
+            parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
+        args.window = tuple(parts)
+
+    # One build at a time on this PC: the commands that write take the lock
+    # here (not inside run_pipeline & co, so the Python API stays lock-free).
+    plan = _lock_plan(args)
+    if plan is None:
+        return _dispatch(args, parser)
+    from . import runlock
+    kind, label, fields = plan
+    return runlock.locked_run(kind, label, lambda: _dispatch(args, parser),
+                              cmd=["biome-brain", *(sys.argv[1:] if argv is None else argv)],
+                              **fields)
+
+
+def _lock_plan(args) -> tuple[str, str, dict] | None:
+    """(kind, label, record fields) for a command that writes, None for a
+    read-only one. The label is what the GUI and `status` show."""
+    c = args.cmd
+    if c in ("run", "run-full", "bundle-full"):
+        from .webgui.server import profile_name_of       # stdlib only, no YAML load
+        name = profile_name_of(args.profile) if os.path.isfile(args.profile) \
+            else os.path.splitext(os.path.basename(args.profile))[0]
+        out = os.path.abspath(args.out)
+        if c == "run":
+            return "run", f"Small map: {name}", {"profile": name,
+                                                 "out_dir": os.path.join(out, name)}
+        if c == "bundle-full":
+            return "bundle_full", f"Bundle: {name}", {"profile": name, "bundle": name,
+                                                      "out_dir": os.path.join(out, name)}
+        lim = f" (first {args.limit_tiles} tiles)" if args.limit_tiles else ""
+        return "run_full", f"Big map: {name}{lim}", {
+            "profile": name, "bundle": name if args.bundle else "",
+            "out_dir": os.path.join(out, name if args.bundle else f"{name}_full")}
+    if c in ("trees", "enfusion"):
+        if c == "enfusion" and not args.write:
+            return None
+        b = os.path.abspath(args.bundle)
+        what = "Satellite trees" if c == "trees" else "Forest outlines"
+        return ("trees" if c == "trees" else "enfusion_write",
+                f"{what}: {os.path.basename(b)}", {"out_dir": b, "bundle": os.path.basename(b)})
+    if c == "objects":
+        b = os.path.abspath(args.bundle)
+        return "objects", f"Object models: {os.path.basename(b)}", {
+            "out_dir": b, "bundle": os.path.basename(b)}
+    if c == "fetch" and not args.dry_run:
+        return "fetch", f"Fetch data: {args.dest}", {"out_dir": os.path.abspath(args.dest)}
+    if c in ("build-dem", "lidar-canopy"):
+        o = os.path.abspath(args.out)
+        what = "Build DEM" if c == "build-dem" else "Lidar canopy"
+        return (c.replace("-", "_"), f"{what}: {os.path.basename(o)}",
+                {"out_dir": os.path.dirname(o)})
+    return None
+
+
+def _note_profile(prof, out_root: str, sub: str = "") -> None:
+    """Now that the profile is loaded, put its real name in the run's record."""
+    from . import runlock
+    runlock.note(profile=prof.name,
+                 out_dir=os.path.join(os.path.abspath(out_root), prof.name + sub))
+
+
+def _dispatch(args, parser) -> int:
     if args.cmd == "inspect":
         from .inspect import inspect_path
         inspect_path(args.path, max_size=args.max_size)
@@ -195,12 +300,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: no heightmap.asc in {args.bundle} "
                   "(point at a built bundle directory)")
             return 1
+        from .enfusion import VEG_OUTLINES, _forest_inputs, write_bundle_vegetation_outlines
+        if args.write and args.scattered is not None:
+            canopy = _forest_inputs(os.path.join(args.bundle, "handoff"))[0]
+            if not (canopy and os.path.exists(canopy)):
+                # without lidar this command only counts the trees trees.csv
+                # holds; it cannot find or thin them to a new number
+                print("error: --scattered needs a bundle built with a lidar canopy. "
+                      "For this one, `biome-brain trees <bundle> --scattered N` "
+                      "finds the lone trees again under the new number.")
+                return 1
         print(build_sheet(args.bundle))
         if args.write:
             out = write_sheet(args.bundle)
             print(f"\n(wrote {out})")
-            from .enfusion import VEG_OUTLINES, write_bundle_vegetation_outlines
-            areas = write_bundle_vegetation_outlines(args.bundle)
+            areas = write_bundle_vegetation_outlines(args.bundle, scattered=args.scattered)
             if areas is not None:
                 print(f"(wrote handoff/{VEG_OUTLINES}: {areas} vegetation areas for the "
                       "Workbench plugin)")
@@ -209,9 +323,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "trees":
         from .bundle_trees import refresh_bundle_trees
         rep = refresh_bundle_trees(args.bundle, ndvi_path=args.ndvi, year=args.year,
-                                   dark_max=args.dark_max)
-        print(f"trees: {rep['osm']} from OpenStreetMap + {rep['satellite']} from imagery "
+                                   dark_max=args.dark_max, scattered=args.scattered)
+        print(f"trees: {rep['osm']} from OpenStreetMap + {rep['found']} from "
+              f"{'the lidar canopy' if rep['source'] == 'lidar' else 'imagery'} "
               f"= {rep['total']} -> {rep['trees_csv']}")
+        if rep.get("note"):
+            print(f"note: {rep['note']}")
+        if rep.get("areas") is not None:
+            print(f"forests: {rep['areas']} areas rewritten for {rep['forest_trees']:,} trees "
+                  f"(map total {rep['map_total']:,})")
         return 0
     if args.cmd == "objects":
         from .objects import refresh_bundle_objects
@@ -230,8 +350,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "build-dem":
         from .build_dem import merge_topobathy
-        if not args.bathy:
-            parser.error("build-dem needs at least one --bathy source")
         merge_topobathy(args.land, args.bathy, args.out, export_crs=args.export_crs,
                         min_depth_m=args.min_depth, blend_m=args.blend,
                         smooth_below_m=args.smooth_below, smooth_ramp_m=args.smooth_ramp,
@@ -242,15 +360,8 @@ def main(argv: list[str] | None = None) -> int:
         from .pipeline import run_pipeline
         from .profile import load_profile
         prof = load_profile(args.profile)
-        window = None
-        if args.window:
-            try:
-                parts = [float(x) for x in args.window.split(",")]
-            except ValueError:
-                parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
-            if len(parts) != 4:
-                parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
-            window = tuple(parts)
+        _note_profile(prof, args.out)
+        window = args.window or None       # parsed in main(), before the lock
         print(f"biome-brain run: {prof.name}")
         return run_pipeline(prof, dem_path=args.dem, window=window,
                             out_root=args.out, debug=args.debug,
@@ -265,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         from .tiling import run_full
         from .profile import load_profile
         prof = load_profile(args.profile)
+        _note_profile(prof, args.out, "" if args.bundle else "_full")
         if args.osm_source:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")
@@ -280,6 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         from .bundle_full import bundle_full
         from .profile import load_profile
         prof = load_profile(args.profile)
+        _note_profile(prof, args.out)
         if args.osm_source:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")
@@ -310,8 +423,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "wizard":
+        from . import runlock
         from .wizard import run_wizard
-        return run_wizard(default_profile=args.profile, out_root=args.out)
+        return run_wizard(default_profile=args.profile, out_root=args.out,
+                          locked=runlock.locked_run)
+
+    if args.cmd == "status":
+        import json
+        from . import runlock
+        st = runlock.status()
+        if args.json:
+            print(json.dumps(st, indent=2))
+        else:
+            runlock.emit(runlock.format_status(st))
+        return 0
 
     if args.cmd == "lidar-canopy":
         return _lidar_canopy(args)

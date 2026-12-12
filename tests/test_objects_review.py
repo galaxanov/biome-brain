@@ -42,10 +42,13 @@ def test_a_typo_in_the_mapping_stops_the_export_and_keeps_the_file(tmp_path, mon
     with pytest.raises(objects.MappingError):
         objects.resolve_mapping(str(b / "objects"))
     from biome_brain.cli import main
-    with pytest.raises(SystemExit) as e:
-        main(["objects", str(b)])
-    assert e.value.code not in (0, None)
-    assert "cannot be read" in str(e.value.code) and "line" in str(e.value.code)
+    capsys.readouterr()
+    try:                    # the build lock turns the SystemExit into exit code 1
+        rc, msg = main(["objects", str(b)]), capsys.readouterr().err
+    except SystemExit as e:
+        rc, msg = e.code, str(e.code)
+    assert rc not in (0, None)
+    assert "cannot be read" in msg and "line" in msg
     # nothing written over the user's file or the CSVs
     assert path.read_text() == broken
     assert (b / "objects" / "fences.csv").read_text() == fences
