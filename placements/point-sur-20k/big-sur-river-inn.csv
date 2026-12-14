@@ -4,7 +4,7 @@
 prefab,easting,northing,height,yaw,scale,note
 {4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et,607011.82,4014641.26,ground,63.6,1,"Big Sur River Inn lodge wing (guest rooms), NW part of the inn outline (OSM hotel outline 981 m2; NAIP roof). Wooden house for the 1934 redwood lodge; set 1 m ENE of the outline middle, off the river bank; facing unknown"
 {18B2439FBF6CADFD}Prefabs/Structures/Houses/Farm/FarmHouse_E_1L01/FarmHouse_E_1L01_Wood.et,607021.95,4014616.02,ground,153.6,1,"Big Sur River Inn restaurant and bar (OSM restaurant 607022,4014616; NAIP white roof); decks face the river to the WSW; set 2 m ENE of the outline middle (river bank to the WSW); ground rises about 1.7 m under it (bank); facing unknown"
-{748640C90A664E29}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01_panels.et,607033.28,4014581.0,ground,66.5,1,"River Inn General Store (OSM outline 231 m2 and POI); single-storey wooden store, 2.5 m ENE of the outline middle onto the upper terrace (pool terrace 1.7 m lower to the WSW); front to the car park (ENE, where OSM maps the post box and phone); facing unknown"
+{748640C90A664E29}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01_panels.et,607033.28,4014581.0,ground,66.5,1,"River Inn General Store (OSM outline 231 m2 and POI); real one is a single-storey log building (inn web site photo); 2.5 m ENE of the outline middle onto the upper terrace (pool terrace 1.7 m lower to the WSW); real front faces ENE (photo: post box right of the door, as in OSM); door side of the model not checked"
 {18B2439FBF6CADFD}Prefabs/Structures/Houses/Farm/FarmHouse_E_1L01/FarmHouse_E_1L01_Wood.et,607065.64,4014534.57,ground,156.0,1,"'The Village' cafe and shops, north building (OSM outline 386 m2 and cafe POI; NAIP red-brown roof); facing unknown"
 {C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et,607078.46,4014515.89,ground,65.0,1,"'The Village' shops, south building (OSM outline 220 m2; NAIP red-brown roof); facing unknown"
 {C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,607020.4,4014717.7,ground,26.0,1,outline NE of Highway 1 behind the gravel car park (OSM 175 m2; use not known: storage or maintenance barn assumed)
@@ -22,7 +22,7 @@ prefab,easting,northing,height,yaw,scale,note
 {33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,607030.28,4014627.9,ground,63.6,1,bench along the restaurant front facing the car park (typical; not mapped)
 {33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,607036.51,4014615.36,ground,63.6,1,bench along the restaurant front facing the car park (typical; not mapped)
 {D21564294140A9B1}Prefabs/Props/Garbage/Bins/TrashBin_03/TrashBin_03_full.et,607038.65,4014609.72,ground,63.6,1,trash bin at the restaurant entrance (typical)
-{13FD3EC5D111AD6D}Prefabs/Props/Forest/WoodPile/WoodPile_01_A.et,607006.13,4014633.76,ground,153.6,1,firewood stack behind the lodge wing (assumed; lodge rooms have fireplaces)
+{13FD3EC5D111AD6D}Prefabs/Props/Forest/WoodPile/WoodPile_01_A.et,607006.13,4014633.76,ground,153.6,1,"firewood stack behind the lodge wing (assumed, no source)"
 {7E8CF7366D10C7C4}Prefabs/Props/Recreation/Beach/Lounger_01/Lounger_01_blue.et,607024.3,4014566.5,ground,246.0,1,lounger on the pool deck (NAIP pool west of the store; the pool itself has no model)
 {24D791DCBDAE9148}Prefabs/Props/Recreation/Beach/Lounger_01/Lounger_01_stripes.et,607024.9,4014570.0,ground,246.0,1,lounger on the pool deck (NAIP pool west of the store; the pool itself has no model)
 {7E8CF7366D10C7C4}Prefabs/Props/Recreation/Beach/Lounger_01/Lounger_01_blue.et,607021.0,4014578.5,ground,156.0,1,lounger on the pool deck (NAIP pool west of the store; the pool itself has no model)
@@ -31,11 +31,11 @@ prefab,easting,northing,height,yaw,scale,note
 {AF1D1DE6FEC098F5}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_6m_off.et,607049.0,4014592.0,ground,0,1,lamp post in the store car park (assumed)
 {1A1CE09F7BCA6650}Prefabs/Props/Wrecks/S105_wreck/S105_wreck_static.et,607035.91,4014622.84,ground,153.6,1,old car left in the inn car park (NAIP shows cars parked here)
 {56FFF0C990358ED2}Prefabs/Props/Wrecks/UAZ452_wreck/UAZ452_wreck_static.et,607052.52,4014583.96,ground,170.0,1,old van left in the store car park (NAIP shows cars parked here)
-{002B8C09F0E7E371}Prefabs/Props/Wrecks/S1203_wreck/S1203_wreck_static.et,607016.97,4014702.03,ground,125.0,1,old minivan on the gravel car park across Highway 1 (NAIP gravel lot); stands in for the ice cream bus web sources place by the Valero
+{002B8C09F0E7E371}Prefabs/Props/Wrecks/S1203_wreck/S1203_wreck_static.et,607001.29,4014658.84,ground,150.0,1,old minivan under the trees beside the Valero lane: stands in for the ice cream bus parked by the station (inn web site photo); exact spot assumed
 {1A1CE09F7BCA6650}Prefabs/Props/Wrecks/S105_wreck/S105_wreck_static.et,607025.03,4014691.49,ground,130.0,1,old car on the gravel car park across Highway 1 (NAIP)
 {D21564294140A9B1}Prefabs/Props/Garbage/Bins/TrashBin_03/TrashBin_03_full.et,607013.96,4014707.44,ground,35.0,1,trash bin on the gravel car park (typical)
-{7FCD4E7C25D886A8}Prefabs/Structures/Signs/Traffic/SignBusStop_01.et,606951.85,4014731.59,ground,35.0,1,"bus stop Highway 1 / River Inn (OSM), northbound side"
-{7FCD4E7C25D886A8}Prefabs/Structures/Signs/Traffic/SignBusStop_01.et,606995.3,4014718.8,ground,215.0,1,"bus stop Highway 1 / River Inn (OSM), southbound side"
+{7FCD4E7C25D886A8}Prefabs/Structures/Signs/Traffic/SignBusStop_01.et,606951.85,4014731.59,ground,35.0,1,"bus stop Highway 1 / River Inn (OSM node 606954.7,4014735.7 lies on the roadway: set 5 m SW, the southbound side)"
+{7FCD4E7C25D886A8}Prefabs/Structures/Signs/Traffic/SignBusStop_01.et,606995.3,4014718.8,ground,215.0,1,"bus stop Highway 1 / River Inn (OSM position), northbound side"
 {C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et,607063.0,4014551.5,ground,66.0,1,"cafe table outside 'The Village' (OSM cafe; position assumed, north side)"
 {C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et,607067.5,4014554.0,ground,66.0,1,cafe table outside 'The Village' (position assumed)
 {33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,607071.06,4014511.51,ground,65.0,1,bench at the Village shops' front on the service lane (assumed)
