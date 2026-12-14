@@ -173,6 +173,9 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
         reg["buildings"] = carve["building"]      # footprint mask, for the preview
     if "road_bed" in carve:
         reg["road_bed"] = carve["road_bed"]       # road surfaces, painted bare ground
+        from . import bridges
+        bridges.clear_beds(reg["road_bed"], feats.get("highway"), reg["dem"], area,
+                           bridges.settings(getattr(profile, "output", None)))
     return has_veg
 
 
@@ -416,11 +419,12 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
                   "fences, poles and houses are not kept off roads")
     if want_roads:
+        from .bridges import settings as _bridge_settings
         from .roadlayer import write_roads_layer
         rrep = write_roads_layer(
             rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
             ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
-            guardrails=False)
+            guardrails=False, bridges=_bridge_settings(profile.output))
         report["roads"] = rrep
     if want_roads or want_objects:
         from .objects import write_road_lines

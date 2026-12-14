@@ -488,10 +488,10 @@ class BB_FeatureImporter
 
 		string line, name, prefab;
 		vector origin;
-		bool inEntity;
+		bool inEntity, deck;
 		ref array<vector> pts = {};
 		array<float> nums = {};
-		int roads = 0, generators = 0, failed = 0;
+		int roads = 0, generators = 0, failed = 0, decks = 0;
 
 		m_API.BeginEntityAction("Biome Brain roads");
 		while (f.ReadLine(line) >= 0)
@@ -499,11 +499,16 @@ class BB_FeatureImporter
 			string t = line.Trim();
 			if (t.StartsWith("SplineShapeEntity "))
 			{
-				if (inEntity && CreateRoad(name, prefab, origin, pts, layerId, generators))
+				// a bridge deck (bridges.py): no spline and no road generator, so
+				// nothing reshapes the canyon; ImportBridges lays the deck itself
+				if (inEntity && deck)
+					decks++;
+				else if (inEntity && CreateRoad(name, prefab, origin, pts, layerId, generators))
 					roads++;
 				else if (inEntity)
 					failed++;
 				inEntity = true;
+				deck = t.Contains("| bridge: deck");
 				pts.Clear();
 				origin = vector.Zero;
 				array<string> tok = {};
@@ -527,7 +532,9 @@ class BB_FeatureImporter
 					pts.Insert(Vector(nums[0], nums[1], nums[2]));
 			}
 		}
-		if (inEntity && CreateRoad(name, prefab, origin, pts, layerId, generators))
+		if (inEntity && deck)
+			decks++;
+		else if (inEntity && CreateRoad(name, prefab, origin, pts, layerId, generators))
 			roads++;
 		else if (inEntity)
 			failed++;
@@ -535,7 +542,101 @@ class BB_FeatureImporter
 		f.Close();
 
 		Note(string.Format("roads: %1 splines created, %2 road generators attached, %3 failed", roads - m_iElsewhere, generators, failed) + Elsewhere());
+		if (decks > 0)
+			Note(string.Format("roads: %1 bridge spans left to their decks (objects/bridges.csv)", decks));
 		return failed == 0;
+	}
+
+	//------------------------------------------------------------------------
+	//! Bridge decks and piers: objects/bridges.csv (bridges.py), rows
+	//! "prefab" X Y Z Yaw Pitch Roll Scale with Y the pivot's ABSOLUTE height
+	//! (never snapped to the ground: a deck hangs over a canyon) and Roll the
+	//! deck's rise along its +X. Named BB_Road_Bridge_*, so a road re-import
+	//! and Remove-BiomeBrainImport.ps1 take them out with the roads.
+	int ImportBridges(string path, int layerId)
+	{
+		FileHandle f = FileIO.OpenFile(path, FileMode.READ);
+		if (!f)
+			return 0;
+		string line;
+		array<float> nums = {};
+		int made = 0, failed = 0, flipped = 0, lifted = 0, elsewhere = 0, serial = 0;
+		m_API.BeginEntityAction("Biome Brain bridges");
+		while (f.ReadLine(line) >= 0)
+		{
+			string t = line.Trim();
+			if (t.IsEmpty() || !t.StartsWith("\""))
+				continue;
+			int q = t.IndexOfFrom(1, "\"");
+			string prefab = t.Substring(1, q - 1);
+			Numbers(t.Substring(q + 1, t.Length() - q - 1), nums);
+			if (nums.Count() < 6)
+				continue;
+			float x = nums[0];
+			float y = nums[1];
+			float z = nums[2];
+			float yaw = nums[3];
+			float roll = nums[5];
+			serial++;
+			if (!InTile(x, z))
+			{
+				elsewhere++;
+				continue;
+			}
+			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Road_Bridge_" + serial.ToString()), layerId, null, Vector(x, y, z), Vector(0, yaw, roll));
+			if (!e)
+			{
+				failed++;
+				continue;
+			}
+			made++;
+			IEntity ent = m_API.SourceToEntity(e);
+			if (!ent)
+				continue;
+			// the tilt: the piece's +X must rise when roll > 0. Which way the
+			// engine turns a positive roll is read back here, not assumed.
+			if (Math.AbsFloat(roll) > 0.01)
+			{
+				vector m[4];
+				ent.GetTransform(m);
+				if ((m[0][1] > 0) != (roll > 0))
+				{
+					m_API.SetVariableValue(e, null, "angles", string.Format("0 %1 %2", yaw, -roll));
+					flipped++;
+					ent = m_API.SourceToEntity(e);
+				}
+			}
+			// a prefab may keep coords Y relative to the terrain: measure where
+			// the origin really is and store what puts it at y
+			if (ent)
+			{
+				vector pos;
+				e.Get("coords", pos);
+				float d = ent.GetOrigin()[1] - y;
+				if (Math.AbsFloat(d) > 0.01)
+				{
+					m_API.SetVariableValue(e, null, "coords", string.Format("%1 %2 %3", x, pos[1] - d, z));
+					lifted++;
+				}
+			}
+		}
+		m_API.EndEntityAction("Biome Brain bridges");
+		f.Close();
+		if (made + failed + elsewhere == 0)
+			return 0;
+		// "-> N placed": Build-EnfusionMap.ps1 counts it, or a tile that holds only
+		// a piece of bridge would pass for empty and not be saved
+		string msg = string.Format("objects: bridges.csv -> %1 placed", made);
+		if (failed > 0)
+			msg += string.Format(", %1 failed to create", failed);
+		if (flipped > 0)
+			msg += string.Format(", %1 tilts turned the other way (engine roll sign)", flipped);
+		if (lifted > 0)
+			msg += string.Format(", %1 heights corrected (terrain-relative prefab)", lifted);
+		if (IsTiled() && elsewhere > 0)
+			msg += string.Format(", %1 in other tiles", elsewhere);
+		Note(msg);
+		return made;
 	}
 
 	//------------------------------------------------------------------------
