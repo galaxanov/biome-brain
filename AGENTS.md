@@ -522,14 +522,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    under 6 m wide, below 1 m elevation, or in patches under 100 m2 is left
    out. The rule works only in the zones' window (no full-map arrays).
    `point-sur-20k` and `big-sur` name the Point Sur rock (598604, 4018515,
-   420 m): about 7.3 ha of rock on it (was 1.5). With NDVI, scrub under
+   420 m): about 8 ha of rock on it (was 1.5). With NDVI, scrub under
    NDVI 0.10 is rock from 38 degrees (green scrub from 55), in patches of
    100 m2 or more (`SCRUB_BARE_MIN_PATCH_M2`: single noisy pixels made
    thousands of rock crumbs, each one more material in its block). Golden grass
    (`dry_grass` and any `dry_grass_*`) of 28 degrees or more (±3 jitter)
    under NDVI 0.10, in patches of 400 m2 or more, becomes `rocky_grass`
    (`BB_RockyGrass_01`: the golden blades with loose stones and rock debris
-   as clutter, no entities): about 36 ha on the 5 km window.
+   as clutter, no entities): about 13 ha on the 5 km window.
    Write-SurfaceLayers puts it in the grass family. Rock (headland or not)
    and rocky grass win over the grass split and the dune fields where they
    meet. `BB_Rock_01` takes 30% satellite colour (SatMapBlend 0.3),
@@ -738,8 +738,8 @@ only: biomes and bushes stay. Its grass bushes become dune
 bushes, and the dune bushes inside a field are thinned so dune plus grass
 bushes are no more than the map had without the fields (none added, also
 where the 4,000 open-ground cap does not bind). A bad entry stops the
-profile load. Point Sur window: 31.6 ha (dune 18, sand 10, swale 3.7),
-none east of Highway 1. The dune fields' bushes share the open-ground
+profile load. Point Sur window: about 32 ha (first ground batch: dune 18, sand 10,
+swale 3.7; the second frays the edges), none east of Highway 1. The dune fields' bushes share the open-ground
 share of the bush cap with the lidar shrub stands (Feature export).
 
 `output.surface_materials` maps a surface name to an Enfusion terrain
