@@ -675,7 +675,9 @@ def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | Non
 # sand, wet dark swales and bare ground are not grass (Point Sur: pale dune
 # sand 163,155,135 at NDVI -0.06; dry grass from 0.0 up, median 0.10), and
 # very bright pixels (sand, rock, roofs) taper off. Scrub, forest,
-# water-edge, built land and the sea are never touched.
+# water-edge, built land and the sea are never touched, nor are the profile's
+# dune fields (output.dune_fields): their grass is painted beach grass, sand
+# and coastal swale, not golden grass, and keeps the photo's colour.
 SATGRADE_SEASONS = {"summer": (1.0, 0.84, 0.55)}   # R:G:B of dry golden grass
 SATGRADE_STRENGTH = 0.7
 SATGRADE_NDVI = (0.10, 0.30)    # full grade under the first, none over the second
@@ -727,13 +729,15 @@ def satmap_grade_settings(img: dict | None) -> dict | None:
             "bare_ndvi": (bfull, bnone), "biomes": list(biomes) if biomes else None}
 
 
-def satmap_grade_weight(biome_id, ndvi, biomes, cfg: dict, cell_m: float):
+def satmap_grade_weight(biome_id, ndvi, biomes, cfg: dict, cell_m: float,
+                        exclude=None):
     """Grade strength per terrain cell (float32, 0..strength): grass-kind
     biomes (or cfg['biomes']), full between cfg['bare_ndvi'][0] and
     cfg['ndvi'][0], fading to none at cfg['ndvi'][1] (green) and at
     cfg['bare_ndvi'][1] (sand, wet swales; NDVI averaged over
-    SATGRADE_NDVI_SMOOTH_M). Cells without NDVI are
-    not graded. None when no biome qualifies or there is no NDVI."""
+    SATGRADE_NDVI_SMOOTH_M). Cells without NDVI, and cells of `exclude`
+    (bool, the dune fields), are not graded. None when no biome qualifies or
+    there is no NDVI."""
     from scipy import ndimage
     if ndvi is None:
         return None
@@ -745,6 +749,8 @@ def satmap_grade_weight(biome_id, ndvi, biomes, cfg: dict, cell_m: float):
     if not codes:
         return None
     grass = np.isin(biome_id, codes)
+    if exclude is not None and exclude.shape == grass.shape:
+        grass &= ~exclude
     valid = np.isfinite(ndvi)
     k = max(1, int(round(SATGRADE_NDVI_SMOOTH_M / cell_m)))
     num = ndimage.uniform_filter(np.where(valid, ndvi, 0.0).astype("float32"), size=k)
@@ -822,14 +828,15 @@ def grade_satellite_png(bundle_dir: str, weight, ratio) -> dict | None:
 
 
 def grade_bundle_satmap(bundle_dir: str, img: dict | None, biome_id, ndvi, biomes,
-                        cell_m: float, log=print) -> dict | None:
+                        cell_m: float, log=print, exclude=None) -> dict | None:
     """The season grade of a bundle's satellite map when the profile asks for
-    it (satmap_grade_settings), after clean_satellite_png. Returns the report
+    it (satmap_grade_settings), after clean_satellite_png; `exclude` (bool
+    grid, dune_field_cells) is left as photographed. Returns the report
     entry, or None (off, no NDVI, no grass biome)."""
     cfg = satmap_grade_settings(img)
     if cfg is None:
         return None
-    w = satmap_grade_weight(biome_id, ndvi, biomes, cfg, cell_m)
+    w = satmap_grade_weight(biome_id, ndvi, biomes, cfg, cell_m, exclude=exclude)
     if w is None or not w.any():
         log("  satmap : season grade skipped ("
             + ("no NDVI" if ndvi is None else "no grass cell to grade") + ")")
@@ -843,3 +850,14 @@ def grade_bundle_satmap(bundle_dir: str, img: dict | None, biome_id, ndvi, biome
     log(f"  satmap : {cfg['season']} grade on grass, {rep['graded_px']} px changed "
         f"({100.0 * rep['graded_px'] / max(1, rep['px']):.1f}%), strength {cfg['strength']}")
     return rep
+
+
+def dune_field_cells(biome_id, reg, area: TerrainArea, profile, ndvi=None):
+    """The cells of the profile's dune fields (enfusion.dune_field_masks
+    'field'), or None without any: the satellite grade leaves them alone."""
+    from .enfusion import dune_field_masks
+    from .profile import dune_fields
+    fields = dune_fields(profile.output)
+    if not fields:
+        return None
+    return dune_field_masks(biome_id, reg, area, profile.biomes, fields, ndvi).get("field")

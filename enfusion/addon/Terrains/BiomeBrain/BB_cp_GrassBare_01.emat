@@ -7,7 +7,7 @@ Grass {
  NTOMap "{713B2C031E9DFC28}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_NTC.edds"
  NormalPower 2.5
  SatMapBlendMask "{4374DB8A2BBA8FE2}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_aut_MASK.edds"
- SatMapLerp 0.5
+ SatMapLerp 0.6
  SatMapBrightness 0.4
  Occlusion 10
  SpecularMul 0.75
@@ -17,7 +17,7 @@ Grass {
  SSSColorLV -6
  Plants 8
  BladesCount 1
- Height 0.3
+ Height 0.25
  Edge 0.6
  EdgeRandomOffset 0.2
  EdgeBottomScale 0.6

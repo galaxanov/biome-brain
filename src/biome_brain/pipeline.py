@@ -342,9 +342,12 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             report["satellite_map"] = {**sm, **(_sc or {})}
             # dry-season colour on the grass (sources.imagery.satmap_grade);
             # rgb_grid above stays ungraded for the tree finder
-            from .imagery import grade_bundle_satmap
+            # (the dune fields keep the photo's colour)
+            from .imagery import dune_field_cells, grade_bundle_satmap
             _gr = grade_bundle_satmap(os.path.join(out_root, profile.name), img,
-                                      biome_id, ndvi, profile.biomes, area.cell_m)
+                                      biome_id, ndvi, profile.biomes, area.cell_m,
+                                      exclude=dune_field_cells(biome_id, reg, area,
+                                                               profile, ndvi))
             if _gr:
                 report["satellite_map"]["grade"] = _gr
             if debug:

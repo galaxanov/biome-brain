@@ -6,7 +6,7 @@ TerrainMaterial {
  NHOMap "{2B712792069D382F}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_NHO.edds"
  ScaleUV 3.99
  ParallaxScale 0.015
- SatMapBlend 0.5
+ SatMapBlend 0.6
  LocalShadowBias 0.65
  CavityFromAO 1
  DetailBlendDistance 80

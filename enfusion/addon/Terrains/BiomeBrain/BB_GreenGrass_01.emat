@@ -8,7 +8,7 @@ TerrainMaterial {
  DielectricReflectance 0.03
  ScaleUV 4
  ParallaxScale 0.03
- SatMapBlend 0.5
+ SatMapBlend 0.6
  SatMapBrightness 0.4
  LocalShadowBias 0.5
  CavityFromAO 1

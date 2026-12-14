@@ -169,3 +169,40 @@ def test_run_and_bundle_full_both_grade_after_the_clean():
     for mod in (pipeline, bundle_full):
         src = inspect.getsource(mod)
         assert src.index("grade_bundle_satmap(") > src.index("clean_satellite_png(")
+
+
+def test_dune_fields_keep_the_photo_colour():
+    """A dune field (output.dune_fields) is painted beach grass, sand and
+    swale, not golden grass: its grass cells are not graded."""
+    bio = np.full((8, 8), 3, "uint8")
+    ndvi = np.full((8, 8), 0.05, "float32")
+    field = np.zeros((8, 8), bool)
+    field[:, :4] = True
+    w = I.satmap_grade_weight(bio, ndvi, BIOMES, _cfg(), cell_m=6.0, exclude=field)
+    assert (w[field] == 0).all() and (w[~field] > 0).all()
+    assert (I.satmap_grade_weight(bio, ndvi, BIOMES, _cfg(), cell_m=6.0) > 0).all()
+
+
+def test_dune_field_cells_follow_the_profile():
+    """dune_field_cells is the surface split's own dune field (or None)."""
+    import rasterio.crs
+    from biome_brain.area import TerrainArea
+    from rasterio.transform import from_origin
+    P = namedtuple("P", "output biomes")
+    grass = B("annual_grassland", 3, "grass")
+    area = TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910), transform=from_origin(0, 40, 2, 2),
+                       cell_m=2.0, rows=20, cols=20)
+    bio = np.full(area.shape, 3, "uint8")
+    reg = {"land": np.ones(area.shape, bool), "dem": np.zeros(area.shape, "float32")}
+    assert I.dune_field_cells(bio, reg, area, P({}, [grass]), None) is None
+    poly = [[0, 0], [20, 0], [20, 40], [0, 40]]
+    prof = P({"dune_fields": [{"name": "d", "polygon": poly, "relief_m": 0}]}, [grass])
+    f = I.dune_field_cells(bio, reg, area, prof, None)
+    assert f is not None and f[:, :9].all() and not f[:, 11:].any()
+
+
+def test_run_and_bundle_full_leave_the_dune_fields_ungraded():
+    from biome_brain import bundle_full, pipeline
+    for mod in (pipeline, bundle_full):
+        src = inspect.getsource(mod)
+        assert "exclude=dune_field_cells(" in src

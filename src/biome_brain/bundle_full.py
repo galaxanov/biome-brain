@@ -209,8 +209,10 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             print(f"  satmap : sea floor coloured on {sc['sea_px']} px, "
                   f"{sc['shore_fixed_px']} shore px cleaned")
         # dry-season colour on the grass (sources.imagery.satmap_grade), as `run`
-        from .imagery import grade_bundle_satmap
-        gr = grade_bundle_satmap(out_dir, img, biome_id, ndvi, profile.biomes, area.cell_m)
+        # (the dune fields keep the photo's colour)
+        from .imagery import dune_field_cells, grade_bundle_satmap
+        gr = grade_bundle_satmap(out_dir, img, biome_id, ndvi, profile.biomes, area.cell_m,
+                                 exclude=dune_field_cells(biome_id, reg, area, profile, ndvi))
         if gr:
             report["satellite_map"]["grade"] = gr
     import shutil

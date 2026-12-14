@@ -364,6 +364,11 @@ def test_the_mottled_grass_materials_and_their_family():
     # both grow blades (Write-SurfaceLayers reads PlantMat in our own files)
     assert re.search(r"^\s*PlantMat\s", green, re.M) and re.search(r"^\s*PlantMat\s", bare, re.M)
     assert "BB_GoldenGrass_01" not in green + bare and gold
+    # the three grasses blend the (season-graded) satellite map alike, so a
+    # green or bare patch shows no step in tone against the gold far away
+    sat = lambda s, k: float(re.search(r"^ %s (\S+)" % k, s, re.M).group(1))
+    assert sat(green, "SatMapBlend") == sat(bare, "SatMapBlend") == sat(gold, "SatMapBlend")
+    assert num(cp, "SatMapLerp") == num(cp_gold, "SatMapLerp")
 
 
 def test_footsteps_and_ground_cover_of_each_material():
