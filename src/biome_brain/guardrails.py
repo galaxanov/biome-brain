@@ -27,8 +27,9 @@ from .roadlayer import tag_for_highway
 
 RAIL_CLASSES = frozenset({"motorway", "motorway_link", "trunk", "trunk_link",
                           "primary", "primary_link", "secondary", "secondary_link"})
-# Half the paved width of the road generator each class uses, from the game's
-# prefabs (RoadWidth). Others: half the class width of roadlayer.OSM_ROAD_TAGS.
+# Half the paved width of the road generator a road names, from the game's
+# prefabs (RoadWidth), or half the RoadWidth its roads.layer line sets
+# (`width:`). Others: half the class width of roadlayer.OSM_ROAD_TAGS.
 PAVED_HALF_M = {"RG_Road_Asphalt_E_01": 6.0, "RG_Road_Asphalt_E_02": 4.0,
                 "RG_Road_Asphalt_E_03": 4.0}
 RAIL_OFFSET_M = 0.75          # the rail stands this far outside the paved edge
@@ -120,7 +121,12 @@ def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
         hw, tag, number = heads[i]
         if hw not in RAIL_CLASSES or number in bridges:
             continue
-        half = PAVED_HALF_M.get(tag["prefab"], float(tag["width"]) / 2)
+        # the generator the line names (a striped road may take another one,
+        # roadlayer.ROAD_STRIPES) and its RoadWidth when the line gives one
+        pm = re.search(r"\| prefab: (\S+)", head)
+        wm = re.search(r"\| width: ([\d.]+)", head)
+        half = (float(wm.group(1)) / 2 if wm else
+                PAVED_HALF_M.get(pm.group(1) if pm else tag["prefab"], float(tag["width"]) / 2))
         s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(p[:, 0]), np.diff(p[:, 2])))])
         if s[-1] < MIN_RUN_M:
             continue

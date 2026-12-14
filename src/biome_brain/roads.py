@@ -179,8 +179,9 @@ def _load_file(area, cfg):
             g["highway"] = g[cf].astype(str)   # Geofabrik fclass == OSM vocab
     else:
         g["highway"] = "residential"
-    # bridge (Geofabrik: T/F) rides along: guard rails stop at a bridge
-    keep = ["highway"] + [c for c in ("bridge",) if c in g.columns] + ["geometry"]
+    # bridge (Geofabrik: T/F) rides along: guard rails stop at a bridge;
+    # oneway (F/T/B): a one-way carriageway gets no centre line (roadlayer)
+    keep = ["highway"] + [c for c in ("bridge", "oneway") if c in g.columns] + ["geometry"]
     return g[keep].copy()
 
 

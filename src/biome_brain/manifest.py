@@ -71,6 +71,14 @@ def _layers(report: dict) -> tuple[list, dict]:
                        "named in each // comment)"})
         if not rc.get("splines"):
             empty["roads"] = "no roads/trails in this AOI, or roads source not set"
+        mk = roads.get("markings") or {}
+        if mk.get("lines"):
+            layers.append({"layer": "road_markings", "file": "road_markings.layer",
+                           "count": int(mk["lines"]),
+                           "source": "painted lines of the main roads (stock line generators)",
+                           "import": "Build-EnfusionMap.ps1 imports them; by hand, drag the "
+                           "line generator named in each // comment onto its spline and set "
+                           "its RoadWidth to the `width:` given"})
         rails = int((roads.get("guardrails") or {}).get("pieces", 0) or 0)
         if rails:
             layers.append({"layer": "guardrails", "file": "objects/guardrails.csv",

@@ -1,0 +1,246 @@
+"""Painted road lines (roadlayer: ROAD_STRIPES, road_markings.layer): the
+striped classes, the line splines beside each road, where they stop, the
+profile override, and the plugin side that reads them. Offline."""
+
+import json
+import math
+import os
+import re
+
+import numpy as np
+import pytest
+
+rasterio = pytest.importorskip("rasterio")
+gpd = pytest.importorskip("geopandas")
+from affine import Affine                                   # noqa: E402
+from shapely.geometry import LineString, Point              # noqa: E402
+
+from biome_brain import roadlayer                            # noqa: E402
+from biome_brain.area import TerrainArea                     # noqa: E402
+
+HERE = os.path.dirname(__file__)
+ROOT = os.path.join(HERE, "..")
+E0, N0, SIZE = 600000.0, 4019000.0, 400
+PLUGIN = os.path.join(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain")
+
+
+def _area():
+    return TerrainArea(crs=rasterio.crs.CRS.from_epsg(32610),
+                       transform=Affine(1.0, 0, E0, 0, -1.0, N0 + SIZE),
+                       cell_m=1.0, rows=SIZE, cols=SIZE, nodata=-999999.0)
+
+
+def _write(tmp_path, rows, **kw):
+    """rows: [(highway, [(x, z) local metres], extra columns)]; returns
+    (report, roads.layer text, {name: (head, [(x, z), ...])} of the lines)."""
+    cols = {"highway": [r[0] for r in rows]}
+    for key in {k for r in rows for k in (r[2] if len(r) > 2 else {})}:
+        cols[key] = [(r[2] if len(r) > 2 else {}).get(key) for r in rows]
+    g = gpd.GeoDataFrame(cols, geometry=[LineString([(E0 + x, N0 + z) for x, z in r[1]])
+                                         for r in rows], crs="EPSG:32610")
+    dem = np.full((SIZE, SIZE), 50.0, "float32")
+    rep = roadlayer.write_roads_layer(g, _area(), dem, str(tmp_path / "roads.layer"),
+                                      ref_csv_path=str(tmp_path / "objects" / "roads_reference.csv"),
+                                      guardrails=False, **kw)
+    return rep, (tmp_path / "roads.layer").read_text(), _lines(tmp_path / roadlayer.MARKINGS_FILE)
+
+
+def _lines(path):
+    out = {}
+    text = open(path).read()
+    for block in re.split(r"(?m)^(?=SplineShapeEntity )", text)[1:]:
+        head = block.split("\n", 1)[0]
+        o = [float(v) for v in re.search(r"coords ([-\d. ]+)", block).group(1).split()]
+        pts = [(o[0] + float(a), o[2] + float(c)) for a, _b, c in
+               (ln.split()[1:4] for ln in block.splitlines() if ln.strip().startswith("Position "))]
+        out[head.split()[1]] = (head, pts)
+    return out
+
+
+def _kind(lines, kind):
+    return {n: v for n, v in lines.items() if re.search(rf"_{kind}\d+$", n)}
+
+
+STRAIGHT = [(0.0, 200.0), (250.0, 200.0)]          # west -> east, from the map edge
+
+
+def test_the_stripe_table_and_its_profile_override():
+    t = roadlayer.road_stripes(None)
+    assert t["primary"]["centre"] == "double_yellow" and t["primary"]["edges"] == "white"
+    assert t["primary"]["road"] == "RG_Road_Asphalt_E_01" and t["primary"]["road_width_m"] == 10
+    assert "residential" not in t                     # keeps RG_Road_Asphalt_E_01_DashedLine
+    t = roadlayer.road_stripes({"primary": False, "tertiary": {"edges": "white"},
+                                "unclassified": {"centre": "yellow"}})
+    assert "primary" not in t and t["tertiary"] == {"centre": "yellow", "edges": "white"}
+    assert t["unclassified"] == {"centre": "yellow", "edges": "none"}
+    assert roadlayer.road_stripes(False) == {} and roadlayer.road_stripes("none") == {}
+    for bad in ({"primary": {"centre": "purple"}}, {"primary": {"edges": "yellow"}},
+                {"primary": {"colour": "x"}}, {"primary": {"road": "RG_Nope"}},
+                {"primary": {"road_width_m": 100}}, {"primary": "yes"}, ["primary"]):
+        with pytest.raises(ValueError):
+            roadlayer.road_stripes(bad)
+
+
+def test_a_bad_road_stripes_setting_stops_the_profile_load(tmp_path):
+    from biome_brain.profile import ProfileError, load_profile
+    src = open(os.path.join(ROOT, "profiles", "ca-central-coast.yaml"), encoding="utf-8").read()
+    p = tmp_path / "p.yaml"
+    p.write_text(src.replace("\noutput:", "\noutput:\n  road_stripes: {primary: {centre: dotted}}", 1),
+                 encoding="utf-8")
+    assert "road_stripes" in p.read_text(encoding="utf-8")
+    with pytest.raises(ProfileError, match="road_stripes"):
+        load_profile(str(p))
+
+
+def test_highway_one_is_wider_e01_with_a_double_yellow_and_white_edges(tmp_path):
+    rep, text, lines = _write(tmp_path, [("primary", STRAIGHT)])
+    head = text.split("SplineShapeEntity Road_1 ", 1)[1].split("\n", 1)[0]
+    # `width:` before `fq:` (the plugin reads the prefab to the line's end)
+    assert "| prefab: RG_Road_Asphalt_E_01 | width: 10 | fq: {02AF8C5A31EC3A53}" in head
+    assert sorted(re.sub(r"\d+$", "", n.split("_", 2)[2]) for n in lines) == \
+        ["centre_l", "centre_r", "edge_l", "edge_r"]
+    assert rep["markings"] == {"roads": 1, "lines": 4, "length_m": pytest.approx(4 * 248, abs=1)}
+    off = {}
+    for name, (h, pts) in lines.items():
+        assert name.startswith("Road_1_")                   # BB_Road_ in the world: the remover's prefix
+        z = {round(p[1] - 200.0, 3) for p in pts}
+        assert len(z) == 1
+        off[name.split("_", 2)[2][:-1]] = (z.pop(), h)
+        # whole length: from the map edge to the road's dead end, 2 m short
+        assert pts[0][0] == pytest.approx(0) and pts[-1][0] == pytest.approx(248)
+    assert off["centre_l"][0] == pytest.approx(0.12) and off["centre_r"][0] == pytest.approx(-0.12)
+    assert off["edge_l"][0] == pytest.approx(3.675) and off["edge_r"][0] == pytest.approx(-3.675)
+    assert "paint: yellow | prefab: RG_Runway_Line50_01_Yellow | width: 0.12 | " \
+           "fq: {C7A5A7BD517534DA}PrefabLibrary/DefaultLibrary/Generators/Decals/Runway/" \
+           "RG_Runway_Line50_01_Yellow.et" in off["centre_l"][1]
+    assert "paint: white | prefab: RG_Runway_Line50_01 | width: 0.15 | " \
+           "fq: {84A7EE8056C08185}" in off["edge_r"][1]
+    # the edge lines lie on the asphalt one sees (10 m generator, 0.885 of it)
+    assert 3.675 + 0.075 < 10 * roadlayer.ASPHALT_SHARE / 2 - 0.29
+    ref = (tmp_path / "objects" / "roads_reference.csv").read_text().splitlines()
+    assert ref[0].endswith(",generator_width_m,markings,bridge")
+    assert ref[1].endswith(",10,centre_l+centre_r+edge_l+edge_r,0")
+
+
+def test_line_splines_keep_the_spline_spacing_rule_on_curves(tmp_path):
+    # a 60 m radius bend (rounded corners and simplification make it a polyline)
+    arc = [(200 + 60 * math.cos(a), 120 + 60 * math.sin(a))
+           for a in np.linspace(-math.pi / 2, math.pi / 2, 40)]
+    _rep, _text, lines = _write(tmp_path, [("primary", arc)])
+    road = None
+    for name, (_h, pts) in lines.items():
+        p = np.array(pts)
+        seg = np.hypot(*np.diff(p, axis=0).T)
+        assert seg.min() >= roadlayer.SPLINE_SEG_MIN_M - 1e-3
+        assert seg.max() <= roadlayer.SPLINE_SEG_MAX_M + 1e-3
+        r = np.hypot(p[:, 0] - 200, p[:, 1] - 120)
+        want = {"edge_l": 60 - 3.675, "edge_r": 60 + 3.675,
+                "centre_l": 60 - 0.12, "centre_r": 60 + 0.12}[name.split("_", 2)[2][:-1]]
+        # each point on its offset from the road (the road itself a polyline in the arc)
+        assert np.abs(r - want).max() < 0.4, name
+        road = road or name
+    assert road
+
+
+def test_lines_open_at_junctions_and_run_on_into_the_next_way(tmp_path):
+    rows = [("primary", [(0.0, 200.0), (250.0, 200.0)]),
+            ("residential", [(150.0, 200.0), (150.0, 300.0)]),       # joins from the north (left)
+            ("tertiary", [(220.0, 100.0), (220.0, 300.0)]),          # crosses
+            ("primary", [(250.0, 200.0), (330.0, 260.0), (340.0, 330.0)]),   # the next way
+            ("path", [(100.0, 150.0), (100.0, 250.0)])]              # a foot path: no gap
+    _rep, _t, lines = _write(tmp_path, rows)
+
+    def runs(kind, road="Road_1"):
+        return sorted((round(p[0][0], 1), round(p[-1][0], 1))
+                      for n, (_h, p) in _kind(lines, kind).items() if n.startswith(road + "_"))
+    # the side road (2.5 m + 2 m each side) opens the north edge line only
+    assert runs("edge_l") == [(0, 145.5), (154.5, 215.0), (225.0, pytest.approx(248.8, abs=0.1))]
+    assert runs("edge_r")[0] == (0, 215.0)
+    # the crossing road (3 m + 2 m) opens every line; the centre runs past the side road
+    assert runs("centre_l") == [(0, 215.0), (225.0, 250.0)]
+    # the tertiary's own centre line opens across the primary (4 m + 2 m)
+    tert = sorted((round(p[0][1]), round(p[-1][1])) for n, (_h, p) in _kind(lines, "centre").items())
+    assert tert == [(102, 194), (206, 298)]                   # dead ends: 2 m short
+    # the next way's lines start where this way's end, mitred at the bend
+    for kind in ("edge_l", "edge_r", "centre_l", "centre_r"):
+        a = [p for n, (_h, p) in _kind(lines, kind).items() if n.startswith("Road_1_")]
+        b = [p for n, (_h, p) in _kind(lines, kind).items() if n.startswith("Road_4_")]
+        end = max(a, key=lambda p: p[-1][0])[-1]
+        assert Point(end).distance(Point(b[0][0])) < 1e-3, kind
+        # and the next way's dead end stops 2 m short (beside the road's end)
+        assert 1.9 < Point(b[0][-1]).distance(Point(340, 330)) < 4.3
+
+
+def test_one_way_carriageways_get_no_centre_line_and_a_yellow_left_edge(tmp_path):
+    _rep, _t, lines = _write(tmp_path, [("primary", STRAIGHT, {"oneway": "yes"})])
+    assert not _kind(lines, "centre_l") and not _kind(lines, "centre")
+    (h, _p), = _kind(lines, "edge_l").values()
+    assert "paint: yellow" in h
+    _rep, _t, lines = _write(tmp_path, [("primary", STRAIGHT, {"oneway": "B"})])   # Geofabrik: both ways
+    assert _kind(lines, "centre_l")
+
+
+def test_stripes_off_writes_an_empty_markings_file_and_the_old_road(tmp_path):
+    (tmp_path / roadlayer.MARKINGS_FILE).write_text("SplineShapeEntity Road_9_edge_l1 {}\n")
+    rep, text, lines = _write(tmp_path, [("primary", STRAIGHT)], stripes=False)
+    assert lines == {} and rep["markings"]["lines"] == 0
+    assert "| prefab: RG_Road_Asphalt_E_02 | fq:" in text and "width:" not in text
+    # secondary and tertiary: centre lines only, on their own generator
+    rep, text, lines = _write(tmp_path, [("secondary", STRAIGHT), ("tertiary", [(0, 100), (250, 100)])])
+    assert {n.split("_", 2)[2][:-1] for n in lines} == {"centre_l", "centre_r", "centre"}
+    assert "width:" not in text and "prefab: RG_Road_Asphalt_E_01 | fq:" in text
+
+
+def test_road_markings_is_cleared_with_the_old_layers(tmp_path):
+    from biome_brain.enfusion import remove_old_layers
+    (tmp_path / roadlayer.MARKINGS_FILE).write_text("x")
+    remove_old_layers(str(tmp_path))
+    assert not (tmp_path / roadlayer.MARKINGS_FILE).exists()
+
+
+def test_readers_of_roads_layer_still_see_only_roads(tmp_path):
+    _write(tmp_path, [("primary", STRAIGHT)])
+    heads = [h for h, _p in roadlayer._layer_splines(str(tmp_path / "roads.layer"))]
+    assert len(heads) == 1 and heads[0].startswith("SplineShapeEntity Road_1 ")
+    # the corridor is the class width (8 m), as before the stripes
+    c = roadlayer.road_corridors(str(tmp_path / "roads.layer"), margin_m=0.0)
+    assert c.area == pytest.approx(250 * 8 + math.pi * 16, rel=0.002)   # with its round caps
+
+
+def test_a_rebuild_writes_the_same_files(tmp_path):
+    rows = [("primary", [(0.0, 200.0), (130.0, 215.0), (250.0, 200.0)]),
+            ("residential", [(150.0, 212.0), (150.0, 300.0)])]
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _write(tmp_path / "a", rows)
+    _write(tmp_path / "b", rows)
+    for name in ("roads.layer", roadlayer.MARKINGS_FILE, "objects/roads_reference.csv"):
+        assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
+
+
+def test_every_generator_named_is_a_stock_resource():
+    stock = json.load(open(os.path.join(HERE, "stock_resources.json"), encoding="utf-8"))
+    for name in roadlayer.PREFAB_GUIDS:
+        fq = roadlayer.fully_qualified_road_prefab(name)
+        guid, path = fq[1:17], fq[18:]
+        assert stock.get(path) == guid, name
+    for name in roadlayer.LINE_PAINT.values():
+        fq = roadlayer.fully_qualified_line_prefab(name)
+        assert stock.get(fq[18:]) == fq[1:17], name
+    for spec in roadlayer.ROAD_STRIPES.values():
+        assert spec.get("road") is None or spec["road"] in roadlayer.KNOWN_ROAD_PREFABS
+
+
+def test_the_plugin_imports_the_lines_with_their_width():
+    src = open(os.path.join(PLUGIN, "BB_Features.c"), encoding="utf-8").read()
+    plugin = open(os.path.join(PLUGIN, "BB_ImportBundlePlugin.c"), encoding="utf-8").read()
+    # the lines after the roads (whose import deletes the old lines: BB_Road_*)
+    i = plugin.index('features.ImportRoads(dir + "/roads.layer", layerId);')
+    j = plugin.index('features.ImportRoadMarkings(dir + "/road_markings.layer", layerId);')
+    assert i < j
+    body = src[src.index("bool ImportRoadMarkings("):src.index("protected void ReadRoadSplines(")]
+    assert "DeleteByPrefix" not in body
+    # width: only before fq: (fq runs to the line's end), and RoadWidth on the generator
+    assert 'int wi = t.IndexOf("width: ");' in src and "wi < fq" in src
+    assert 'SetVariableValue(gen, null, "RoadWidth", w)' in src
+    assert src.count("CreateRoad(name, prefab, width, origin, pts, layerId, generators)") == 2

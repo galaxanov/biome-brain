@@ -281,7 +281,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             from .roadlayer import write_roads_layer
             report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
                                                 ref_csv_path=os.path.join(odir, "roads_reference.csv"),
-                                                debug=debug, guardrails=False)
+                                                debug=debug, guardrails=False,
+                                                stripes=(profile.output or {}).get("road_stripes"))
         from .objects import write_road_lines
         write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0
