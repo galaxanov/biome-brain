@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{7FD07B8EB31A7970}Configs/Clutter/BiomeBrain/BB_c_set_Verge_01.conf"
+ Configurations {
+  CONFResourceClass PC {
+  }
+  CONFResourceClass XBOX_ONE : PC {
+  }
+  CONFResourceClass XBOX_SERIES : PC {
+  }
+  CONFResourceClass PS4 : PC {
+  }
+  CONFResourceClass PS5 : PC {
+  }
+  CONFResourceClass HEADLESS : PC {
+  }
+ }
+}

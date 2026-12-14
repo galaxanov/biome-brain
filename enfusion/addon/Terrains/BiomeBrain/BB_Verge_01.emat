@@ -1,0 +1,32 @@
+TerrainMaterial {
+ Color 1.1 0.92 0.62 1
+ SpecularIBL 0.502 0.502 0.502 1
+ Diffuse 1 1 1 1
+ SurfaceProperties "{40AF1E7ECBAADFAA}Common/Materials/Game/grass_dry_tall.gamemat"
+ BCRMap "{5D7229D92B909D92}Terrains/Common/Surfaces/Data/MountainGrass_01_BCR.edds"
+ NHOMap "{7A45629D28D6DB85}Terrains/Common/Surfaces/Data/MountainGrass_01_NHO.edds"
+ DielectricReflectance 0.03
+ ScaleUV 4
+ ParallaxScale 0.03
+ SatMapBlend 0.5
+ SatMapBrightness 0.4
+ LocalShadowBias 0.5
+ CavityFromAO 1
+ DetailMaxDistance 50
+ DetailBlendDistance 50
+ PlantMat "{6CF441B175A87B33}Terrains/BiomeBrain/BB_cp_Verge_01.emat"
+ ClutterConfig "{7FD07B8EB31A7970}Configs/Clutter/BiomeBrain/BB_c_set_Verge_01.conf"
+ DebugColor 0.8 0.75 0.4 1
+ MiddleColor 1.2 0.92 0.64 1
+ BCRMiddleMap "{EEB111A583C3C5CF}Terrains/Common/Surfaces/Data/MountainGrass_01_Middle_aut_BCR.edds"
+ NHOMiddleMap "{8BB579803DEA5C91}Terrains/Common/Surfaces/Data/Grass_01_Middle_NHO.edds"
+ MiddleNOBlend 0
+ MiddleNOPower 1
+ MiddleBCRBlend 0
+ WetnessScale 0.15
+ WaterAccumDetail 0
+ WaterAccumMiddle 0
+ WetnessFadeOverride 1
+ WetnessFadeStart 5
+ WetnessFadeSize 20
+}

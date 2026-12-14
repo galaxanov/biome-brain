@@ -446,6 +446,15 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         if rails is not None and isinstance(report.get("roads"), dict):
             report["roads"]["guardrails"] = rails
 
+    # the late ground paint along the edges of the open land (verge, cut
+    # banks, creek fringe: output.verge / cut_bank / creek_fringe), on the
+    # final roads, fences and river channels; an earlier build's is taken out
+    # when the profile turns them off
+    if (profile.output or {}).get("enfusion", True):
+        from .groundedges import write_ground_edges
+        edges = write_ground_edges(bundle, area, profile.output, debug=debug)
+        if edges.get("layers_ha") and isinstance(report.get("handoff"), dict):
+            report["handoff"]["edges"] = edges
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     if (profile.output or {}).get("enfusion", True):
