@@ -210,12 +210,13 @@ def test_footsteps_and_ground_cover_of_each_material():
     # the satellite shows tree crowns over a closed forest floor, and cloud and
     # surf over a beach: those keep their own colour
     assert blend(red) == 0 and blend(sand) == 0
-    assert 0.2 <= blend(grass) <= 0.5 and blend(sage) >= 0.4
+    assert 0.2 <= blend(grass) <= 0.7 and blend(sage) >= 0.4
     # open oak woodland is the golden grass with leaf litter: from across a
     # valley it must read as the grass does (same blades, textures, far colour
     # and satellite blend), not as brown polygons on the gold
     same = lambda key: re.search(r"^ %s .*$" % key, grass, re.M).group(0) == re.search(r"^ %s .*$" % key, oak, re.M).group(0)
-    assert all(same(k) for k in ("PlantMat", "BCRMap", "BCRMiddleMap", "MiddleColor", "SatMapBlend", "SatMapBrightness"))
+    assert all(same(k) for k in ("PlantMat", "BCRMap", "BCRMiddleMap", "MiddleColor", "MiddleBCRBlend",
+                                 "SatMapBlend", "SatMapBrightness"))
     litter = _read(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_collection_oak_floor_01.conf")
     assert "c_fallen_leaves_02.conf" in litter and "c_fallen_leaves_01.conf" in litter
     # nothing grows on sand or on a road bed
@@ -238,6 +239,62 @@ def test_redwood_floor_grows_ferns_whatever_the_mask_picks():
     base = conf("BB_c_collection_redwood_floor_01.conf")
     assert "c_Dryopteris_filix-mas_01_small.conf" in base and "c_fallen_needles_01.conf" in base
     assert "picea" not in base.lower() and "coppice" not in base.lower()   # no spruce seedlings
+
+
+def test_a_clutter_set_without_a_mask_names_one_collection():
+    # every stock set without a DistributionMap names one collection (the
+    # game's sets with more carry a mask or inherit one, which picks between
+    # them); what a second entry does without one is not known, so ours do
+    # not have one
+    sets = glob.glob(os.path.join(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_set_*.conf"))
+    assert len(sets) >= 5
+    for f in sets:
+        text = open(f, encoding="utf-8").read()
+        cols = re.findall(r'^  "\{[0-9A-F]{16}\}([^"]+)"', text, re.M)
+        assert cols, os.path.basename(f)
+        if "DistributionMap " not in text:
+            assert len(cols) == 1, f"{os.path.basename(f)}: {len(cols)} collections and no mask"
+
+
+def test_golden_grass_breaks_into_tussocks_dead_stalks_and_mounds():
+    # Point Sur's summer grass is grazed turf with taller tussocks, dead
+    # thistle and dock stalks, yarrow and low grey sage mounds (study A, 1 m
+    # scale), not an even carpet: one collection, everywhere on the gold
+    conf = lambda n: _read(ADDON, "Configs", "Clutter", "BiomeBrain", n)
+    cset = conf("BB_c_set_GoldenGrass_01.conf")
+    assert "DistributionMap" not in cset
+    assert re.findall(r'^  "\{[0-9A-F]{16}\}([^"]+)"', cset, re.M) == [
+        "Configs/Clutter/BiomeBrain/BB_c_collection_golden_forbs_01.conf"]
+    col = conf("BB_c_collection_golden_forbs_01.conf")
+    occ = {re.search(r"/(\w+)\.conf", c).group(1): int(o) for c, o in re.findall(
+        r'ClutterConfig "([^"]+)"\s*\n\s*Occurrence (\d+)', col)}
+    assert sum(occ.values()) == 100 and len(occ) == len(re.findall("ClutterDefinition", col))
+    # what the two stock collections held (tall oat grass, dry thistle) stays
+    # the most common; the new forbs, tussocks and mounds share about a third
+    assert max(occ, key=occ.get) == "c_Arrhenatherum_elatius_01"
+    assert occ["c_Carduus_acanthoides_Dry_01"] >= 10
+    new = ("BB_c_oat_grass_01", "c_Carduus_acanthoides_Dry_aut_01", "c_Rumex_crispus_01_aut",
+           "c_Achillea_millefolium_01_dense", "BB_c_golden_sage_mound_01")
+    assert all(occ[n] > 0 for n in new) and 30 <= sum(occ[n] for n in new) <= 45
+    # the sage mounds: the sage scrub's Artemisia at half size (0.5-0.8 m)
+    mound, sage = conf("BB_c_golden_sage_mound_01.conf"), conf("BB_c_sage_shrub_01.conf")
+    model = lambda s: re.search(r'^ Model "([^"]+)"', s, re.M).group(1)
+    num = lambda s, k: float(re.search(r"^ %s (\S+)" % k, s, re.M).group(1))
+    assert model(mound) == model(sage)
+    assert (num(mound, "MinScale"), num(mound, "MaxScale")) == (0.5, 0.8)
+    # lower grass blades, so the tussocks and stalks stand out of them
+    blades = _mat("BB_cp_GoldenGrass_01.emat")
+    assert num(blades, "Height") == 0.55
+    # the blades and the far ground take more of the satellite's mottling
+    assert num(blades, "SatMapLerp") == 0.6
+    grass = _mat("BB_GoldenGrass_01.emat")
+    assert num(grass, "SatMapBlend") == 0.6
+    # past the detail range the autumn middle texture, tinted gold, carries
+    # on where the clutter ends (about 100 m), instead of a plain colour
+    assert 0 < num(grass, "MiddleBCRBlend") <= 1
+    r, g, b = (float(v) for v in re.search(r"^ MiddleColor (\S+) (\S+) (\S+)", grass, re.M).groups())
+    assert r > g > b and b / r < 0.7
+    assert "MountainGrass_01_Middle_aut_BCR" in grass
 
 
 def test_clutter_definition_ids_are_unique():

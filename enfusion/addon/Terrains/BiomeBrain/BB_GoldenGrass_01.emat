@@ -8,7 +8,7 @@ TerrainMaterial {
  DielectricReflectance 0.03
  ScaleUV 4
  ParallaxScale 0.03
- SatMapBlend 0.5
+ SatMapBlend 0.6
  SatMapBrightness 0.4
  LocalShadowBias 0.5
  CavityFromAO 1
@@ -22,7 +22,7 @@ TerrainMaterial {
  NHOMiddleMap "{8BB579803DEA5C91}Terrains/Common/Surfaces/Data/Grass_01_Middle_NHO.edds"
  MiddleNOBlend 0
  MiddleNOPower 1
- MiddleBCRBlend 0
+ MiddleBCRBlend 0.6
  WetnessScale 0.15
  WaterAccumDetail 0
  WaterAccumMiddle 0
