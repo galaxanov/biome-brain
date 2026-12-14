@@ -99,7 +99,7 @@ def _line(fn, n=80, step=3.0):
 def _deck(pts, dem, cfg=None):
     sp, deck = bridges.fit(pts, "primary", dem, _area(), cfg or bridges.settings(ON))
     assert deck is not None, sp
-    return deck, *bridges.lay_deck(pts, deck, dem, _area())
+    return deck, *bridges.lay_deck(deck, dem, _area())
 
 
 def _corner(d, along, across):
@@ -158,7 +158,7 @@ def test_the_deck_has_no_step_and_no_hole(way):
             along = (q[0] - d["x"]) * math.cos(r) - (q[2] - d["z"]) * math.sin(r)
             assert along < d["length_m"] + 0.1
     ends = _corner(decks[0], 0, 0), _corner(decks[-1], decks[-1]["length_m"], 0)
-    cut = bridges._cut(pts, deck["a"], deck["b"])
+    cut = deck["way"].cut(deck["a"], deck["b"])
     for end, p, y in zip(ends, (cut[0], cut[-1]), (deck["y0"], deck["y1"])):
         assert math.hypot(end[0] - p["x"], end[2] - p["z"]) < 0.3 and abs(end[1] - y) < 0.1
 
@@ -231,6 +231,17 @@ def test_a_steep_deck_stays_a_road():
     assert p.split(pts, "primary") and p.bridges          # 9 m over 120 m: 7.5 %
 
 
+def test_a_way_across_a_slope_gets_no_deck():
+    # Palo Colorado Road, E604336 N4026015: the mapped line lies on a ravine's
+    # side, the ground behind its ends falls away steeply
+    x = np.arange(SIZE) + .5
+    dem = _dem(depth=30.0) - np.tile(0.25 * np.clip(145 - x, 0, None), (SIZE, 1)).astype("float32")
+    p = bridges.Planner(bridges.settings(ON), dem, _area())
+    runs = p.plan([("primary", False, np.array([[40, ROAD_Z], [145, ROAD_Z]])),
+                   ("primary", True, np.array([[145, ROAD_Z], [255, ROAD_Z]]))])
+    assert [d for r in runs for _, d in r] == [None, None] and p.skipped[0]["why"] == "steep"
+
+
 def test_caps_hold_the_entity_count():
     cfg = {**bridges.settings(ON), "max_pieces": 3}
     p = bridges.Planner(cfg, _dem(), _area())
@@ -269,7 +280,7 @@ def test_a_bank_over_the_deck_is_cut_in_the_heightmap(tmp_path):
         after = ds.read(1)
     moved = np.argwhere(after != dem)
     assert rep["bridges"]["bank_cells"] == len(moved) > 0
-    assert np.abs(moved[:, 0] - row).max() <= 6 and moved[:, 1].min() >= 140   # beside the deck only
+    assert np.abs(moved[:, 0] - row).max() <= 9 and moved[:, 1].min() >= 120   # the deck and its approach only
     assert after[row - 3, 155] < 80.0 and after[row - 3, 100] == dem[row - 3, 100]
     assert np.allclose(read_asc(str(asc)), after, atol=0.01)
 
@@ -284,3 +295,132 @@ def test_the_build_script_counts_the_placed_pieces():
     script = open(os.path.join(root, "tools/Build-EnfusionMap.ps1"), encoding="utf-8").read()
     pattern = re.search(r"\[regex\]::Matches\(\$l, '([^']+)'\)", script).group(1)
     assert "7" in re.search(pattern, msg).groups()
+
+
+# --------------------------------------------------------------------------- #
+# where the deck meets the road
+# --------------------------------------------------------------------------- #
+def _piece_ends(rows):
+    out = []
+    for r in rows:
+        if "ConcreteBridge_01_Narrow" in r[0]:
+            ln, yaw = (26.0 if "Long" in r[0] else 13.0), math.radians(r[4])
+            rise = ln * math.tan(math.radians(r[6]))
+            out += [(r[1], r[2], r[3]), (r[1] + ln * math.cos(yaw), r[2] + rise, r[3] - ln * math.sin(yaw))]
+    return np.array(out)
+
+
+@pytest.mark.parametrize("bend", [0.0, 0.12])
+@pytest.mark.parametrize("west, east", [(a, b) for a in (149, 146, 142) for b in (251, 255, 261)]
+                         + [(152, 248), (120, 290)])
+def test_road_and_last_piece_meet_whatever_the_way_leaves_over(tmp_path, west, east, bend):
+    """Bixby Creek: 3.7 m of the way lay past the last piece and got neither deck
+    nor road. And where the pieces reach past the way, the next road starts at
+    their end, not under them."""
+    z = N0 + ROAD_Z
+    geoms = [LineString([(E0 + west - 100, z - 100 * bend), (E0 + west, z)]),
+             LineString([(E0 + west, z), (E0 + east, z)]),
+             LineString([(E0 + east, z), (E0 + east + 90, z - 90 * bend)])]
+    roads = gpd.GeoDataFrame({"highway": ["primary"] * 3, "bridge": ["F", "T", "F"]},
+                             geometry=geoms, crs=CRS)
+    rep = roadlayer.write_roads_layer(roads, _area(), _dem(), str(tmp_path / "roads.layer"),
+                                      ref_csv_path=str(tmp_path / "objects" / "r.csv"),
+                                      guardrails=False, bridges=bridges.settings(ON))
+    assert rep["bridges"]["open_ends"] == []
+    ends = _piece_ends(_csv(tmp_path / "objects" / bridges.CSV_NAME))
+    blocks = list(_layer_blocks(tmp_path / "roads.layer"))
+    deck = [p for h, p in blocks if bridges.MARK in h][0]
+    road = np.array([q for h, p in blocks if bridges.MARK not in h for q in (p[0], p[-1])])
+    for e in (deck[0], deck[-1]):
+        for other in (ends, road):
+            d = np.abs(other - e)
+            assert (np.hypot(d[:, 0], d[:, 2]) + d[:, 1]).min() < 0.3
+    # and no road runs on under the deck
+    for h, p in blocks:
+        if bridges.MARK not in h:
+            assert p[:, 0].max() < deck[0][0] + 0.3 or p[:, 0].min() > deck[-1][0] - 0.3
+            assert np.hypot(*np.diff(p[:, [0, 2]], axis=0).T).min() > 3.9
+
+
+def test_an_end_too_short_for_a_road_with_none_to_join_is_reported():
+    p = bridges.Planner(bridges.settings(ON), _dem(), _area())
+    for last, n in ((251.5, 1), (290.0, 0)):
+        p.open_ends = []
+        runs = p.plan([("primary", True, np.array([[148.6, ROAD_Z], [200.0, ROAD_Z], [last, ROAD_Z]]))])
+        assert [d for _, d in runs[0] if d] == [True]
+        assert all(math.hypot(q[-1]["x"] - q[0]["x"], q[-1]["z"] - q[0]["z"]) >= 4 for q, d in runs[0])
+
+
+def _bench():
+    """Rocky Creek's south end: the road comes down a hillside bench at 5 %, the
+    ground falls away on one side, and the canyon's rim eats into its last metres."""
+    x, z = np.meshgrid(np.arange(SIZE) + .5, SIZE - np.arange(SIZE) - .5)
+    road = 80.0 + 0.05 * np.clip(150 - x, 0, None)
+    side = np.clip(ROAD_Z - 4.0 - z, 0, None) * 0.7
+    rim = np.clip(x - 146.0, 0, 4) / 4 * 2.0                        # 2 m down by x = 150
+    canyon = np.clip(1 - np.abs(x - 200) / 50, 0, 1) * 60
+    rim = np.where(x > 250, np.clip(254 - x, 0, 4) / 4 * 2.0, rim)
+    return (road - side - rim * (x < 254) - canyon).astype("float32")
+
+
+def test_the_deck_takes_its_height_from_the_road_not_from_the_rim(tmp_path):
+    from biome_brain.rio import write_heightmap
+    dem, area = _bench(), _area()
+    tif = tmp_path / "heightmap.tif"
+    write_heightmap(dem, area, str(tmp_path / "heightmap.asc"), tif_path=str(tif))
+    rep = roadlayer.write_roads_layer(_roads((148, 252)), area, dem, str(tmp_path / "roads.layer"),
+                                      ref_csv_path=str(tmp_path / "objects" / "r.csv"),
+                                      guardrails=False, bridges=bridges.settings(ON))
+    b = rep["bridges"]["bridges"][0]
+    blocks = list(_layer_blocks(tmp_path / "roads.layer"))
+    deck = [p for h, p in blocks if bridges.MARK in h][0]
+    a = deck[0][0]
+    row = SIZE - 1 - int(ROAD_Z)
+    assert dem[row, int(a)] < 79.4                                  # the one cell is on the rim
+    assert b["y0"] == pytest.approx(80.0 + 0.05 * (150 - a), abs=0.25)
+    assert b["y1"] == pytest.approx(80.0, abs=0.1)
+    assert b["approach_pct"][0] == pytest.approx(5.0, abs=1.0)
+    with rasterio.open(tif) as ds:
+        after = ds.read(1)
+    road = np.arange(int(a) - 20, int(a) + 1)                       # the approach, graded to the deck
+    for w in (-4, 0, 4):
+        line = after[row + w, road]
+        assert np.abs(np.diff(line)).max() < 0.16                   # no ramp: 5 % road, 0 % deck, the 0.1 m under it
+        assert line[-1] == pytest.approx(b["y0"], abs=0.2)
+    first = np.arange(int(a) + 1, int(a) + 14)                      # nothing stands over the deck
+    assert (after[row - 4:row + 5, first] < b["y0"]).all()
+    assert (after[row, : int(a) - 26] == dem[row, : int(a) - 26]).all()     # further back as it was
+
+
+def test_no_two_deck_pieces_lie_in_one_plane_on_a_bend():
+    pts = _line(lambda s: (200 - 90 * math.cos(s / 90), 130 + 90 * math.sin(s / 90)), n=70)
+    deck = {"way": bridges._way(pts), "a": 0.0, "y0": 50.0, "y1": 50.0}
+    deck["pieces"] = bridges.layout(deck["way"], 10.0, 150.0)
+    deck["b"] = deck["pieces"][-1]["s1"]
+    decks, _ = bridges.lay_deck(deck, np.zeros((SIZE, SIZE), "float32"), _area())
+    ys = [d["y"] for d in decks]
+    assert all(0.005 < abs(p - q) < 0.02 for p, q in zip(ys, ys[1:]))
+
+
+def test_a_build_without_roads_empties_an_old_bridges_csv(tmp_path):
+    import os
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src/biome_brain")
+    for name in ("pipeline.py", "bundle_full.py"):
+        assert "clear_csv(odir)" in open(os.path.join(root, name), encoding="utf-8").read()
+    (tmp_path / bridges.CSV_NAME).write_text('"x" 1 2 3 0 0 0 1\n')
+    bridges.clear_csv(str(tmp_path))
+    assert open(tmp_path / bridges.CSV_NAME).read() == ""
+
+
+def test_the_plugin_holds_the_bridges_wherever_it_settles_objects():
+    """A building prefab keeps its Y relative to the ground, which the road and
+    river generators move after the bridges are placed."""
+    import os
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "enfusion")
+    plugin = open(os.path.join(root, "scripts/WorkbenchGame/BiomeBrain/BB_Features.c"), encoding="utf-8").read()
+    settle = plugin[plugin.index("int SettleObjects("):plugin.index("int SettleBridges(")]
+    assert "SettleBridges()" in settle and "BridgeName(serial, y)" in plugin
+    msg = re.search(r'string\.Format\("(objects: bridges held[^"]*)"', plugin).group(1)
+    script = open(os.path.join(root, "tools/Build-EnfusionMap.ps1"), encoding="utf-8").read()
+    pattern = re.search(r"\[regex\]::Matches\(\$l, '([^']+)'\)", script).group(1)
+    assert not re.search(pattern, msg.replace("%1", "7").replace("%2", "8"))    # moved is not placed

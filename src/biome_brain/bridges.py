@@ -22,14 +22,18 @@ becomes a deck:
     river, its riverbed paint and the ground pass under it. Trees are still
     kept off the line (the forest outlines are cut by the spline as before), so
     no crown grows through the deck;
-  * hillside that would stand on a deck's first metres is cut down to it in the
-    bundle's heightmap.
+  * a deck's ends take their height from the road behind them (the middle of the
+    carriageway 4-14 m back on solid ground, carried on to the deck: the lidar
+    cell at the deck's end can be the canyon's falling rim), and the bundle's
+    heightmap is graded to it: the road bench level across over the last 8 m,
+    the hillside beside a deck's first metres cut down to it.
 
 A bridge way only becomes a deck when the ground under it falls more than
 `min_gap_m` (4 m) below the straight line between its ends, it is at least
 `min_length_m` long and no steeper than `max_grade`; a low bridge or a culvert
 stays a road on the ground, as before. The deck covers the gap only; where the
-way runs on over solid ground its ends stay a road. The sizes were read from
+way runs on over solid ground its ends stay a road (an end under 8 m goes on the
+road that continues there, which starts where the last piece ends). The sizes were read from
 the game's own files (.xob bounds and colliders, .et prefabs). No piece is
 scaled.
 
@@ -78,8 +82,16 @@ GAP_EDGE_M = 1.0              # the deck begins where the ground is this far und
 BEARING_M = 2.0               # ... and this much before
 BEND_M = 0.4                  # a 26 m piece may cut this far across a bend; else 13 m
 BACK_MAX_M = 3.0              # the most a piece starts inside the one before, at a bend
-ROAD_PART_MIN_M = 8.0         # a shorter end of the way goes with the deck
-BANK_M = 6.0                  # ground over the deck this near its line is cut ...
+ROAD_PART_MIN_M = 8.0         # a shorter end of the way joins the road that continues it ...
+ROAD_PART_ALONE_M = 4.0       # ... or, with none, is a road of its own from this length up
+JOINT_M = 0.5                 # way ends this near each other are joined
+SEAT_M = (4.0, 14.0)          # the road this far behind a deck's end gives its height ...
+SEAT_HALF_M = 3.0             # ... the middle of the ground this far to each side
+SEAT_MAX_GRADE = 0.15         # ... carried on to the deck; a steeper one is a slope, not a road: no deck
+APPROACH_FLAT_M, APPROACH_M = 8.0, 20.0     # graded whole / faded out, behind a deck
+APPROACH_HALF_M, APPROACH_FADE_M = 6.0, 3.0 # ... and to each side
+BEND_DROP_M = 0.01            # every second piece on a bend: no two decks in one plane
+BANK_M = 8.0                  # ground over the deck this near its line is cut ...
 BANK_UNDER_M = 0.1            # ... to this far under the carriageway
 PIER_MIN_M = 1.0              # a joint less than this over the ground rests on it
 PIER_BURY_M = 1.0             # the lowest pillar reaches this far into the ground
@@ -136,23 +148,83 @@ def _along(xz: np.ndarray) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
 
 
-def span(pts: list[dict], dem, area) -> dict:
-    """What the ground does under a bridge way (pts: dicts with local x, z, as
-    roadlayer builds them, densified): its length, the ground at each end
-    (y0, y1: the abutments), and the most the ground falls under (gap) and
-    rises over (over) the straight deck line between them."""
-    xz = np.array([(p["x"], p["z"]) for p in pts], float)
-    s = _along(xz)
-    st = np.arange(0.0, s[-1] + 1e-6, 2.0) if s[-1] > 2.0 else np.array([0.0, s[-1]])
-    x, z = np.interp(st, s, xz[:, 0]), np.interp(st, s, xz[:, 1])
-    g = _ground(dem, area, x, z)
-    if not np.isfinite(g[0]) or not np.isfinite(g[-1]):
-        return {"length_m": float(s[-1]), "ok": False}
-    y0, y1 = float(g[0]), float(g[-1])
-    deck = y0 + (y1 - y0) * st / max(s[-1], 1e-9)
-    d = deck - g
+class Way:
+    """A road way in local metres with what continues it at either end: positions
+    along it run 0..L on the way itself, under 0 and over L on those roads (and
+    straight on past them)."""
+
+    def __init__(self, xz, before=None, after=None):
+        """xz: the way's points. before, after: the points of the roads that go on
+        from its start and its end, each from the joint outward."""
+        xz = np.asarray(xz, float)[:, :2]
+        keep = np.r_[True, np.hypot(*np.diff(xz, axis=0).T) > 1e-6]
+        own = xz[keep] if keep.sum() > 1 else xz
+        lead = np.asarray(before, float)[1:, :2][::-1] if before is not None else own[:0]
+        tail = np.asarray(after, float)[1:, :2] if after is not None else own[:0]
+        self.xz = np.vstack([lead, own, tail])
+        s = _along(self.xz)
+        self.s = s - s[len(lead)]
+        self.L = float(self.s[len(lead) + len(own) - 1])
+
+    def at(self, sv: float) -> np.ndarray:
+        xz, s = self.xz, self.s
+        if sv <= s[0] or sv >= s[-1]:
+            i, d = (0, xz[1] - xz[0]) if sv <= s[0] else (-1, xz[-1] - xz[-2])
+            return xz[i] + d / max(np.hypot(*d), 1e-9) * (sv - s[i])
+        return np.array([np.interp(sv, s, xz[:, 0]), np.interp(sv, s, xz[:, 1])])
+
+    def many(self, sv) -> np.ndarray:
+        return np.array([self.at(v) for v in np.atleast_1d(sv)])
+
+    def cut(self, a: float, b: float) -> list[dict]:
+        """The part from a to b as points (y 0), end points added."""
+        inner = self.xz[(self.s > a + 0.5) & (self.s < b - 0.5)]
+        return [{"x": float(p[0]), "y": 0.0, "z": float(p[1])}
+                for p in (self.at(a), *inner, self.at(b))]
+
+
+def _way(pts) -> Way:
+    return pts if isinstance(pts, Way) else Way([(p["x"], p["z"]) for p in pts])
+
+
+def seat(way: Way, sv: float, out: int, dem, area) -> tuple[float, float]:
+    """(height, rise per metre going away) of the road at position sv, read from
+    the road behind it: out -1 toward the way's start, 1 toward its end. One
+    lidar cell is not enough: at Rocky Creek the cell at the deck's south end
+    lies on the canyon's rim, 1.5 m under the road."""
+    d = np.arange(SEAT_M[0], SEAT_M[1] + 0.1, 1.0)
+    p = way.many(sv + out * d)
+    u = way.many(sv + out * (d + 0.5)) - way.many(sv + out * (d - 0.5))
+    u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]
+    w = np.arange(-SEAT_HALF_M, SEAT_HALF_M + 0.1, 1.0)
+    g = _ground(dem, area, (p[:, :1] + u[:, 1:] * w).ravel(),
+                (p[:, 1:] - u[:, :1] * w).ravel()).reshape(len(d), len(w))
+    ok = np.isfinite(g).all(axis=1)
+    if ok.sum() < 3:                                  # the map's edge
+        return float(_ground(dem, area, *way.at(sv))[0]), 0.0
+    d, h = d[ok], np.median(g[ok], axis=1)
+    i, j = np.triu_indices(len(d), 1)
+    rise = float(np.median((h[j] - h[i]) / (d[j] - d[i])))
+    use = min(max(rise, -SEAT_MAX_GRADE), SEAT_MAX_GRADE)
+    y = float(np.clip(np.median(h - use * d), h.min() - 0.3, h.max() + 0.3))
+    return y, rise
+
+
+def span(pts, dem, area) -> dict:
+    """What the ground does under a bridge way (a Way, or dicts with local x, z):
+    its length, the road's height at each end (y0, y1: the abutments), and the
+    most the ground falls under (gap) and rises over (over) the straight deck
+    line between them."""
+    way = _way(pts)
+    L = way.L
+    st = np.arange(0.0, L + 1e-6, 2.0) if L > 2.0 else np.array([0.0, L])
+    g = _ground(dem, area, *way.many(st).T)
+    y0, y1 = seat(way, 0.0, -1, dem, area)[0], seat(way, L, 1, dem, area)[0]
+    if not np.isfinite([g[0], g[-1], y0, y1]).all():
+        return {"length_m": L, "ok": False}
+    d = y0 + (y1 - y0) * st / max(L, 1e-9) - g
     fin = np.isfinite(d)
-    return {"length_m": float(s[-1]), "y0": y0, "y1": y1, "ok": True,
+    return {"length_m": L, "y0": y0, "y1": y1, "ok": True,
             "gap_m": float(np.max(d[fin])) if fin.any() else 0.0,
             "over_m": float(np.max(-d[fin])) if fin.any() else 0.0,
             "low_m": float(np.nanmin(g))}
@@ -174,33 +246,19 @@ def deck_points(pts: list[dict], y0: float, y1: float) -> list[dict]:
     return [{**p, "y": float(y0 + (y1 - y0) * si / L)} for p, si in zip(pts, s)]
 
 
-def _point_at(xz: np.ndarray, s: np.ndarray, sv: float) -> np.ndarray:
-    """The point at distance sv along the polyline, the end segments extended
-    straight past either end."""
-    if sv <= 0:
-        d = xz[1] - xz[0]
-        return xz[0] + d / max(np.hypot(*d), 1e-9) * sv
-    if sv >= s[-1]:
-        d = xz[-1] - xz[-2]
-        return xz[-1] + d / max(np.hypot(*d), 1e-9) * (sv - s[-1])
-    return np.array([np.interp(sv, s, xz[:, 0]), np.interp(sv, s, xz[:, 1])])
-
-
-def gap_range(pts: list[dict], sp: dict, dem, area) -> tuple[float, float]:
+def gap_range(way: Way, sp: dict, dem, area) -> tuple[float, float]:
     """(from, to) along the way between which the ground lies more than
     GAP_EDGE_M under the straight line between its ends, with BEARING_M more on
     each side: what the deck must cover. The rest of the way is on the ground
     (OSM maps Bixby's bridge 30 m longer than the canyon) and stays a road."""
-    xz = np.array([(p["x"], p["z"]) for p in pts], float)
-    s = _along(xz)
-    st = np.arange(0.0, s[-1] + 1e-6, 1.0)
-    g = _ground(dem, area, np.interp(st, s, xz[:, 0]), np.interp(st, s, xz[:, 1]))
-    line = sp["y0"] + (sp["y1"] - sp["y0"]) * st / max(s[-1], 1e-9)
+    st = np.arange(0.0, way.L + 1e-6, 1.0)
+    g = _ground(dem, area, *way.many(st).T)
+    line = sp["y0"] + (sp["y1"] - sp["y0"]) * st / max(way.L, 1e-9)
     low = np.flatnonzero(line - g > GAP_EDGE_M)
-    return max(0.0, st[low[0]] - BEARING_M), min(float(s[-1]), st[low[-1]] + BEARING_M)
+    return max(0.0, st[low[0]] - BEARING_M), min(way.L, st[low[-1]] + BEARING_M)
 
 
-def _walk(xz, s, start: float, to: float) -> list[dict]:
+def _walk(way: Way, start: float, to: float) -> list[dict]:
     """Deck pieces end to end from `start` until `to` is covered: 26 m where the
     way is straight, 13 m on a bend and at the end. At a bend a piece starts
     back inside the one before it, so no wedge opens at the outer edge."""
@@ -210,23 +268,23 @@ def _walk(xz, s, start: float, to: float) -> list[dict]:
         lo, hi = sv, sv + 2 * c
         for _ in range(40):
             m = (lo + hi) / 2
-            lo, hi = (m, hi) if np.hypot(*(_point_at(xz, s, m) - p)) < c else (lo, m)
+            lo, hi = (m, hi) if np.hypot(*(way.at(m) - p)) < c else (lo, m)
         return (lo + hi) / 2
 
     while sv < to - DECK_SHORT_OK_M or not out:
-        p = _point_at(xz, s, sv)
+        p = way.at(sv)
         for prefab, ln in DECK_PIECES:
             back = 0.0
             for _ in range(3):                     # the kink sets the overlap
                 e = chord_end(sv, p, ln - back)
-                d = _point_at(xz, s, e) - p
+                d = way.at(e) - p
                 u = d / max(np.hypot(*d), 1e-9)
                 bearing = math.degrees(math.atan2(u[0], u[1])) % 360.0
                 kink = 0.0 if last is None else abs((bearing - last + 180.0) % 360.0 - 180.0)
                 back = min(2 * DECK_HALF_WIDTH_M * math.tan(math.radians(kink) / 2), BACK_MAX_M)
             if ln == DECK_UNIT_M:
                 break
-            mid = np.array([_point_at(xz, s, q) for q in np.linspace(sv, e, 14)]) - p
+            mid = np.array([way.at(q) for q in np.linspace(sv, e, 14)]) - p
             if np.abs(mid[:, 0] * u[1] - mid[:, 1] * u[0]).max() <= BEND_M \
                     and to - sv > DECK_UNIT_M + DECK_SHORT_OK_M:
                 break
@@ -236,13 +294,11 @@ def _walk(xz, s, start: float, to: float) -> list[dict]:
     return out
 
 
-def layout(pts: list[dict], ga: float, gb: float) -> list[dict]:
+def layout(way: Way, ga: float, gb: float) -> list[dict]:
     """The pieces that cover ga..gb, what they are longer than it shared between
     both ends and kept on the way where it is long enough."""
-    xz = np.array([(p["x"], p["z"]) for p in pts], float)
-    s = _along(xz)
-    L = float(s[-1])
-    pieces = _walk(xz, s, ga, gb)
+    L = way.L
+    pieces = _walk(way, ga, gb)
     for _ in range(3):
         a, b = pieces[0]["s0"], pieces[-1]["s1"]
         over = b - gb
@@ -251,34 +307,34 @@ def layout(pts: list[dict], ga: float, gb: float) -> list[dict]:
             start = min(max(start, 0.0), L - (b - a))
         else:
             start = (L - (b - a)) / 2
-        again = _walk(xz, s, start, gb)
+        again = _walk(way, start, gb)
         if again[-1]["s1"] < gb - DECK_SHORT_OK_M:
             break
         pieces = again
     return pieces
 
 
-def lay_deck(pts: list[dict], deck: dict, dem, area) -> tuple[list, list]:
+def lay_deck(deck: dict, dem, area) -> tuple[list, list]:
     """(deck rows, pillar rows) of a deck (fit), at y0 and y1 at its ends; a pier
     under each joint off the ground. Rows: prefab, x, y (absolute: the pivot),
     z, yaw (clockwise from north; the piece's +X along the road), roll (degrees,
     the deck's rise along +X), kind."""
-    pieces, a, y0 = deck["pieces"], deck["a"], deck["y0"]
+    way, pieces, a, y0 = deck["way"], deck["pieces"], deck["a"], deck["y0"]
     grade = (deck["y1"] - y0) / max(deck["b"] - a, 1e-9)
-    decks, pillars = [], []
-    xz = np.array([(p["x"], p["z"]) for p in pts], float)
-    s = _along(xz)
+    decks, pillars, low = [], [], False
     for i, pc in enumerate(pieces):
         y = y0 + grade * (pc["s0"] - a)
+        # two pieces that overlap on a bend: not in one plane (the asphalt would flicker)
+        low = pc["back"] > 0.05 and not low
         slope = grade * (pc["s1"] - pc["s0"]) / pc["chord"]
         yaw = (pc["bearing"] + 270.0) % 360.0
         decks.append({"prefab": pc["prefab"], "x": float(pc["p"][0]), "z": float(pc["p"][1]),
-                      "y": y - slope * pc["back"] - DECK_TOP_M, "yaw": yaw,
+                      "y": y - slope * pc["back"] - DECK_TOP_M - BEND_DROP_M * low, "yaw": yaw,
                       "roll": math.degrees(math.atan(slope)), "kind": "deck",
                       "length_m": pc["length_m"]})
         if i == 0:
             continue
-        c = _point_at(xz, s, pc["s0"])
+        c = way.at(pc["s0"])
         r = math.radians(pc["bearing"])
         ux, uz = math.sin(r), math.cos(r)              # along the road
         foot = [(da, dc) for da in (-PILLAR_HALF_ALONG_M, 0, PILLAR_HALF_ALONG_M)
@@ -301,30 +357,77 @@ def lay_deck(pts: list[dict], deck: dict, dem, area) -> tuple[list, list]:
     return decks, pillars
 
 
-def _cut(pts: list[dict], a: float, b: float) -> list[dict]:
-    """The part of a way from a to b (metres along it), end points added."""
-    s = _along(np.array([(p["x"], p["z"]) for p in pts], float))
-
-    def at(v):
-        return {**pts[0], **{k: float(np.interp(v, s, [p[k] for p in pts])) for k in "xyz"}}
-    return [at(a)] + [p for p, v in zip(pts, s) if a + 0.5 < v < b - 0.5] + [at(b)]
-
-
-def fit(pts: list[dict], highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
-    """(span, deck) of a bridge way; deck None when it stays a road. deck: the
-    layout, its ends a, b on the way and the ground heights y0, y1 there."""
-    sp = span(pts, dem, area)
+def fit(pts, highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
+    """(span, deck) of a bridge way (a Way, or its points); deck None when it stays
+    a road. deck: the way, the pieces, where the first begins and the last ends
+    along the way (a, b: a little past the way's own ends where the pieces are
+    longer than it), the heights there (y0, y1) and the road's rise per metre
+    away from each (rise0, rise1)."""
+    way = _way(pts)
+    sp = span(way, dem, area)
     if not wants_deck(highway, sp, cfg):
         return sp, None
-    pieces = layout(pts, *gap_range(pts, sp, dem, area))
-    L = sp["length_m"]
-    a, b = max(0.0, pieces[0]["s0"]), min(L, pieces[-1]["s1"])
-    a, b = (0.0 if a < ROAD_PART_MIN_M else a), (L if L - b < ROAD_PART_MIN_M else b)
-    part = _cut(pts, a, b)
-    g = _ground(dem, area, [part[0]["x"], part[-1]["x"]], [part[0]["z"], part[-1]["z"]])
-    if not np.isfinite(g).all() or abs(g[1] - g[0]) > float(cfg["max_grade"]) * (b - a):
+    pieces = layout(way, *gap_range(way, sp, dem, area))
+    a, b = pieces[0]["s0"], pieces[-1]["s1"]
+    (y0, rise0), (y1, rise1) = seat(way, a, -1, dem, area), seat(way, b, 1, dem, area)
+    if (not np.isfinite([y0, y1]).all() or abs(y1 - y0) > float(cfg["max_grade"]) * (b - a)
+            or max(abs(rise0), abs(rise1)) > SEAT_MAX_GRADE):
         return {**sp, "steep": True}, None
-    return sp, {"pieces": pieces, "a": a, "b": b, "y0": float(g[0]), "y1": float(g[1])}
+    return sp, {"way": way, "pieces": pieces, "a": a, "b": b, "y0": y0, "y1": y1,
+                "rise0": rise0, "rise1": rise1}
+
+
+def _neighbour(lines: list, i: int, k: int):
+    """(line number, which end) of the road that goes on where line i ends (k 0:
+    its start, -1: its end): the same class first, then the straightest."""
+    from .roadlayer import FOOT_TRAILS
+    hw, _, xy = lines[i]
+    out = xy[0] - xy[1] if k == 0 else xy[-1] - xy[-2]
+    best = None
+    for j, (other, _b, q) in enumerate(lines):
+        if j == i or other in FOOT_TRAILS:
+            continue
+        for e in (0, -1):
+            if np.hypot(*(q[e] - xy[k])) > JOINT_M:
+                continue
+            d = q[1] - q[0] if e == 0 else q[-2] - q[-1]
+            turn = float(d @ out) / max(np.hypot(*d) * np.hypot(*out), 1e-9)
+            if turn > 0.3 and (best is None or (other == hw, turn) > best[0]):
+                best = ((other == hw, turn), (j, e))
+    return best[1] if best else None
+
+
+def road_lines(roads, area) -> list:
+    """[(highway, is a bridge, points in local metres)] of every road line (a
+    gdf with `highway`, `bridge`), clipped to the map."""
+    import shapely
+    from shapely.geometry import box
+    from .roadlayer import DENSIFY_M, _is_bridge, _iter_lines
+    left, bottom, right, top = area.bounds
+    inside, out = box(left, bottom, right, top), []
+    tagged = roads["bridge"] if "bridge" in roads.columns else [None] * len(roads)
+    for hw, br, geom in zip(roads["highway"], tagged, roads.geometry):
+        if geom is None or geom.is_empty:
+            continue
+        for co in _iter_lines(shapely.segmentize(geom.intersection(inside), DENSIFY_M)):
+            if len(co) > 1:
+                out.append((str(hw or ""), _is_bridge(br),
+                            np.array([c[:2] for c in co], float) - (left, bottom)))
+    return out
+
+
+def fits(lines: list, dem, area, cfg: dict) -> dict:
+    """{line number: (way, span, deck or None, neighbours at its start and end)} of
+    every bridge way of `lines` (road_lines)."""
+    out = {}
+    for i, (hw, bridge, xy) in enumerate(lines):
+        if not bridge:
+            continue
+        nb = [_neighbour(lines, i, k) for k in (0, -1)]
+        go = [None if n is None else lines[n[0]][2][::1 if n[1] == 0 else -1] for n in nb]
+        way = Way(xy, *go)
+        out[i] = (way, *fit(way, hw, dem, area, cfg), nb)
+    return out
 
 
 def clear_beds(bed, roads, dem, area, cfg: dict | None) -> None:
@@ -333,23 +436,17 @@ def clear_beds(bed, roads, dem, area, cfg: dict | None) -> None:
     of every way keeps it, or grass grows through the road."""
     if not cfg or roads is None or not len(roads) or "bridge" not in roads.columns:
         return
-    import shapely
-    from shapely.geometry import LineString, box
+    from shapely.geometry import LineString
     from . import rio
-    from .roadlayer import _is_bridge, _iter_lines, tag_for_highway
-    left, bottom, right, top = area.bounds
+    from .roadlayer import tag_for_highway
+    left, bottom, _r, _t = area.bounds
+    lines = road_lines(roads, area)
     strips = []
-    for hw, br, geom in zip(roads["highway"], roads["bridge"], roads.geometry):
-        if not _is_bridge(br) or geom is None or geom.is_empty:
-            continue
-        for co in _iter_lines(shapely.segmentize(geom.intersection(box(left, bottom, right, top)), 5.0)):
-            pts = [{"x": c[0] - left, "y": 0.0, "z": c[1] - bottom} for c in co]
-            deck = fit(pts, str(hw), dem, area, cfg)[1] if len(pts) > 1 else None
-            if deck:
-                ln = LineString([(p["x"] + left, p["z"] + bottom)
-                                 for p in _cut(pts, deck["a"], deck["b"])])
-                strips.append(ln.buffer(float(tag_for_highway(str(hw))["width"]) / 2 + area.cell_m,
-                                        cap_style="flat"))
+    for i, (way, _sp, deck, _nb) in fits(lines, dem, area, cfg).items():
+        if deck:
+            ln = LineString([(p["x"] + left, p["z"] + bottom) for p in way.cut(deck["a"], deck["b"])])
+            strips.append(ln.buffer(float(tag_for_highway(lines[i][0])["width"]) / 2 + area.cell_m,
+                                    cap_style="flat"))
     if strips:
         bed &= ~rio.rasterize_mask(strips, area)
 
@@ -360,21 +457,24 @@ class Planner:
     def __init__(self, cfg: dict, dem, area):
         self.cfg, self.dem, self.area = cfg, dem, area
         self.rows: list[dict] = []
-        self.lines: list[list[dict]] = []      # each deck's points, y on the deck
+        self.decks: list[dict] = []            # fit's decks, with their line (y on the deck)
+        self.open_ends: list[dict] = []        # an end too short for a road, with none to join
         self.bridges: list[dict] = []
         self.skipped: list[dict] = []
         self.pieces = 0
         self.pillars = 0
 
-    def split(self, pts: list[dict], highway: str):
+    def split(self, pts, highway: str, fitted=None):
         """A bridge way as [(points, is deck), ...]: the deck on its straight line
         and the ends that lie on the ground, the pieces recorded; the way itself,
         [(pts, None)], when all of it stays a road."""
-        if len(pts) < 2:
+        if not isinstance(pts, Way) and len(pts) < 2:
             return [(pts, None)]
-        sp, deck = fit(pts, highway, self.dem, self.area, self.cfg)
-        mid = pts[len(pts) // 2]
-        where = {"highway": highway, "x": round(mid["x"], 1), "z": round(mid["z"], 1),
+        way = _way(pts)
+        whole = [(way.cut(0.0, way.L) if pts is way else pts, None)]
+        sp, deck = fitted or fit(way, highway, self.dem, self.area, self.cfg)
+        mid = way.at(way.L / 2)
+        where = {"highway": highway, "x": round(float(mid[0]), 1), "z": round(float(mid[1]), 1),
                  "length_m": round(sp["length_m"], 1), "gap_m": round(sp.get("gap_m", 0.0), 1)}
         if deck is None:
             if sp.get("ok") and sp["gap_m"] >= float(self.cfg["min_gap_m"]):
@@ -383,13 +483,13 @@ class Planner:
                        "ground over the deck line" if sp["over_m"] > float(self.cfg["max_over_m"])
                        else "steep")
                 self.skipped.append({**where, "why": why})
-            return [(pts, None)]
+            return whole
         a, b, y0, y1 = deck["a"], deck["b"], deck["y0"], deck["y1"]
-        decks, pillars = lay_deck(pts, deck, self.dem, self.area)
+        decks, pillars = lay_deck(deck, self.dem, self.area)
         if (self.pieces + len(decks) > int(self.cfg["max_pieces"])
                 or self.pillars + len(pillars) > int(self.cfg["max_pillars"])):
             self.skipped.append({**where, "why": "over the cap"})
-            return [(pts, None)]
+            return whole
         self.pieces += len(decks)
         self.pillars += len(pillars)
         self.rows += decks + pillars
@@ -397,17 +497,65 @@ class Planner:
                              "ground_min": round(sp["low_m"], 1), "deck_m": round(b - a, 1),
                              "pieces": len(decks), "pillars": len(pillars),
                              "piers": len({(p["x"], p["z"]) for p in pillars}),
-                             "grade_pct": round(100 * (y1 - y0) / (b - a), 2)})
-        out = [(_cut(pts, 0.0, a), False)] if a > 0 else []
-        out.append((deck_points(_cut(pts, a, b), y0, y1), True))
-        self.lines.append(out[-1][0])
-        if b < sp["length_m"]:
-            out.append((_cut(pts, b, sp["length_m"]), False))
+                             "grade_pct": round(100 * (y1 - y0) / (b - a), 2),
+                             # the road's rise going away from each end of the deck
+                             "approach_pct": [round(100 * deck["rise0"], 1), round(100 * deck["rise1"], 1)]})
+        self.decks.append({**deck, "line": deck_points(way.cut(a, b), y0, y1)})
+        out = [(way.cut(0.0, a), False)] if a > 0.05 else []
+        out.append((self.decks[-1]["line"], True))
+        if way.L - b > 0.05:
+            out.append((way.cut(b, way.L), False))
+        return out
+
+    def plan(self, lines: list) -> list:
+        """What becomes of every line of road_lines: [(points with y 0, deck), ...]
+        each, deck None for a whole way, False for a bridge way's end that stays
+        a road, True for a deck. Every road meets the deck where its last piece
+        ends: an end under ROAD_PART_MIN_M goes on the road that continues there,
+        and that road is cut back where the pieces reach past the way's end."""
+        found = fits(lines, self.dem, self.area, self.cfg)
+        runs, ends = {}, {}
+        decked = {i for i, f in found.items() if f[2]}
+        for i, (way, sp, deck, nb) in found.items():
+            runs[i] = self.split(way, lines[i][0], (sp, deck))
+            if len(runs[i]) == 1 and runs[i][0][1] is None:
+                decked.discard(i)
+                continue
+            for k, over in ((0, -deck["a"]), (-1, deck["b"] - way.L)):
+                road = nb[k] if nb[k] is not None and nb[k][0] not in decked else None
+                if over > 0.05 and road:
+                    ends[road] = over
+                part, is_deck = runs[i][k]
+                if is_deck or -over >= ROAD_PART_MIN_M:
+                    continue
+                if road:
+                    xz = [(p["x"], p["z"]) for p in part]
+                    ends[road] = xz[:-1] if k == -1 else xz[::-1][:-1]   # from the deck to the joint
+                elif -over >= ROAD_PART_ALONE_M:
+                    continue
+                else:
+                    self.open_ends.append({"x": round(part[k]["x"], 1), "z": round(part[k]["z"], 1),
+                                           "length_m": round(-over, 2)})
+                runs[i].pop(k)
+        out = []
+        for i, (_hw, _b, xy) in enumerate(lines):
+            if i in decked:
+                out.append(runs[i])
+                continue
+            way, e0, e1 = Way(xy), ends.get((i, 0), 0.0), ends.get((i, -1), 0.0)
+            room = max(way.L - ROAD_PART_ALONE_M, 0.0)
+            a = min(e0, room) if isinstance(e0, float) else 0.0
+            b = way.L - (min(e1, room - a) if isinstance(e1, float) else 0.0)
+            pts = [{"x": float(p[0]), "y": 0.0, "z": float(p[1])} for p in xy] \
+                if a == 0.0 and b == way.L else way.cut(a, b)
+            add = [[{"x": x, "y": 0.0, "z": z} for x, z in e] if isinstance(e, list) else []
+                   for e in (e0, e1)]
+            out.append([(add[0] + pts + add[1][::-1], None)])
         return out
 
     def report(self) -> dict:
         return {"bridges": self.bridges, "pieces": self.pieces, "pillars": self.pillars,
-                "not_decked": self.skipped, "file": CSV_NAME}
+                "not_decked": self.skipped, "open_ends": self.open_ends, "file": CSV_NAME}
 
 
 def csv_text(rows: list[dict]) -> str:
@@ -437,44 +585,94 @@ def clear_csv(objects_dir: str) -> None:
         _write_if_changed(path, "")
 
 
-def grade_banks(lines: list, area, tif: str) -> int:
-    """Lower the ground that stands over a deck in the bundle's heightmap.tif and
-    .asc, and return the cells changed. A road bench on a hillside is seldom
-    level across at the mapped line: at Bixby Creek and Rocky Creek 2 m of bank
-    stood on one lane of the deck's first 5-10 m. Only cells within BANK_M of
-    the deck's line that are higher than it less BANK_UNDER_M move, down to that."""
-    if not lines or not os.path.exists(tif):
-        return 0
-    import rasterio
+def _graded(g: np.ndarray, r0: int, c0: int, deck: dict, area) -> np.ndarray:
+    """The heights g (a window of the map's grid from row r0, column c0) graded to
+    a deck. Behind each end the road bench is set to the deck's height, carried
+    on at the road's own rise: level across the carriageway over the last
+    APPROACH_FLAT_M (and one cell under the deck, BANK_UNDER_M lower), faded into
+    the ground by APPROACH_M and to the sides. Beside the deck, ground within
+    BANK_M of its line that stands over it is cut to BANK_UNDER_M under it (at
+    Bixby and Rocky Creek 2 m of bank stood on one lane of the first 5-10 m)."""
     import shapely
-    from rasterio.windows import Window
     from shapely.geometry import LineString
-    from .rio import write_asc_from_tif
     left, bottom, _r, _t = area.bounds
-    t, n = area.transform, 0
+    t, cell = area.transform, float(area.cell_m)
+    e, n = np.meshgrid(t.c + (np.arange(c0, c0 + g.shape[1]) + .5) * t.a - left,
+                       t.f + (np.arange(r0, r0 + g.shape[0]) + .5) * t.e - bottom)
+    cells = shapely.points(e, n)
+    solid = np.isfinite(g) & (g != getattr(area, "nodata", None))
+    way, new = deck["way"], g.astype(float)
+    length = max(deck["b"] - deck["a"], 1e-9)
+    grade = (deck["y1"] - deck["y0"]) / length
+    for sv, out, y, rise, inward in ((deck["a"], -1, deck["y0"], deck["rise0"], grade),
+                                     (deck["b"], 1, deck["y1"], deck["rise1"], -grade)):
+        lead = 2 * cell
+        ln = LineString(way.many(sv + out * np.arange(-lead, APPROACH_M + 2.1, 1.0)))
+        d = shapely.line_locate_point(ln, cells) - lead         # metres behind the deck's end
+        to = np.where(d >= 0, y + rise * d, y - inward * d - BANK_UNDER_M)
+        w = np.clip((APPROACH_M - d) / (APPROACH_M - APPROACH_FLAT_M), 0, 1) * (d >= -cell)
+        w = w * np.clip((APPROACH_HALF_M + APPROACH_FADE_M - shapely.distance(ln, cells))
+                        / APPROACH_FADE_M, 0, 1)
+        new = np.where(solid, new + (to - new) * w, new)
+    ln = LineString([(p["x"], p["z"]) for p in deck["line"]])
+    top = deck["y0"] + grade * length * shapely.line_locate_point(ln, cells) / max(ln.length, 1e-9) \
+        - BANK_UNDER_M
+    high = solid & (new > top) & shapely.contains(ln.buffer(BANK_M, cap_style="flat"), cells)
+    new[high] = top[high]
+    return np.where(np.abs(new - g) > 1e-3, new, g).astype(g.dtype)
+
+
+def _window(deck: dict, area, shape) -> tuple[int, int, int, int]:
+    """(first row, last row + 1, first column, last column + 1) that _graded needs."""
+    left, bottom, _r, _t = area.bounds
+    t = area.transform
+    p = deck["way"].many(np.arange(deck["a"] - APPROACH_M, deck["b"] + APPROACH_M + 1.0, 2.0)) \
+        + (left, bottom)
+    r = APPROACH_HALF_M + APPROACH_FADE_M + 2 * area.cell_m
+    (x0, y0), (x1, y1) = p.min(axis=0) - r, p.max(axis=0) + r
+    return (max(0, int((y1 - t.f) / t.e)), min(shape[0], int((y0 - t.f) / t.e) + 1),
+            max(0, int((x0 - t.c) / t.a)), min(shape[1], int((x1 - t.c) / t.a) + 1))
+
+
+def grade_dem(decks: list, area, dem: np.ndarray) -> np.ndarray:
+    """dem graded to the decks (a copy; dem itself when there are none)."""
+    if not decks:
+        return dem
+    out = dem.copy()
+    for deck in decks:
+        r0, r1, c0, c1 = _window(deck, area, out.shape)
+        if r1 > r0 and c1 > c0:
+            out[r0:r1, c0:c1] = _graded(out[r0:r1, c0:c1], r0, c0, deck, area)
+    return out
+
+
+def grade_bundle(decks: list, area, tif: str) -> tuple[int, float]:
+    """Grade the bundle's heightmap.tif and .asc to the decks; (cells changed, the
+    largest change in metres)."""
+    if not decks or not os.path.exists(tif):
+        return 0, 0.0
+    import rasterio
+    from rasterio.windows import Window
+    from .rio import write_asc_from_tif
+    n, most = 0, 0.0
     with rasterio.open(tif, "r+") as ds:
         if (ds.height, ds.width) != tuple(area.shape):
-            return 0
-        for pts in lines:
-            ln = LineString([(p["x"] + left, p["z"] + bottom) for p in pts])
-            x0, y0, x1, y1 = ln.buffer(BANK_M + area.cell_m).bounds
-            c0, c1 = max(0, int((x0 - t.c) / t.a)), min(ds.width, int((x1 - t.c) / t.a) + 1)
-            r0, r1 = max(0, int((y1 - t.f) / t.e)), min(ds.height, int((y0 - t.f) / t.e) + 1)
+            return 0, 0.0
+        for deck in decks:
+            r0, r1, c0, c1 = _window(deck, area, ds.shape)
+            if r1 <= r0 or c1 <= c0:
+                continue
             win = Window(c0, r0, c1 - c0, r1 - r0)
             g = ds.read(1, window=win)
-            e, north = np.meshgrid(t.c + (np.arange(c0, c1) + .5) * t.a,
-                                   t.f + (np.arange(r0, r1) + .5) * t.e)
-            cells = shapely.points(e, north)
-            s = shapely.line_locate_point(ln, cells) / max(ln.length, 1e-9)
-            top = pts[0]["y"] + (pts[-1]["y"] - pts[0]["y"]) * s - BANK_UNDER_M
-            high = (g > top) & shapely.contains(ln.buffer(BANK_M, cap_style="flat"), cells)
-            if high.any():
-                g[high] = top[high]
-                ds.write(g, 1, window=win)
-                n += int(high.sum())
+            new = _graded(g, r0, c0, deck, area)
+            moved = new != g
+            if moved.any():
+                ds.write(new, 1, window=win)
+                n += int(moved.sum())
+                most = max(most, float(np.abs(new - g)[moved].max()))
     if n:
         write_asc_from_tif(tif, os.path.splitext(tif)[0] + ".asc")
-    return n
+    return n, most
 
 
 def finish(planner, report: dict, out_path: str, ref_csv_path: str | None) -> None:
@@ -488,7 +686,8 @@ def finish(planner, report: dict, out_path: str, ref_csv_path: str | None) -> No
     write_csv(planner.rows, odir)
     report["bridges"] = planner.report()
     tif = os.path.join(os.path.dirname(os.path.abspath(out_path)), "heightmap.tif")
-    report["bridges"]["bank_cells"] = grade_banks(planner.lines, planner.area, tif)
+    n, most = grade_bundle(planner.decks, planner.area, tif)
+    report["bridges"].update(bank_cells=n, bank_max_m=round(most, 2))
     for b in planner.bridges:
         print(f"  bridge : {b['highway']} at x {b['x']:.0f} z {b['z']:.0f}: {b['deck_m']:.0f} m deck, "
               f"{b['gap_m']:.0f} m over the ground; {b['pieces']} deck pieces, {b['pillars']} pillars")

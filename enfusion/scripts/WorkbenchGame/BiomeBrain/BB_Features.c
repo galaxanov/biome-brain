@@ -23,6 +23,7 @@
 
 class BB_FeatureImporter
 {
+	static const string BRIDGE_PREFIX = "BB_Road_Bridge_";
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
@@ -192,7 +193,65 @@ class BB_FeatureImporter
 		}
 		m_API.EndEntityAction("Biome Brain settle objects");
 		Note(string.Format("objects: settled %1 onto the ground (largest correction %2 m, measured at the entity origin)", moved, worst));
+		return moved + SettleBridges();
+	}
+
+	//------------------------------------------------------------------------
+	//! Put every bridge deck and pier back at its own height (see BridgeName).
+	//! The game's building prefabs keep coords Y relative to the terrain, so a
+	//! piece placed right moves along when a road or river generator reshapes the
+	//! ground under its pivot, or the ground changes on a reload. Runs with
+	//! SettleObjects, so everywhere the objects are settled. Returns the number moved.
+	int SettleBridges()
+	{
+		int seen = 0, moved = 0;
+		float worst = 0;
+		m_API.BeginEntityAction("Biome Brain settle bridges");
+		int n = m_API.GetEditorEntityCount();
+		for (int i = 0; i < n; i++)
+		{
+			IEntitySource src = m_API.GetEditorEntity(i);
+			if (!Mine(src, BRIDGE_PREFIX))
+				continue;
+			IEntity ent = m_API.SourceToEntity(src);
+			if (!ent)
+				continue;
+			seen++;
+			float d = ent.GetOrigin()[1] - BridgeHeight(src.GetName());
+			if (Math.AbsFloat(d) < 0.01)
+				continue;
+			if (Math.AbsFloat(d) > Math.AbsFloat(worst))
+				worst = d;
+			vector pos;
+			src.Get("coords", pos);
+			m_API.SetVariableValue(src, null, "coords", string.Format("%1 %2 %3", pos[0], pos[1] - d, pos[2]));
+			moved++;
+		}
+		m_API.EndEntityAction("Biome Brain settle bridges");
+		if (seen > 0)
+			Note(string.Format("objects: bridges held at their height, %1 of %2 pieces moved back (largest correction %3 m)", moved, seen, worst));
 		return moved;
+	}
+
+	//! The name of a bridge piece holds its height, so it can be put back with no
+	//! bundle at hand (BB_Settle after a reload): BB_Road_Bridge_<n>_Y<millimetres
+	//! + 1,000,000: never negative, a pier's pivot can lie under the sea level>.
+	protected string BridgeName(int serial, float y)
+	{
+		int mm = Math.Round(y * 1000);
+		mm += 1000000;
+		return BRIDGE_PREFIX + serial.ToString() + "_Y" + mm.ToString();
+	}
+
+	protected float BridgeHeight(string name)
+	{
+		int at = name.IndexOf("_Y") + 2;
+		int end = name.IndexOf("@");           // the tile tag
+		if (end < 0)
+			end = name.Length();
+		int mm = name.Substring(at, end - at).ToInt();
+		mm -= 1000000;
+		return mm * 0.001;
 	}
 
 	//------------------------------------------------------------------------
@@ -583,7 +642,7 @@ class BB_FeatureImporter
 				elsewhere++;
 				continue;
 			}
-			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Road_Bridge_" + serial.ToString()), layerId, null, Vector(x, y, z), Vector(0, yaw, roll));
+			IEntitySource e = m_API.CreateEntity(prefab, Tagged(BridgeName(serial, y)), layerId, null, Vector(x, y, z), Vector(0, yaw, roll));
 			if (!e)
 			{
 				failed++;

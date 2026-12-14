@@ -177,7 +177,8 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			Workbench.Dialog("Biome Brain", "Import finished. Check the log (Log Console) for the self-check, then save the world (Ctrl+S).");
 			// road generators flatten the ground after a frame or two (the editor
 			// kept running behind the dialog); seat the objects on the final ground
-			if (m_bRoads && m_bObjects)
+			// (and the bridges at their heights)
+			if (m_bRoads)
 				features.SettleObjects();
 		}
 		return true;

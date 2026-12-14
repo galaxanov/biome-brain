@@ -420,8 +420,9 @@ output:
   # railings built in, on its stacked pillars) held straight between its ends,
   # with no road generator on the span: no dive into the canyon, no causeway.
   # Highway 1 here: Bixby Creek, Rocky Creek, the Little Sur and the Big Sur
-  # River. Not yet checked in Workbench or the game.
-  bridges: {enabled: true}
+  # River. Off until it has passed its test in Workbench and the game; needs a
+  # build that exports the roads.
+  bridges: {enabled: false}
   # Dune fields mapped as grassland (enfusion.dune_field_masks). CALVEG calls
   # Point Sur's old dune field west of Highway 1 annual grass (about 34 ha of
   # NW-SE dune ridges, hummocks and blowouts, bare sand and wet swales between

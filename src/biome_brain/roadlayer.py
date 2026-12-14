@@ -465,6 +465,10 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count,bridge"]
     idx = 0
     trail_surfaces = {"dirt"}
+    planned = None
+    if planner:                       # the decks first: they set the ground at their ends
+        planned = iter(planner.plan(bridgemod.road_lines(roads_gdf, area)))
+        dem = bridgemod.grade_dem(planner.decks, area, dem)
 
     for _, row in roads_gdf.iterrows():
         hw = str(row.get("highway", "") or "")
@@ -480,10 +484,13 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         for coords in _iter_lines(geom):
             if len(coords) < 2:
                 continue
-            pts = [{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
-                   for e, n in ((float(c[0]), float(c[1])) for c in coords)]
-            # a bridge way over a gap: road, deck, road (bridges.py); else itself
-            runs += planner.split(pts, hw) if planner and is_bridge else [(pts, None)]
+            if planned:               # road, deck, road for a bridge way over a gap (bridges.py)
+                runs += [(pts if deck else
+                          [{**p, "y": _sample_dem(dem, area, p["x"] + left, p["z"] + bottom)}
+                           for p in pts], deck) for pts, deck in next(planned)]
+                continue
+            runs.append(([{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
+                          for e, n in ((float(c[0]), float(c[1])) for c in coords)], None))
         for pts, deck in runs:
             bridge = is_bridge if deck is None else int(deck)
             if not deck:

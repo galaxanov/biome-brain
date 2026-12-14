@@ -272,6 +272,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                density_class=density_class)
         report["features"] = frep
         t["features"] = time.time() - t0
+    if not run_roads:
+        from .bridges import clear_csv
+        clear_csv(odir)
     if run_roads or run_objects:
         # the object export needs the road lines too, roads exported or not:
         # it keeps fences, poles and houses off them
