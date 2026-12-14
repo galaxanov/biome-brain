@@ -569,8 +569,9 @@ SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
 # Every bush is its own World Editor entity. Big Sur village (a quarter of it
 # chaparral) asked for 374,000 and Workbench ran out of memory past 125,000
 # (27 GB). It caps every bush on a map (multiplayer servers hold each one):
-# dunes and grassland get at most OPEN_GROUND_MAX_SHARE of it, and the scrub
-# fill takes the rest, widening its spacing evenly when it asks for more.
+# dunes and grassland get at most OPEN_GROUND_MAX_SHARE of it
+# (OPEN_GROUND_STAND_SHARE with a lidar canopy, below), and the scrub fill
+# takes the rest, widening its spacing evenly when it asks for more.
 SCRUB_MAX_BUSHES = 40_000
 OPEN_GROUND_MAX_SHARE = 0.10
 # With a lidar canopy the open-ground bushes stand on the real shrub stands
@@ -729,9 +730,9 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
     stand's top, more at a big stand's maxima, size and model by the canopy
     height); ground the raster does not survey keeps the even grid
     (DUNE_BUSHES, GRASSLAND_BUSHES), as does all of it without a raster. Past
-    `max_count` (0: no limit) the stand bushes thin by stands.stand_priority,
-    a stand's top before its other spots; the tops of the dune stands are all
-    kept. `stats` (a dict) gets the counts."""
+    `max_count` (0: no limit) the stand bushes thin by stands.stand_priority:
+    the tops of the dune stands, then of every stand of STAND_KEEP_M2 or more,
+    then the other tops, then the other spots. `stats` (a dict) gets the counts."""
     import numpy as np
     from .enfusion import dune_mask
     if biome_id is None:
@@ -761,7 +762,8 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
     row = ((area.rows * cell - spots["z"]) / cell).astype(int).clip(0, area.rows - 1)
     on_dune = dune_ground[row, col]
     # the few dune stands all keep their top (the dunes are what reads empty)
-    prio = np.where(on_dune & (spots["rank"] == 0), 1.0, stand_priority(spots["rank"], rng))
+    prio = stand_priority(spots["rank"], spots["stand_m2"], rng,
+                          first=on_dune & (spots["rank"] == 0))
     order = np.argsort(-prio, kind="stable")
     if max_count:
         order = order[:max(0, max_count - len(g_dunes) - len(g_grass))]

@@ -15,7 +15,9 @@ wide empty ground between (5 km test window: 14,172 stands of 4 m2 or more,
     bigger one more at its other canopy maxima (no two within STAND_GAP_M):
     ceil(sqrt(area / STAND_M2_PER_BUSH)) in all, so a 25 m2 clump gets 1, a
     150 m2 stand 3, a 900 m2 one 6 and a 5 ha shrub mat on the rock 46;
-  * its size and model follow the canopy height at the spot (stand_look).
+  * its size and model follow the canopy height at the spot (stand_look);
+  * under a bush budget the big stands keep their top first, then the other
+    stands theirs, and only then a stand gets a second spot (stand_priority).
 
 The raster is read in strips with a margin and the stands are joined across
 the strip seams, so a 20 km map is never held at 1 m whole.
@@ -37,13 +39,31 @@ STAND_STRIP_ROWS = 1024
 # STAND_LOW_M) take the small rose and raspberry, waist to head high the small
 # willow, and from STAND_BIG_M the big mounded willow of the scrub hills. The
 # scale runs over STAND_SCALE from STAND_MIN_HEIGHT_M to STAND_FULL_M
-# (STAND_BIG_SCALE for the mound, which is several times wider at scale 1).
+# (STAND_BIG_SCALE for the mound, which is several times wider at scale 1),
+# times a random STAND_JITTER: the canopy comes in 0.5 m steps, and without it
+# every low clump would be the same bush at the same size.
 STAND_LOW_M = 1.0
 STAND_BIG_M = 2.0
 STAND_FULL_M = 2.5
-STAND_SCALE = (0.6, 1.3)
+STAND_SCALE = (0.85, 1.3)
 STAND_BIG_SCALE = (0.5, 0.8)
+STAND_JITTER = (0.85, 1.15)
 STAND_LOW_LOOKS = (("PLACEHOLDER_BUSH_B", 0.6), ("PLACEHOLDER_BUSH_C", 0.4))
+# Thinning under a bush budget (stand_priority): every stand of STAND_KEEP_M2
+# or more keeps its top, then the other stands' tops, then the stands' other
+# spots by rank; within each the bigger stands go first more often (weight the
+# root of the area).
+STAND_KEEP_M2 = 1000.0
+_TIER = 1000.0                 # keys of one tier lie within (-_TIER, 0]
+
+
+def _stand_scale(h):
+    """Scale before the jitter, by the canopy height `h` (metres, array)."""
+    t = np.clip((h - STAND_MIN_HEIGHT_M) / (STAND_FULL_M - STAND_MIN_HEIGHT_M), 0.0, 1.0)
+    scale = STAND_SCALE[0] + t * (STAND_SCALE[1] - STAND_SCALE[0])
+    tb = np.clip((h - STAND_BIG_M) / (STAND_MAX_HEIGHT_M - STAND_BIG_M), 0.0, 1.0)
+    return np.where(h >= STAND_BIG_M,
+                    STAND_BIG_SCALE[0] + tb * (STAND_BIG_SCALE[1] - STAND_BIG_SCALE[0]), scale)
 
 
 def stand_look(height_m, rng):
@@ -58,11 +78,7 @@ def stand_look(height_m, rng):
         keys = keys.astype(object)
         keys[low] = np.array(names, object)[rng.choice(len(names), int(low.sum()),
                                                        p=share / share.sum())]
-    t = np.clip((h - STAND_MIN_HEIGHT_M) / (STAND_FULL_M - STAND_MIN_HEIGHT_M), 0.0, 1.0)
-    scale = STAND_SCALE[0] + t * (STAND_SCALE[1] - STAND_SCALE[0])
-    tb = np.clip((h - STAND_BIG_M) / (STAND_MAX_HEIGHT_M - STAND_BIG_M), 0.0, 1.0)
-    scale = np.where(h >= STAND_BIG_M,
-                     STAND_BIG_SCALE[0] + tb * (STAND_BIG_SCALE[1] - STAND_BIG_SCALE[0]), scale)
+    scale = _stand_scale(h) * rng.uniform(*STAND_JITTER, len(h))
     return [str(k) for k in keys], np.round(scale, 2)
 
 
@@ -82,6 +98,11 @@ def stand_bushes(n_area):
     """Bushes a stand of `n_area` m2 takes (array in, array out)."""
     a = np.asarray(n_area, "float64")
     return np.maximum(1, np.ceil(np.sqrt(a / STAND_M2_PER_BUSH) - 1e-9)).astype(int)
+
+
+def _empty_spots():
+    return {k: np.zeros(0, d) for k, d in (("x", "f8"), ("z", "f8"), ("height", "f4"),
+                                           ("stand", "i8"), ("rank", "i8"), ("stand_m2", "f4"))}
 
 
 def shrub_stand_spots(chm_path: str, area, ground, *, strip_rows: int = STAND_STRIP_ROWS):
@@ -112,6 +133,12 @@ def shrub_stand_spots(chm_path: str, area, ground, *, strip_rows: int = STAND_ST
     n_lab = 0
     prev_last = None
     with rasterio.open(chm_path) as ds:
+        if ds.crs is not None and area.crs is not None and ds.crs != area.crs:
+            # lidar.canopy_height writes the map's own CRS; another one would put
+            # the bushes in the wrong place, so the grid is used instead
+            print(f"  note: canopy raster {chm_path} is in {ds.crs}, the map in "
+                  f"{area.crs}: open-ground bushes stay on the grid")
+            return _empty_spots(), seen_t
         t = ds.transform
         res = abs(t.a)
         col0 = int(np.floor((left - t.c) / res + 1e-6))
@@ -187,10 +214,8 @@ def shrub_stand_spots(chm_path: str, area, ground, *, strip_rows: int = STAND_ST
                 n_lab += n
             else:
                 prev_last = np.zeros(col1 - col0, "int64")
-    empty = {k: np.zeros(0, d) for k, d in (("x", "f8"), ("z", "f8"), ("height", "f4"),
-                                            ("stand", "i8"), ("rank", "i8"), ("stand_m2", "f4"))}
     if not n_lab:
-        return empty, seen_t
+        return _empty_spots(), seen_t
     # join the stands across strip seams
     if seams:
         e = np.concatenate(seams, axis=1) - 1
@@ -237,12 +262,20 @@ def shrub_stand_spots(chm_path: str, area, ground, *, strip_rows: int = STAND_ST
              "rank": rk[ok], "stand_m2": stand_m2[stand[ok]].astype("float32")}, seen_t)
 
 
-def stand_priority(rank, rng):
+def stand_priority(rank, stand_m2, rng, first=None):
     """A key per spot for thinning under a bush budget: keep the largest keys.
-    Weighted random (Efraimidis-Spirakis), the weight 1 / (1 + rank)^2: when
-    the budget is short of one bush per stand, the stands' tops go first (the
-    small clumps of the flat terrace and the dunes keep theirs), and a big
-    stand keeps a second or third spot only now and then."""
-    w = 1.0 / (1.0 + np.asarray(rank, "float64")) ** 2
-    u = rng.random(len(w))
-    return np.log(np.maximum(u, 1e-300)) / w
+    In tiers, each wholly before the next: the spots in `first` (bool; the
+    caller's must-keeps), the tops of the stands of STAND_KEEP_M2 or more, the
+    other stands' tops, then the stands' other spots, rank 1 of every stand
+    before rank 2. Within a tier a weighted random order (Efraimidis-Spirakis,
+    the weight the root of the stand's area): when the budget is short of one
+    bush per stand, every big shrub mass keeps its top, and the bigger clumps
+    keep theirs more often than the 4 m2 specks."""
+    rank = np.asarray(rank, "int64")
+    m2 = np.maximum(np.asarray(stand_m2, "float64"), 1.0)
+    tier = np.where(rank > 0, 2 + rank, np.where(m2 >= STAND_KEEP_M2, 1, 2))
+    if first is not None:
+        tier = np.where(first, 0, tier)
+    u = np.maximum(rng.random(len(rank)), 1e-300)
+    key = np.maximum(np.log(u) / np.sqrt(m2), -_TIER + 1.0)
+    return key - _TIER * tier
