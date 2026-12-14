@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import math
 import os
+from typing import NamedTuple
 
 import numpy as np
 
@@ -223,6 +224,17 @@ ROAD_STRIPES = {
 _STRIPE_KEYS = {"centre", "edges", "road", "road_width_m"}
 _CENTRES = ("none", "yellow", "double_yellow")
 _EDGES = ("none", "white")
+# The RoadWidth every other asphalt class is drawn at (the plugin sets it from
+# the `width:` of its roads.layer line). The stock E_01 / E_01_DashedLine are
+# 12 m across (10.6 m of asphalt): wider than Highway 1, so a lane to a ranch
+# read as the main road. 7 m shows 6.2 m of asphalt (two 3.1 m lanes), still
+# over the OSM class width; secondary 8 m (7.1 m). A striped class's
+# road_width_m wins; motorway keeps E_03's own 8 m per carriageway.
+ROAD_WIDTH_M = {
+    "secondary": 8.0, "primary_link": 7.0, "secondary_link": 7.0,
+    "tertiary": 7.0, "tertiary_link": 7.0, "residential": 7.0,
+    "unclassified": 7.0, "living_street": 6.0,
+}
 # Lines stop at junctions: a road (not a foot trail or a track) that meets or
 # crosses a striped road opens its edge line on that side over the side
 # road's width plus JUNCTION_MARGIN_M each way (wider at a slant); a road
@@ -231,7 +243,13 @@ _EDGES = ("none", "white")
 JUNCTION_TOUCH_M = 2.5            # the road's spline is simplified 2 m off its nodes
 JUNCTION_MARGIN_M = 2.0
 JUNCTION_MIN_SIN = 0.35
-JUNCTION_SIDE_REACH_M = (3.0, 6.0, 10.0, 15.0)
+# the side road's direction: from the junction to a point this far along it
+# (the next reach when that point still lies on the striped road)
+JUNCTION_SIDE_REACH_M = (8.0, 15.0)
+# another way of the same class meeting a line's end within this angle of
+# straight on is the same road going on (its lines join); any other road is
+# a junction
+CONTINUE_MAX_DEG = 45.0
 NO_JUNCTION = FOOT_TRAILS | {"track", "cycleway"}
 END_TRIM_M = 2.0
 MIN_LINE_M = SPLINE_SEG_MIN_M
@@ -258,6 +276,9 @@ def road_stripes(overrides=None) -> dict:
     table = {k: dict(v) for k, v in ROAD_STRIPES.items()}
     for cls, spec in overrides.items():
         cls = str(cls)
+        if cls not in OSM_ROAD_TAGS:
+            raise ValueError(f"output.road_stripes.{cls}: not a road class "
+                             f"(use one of {sorted(OSM_ROAD_TAGS)})")
         if spec is False or spec is None or spec == "none":
             table.pop(cls, None)
             continue
@@ -268,16 +289,19 @@ def road_stripes(overrides=None) -> dict:
             raise ValueError(f"output.road_stripes.{cls}: unknown key(s) {sorted(bad)} "
                              f"(use {sorted(_STRIPE_KEYS)})")
         table[cls] = {**table.get(cls, {"centre": "none", "edges": "none"}), **spec}
+    def word(v):                     # YAML no / false -> none
+        return "none" if v is False or v is None else str(v)
+
     for cls, spec in table.items():
-        c, e = str(spec.get("centre", "none")), str(spec.get("edges", "none"))
+        c, e = word(spec.get("centre", "none")), word(spec.get("edges", "none"))
         if c not in _CENTRES:
             raise ValueError(f"output.road_stripes.{cls}.centre {c!r}: use one of {_CENTRES}")
         if e not in _EDGES:
             raise ValueError(f"output.road_stripes.{cls}.edges {e!r}: use one of {_EDGES}")
         road = spec.get("road")
-        if road is not None and road not in KNOWN_ROAD_PREFABS:
-            raise ValueError(f"output.road_stripes.{cls}.road {road!r} is not a stock road "
-                             f"generator ({sorted(KNOWN_ROAD_PREFABS)})")
+        if road is not None and road not in STOCK_ROAD_WIDTH_M:
+            raise ValueError(f"output.road_stripes.{cls}.road {road!r} is not a stock asphalt "
+                             f"road generator ({sorted(STOCK_ROAD_WIDTH_M)})")
         w = spec.get("road_width_m")
         if w is not None:
             try:
@@ -293,19 +317,64 @@ def road_stripes(overrides=None) -> dict:
     return table
 
 
-def _is_oneway(v) -> bool:
-    """OSM oneway=yes/-1/true, Geofabrik F (forward) or T (backward); not B, no."""
+def _oneway(v) -> int:
+    """1: one way along the digitised direction (OSM oneway=yes/true/1,
+    Geofabrik F); -1: against it (OSM -1/reverse, Geofabrik T); 0: both."""
     if v is None or isinstance(v, float):
+        return 0
+    v = str(v).strip().lower()
+    return 1 if v in ("yes", "true", "1", "f") else -1 if v in ("-1", "reverse", "t") else 0
+
+
+def _is_oneway(v) -> bool:
+    return _oneway(v) != 0
+
+
+def _grade_separated(row) -> bool:
+    """A bridge, a tunnel or a way on another OSM layer: a road crossing it
+    there passes over or under, it does not meet it."""
+    if _is_bridge(row.get("bridge")) or _is_bridge(row.get("tunnel")):
+        return True
+    lv = row.get("layer")
+    try:
+        return lv is not None and not (isinstance(lv, float) and math.isnan(lv)) \
+            and int(float(lv)) != 0
+    except (TypeError, ValueError):
         return False
-    return str(v).strip().lower() in ("yes", "true", "1", "-1", "reverse", "f", "t")
+
+
+def road_generator(hw: str, table: dict) -> tuple[str, float | None]:
+    """(prefab, RoadWidth or None for the prefab's own) a road class is drawn
+    with: a striped class's own `road` / `road_width_m`, else the class prefab
+    at ROAD_WIDTH_M (asphalt prefabs only)."""
+    spec = table.get(hw) or {}
+    prefab = spec.get("road") or tag_for_highway(hw)["prefab"]
+    w = spec.get("road_width_m")
+    if w is None and prefab in STOCK_ROAD_WIDTH_M:
+        w = ROAD_WIDTH_M.get(hw)
+    return prefab, (float(w) if w else None)
+
+
+def drawn_half_width(hw: str, table: dict | None = None) -> float:
+    """Half the asphalt one sees of a road class in the game (its generator's
+    RoadWidth x ASPHALT_SHARE), never under half its OSM class width;
+    non-asphalt prefabs: half the class width."""
+    table = road_stripes(None) if table is None else table
+    prefab, w = road_generator(hw, table)
+    half = float(tag_for_highway(hw)["width"]) / 2
+    if prefab in STOCK_ROAD_WIDTH_M:
+        share = 0.87 if prefab == "RG_Road_Asphalt_E_03" else ASPHALT_SHARE
+        half = max(half, (w or STOCK_ROAD_WIDTH_M[prefab]) * share / 2)
+    return half
 
 
 def stripe_lines(spec: dict, prefab: str, road_width_m: float | None,
-                 oneway: bool = False) -> list[tuple[str, str, float, float]]:
+                 oneway: int = 0) -> list[tuple[str, str, float, float]]:
     """[(kind, paint, offset_m, width_m)] of one striped road: offset to the
     left of the spline's direction (negative: right). Edge lines sit LANE_M
     plus half a line from the centre, kept EDGE_MIN_INSET_M inside the
-    asphalt one sees."""
+    asphalt one sees. A one-way road (oneway 1 along the spline, -1 against
+    it) has no centre line; the edge on the left of travel is yellow."""
     out = []
     centre, edges = spec.get("centre", "none"), spec.get("edges", "none")
     if centre != "none" and not oneway:
@@ -320,8 +389,8 @@ def stripe_lines(spec: dict, prefab: str, road_width_m: float | None,
         seen = full * ASPHALT_SHARE / 2
         e = min(LANE_M + EDGE_LINE_W_M / 2, seen - EDGE_MIN_INSET_M - EDGE_LINE_W_M / 2)
         if e > 1.0:
-            out += [("edge_l", "yellow" if oneway else "white", e, EDGE_LINE_W_M),
-                    ("edge_r", "white", -e, EDGE_LINE_W_M)]
+            out += [("edge_l", "yellow" if oneway > 0 else "white", e, EDGE_LINE_W_M),
+                    ("edge_r", "yellow" if oneway < 0 else "white", -e, EDGE_LINE_W_M)]
     return out
 
 
@@ -329,16 +398,84 @@ def _cum(xz: np.ndarray) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
 
 
-def _junction_cuts(line, others, *, on_edge) -> list[tuple[float, float, set]]:
-    """Where other roads meet `line` (a LineString, local metres): [(s_from,
-    s_to, sides)], sides a subset of {"l", "r"}: the sides of the line the
-    other road lies on. others: [(LineString, half width, striped)]. A striped
-    road meeting it end to end is its continuation, not a junction."""
+class Way(NamedTuple):
+    """Another road a striped line may meet (local metres): its line, half
+    the asphalt one sees (drawn_half_width), its class when that class is
+    striped (else None), and whether it is grade separated (a bridge, a
+    tunnel, another OSM layer)."""
+    line: object
+    half: float
+    cls: str | None
+    level: bool
+
+
+def continuations(line, others, cls) -> tuple:
+    """(start, end): per end of `line`, the index in `others` of the way of
+    the same striped class that goes on straight from it (within
+    CONTINUE_MAX_DEG; the straightest when there are more), or None."""
+    from shapely.geometry import Point
+    xy = np.asarray(line.coords, float)[:, :2]
+    out = []
+    for k, (end, nxt) in enumerate(((xy[0], xy[1]), (xy[-1], xy[-2]))):
+        d = end - nxt                         # out of the line through this end
+        d = d / (np.hypot(*d) or 1.0)
+        best, best_dot = None, math.cos(math.radians(CONTINUE_MAX_DEG))
+        pe = Point(end)
+        for i, w in enumerate(others):
+            if cls is None or w.cls != cls:
+                continue
+            for oe, inner in ((w.line.coords[0], 1), (w.line.coords[-1], -1)):
+                if Point(oe).distance(pe) > JUNCTION_TOUCH_M:
+                    continue
+                t = min(5.0, w.line.length)
+                q = w.line.interpolate(t if inner == 1 else w.line.length - t)
+                v = np.array([q.x - oe[0], q.y - oe[1]], float)     # away from the joint
+                n = float(np.hypot(*v))
+                if n > 1e-6 and float(d @ (v / n)) > best_dot:
+                    best, best_dot = i, float(d @ (v / n))
+        out.append(best)
+    return tuple(out)
+
+
+def continuation_dirs(line, others, cont=None) -> tuple:
+    """(in, out): the direction the way that continues `line` (continuations)
+    comes in by at its start and goes on by at its end (unit x, z), or None."""
+    cont = continuations(line, others, None) if cont is None else cont
+    out = []
+    for k, i in enumerate(cont):
+        if i is None:
+            out.append(None)
+            continue
+        o = others[i].line
+        end = line.coords[0] if k == 0 else line.coords[-1]
+        a, b = o.coords[0], o.coords[-1]
+        start = math.dist(a[:2], end[:2]) <= math.dist(b[:2], end[:2])
+        t = min(5.0, o.length)
+        q = o.interpolate(t if start else o.length - t)
+        oe = a if start else b
+        v = np.array([q.x - oe[0], q.y - oe[1]], float)
+        v = v / (np.hypot(*v) or 1.0)
+        out.append(v if k == 1 else -v)
+    return tuple(out)
+
+
+def _junction_cuts(line, others, *, on_edge, cont=(None, None),
+                   level: bool = False) -> list[dict]:
+    """Where other roads meet `line` (a LineString, local metres): a list of
+    {"s": metres along the line, "b": {side: (cot, reach)}} per junction, a
+    side ("l"/"r", of the line's direction) for each branch of the other road
+    leaving it there: the branch's cot (its angle to the line) and the half
+    length of the opening, measured on the line; and {"s", "end": True} where
+    the road ends in nothing (a dead end). others: [Way]; cont: the indexes
+    of the ways that continue the line at its start and end (continuations),
+    no junction. A crossing of a grade-separated way (a bridge over, a
+    tunnel under) is none either."""
     from shapely.geometry import Point
     L = line.length
     cuts = []
     a, b = line.coords[0], line.coords[-1]
-    for o, half, striped in others:
+    for i, w in enumerate(others):
+        o = w.line
         if o.distance(line) > JUNCTION_TOUCH_M:
             continue
         hits = []
@@ -360,40 +497,61 @@ def _junction_cuts(line, others, *, on_edge) -> list[tuple[float, float, set]]:
             if any(abs(s0 - t) < 2.0 for t in seen):
                 continue
             seen.append(s0)
-            at_end = s0 <= JUNCTION_TOUCH_M or s0 >= L - JUNCTION_TOUCH_M
             o_end = min(Point(o.coords[0]).distance(j), Point(o.coords[-1]).distance(j))
-            if striped and at_end and o_end <= JUNCTION_TOUCH_M:
-                continue                         # the next way of the same road
+            if o_end <= JUNCTION_TOUCH_M:
+                if s0 <= JUNCTION_TOUCH_M and cont[0] == i:
+                    continue                     # the way before, same road
+                if s0 >= L - JUNCTION_TOUCH_M and cont[1] == i:
+                    continue                     # the way after
+            elif (level or w.level) and JUNCTION_TOUCH_M < s0 < L - JUNCTION_TOUCH_M:
+                continue                         # passes over or under
             p0 = line.interpolate(max(0.0, s0 - 1.0))
             p1 = line.interpolate(min(L, s0 + 1.0))
             tx, tz = p1.x - p0.x, p1.y - p0.y
             n = math.hypot(tx, tz) or 1.0
             tx, tz = tx / n, tz / n
             t0 = o.project(j)
-            sides, sin = set(), 1.0
-            for d in JUNCTION_SIDE_REACH_M:
-                for t in (t0 - d, t0 + d):
-                    if not 0.0 <= t <= o.length:
-                        continue
+            branches = {}
+            for sgn in (-1.0, 1.0):              # both ways along the other road
+                for d in JUNCTION_SIDE_REACH_M:
+                    t = min(max(t0 + sgn * d, 0.0), o.length)
+                    if abs(t - t0) < 3.0:
+                        break                    # it ends here
                     q = o.interpolate(t)
-                    if q.distance(line) < JUNCTION_TOUCH_M:
-                        continue
-                    cr = tx * (q.y - j.y) - tz * (q.x - j.x)
-                    sides.add("l" if cr > 0 else "r")
-                    if d == JUNCTION_SIDE_REACH_M[0]:
-                        dq = math.hypot(q.x - j.x, q.y - j.y) or 1.0
-                        sin = min(sin, abs(cr) / dq)
-            if not sides:
-                continue
-            reach = (half + JUNCTION_MARGIN_M) / max(sin, JUNCTION_MIN_SIN)
-            cuts.append((s0 - reach, s0 + reach, sides))
+                    if q.distance(line) < 0.5:
+                        continue                 # still on the line: further
+                    ux, uz = q.x - j.x, q.y - j.y
+                    du = math.hypot(ux, uz) or 1.0
+                    ux, uz = ux / du, uz / du
+                    sin = tx * uz - tz * ux      # > 0: on the left
+                    cos = tx * ux + tz * uz
+                    sf = math.copysign(max(abs(sin), JUNCTION_MIN_SIN), sin)
+                    side = "l" if sin > 0 else "r"
+                    reach = (w.half + JUNCTION_MARGIN_M) / abs(sf)
+                    cot = cos / sf
+                    old = branches.get(side)
+                    if old is None or reach > old[1]:
+                        branches[side] = (cot, reach)
+                    break
+            if branches:
+                cuts.append({"s": s0, "b": branches})
     # a dead end: lines stop short (not at a junction or the map edge)
     for s_end, pt in ((0.0, a), (L, b)):
         p = Point(pt)
-        if on_edge(pt) or any(o.distance(p) <= JUNCTION_TOUCH_M for o, _h, _s in others):
+        if on_edge(pt) or any(w.line.distance(p) <= JUNCTION_TOUCH_M for w in others):
             continue
-        cuts.append((s_end - END_TRIM_M, s_end + END_TRIM_M, {"l", "r", "end"}))
+        cuts.append({"s": s_end, "end": True})
     return cuts
+
+
+def _gap(cut, side, off):
+    """(from, to) of the opening a junction cut makes in a line `off` metres
+    to the left of the road: centred where the branch on `side` crosses that
+    line (s + off x cot), its half length the branch's reach."""
+    cot, reach = cut["b"][side]
+    c = cut["s"] + off * cot
+    return c - reach, c + reach
+
 
 
 def _mitre(n0: np.ndarray, n1: np.ndarray) -> np.ndarray:
@@ -467,58 +625,39 @@ def _offset_piece(xz: np.ndarray, y: np.ndarray, s: np.ndarray, s_a: float, s_b:
     return [{"x": float(p[0]), "y": float(yy), "z": float(p[1])} for p, yy in out]
 
 
-def continuation_dirs(line, others) -> tuple:
-    """(in, out): the direction another way of the same striped road comes in
-    by at `line`'s start and goes on by at its end (unit x, z), or None.
-    others: [(LineString, half width, striped)] in local metres."""
-    from shapely.geometry import Point
-    out = []
-    for k, end in enumerate((line.coords[0], line.coords[-1])):
-        found = None
-        pe = Point(end)
-        for o, _h, striped in others:
-            if not striped:
-                continue
-            for oe, inner in ((o.coords[0], 1), (o.coords[-1], -1)):
-                if Point(oe).distance(pe) > JUNCTION_TOUCH_M:
-                    continue
-                d = min(5.0, o.length)
-                q = o.interpolate(d if inner == 1 else o.length - d)
-                v = np.array([q.x - oe[0], q.y - oe[1]], float)    # away from the joint
-                n = float(np.hypot(*v))
-                if n > 1e-6:
-                    found = v / n if k == 1 else -v / n              # in at the start: toward it
-                break
-            if found is not None:
-                break
-        out.append(found)
-    return tuple(out)
-
-
 def road_markings(pts: list[dict], lines: list, cuts: list,
                   end_dirs=(None, None)) -> list[tuple[str, str, float, float, list[dict]]]:
     """[(kind, paint, offset, width, points)] of one road's lines: each line
-    split where the junction cuts open it, pieces under MIN_LINE_M dropped."""
+    split where the junction cuts (_junction_cuts) open it, pieces under
+    MIN_LINE_M dropped."""
     xz = np.array([(p["x"], p["z"]) for p in pts], float)
     y = np.array([p["y"] for p in pts], float)
     s = _cum(xz)
     L = float(s[-1])
     out = []
     for kind, paint, off, width in lines:
-        # an edge line opens on its own side; a centre line only where a road
-        # crosses (a side road's end is painted over, as on the real road):
-        # one road over it, or two ways meeting it from both sides at once
         side = "l" if off > 0 else "r"
+        gaps = [(c["s"] - END_TRIM_M, c["s"] + END_TRIM_M) for c in cuts if c.get("end")]
+        joins = [c for c in cuts if not c.get("end")]
         if kind.startswith("centre"):
-            gaps = [(a, b) for a, b, sides in cuts if "end" in sides or {"l", "r"} <= sides]
-            for a1, b1, s1 in cuts:
-                for a2, b2, s2 in cuts:
-                    if s1 == {"l"} and s2 == {"r"} and min(b1, b2) > max(a1, a2):
-                        gaps.append((min(a1, a2), max(b1, b2)))
-            gaps = sorted((max(0.0, a), min(L, b)) for a, b in gaps)
+            # a centre line opens only where a road crosses (a side road's
+            # mouth is painted over, as on the real road): one road over it,
+            # or two ways meeting it from both sides at the same place
+            def at(c):
+                return _gap(c, side if side in c["b"] else next(iter(c["b"])), off)
+            gaps += [at(c) for c in joins if len(c["b"]) == 2]
+            ones = [c for c in joins if len(c["b"]) == 1]
+            for c1 in ones:
+                for c2 in ones:
+                    if "l" in c1["b"] and "r" in c2["b"]:
+                        g1, g2 = at(c1), at(c2)
+                        if min(g1[1], g2[1]) > max(g1[0], g2[0]):
+                            gaps += [g1, g2]
         else:
-            gaps = sorted((max(0.0, a), min(L, b)) for a, b, sides in cuts
-                          if "end" in sides or side in sides)
+            # an edge line opens on its own side, where the side road's
+            # centreline crosses it, by the side road's half width + margin
+            gaps += [_gap(c, side, off) for c in joins if side in c["b"]]
+        gaps = sorted((max(0.0, a), min(L, b)) for a, b in gaps)
         runs, cur = [], 0.0
         for a, b in gaps:
             if b <= cur:
@@ -878,7 +1017,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     idx = 0
     trail_surfaces = {"dirt"}
 
-    # every road a line may meet, in local metres: (row, line, half width, striped)
+    # every road a line may meet, in local metres: (row, Way), its half
+    # width the asphalt drawn in the game (a side road's mouth opens that wide)
     others = []
     if table:
         for rno, (_, row) in enumerate(roads_gdf.iterrows()):
@@ -889,8 +1029,10 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
             g = affinity.translate(g.intersection(inside), -left, -bottom)
             for c in _iter_lines(g):
                 if len(c) >= 2:
-                    others.append((rno, LineString([(x, z) for x, z, *_ in c]),
-                                   float(tag_for_highway(hw)["width"]) / 2, hw in table))
+                    others.append((rno, Way(LineString([(x, z) for x, z, *_ in c]),
+                                            drawn_half_width(hw, table),
+                                            hw if hw in table else None,
+                                            _grade_separated(row))))
     size_x, size_z = right - left, top - bottom
 
     def on_edge(pt):
@@ -900,15 +1042,12 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     for rno, (_, row) in enumerate(roads_gdf.iterrows()):
         hw = str(row.get("highway", "") or "")
         tag = tag_for_highway(hw)
-        prefab = tag["prefab"]
         spec = table.get(hw)
-        gen_width = None
-        if spec:
-            prefab = spec.get("road") or prefab
-            gen_width = spec.get("road_width_m")
+        prefab, gen_width = road_generator(hw, table)
         fq = fully_qualified_road_prefab(prefab) or ""
         bridge = int(_is_bridge(row.get("bridge")))
-        lines = stripe_lines(spec, prefab, gen_width, _is_oneway(row.get("oneway"))) if spec else []
+        level = _grade_separated(row)
+        lines = stripe_lines(spec, prefab, gen_width, _oneway(row.get("oneway"))) if spec else []
         geom = row.geometry
         if geom is None or geom.is_empty:
             continue
@@ -938,9 +1077,12 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
             pieces = []
             if lines:
                 centre = LineString([(p["x"], p["z"]) for p in pts])
-                near = [(o, h, s) for r, o, h, s in others if r != rno]
-                pieces = road_markings(pts, lines, _junction_cuts(centre, near, on_edge=on_edge),
-                                       continuation_dirs(centre, near))
+                near = [w for r, w in others if r != rno]
+                cont = continuations(centre, near, hw)
+                pieces = road_markings(pts, lines,
+                                       _junction_cuts(centre, near, on_edge=on_edge,
+                                                      cont=cont, level=level),
+                                       continuation_dirs(centre, near, cont))
             kinds = "+".join(k for k, *_ in lines)
             # `width:` goes before `fq:`: the plugin reads the prefab to the line's end
             head = (f'{hw or "road"} | prefab: {prefab}'

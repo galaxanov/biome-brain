@@ -107,8 +107,9 @@ def test_only_main_roads_get_rails(tmp_path):
         rep, _rows = _build(tmp_path, _dem(), _roads(highway=hw))
         assert rep["pieces"] == 0, hw
     rep, rows = _build(tmp_path, _dem(), _roads(highway="secondary"))
-    # secondary -> RG_Road_Asphalt_E_01, 6 m to the paved edge
-    assert rows and all(abs(v[2] - (ROAD_Z - 6.75)) < 0.05 for _p, v in rows)
+    # secondary -> RG_Road_Asphalt_E_01 at RoadWidth 8 (roadlayer.ROAD_WIDTH_M),
+    # 4 m to the paved edge
+    assert rows and all(abs(v[2] - (ROAD_Z - 4.75)) < 0.05 for _p, v in rows)
 
 
 def test_a_joining_road_keeps_its_mouth_open(tmp_path):

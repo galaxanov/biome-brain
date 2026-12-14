@@ -153,12 +153,13 @@ def test_lines_open_at_junctions_and_run_on_into_the_next_way(tmp_path):
     def runs(kind, road="Road_1"):
         return sorted((round(p[0][0], 1), round(p[-1][0], 1))
                       for n, (_h, p) in _kind(lines, kind).items() if n.startswith(road + "_"))
-    # the side road (2.5 m + 2 m each side) opens the north edge line only
-    assert runs("edge_l") == [(0, 145.5), (154.5, 215.0), (225.0, pytest.approx(248.8, abs=0.1))]
-    assert runs("edge_r")[0] == (0, 215.0)
-    # the crossing road (3 m + 2 m) opens every line; the centre runs past the side road
-    assert runs("centre_l") == [(0, 215.0), (225.0, 250.0)]
-    # the tertiary's own centre line opens across the primary (4 m + 2 m)
+    # the side road opens the north edge line only, by the asphalt the game
+    # draws (7 m RoadWidth: 3.1 m half) + 2 m each side
+    assert runs("edge_l") == [(0, 144.9), (155.1, 214.9), (225.1, pytest.approx(248.8, abs=0.1))]
+    assert runs("edge_r")[0] == (0, 214.9)
+    # the crossing road (3.1 m + 2 m) opens every line; the centre runs past the side road
+    assert runs("centre_l") == [(0, 214.9), (225.1, 250.0)]
+    # the tertiary's own centre line opens across the primary (4.4 m + 2 m)
     tert = sorted((round(p[0][1]), round(p[-1][1])) for n, (_h, p) in _kind(lines, "centre").items())
     assert tert == [(102, 194), (206, 298)]                   # dead ends: 2 m short
     # the next way's lines start where this way's end, mitred at the bend
@@ -188,7 +189,9 @@ def test_stripes_off_writes_an_empty_markings_file_and_the_old_road(tmp_path):
     # secondary and tertiary: centre lines only, on their own generator
     rep, text, lines = _write(tmp_path, [("secondary", STRAIGHT), ("tertiary", [(0, 100), (250, 100)])])
     assert {n.split("_", 2)[2][:-1] for n in lines} == {"centre_l", "centre_r", "centre"}
-    assert "width:" not in text and "prefab: RG_Road_Asphalt_E_01 | fq:" in text
+    # drawn narrower than the stock 12 m (roadlayer.ROAD_WIDTH_M)
+    assert "prefab: RG_Road_Asphalt_E_01 | width: 8 | fq:" in text
+    assert "prefab: RG_Road_Asphalt_E_01 | width: 7 | fq:" in text
 
 
 def test_road_markings_is_cleared_with_the_old_layers(tmp_path):
@@ -257,3 +260,80 @@ def test_a_crossing_road_split_at_the_highway_opens_the_centre_too(tmp_path):
     assert cl == [(0, 116), (124, 248)]
     el = sorted((round(p[0][0]), round(p[-1][0])) for _h, p in _kind(lines, "edge_l").values())
     assert el == [(0, 56), (64, 116), (124, 248)]
+
+
+def test_a_side_road_at_the_node_where_the_highway_is_split_is_a_junction(tmp_path):
+    # OSM splits Highway 1 at junction nodes: the tertiary teeing in at the
+    # split is a junction, the next primary way (straight on) the same road
+    rows = [("primary", [(0.0, 200.0), (200.0, 200.0)]),
+            ("primary", [(200.0, 200.0), (400.0, 200.0)]),
+            ("tertiary", [(200.0, 50.0), (200.0, 200.0)])]
+    _rep, _t, lines = _write(tmp_path, rows)
+    half = roadlayer.drawn_half_width("tertiary") + roadlayer.JUNCTION_MARGIN_M
+    er = sorted((round(p[0][0], 1), round(p[-1][0], 1)) for _h, p in _kind(lines, "edge_r").values())
+    assert er == [(0.0, round(200 - half, 1)), (round(200 + half, 1), 400.0)]
+    # the north edge and the centre run through, the two ways' lines meet
+    el = sorted((round(p[0][0], 1), round(p[-1][0], 1)) for _h, p in _kind(lines, "edge_l").values())
+    assert el == [(0.0, 200.0), (200.0, 400.0)]
+    # the tertiary's centre line stops short of the highway's asphalt
+    (_h, p), = _kind(lines, "centre").values()
+    assert max(p[0][1], p[-1][1]) < 200 - roadlayer.drawn_half_width("primary")
+
+
+def test_a_slanting_side_road_opens_the_edge_where_it_crosses_it(tmp_path):
+    # residential leaving at 30 degrees to the north-west: it crosses the
+    # north edge line (3.68 m out) 6.4 m west of the junction point
+    import math as m
+    a = m.radians(30)
+    rows = [("primary", STRAIGHT),
+            ("residential", [(150.0, 200.0), (150.0 - 60 * m.cos(a), 200.0 + 60 * m.sin(a))])]
+    _rep, _t, lines = _write(tmp_path, rows)
+    el = sorted((p[0][0], p[-1][0]) for _h, p in _kind(lines, "edge_l").values())
+    (_h, pl), = [v for v in _kind(lines, "edge_l").values()][:1]
+    off = abs(pl[0][1] - 200.0)
+    cross = 150.0 - off / m.tan(a)
+    reach = (roadlayer.drawn_half_width("residential") + roadlayer.JUNCTION_MARGIN_M) / 0.5
+    assert el[0][1] == pytest.approx(cross - reach, abs=0.2)
+    assert el[1][0] == pytest.approx(cross + reach, abs=0.2)
+    # no line comes within the side road's asphalt of its centreline
+    side = LineString(rows[1][1])
+    for _h, p in _kind(lines, "edge_l").values():
+        assert LineString(p).distance(side) > roadlayer.drawn_half_width("residential")
+
+
+def test_a_reversed_one_way_has_its_yellow_edge_on_the_right_of_the_spline(tmp_path):
+    for v, yellow in (("-1", "edge_r"), ("T", "edge_r"), ("yes", "edge_l"), ("F", "edge_l")):
+        _rep, _t, lines = _write(tmp_path, [("primary", STRAIGHT, {"oneway": v})])
+        heads = {k: h for k in ("edge_l", "edge_r") for h, _p in _kind(lines, k).values()}
+        assert "paint: yellow" in heads[yellow], v
+        other = "edge_l" if yellow == "edge_r" else "edge_r"
+        assert "paint: white" in heads[other], v
+
+
+def test_a_road_on_a_bridge_over_the_highway_opens_no_line(tmp_path):
+    rows = [("primary", STRAIGHT),
+            ("tertiary", [(120.0, 100.0), (120.0, 300.0)], {"bridge": "T"})]
+    _rep, _t, lines = _write(tmp_path, rows)
+    for kind in ("edge_l", "edge_r", "centre_l", "centre_r"):
+        assert len(_kind(lines, kind)) == 1, kind
+    rows[1] = ("tertiary", [(120.0, 100.0), (120.0, 300.0)], {"layer": "-1"})
+    _rep, _t, lines = _write(tmp_path, rows)
+    assert len(_kind(lines, "edge_l")) == 1
+
+
+def test_road_stripes_overrides_are_checked(tmp_path):
+    for bad in ({"primay": {"centre": "yellow"}},                    # a typo
+                {"primary": {"road": "RG_Road_Dirt_01"}}):           # lines on dirt
+        with pytest.raises(ValueError):
+            roadlayer.road_stripes(bad)
+    t = roadlayer.road_stripes({"primary": {"edges": False}})
+    assert t["primary"]["edges"] == "none"
+    with pytest.raises(ValueError):           # YAML "no" is False; the string "no" is not a word
+        roadlayer.road_stripes({"primary": {"centre": "no"}})
+
+
+def test_side_roads_are_drawn_narrower_than_highway_one():
+    hw1 = roadlayer.drawn_half_width("primary")
+    for hw in ("secondary", "tertiary", "residential", "unclassified"):
+        assert roadlayer.drawn_half_width(hw) < hw1, hw
+        assert roadlayer.drawn_half_width(hw) >= roadlayer.tag_for_highway(hw)["width"] / 2
