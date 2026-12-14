@@ -20,7 +20,7 @@ gives the same rows. Switching it off removes both files at the next build.
 
 Where:
   * headland: rock-painted cells inside a headland zone, where the paint is
-    HEAD_MIN_WIDTH_M wide or more. Group centres at least
+    HEAD_MIN_WIDTH_M wide or more (open_width). Group centres at least
     HEAD_GROUP_SPACING_M apart, ribs (ground above its surroundings)
     first. A group is one outcrop (a granite rock or slab; a cliff piece on
     faces steeper than CLIFF_MIN_SLOPE_DEG within CLIFF_MAX_SEA_M of the
@@ -30,6 +30,9 @@ Where:
     sea, SHORE_MIN_UP_M to SHORE_MAX_UP_M above sea level (out of the swash)
     and on ground under SHORE_MAX_SLOPE_DEG: beach ends and bluff toes.
     Groups SHORE_GROUP_SPACING_M apart of SHORE_GROUP boulders.
+A group's small rocks keep (r1 + r2) x SMALL_GAP_SHARE between their centres
+and ANCHOR_CLEAR_SHARE of the outcrop's footprint radius off its centre (one
+more angle, else left out): no rock stands inside another.
 Every rock keeps ROAD_GAP_M off road beds, BUILDING_GAP_M off buildings and
 out of river beds and the sea. Over the cap whole groups are left out,
 headland groups last.
@@ -97,7 +100,7 @@ SHORE_ANCHOR = (("rock_1", 1, (0.2, 0.35)), ("rock_2", 1, (0.2, 0.35)), ("slab_3
 SHORE_ANCHOR_ODDS = 0.4
 
 HEAD_GROUP_SPACING_M = 22.0
-HEAD_MIN_WIDTH_M = 4.0        # group centres only on rock paint at least this wide
+HEAD_MIN_WIDTH_M = 6.0        # group centres only on rock paint at least this wide
 HEAD_SMALL = (2, 6)
 HEAD_SMALL_REACH_M = (2.5, 8.0)
 CLIFF_MIN_SLOPE_DEG = 50.0
@@ -124,6 +127,9 @@ MAX_SINK_SHARE = 0.45
 MAX_SINK_SHARE_BIG = 0.65     # an outcrop (rock, slab, cliff) is bedrock: deep in the ground is right
 BIG = ("rock", "slab", "cliff")
 ANCHOR_TRIES = 3              # a group's outcrop that cannot sit: another model, another turn
+SMALL_GAP_SHARE = 0.5         # small rocks of a group: centres (r1 + r2) x this apart at least
+ANCHOR_CLEAR_SHARE = 0.6      # and this share of the outcrop's footprint radius off its centre
+SMALL_TRIES = 2               # a small rock that lands on another: one more angle
 STRIP_ROWS = 1024
 
 
@@ -139,6 +145,25 @@ def outcrop_setting(profile) -> dict | None:
     if not isinstance(s, dict) or not s.get("enabled", False):
         return None
     return s
+
+
+def check_outcrop_setting(output) -> None:
+    """Raise ValueError when output.objects.outcrops is malformed (profile
+    load, not the end of a long build): `enabled` a bool, `max` a whole
+    number of 0 or more."""
+    oc = (output or {}).get("objects") if isinstance(output, dict) else None
+    s = oc.get("outcrops") if isinstance(oc, dict) else None
+    if s is None or isinstance(s, bool):
+        return
+    if not isinstance(s, dict):
+        raise ValueError("output.objects.outcrops must be a mapping ({enabled: true, max: N})")
+    if "enabled" in s and not isinstance(s["enabled"], bool):
+        raise ValueError("output.objects.outcrops.enabled must be true or false")
+    if "max" in s:
+        m = s["max"]
+        if isinstance(m, bool) or not isinstance(m, int) or m < 0:
+            raise ValueError(f"output.objects.outcrops.max must be a whole number of 0 or more "
+                             f"(at most {OUTCROP_MAX}), not {m!r}")
 
 
 def write_outcrop_settings(odir: str, profile) -> bool:
@@ -317,7 +342,7 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
     """Rows for outcrops.csv and a report. dem: heights on the grid of `area`;
     rock: the rock paint (bool grid); zones: headland zones (headland.py);
     blocked: where no rock goes; roads: objects._Roads or None."""
-    from .headland import headland_strength, local_relief
+    from .headland import headland_strength, local_relief, open_width, zone_window
     cell = float(area.cell_m)
     size_x, size_z = area.cols * cell, area.rows * cell
     if blocked is None:
@@ -338,6 +363,27 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
             return False
         return True
 
+    def crowded(rows, key, x, z, scale):
+        """A small rock that would stand in another of its group, or inside
+        the group's outcrop (an entity nobody sees)."""
+        rad = OUTCROP_MODELS[key][1] * scale
+        for o in rows:
+            orad = OUTCROP_MODELS[o["key"]][1] * o["scale"]
+            gap = orad * ANCHOR_CLEAR_SHARE if o["key"].startswith(BIG) else (rad + orad) * SMALL_GAP_SHARE
+            if (o["x"] - x) ** 2 + (o["z"] - z) ** 2 < gap * gap:
+                return True
+        return False
+
+    def put_small(rows, table, reach, x, z, rng, kind):
+        k2, s2 = _pick(table, rng)
+        yaw = rng.uniform(0, 360)
+        for _ in range(SMALL_TRIES):
+            a, d = rng.uniform(0, 2 * math.pi), rng.uniform(*reach)
+            px, pz = x + d * math.sin(a), z + d * math.cos(a)
+            if not crowded(rows, k2, px, pz, s2):
+                return put(rows, k2, px, pz, yaw, s2, kind)
+        return False
+
     def put(rows, key, x, z, yaw, scale, kind):
         if not ok_at(x, z):
             return False
@@ -352,15 +398,16 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
 
     # headland groups
     head_cands = 0
-    if rock is not None and zones:
-        w, _lim = headland_strength(area, zones)
-        cand = rock & (w > 0) & ~blocked
-        if cand.any():               # not on a thin line of paint (a beach berm's face)
-            from scipy.ndimage import binary_opening
-            k = max(1, int(round(HEAD_MIN_WIDTH_M / (2 * cell))))
-            cand = binary_opening(cand, structure=np.ones((3, 3), bool), iterations=k)
+    win = zone_window(area, zones, HEAD_MIN_WIDTH_M + 2 * cell) if (rock is not None and zones) else None
+    if win is not None:              # the zones' window only: they are small, the map is not
+        wr0, wr1, wc0, wc1 = win
+        w, _lim = headland_strength(area, zones, win)
+        cand = rock[wr0:wr1, wc0:wc1] & (w > 0) & ~blocked[wr0:wr1, wc0:wc1]
+        # not on a thin line of paint (a beach berm's face)
+        cand = open_width(cand, HEAD_MIN_WIDTH_M, cell)
         if cand.any():
             rr, cc = np.nonzero(cand)
+            rr, cc = rr + wr0, cc + wc0
             r0, r1 = max(0, rr.min() - 8), min(area.rows, rr.max() + 9)
             c0, c1 = max(0, cc.min() - 8), min(area.cols, cc.max() + 9)
             sub = np.array(dem[r0:r1, c0:c1], "float32")
@@ -389,10 +436,7 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
                     if put(rows, key, x, z, yaw, scale, "headland"):
                         break
                 for _ in range(int(rng.integers(HEAD_SMALL[0], HEAD_SMALL[1] + 1))):
-                    a, d = rng.uniform(0, 2 * math.pi), rng.uniform(*HEAD_SMALL_REACH_M)
-                    k2, s2 = _pick(HEAD_SMALLS, rng)
-                    put(rows, k2, x + d * math.sin(a), z + d * math.cos(a), rng.uniform(0, 360), s2,
-                        "headland")
+                    put_small(rows, HEAD_SMALLS, HEAD_SMALL_REACH_M, x, z, rng, "headland")
                 if rows:
                     groups.append((0, float(_hash01(gx, gz, 2)), "headland", rows))
 
@@ -415,9 +459,7 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
                     if put(rows, k, x, z, rng.uniform(0, 360), sc, "shore"):
                         break
             for _ in range(int(rng.integers(SHORE_GROUP[0], SHORE_GROUP[1] + 1))):
-                a, d = rng.uniform(0, 2 * math.pi), rng.uniform(*SHORE_GROUP_REACH_M)
-                k2, s2 = _pick(SHORE_ROCKS, rng)
-                put(rows, k2, x + d * math.sin(a), z + d * math.cos(a), rng.uniform(0, 360), s2, "shore")
+                put_small(rows, SHORE_ROCKS, SHORE_GROUP_REACH_M, x, z, rng, "shore")
             if rows:
                 groups.append((1, float(_hash01(gx, gz, 2)), "shore", rows))
 

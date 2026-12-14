@@ -2625,6 +2625,8 @@ def _update_bundle_report(bundle, report):
             obj[key] = old[key]
     new = dict(full)
     new["objects"] = {**old, **obj}
+    if "outcrops" not in obj:       # outcrops off, outcrops.csv removed: no stale row
+        new["objects"].pop("outcrops", None)
     if "guardrails" in report:
         new["roads"] = {**(full.get("roads") or {}), "guardrails": report["guardrails"]}
     if new != full:

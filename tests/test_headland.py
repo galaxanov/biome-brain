@@ -372,3 +372,168 @@ def test_the_plugin_imports_outcrops_with_their_angles_and_leaves_them_seated():
     assert "OUTCROP_PITCH_SIGN * nums[4], yaw, OUTCROP_ROLL_SIGN * nums[5]" in src
     settle = src[src.index("int SettleObjects("):src.index("//! Give the world everything")]
     assert 'StartsWith("BB_Obj_outcrops_")' in settle
+
+
+# --------------------------------------------------------------------------- #
+# fixes after review: memory, windows, widths, validation, spacing, reports
+# --------------------------------------------------------------------------- #
+def test_noise_at_one_cell_is_the_full_maps_noise_at_that_cell():
+    big = _area(120)
+    full = H.world_noise(big, 10.0, 5)
+    x, y = _xy(big)
+    for r, c in ((0, 0), (37, 91), (119, 5)):
+        one = H.world_noise(big, 10.0, 5, window=(r, r + 1, c, c + 1))
+        assert one.shape == (1, 1) and one[0, 0] == full[r, c]
+        assert H.noise_at(x[r, c], y[r, c], 10.0, 5) == full[r, c]
+
+
+def test_zone_window_covers_the_zone_and_nothing_far_from_it():
+    area = _area()
+    zones = H.headland_zones({"headlands": [ZONE]})
+    r0, r1, c0, c1 = H.zone_window(area, zones)
+    assert (r0, r1, c0, c1) == (20, 180, 20, 180)           # 200 +/- 160 m on 2 m cells
+    assert H.zone_window(area, zones, 1000.0) == (0, 200, 0, 200)   # clipped to the grid
+    far = H.headland_zones({"headlands": [{"center": [X0 + 5000, Y0], "radius_m": 50}]})
+    assert H.zone_window(area, far) is None
+    assert not H.headland_rock(area, far, np.full(area.shape, 60.0), None,
+                               np.ones(area.shape, bool)).any()
+
+
+def test_a_window_that_cuts_a_zone_gives_the_full_maps_strength_and_rock():
+    # the reviewer's case: a 1200 m map and a window whose west edge is 204 m in
+    zone = {"name": "point_sur", "center": [X0 + 600, Y0 + 600], "radius_m": 420}
+    zones = H.headland_zones({"headlands": [zone]})
+    full = _area(600)
+    win = _area(498, x0=X0 + 204, y0=Y0)
+    wf, _ = H.headland_strength(full, zones)
+    ww, _ = H.headland_strength(win, zones)
+    sub = (slice(600 - 498, 600), slice(102, 600))
+    assert np.allclose(wf[sub], ww, atol=1e-6)
+    x, y = _xy(full)
+    dem = (((x - X0) * 0.7 + (y - Y0) * 0.2) + 6 * np.sin((x - X0) / 30.0)).astype("float32")
+    land = np.ones(full.shape, bool)
+    rf = H.headland_rock(full, zones, _slope(dem), dem, land)
+    rw = H.headland_rock(win, zones, _slope(dem[sub]), dem[sub], land[sub])
+    inner = (slice(10, None), slice(10, None))          # away from the window's own edge
+    assert rf[sub].any() and (rf[sub][inner] == rw[inner]).all()
+
+
+def test_polygon_zones_fade_from_their_edge():
+    area = _area()
+    poly = {"polygon": [[X0 + 40, Y0 + 40], [X0 + 360, Y0 + 40], [X0 + 360, Y0 + 360],
+                        [X0 + 40, Y0 + 360]], "fade_m": 50}
+    w, _ = H.headland_strength(area, H.headland_zones({"headlands": [poly]}))
+    x, y = _xy(area)
+    d = np.minimum.reduce([x - X0 - 40, X0 + 360 - x, y - Y0 - 40, Y0 + 360 - y])
+    inside = d > 0
+    assert np.allclose(w[inside], np.clip(d[inside] / 50.0, 0, 1), atol=1e-5)
+    assert (w[~inside] == 0).all()
+
+
+def test_the_headland_rules_use_little_memory_on_a_big_grid():
+    import tracemalloc
+    area = _area(3000)                                  # 9 M cells, a zone of 160 m
+    zones = H.headland_zones({"headlands": [ZONE]})
+    slope = np.full(area.shape, 20.0, "float32")
+    land = np.ones(area.shape, bool)
+    masks = {"dry_grass": np.zeros(area.shape, np.uint8)}
+    masks["dry_grass"][:200, :200] = 255
+    slope[:200, :200] = 35.0                            # steep bare grass: candidates
+    ndvi = np.zeros(area.shape, "float32")
+    tracemalloc.start()
+    H.headland_rock(area, zones, slope, slope, land)
+    rock_peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.reset_peak()
+    assert H.rocky_grass(area, masks, slope, ndvi)[:200, :200].all()
+    grass_peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    cells = area.rows * area.cols
+    assert rock_peak < 2 * cells               # the full-size answer (1 byte a cell) and the window
+    assert grass_peak < 8 * cells              # bool masks and one float32 slope copy, no float64 grid
+
+
+def test_open_width_is_the_same_width_in_metres_on_1_and_2_m_cells():
+    for cell in (1.0, 2.0):
+        for width_m, kept in ((4.0, False), (6.0, True), (8.0, True)):
+            m = np.zeros((80, 80), bool)
+            n = int(round(width_m / cell))
+            m[10:70, 20:20 + n] = True
+            got = H.open_width(m, H.HEADLAND_MIN_WIDTH_M, cell)
+            assert got.any() == kept and (not kept or (got == m).all()), (cell, width_m)
+
+
+def test_bad_headlands_and_outcrop_settings_stop_the_profile_load(tmp_path):
+    from biome_brain.profile import ProfileError
+    text = ("profile: t\nsources: {}\nbiomes:\n  annual_grassland: {kind: grass, weight: 0.0, "
+            "when: null}\nfallback: {biome: annual_grassland}\noutput: %s\n")
+
+    def load(output):
+        p = tmp_path / "p.yaml"
+        p.write_text(text % output)
+        return load_profile(str(p))
+
+    good = load("{headlands: [{center: [1, 2], radius_m: 50, rock_slope_deg: 30, fade_m: 20}], "
+                "objects: {outcrops: {enabled: true, max: 900}}}")
+    assert O.outcrop_setting(good)["max"] == 900
+    load("{objects: {outcrops: true}}")
+    for bad in ("{headlands: [{center: [1, 2]}]}", "{headlands: [{polygon: [[0, 0], [1, 1]]}]}",
+                "{headlands: [x]}", "{headlands: 5}", "{headlands: [{center: [a, b], radius_m: 5}]}",
+                "{headlands: [{center: [1, 2], radius_m: 5, rock_slope_deg: 95}]}",
+                "{headlands: [{center: [1, 2], radius_m: 5, fade_m: 0}]}",
+                "{objects: {outcrops: {enabled: true, max: '1,500'}}}",
+                "{objects: {outcrops: {enabled: true, max: -1}}}",
+                "{objects: {outcrops: {enabled: true, max: 1.5}}}",
+                "{objects: {outcrops: {enabled: yes please}}}",
+                "{objects: {outcrops: [1]}}"):
+        with pytest.raises(ProfileError):
+            load(bad)
+
+
+def test_a_groups_small_rocks_do_not_stand_inside_each_other_or_the_outcrop():
+    area = _area()
+    x, y = _xy(area)
+    d = np.hypot(x - ZONE["center"][0], y - ZONE["center"][1])
+    dem = (60.0 - 0.45 * d).clip(-5, None).astype("float32")
+    rock = (d < 120) & (dem > 1)
+    rows, _ = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
+                               sea_level=0.0)
+    coast_area, coast = _coast()
+    shore, _ = O.place_outcrops(coast, coast_area, sea_level=0.0)
+    for group in (rows, shore):
+        for i, a in enumerate(group):
+            ra = O.OUTCROP_MODELS[a["key"]][1] * a["scale"]
+            for b in group[i + 1:]:
+                rb = O.OUTCROP_MODELS[b["key"]][1] * b["scale"]
+                dd = math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+                big_a, big_b = a["key"].startswith(O.BIG), b["key"].startswith(O.BIG)
+                if big_a and big_b:
+                    continue                            # outcrops of two groups: 22 m apart
+                if big_a or big_b:
+                    assert dd >= O.ANCHOR_CLEAR_SHARE * (ra if big_a else rb) - 1e-6
+                else:
+                    assert dd >= O.SMALL_GAP_SHARE * (ra + rb) - 1e-6
+
+
+def test_the_import_guide_lists_outcrops(tmp_path):
+    from biome_brain.enfusion_import import _present
+    (tmp_path / "objects").mkdir()
+    assert not any(lbl == "Granite outcrops" for lbl, _p, _d in _present(str(tmp_path)))
+    (tmp_path / "objects" / O.CSV_FILE).write_text("")
+    (tmp_path / "report.json").write_text(json.dumps({"objects": {"outcrops": {"pieces": 855}}}))
+    got = {lbl: d for lbl, _p, d in _present(str(tmp_path))}
+    assert got["Granite outcrops"] == "objects/outcrops.csv (855 static rocks)"
+
+
+def test_a_repick_with_outcrops_off_drops_their_report_and_manifest_row(tmp_path):
+    from biome_brain import objects as OB
+    rep = {"objects": {"counts": {}, "outcrops": {"pieces": 855, "groups": {}}}}
+    (tmp_path / "report.json").write_text(json.dumps(rep))
+    (tmp_path / "manifest.json").write_text(json.dumps({"layers": [
+        {"layer": "outcrops", "file": "objects/outcrops.csv", "count": 855}]}))
+    OB._update_bundle_report(str(tmp_path), {"counts": {}})
+    assert "outcrops" not in json.loads((tmp_path / "report.json").read_text())["objects"]
+    man = json.loads((tmp_path / "manifest.json").read_text())
+    assert not any(r.get("layer") == "outcrops" for r in man["layers"])
+    # on: the row stays
+    OB._update_bundle_report(str(tmp_path), {"counts": {}, "outcrops": {"pieces": 12, "groups": {}}})
+    assert json.loads((tmp_path / "report.json").read_text())["objects"]["outcrops"]["pieces"] == 12

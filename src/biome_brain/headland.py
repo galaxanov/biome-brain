@@ -56,7 +56,7 @@ HEADLAND_JITTER_M = 10.0
 HEADLAND_FADE_M = 100.0
 HEADLAND_CORE_SHARE = 0.75       # a circle: full strength out to this share of its radius
 HEADLAND_MIN_ELEV_M = 1.0        # the swash and wet sand at the foot stay sand
-HEADLAND_MIN_WIDTH_M = 4.0       # rock thinner than this (a beach berm's face) is left out
+HEADLAND_MIN_WIDTH_M = 6.0       # rock thinner than this (a beach berm's face) is left out
 HEADLAND_MIN_PATCH_M2 = 100.0
 
 SCRUB_BARE_NDVI_MAX = 0.10
@@ -66,6 +66,7 @@ ROCKY_GRASS_SLOPE_DEG = 28.0
 ROCKY_GRASS_NDVI_MAX = 0.10
 ROCKY_GRASS_JITTER_DEG = 3.0
 ROCKY_GRASS_MIN_M2 = 400.0
+NOISE_CHUNK = 1 << 20             # cells per noise_at call in rocky_grass
 ROCKY_GRASS_FROM = ("dry_grass",)   # masks (and their dry_grass_* splits) it takes cells from
 
 
@@ -75,24 +76,37 @@ def headland_zones(output) -> list[dict]:
     raw = (output or {}).get("headlands") or []
     if isinstance(raw, dict):
         raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError("output.headlands must be a list of zones")
     zones = []
     for i, z in enumerate(raw):
         if not isinstance(z, dict):
             raise ValueError(f"output.headlands[{i}] is not a mapping")
         zz = dict(z)
-        if "polygon" in zz:
-            pts = zz["polygon"]
-            if not isinstance(pts, (list, tuple)) or len(pts) < 3:
-                raise ValueError(f"output.headlands[{i}].polygon needs 3 points or more")
-            zz["polygon"] = [(float(p[0]), float(p[1])) for p in pts]
-        elif "center" in zz:
-            c = zz["center"]
-            zz["center"] = (float(c[0]), float(c[1]))
-            zz["radius_m"] = float(zz.get("radius_m", 0))
-            if zz["radius_m"] <= 0:
-                raise ValueError(f"output.headlands[{i}] needs radius_m > 0")
-        else:
-            raise ValueError(f"output.headlands[{i}] needs center + radius_m or polygon")
+        try:
+            if "polygon" in zz:
+                pts = zz["polygon"]
+                if not isinstance(pts, (list, tuple)) or len(pts) < 3:
+                    raise ValueError("polygon needs 3 points or more")
+                zz["polygon"] = [(float(p[0]), float(p[1])) for p in pts]
+            elif "center" in zz:
+                c = zz["center"]
+                zz["center"] = (float(c[0]), float(c[1]))
+                zz["radius_m"] = float(zz.get("radius_m", 0))
+                if not zz["radius_m"] > 0:
+                    raise ValueError("needs radius_m > 0")
+            else:
+                raise ValueError("needs center + radius_m or polygon")
+            if zz.get("rock_slope_deg") is not None:
+                zz["rock_slope_deg"] = float(zz["rock_slope_deg"])
+                if not 0 < zz["rock_slope_deg"] < 90:
+                    raise ValueError("rock_slope_deg must be between 0 and 90")
+            if zz.get("fade_m") is not None:
+                zz["fade_m"] = float(zz["fade_m"])
+                if not zz["fade_m"] > 0:
+                    raise ValueError("fade_m must be over 0")
+        except (TypeError, ValueError, IndexError) as e:
+            raise ValueError(f"output.headlands[{i}]: {e}") from None
         zz.setdefault("name", f"headland_{i + 1}")
         zones.append(zz)
     return zones
@@ -113,25 +127,69 @@ def _fade_m(z) -> float:
     return HEADLAND_FADE_M
 
 
-def headland_strength(area, zones) -> tuple[np.ndarray, np.ndarray]:
-    """(strength, limit): per cell 0..1, how fully the headland rule holds
-    (1 in a zone's core, falling to 0 at its edge over its fade_m), and the
-    zone's rock_slope_deg there (the strongest zone wins)."""
-    from rasterio.features import rasterize
-    from scipy.ndimage import distance_transform_edt
-    shape = area.shape
+def zone_window(area, zones, margin_m: float = 0.0):
+    """(r0, r1, c0, c1): the rows and columns of the grid the zones cover
+    (their bounds plus margin_m), or None when no zone reaches the grid.
+    The headland rules work in this window only: on a 20 km map the zones
+    are a few hundred metres across."""
+    t = area.transform
+    cell = float(area.cell_m)
+    win = None
+    for z in zones:
+        if "polygon" in z:
+            xs, ys = [p[0] for p in z["polygon"]], [p[1] for p in z["polygon"]]
+            b = (min(xs), min(ys), max(xs), max(ys))
+        else:
+            (cx, cy), r = z["center"], z["radius_m"]
+            b = (cx - r, cy - r, cx + r, cy + r)
+        c0 = int(np.floor((b[0] - margin_m - t.c) / cell))
+        c1 = int(np.ceil((b[2] + margin_m - t.c) / cell))
+        r0 = int(np.floor((t.f - (b[3] + margin_m)) / cell))
+        r1 = int(np.ceil((t.f - (b[1] - margin_m)) / cell))
+        c0, c1 = max(c0, 0), min(c1, area.cols)
+        r0, r1 = max(r0, 0), min(r1, area.rows)
+        if r0 >= r1 or c0 >= c1:
+            continue
+        win = (r0, r1, c0, c1) if win is None else (min(win[0], r0), max(win[1], r1),
+                                                    min(win[2], c0), max(win[3], c1))
+    return win
+
+
+def _cell_xy(area, window=None):
+    """World x of the window's columns and y of its rows (cell centres)."""
+    r0, r1, c0, c1 = window or (0, area.rows, 0, area.cols)
+    t = area.transform
+    return (t.c + (np.arange(c0, c1) + 0.5) * t.a, t.f + (np.arange(r0, r1) + 0.5) * t.e)
+
+
+def headland_strength(area, zones, window=None) -> tuple[np.ndarray, np.ndarray]:
+    """(strength, limit) on `window` (r0, r1, c0, c1; default the whole
+    grid): per cell 0..1, how fully the headland rule holds (1 in a zone's
+    core, falling to 0 at its edge over its fade_m), and the zone's
+    rock_slope_deg there (the strongest zone wins). The distance to the edge
+    is measured on the zone itself, not on the grid: a window that cuts a
+    zone gives the same strength as the full map."""
+    r0, r1, c0, c1 = window or (0, area.rows, 0, area.cols)
+    shape = (r1 - r0, c1 - c0)
     w = np.zeros(shape, "float32")
     lim = np.full(shape, HEADLAND_ROCK_SLOPE_DEG, "float32")
-    cell = float(area.cell_m)
+    x, y = _cell_xy(area, (r0, r1, c0, c1))
     for z in zones:
-        inside = rasterize([(_zone_geom(z), 1)], out_shape=shape, transform=area.transform,
-                           fill=0, dtype="uint8").astype(bool)
+        if "polygon" in z:
+            import shapely
+            poly = _zone_geom(z)
+            X, Y = np.meshgrid(x, y)
+            inside = shapely.contains_xy(poly, X, Y)
+            dist = np.zeros(shape, "float64")
+            if inside.any():
+                dist[inside] = shapely.distance(poly.boundary, shapely.points(X[inside], Y[inside]))
+            del X, Y
+        else:
+            (cx, cy), rad = z["center"], z["radius_m"]
+            dist = rad - np.hypot((x - cx)[None, :], (y - cy)[:, None])
+            inside = dist > 0
         if not inside.any():
             continue
-        # metres to the zone's edge, measured inside; cells past the window's
-        # edge count as inside (a zone the window cuts keeps its strength)
-        pad = np.pad(inside, 1, constant_values=True)
-        dist = distance_transform_edt(pad)[1:-1, 1:-1] * cell - cell / 2
         wz = np.where(inside, np.clip(dist / _fade_m(z), 0.0, 1.0), 0.0).astype("float32")
         better = wz > w
         w = np.where(better, wz, w)
@@ -148,14 +206,10 @@ def _hash01(ix, iz, seed):
         return (h & 0xFFFFFF).astype("float64") / float(0x1000000)
 
 
-def world_noise(area, scale_m: float, seed: int = 0) -> np.ndarray:
-    """Smooth value noise in [-1, 1] on a lattice of `scale_m` in world metres
-    (the same value at the same place in any window of the map)."""
-    rows, cols = area.shape
-    t = area.transform
-    x = t.c + (np.arange(cols) + 0.5) * t.a
-    y = t.f + (np.arange(rows) + 0.5) * t.e
-    X, Y = np.meshgrid(x / scale_m, y / scale_m)
+def noise_at(x, y, scale_m: float, seed: int = 0) -> np.ndarray:
+    """Smooth value noise in [-1, 1] at world points x, y (arrays of one
+    shape), on a lattice of `scale_m` in world metres."""
+    X, Y = np.asarray(x, "float64") / scale_m, np.asarray(y, "float64") / scale_m
     ix, iz = np.floor(X), np.floor(Y)
     fx, fz = X - ix, Y - iz
     fx, fz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
@@ -167,6 +221,15 @@ def world_noise(area, scale_m: float, seed: int = 0) -> np.ndarray:
     return (2.0 * v - 1.0).astype("float32")
 
 
+def world_noise(area, scale_m: float, seed: int = 0, window=None) -> np.ndarray:
+    """noise_at on the cells of `window` (default the whole grid): the same
+    value at the same place in any window of the map. Callers keep the
+    window small (zone_window) or use noise_at on the cells they need."""
+    x, y = _cell_xy(area, window)
+    X, Y = np.meshgrid(x, y)
+    return noise_at(X, Y, scale_m, seed)
+
+
 def local_relief(elev, cell_m: float, radius_m: float = HEADLAND_TPI_M) -> np.ndarray:
     """Metres the ground stands above (+, a rib) or below (-, a gully) its mean
     within radius_m."""
@@ -176,35 +239,55 @@ def local_relief(elev, cell_m: float, radius_m: float = HEADLAND_TPI_M) -> np.nd
     return e - uniform_filter(e, size=k, mode="nearest")
 
 
+def open_width(mask, width_m: float, cell_m: float) -> np.ndarray:
+    """`mask` less the strips narrower than width_m: a binary opening with a
+    square of width_m (at least one cell), the same width in metres on a 1 m
+    and a 2 m grid."""
+    from scipy.ndimage import binary_opening
+    n = max(1, int(round(width_m / float(cell_m))))
+    if n == 1 or not mask.any():
+        return mask
+    return binary_opening(mask, structure=np.ones((n, n), bool))
+
+
 def headland_rock(area, zones, slope, elev, land, *, seed: int = 11) -> np.ndarray:
     """Cells the headland rule paints rock (module docstring). All False with
-    no zones."""
+    no zones. Works on the zones' window only (zone_window)."""
     shape = area.shape
+    out = np.zeros(shape, bool)
     if not zones or slope is None:
-        return np.zeros(shape, bool)
-    w, base = headland_strength(area, zones)
+        return out
+    cell = float(area.cell_m)
+    # margin: the relief's reach and the opening's, so the window's edge is
+    # far from any cell the rule can paint
+    win = zone_window(area, zones, HEADLAND_TPI_M + HEADLAND_MIN_WIDTH_M + 4 * cell)
+    if win is None:
+        return out
+    r0, r1, c0, c1 = win
+    w, base = headland_strength(area, zones, win)
     if not (w > 0).any():
-        return np.zeros(shape, bool)
-    s = np.nan_to_num(np.asarray(slope, "float32"), nan=0.0)
-    eff = s + HEADLAND_JITTER_DEG * world_noise(area, HEADLAND_JITTER_M, seed)
+        return out
+    s = np.nan_to_num(np.asarray(slope[r0:r1, c0:c1], "float32"), nan=0.0)
+    eff = s + HEADLAND_JITTER_DEG * world_noise(area, HEADLAND_JITTER_M, seed, win)
     if elev is not None:
-        eff += HEADLAND_RIB_DEG_PER_M * local_relief(elev, area.cell_m)
+        e = elev[r0:r1, c0:c1]
+        eff += HEADLAND_RIB_DEG_PER_M * local_relief(e, cell)
     # full strength: the zone's limit; at the edge: 90 degrees, nothing extra
     limit = base + (90.0 - base) * (1.0 - w)
-    rock = land & (w > 0) & (eff >= limit)
+    rock = np.asarray(land[r0:r1, c0:c1], bool) & (w > 0) & (eff >= limit)
     if elev is not None:
-        rock &= np.nan_to_num(np.asarray(elev, "float32"), nan=-1e9) >= HEADLAND_MIN_ELEV_M
+        rock &= np.nan_to_num(np.asarray(e, "float32"), nan=-1e9) >= HEADLAND_MIN_ELEV_M
     # no thin lines (the steep face of a beach berm) and no crumbs
-    from scipy.ndimage import binary_opening, label
-    k = max(1, int(round(HEADLAND_MIN_WIDTH_M / (2 * float(area.cell_m)))))
-    rock = binary_opening(rock, structure=np.ones((3, 3), bool), iterations=k)
+    from scipy.ndimage import label
+    rock = open_width(rock, HEADLAND_MIN_WIDTH_M, cell)
     if rock.any():
         lab, _n = label(rock, structure=np.ones((3, 3), bool))
-        sizes = np.bincount(lab.ravel()) * float(area.cell_m) ** 2
+        sizes = np.bincount(lab.ravel()) * cell ** 2
         keep = sizes >= HEADLAND_MIN_PATCH_M2
         keep[0] = False
         rock = keep[lab]
-    return rock
+    out[r0:r1, c0:c1] = rock
+    return out
 
 
 def scrub_bare_rock(slope, ndvi, is_scrub, land) -> np.ndarray:
@@ -233,16 +316,28 @@ def rocky_grass(area, masks: dict, slope, ndvi, *, exclude=None, seed: int = 12)
             grass |= m > 0
     if not grass.any():
         return grass
-    n = np.asarray(ndvi, "float32")
-    s = np.nan_to_num(np.asarray(slope, "float32"), nan=0.0)
-    s = s + ROCKY_GRASS_JITTER_DEG * world_noise(area, HEADLAND_JITTER_M, seed)
-    m = grass & np.isfinite(n) & (n < ROCKY_GRASS_NDVI_MAX) & (s >= ROCKY_GRASS_SLOPE_DEG)
+    # the jitter only where it can tip a cell: within ROCKY_GRASS_JITTER_DEG
+    # of the limit (the noise at those cells alone, no full-grid float array;
+    # a NaN slope or NDVI compares False)
+    sl = np.asarray(slope)
+    m = grass
+    m &= sl >= ROCKY_GRASS_SLOPE_DEG - ROCKY_GRASS_JITTER_DEG
+    m &= np.asarray(ndvi) < ROCKY_GRASS_NDVI_MAX
     if exclude is not None:
         m &= ~exclude
-    if not m.any():
+    rr, cc = np.nonzero(m)
+    t = area.transform
+    for i in range(0, len(rr), NOISE_CHUNK):       # in chunks: the noise takes ~100 B a point
+        r, c = rr[i:i + NOISE_CHUNK], cc[i:i + NOISE_CHUNK]
+        jit = noise_at(t.c + (c + 0.5) * t.a, t.f + (r + 0.5) * t.e, HEADLAND_JITTER_M, seed)
+        m[r, c] = sl[r, c] + ROCKY_GRASS_JITTER_DEG * jit >= ROCKY_GRASS_SLOPE_DEG
+    if not len(rr) or not m.any():
         return m
-    lab, k = label(m, structure=np.ones((3, 3), bool))
+    # patches: labelled on the candidates' bounding box only
+    r0, r1, c0, c1 = rr.min(), rr.max() + 1, cc.min(), cc.max() + 1
+    lab, _k = label(m[r0:r1, c0:c1], structure=np.ones((3, 3), bool))
     sizes = np.bincount(lab.ravel()) * float(area.cell_m) ** 2
     keep = sizes >= ROCKY_GRASS_MIN_M2
     keep[0] = False
-    return keep[lab]
+    m[r0:r1, c0:c1] = keep[lab]
+    return m
