@@ -97,6 +97,11 @@ sources:
     # whole scrub hillsides, but the real slopes are grass with shrub patches.
     open_scrub_to: annual_grassland
     open_ndvi_max: 0.15
+    # Dry-season colour on the satellite map's grass (imagery.satmap_grade):
+    # the photo is spring green, the grass clutter summer gold. Grass-kind
+    # cells move toward the season's R:G:B ratio at their own brightness,
+    # strength falling with NDVI (none over 0.30: irrigated fields, swales).
+    satmap_grade: {season: summer, strength: 0.7}
     cache_dir: data/point-sur/naip_cache
 
 terrain:

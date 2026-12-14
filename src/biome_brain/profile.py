@@ -175,6 +175,18 @@ def _validate(prof: Profile) -> None:
             scattered_count(n)
         except ValueError as e:
             raise ProfileError(f"output.scattered_trees {e}") from None
+    # sources.imagery.satmap_grade: checked at load, not after a long build
+    img = prof.sources.get("imagery") if isinstance(prof.sources, dict) else None
+    if isinstance(img, dict) and img.get("satmap_grade"):
+        from .imagery import satmap_grade_settings
+        try:
+            g = satmap_grade_settings(img)
+        except ValueError as e:
+            raise ProfileError(f"[{prof.name}] {e}") from None
+        for k in (g or {}).get("biomes") or ():
+            if k not in keys:
+                raise ProfileError(f"[{prof.name}] sources.imagery.satmap_grade.biomes: "
+                                   f"unknown biome {k!r} (biomes: {keys})")
     # Weights should be non-increasing so 'weight-primary' == 'declaration-order' (decision 3).
     ws = [b.weight for b in prof.biomes]
     if any(a < b for a, b in zip(ws, ws[1:])):

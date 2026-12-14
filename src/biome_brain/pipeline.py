@@ -337,6 +337,13 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             _sc = clean_satellite_png(os.path.join(out_root, profile.name),
                                       sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
             report["satellite_map"] = {**sm, **(_sc or {})}
+            # dry-season colour on the grass (sources.imagery.satmap_grade);
+            # rgb_grid above stays ungraded for the tree finder
+            from .imagery import grade_bundle_satmap
+            _gr = grade_bundle_satmap(os.path.join(out_root, profile.name), img,
+                                      biome_id, ndvi, profile.biomes, area.cell_m)
+            if _gr:
+                report["satellite_map"]["grade"] = _gr
             if debug:
                 print(f"    satellite_map: NAIP true colour "
                       f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")
