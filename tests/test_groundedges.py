@@ -325,7 +325,7 @@ def test_each_edge_has_its_own_material_and_ground_cover():
 
 def test_the_writer_drops_the_edge_strips_first_and_hands_them_to_the_grass():
     w = _read(WRITER)
-    assert re.search(r'DropFirst = \{ "creek_fringe", "verge" \}', w)
+    assert re.search(r'DropFirst = \{ "verge", "creek_fringe" \}', w)
     fam = re.search(r"Families = \{(.*?)\};", w, re.S).group(1)
     grass = re.search(r'new\[\] \{ "grass"[^}]*\}', fam).group(0)
     assert '"verge"' in grass and '"creek_fringe"' in grass

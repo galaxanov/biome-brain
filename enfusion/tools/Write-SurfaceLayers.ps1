@@ -167,10 +167,14 @@ public static class BBSurfaceWriter
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
     static readonly string[] KeepFirst = { "road_bed", "riverbed" };
-    // ...and these go first, before any stronger one, in this order: the
-    // edge strips (groundedges.py) are the least needed, and both hand their
-    // ground to the golden grass beside them.
-    static readonly string[] DropFirst = { "creek_fringe", "verge" };
+    // What goes first: crumbs, a material on under CrumbShare of the block that
+    // has a stronger relative there to take its ground (a few bare spots in the
+    // golden grass, a corner of another forest floor). Then the edge strips
+    // (groundedges.py), creek fringe before verge: narrow strips are always the
+    // weakest of a block, and one that goes ends the strip at a straight
+    // 64 m block edge, which shows more than a missing crumb. Then the rest.
+    const double CrumbShare = 0.08;
+    static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
@@ -489,6 +493,14 @@ public static class BBSurfaceWriter
                                           : drop[a] != drop[b] ? drop[a].CompareTo(drop[b])
                                           : total[b].CompareTo(total[a]));
                         maxWanted = Math.Max(maxWanted, used.Count);
+                        if (used.Count > MaxPerBlock)
+                        {
+                            // crumbs to the end of the list, the strongest first among them
+                            var crumb = used.FindAll(k => !keep[k] && drop[k] == 0 && family[k] >= 0
+                                && total[k] < CrumbShare * bpx * bpx
+                                && used.Exists(o => o != k && !keep[o] && drop[o] == 0 && family[o] == family[k] && total[o] > total[k]));
+                            used.RemoveAll(k => crumb.Contains(k)); used.AddRange(crumb);
+                        }
                         if (used.Count > MaxPerBlock)
                         {
                             overBlocks++;                  // the engine holds 5 per block: the weakest go
