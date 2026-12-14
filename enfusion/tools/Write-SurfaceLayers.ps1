@@ -100,6 +100,14 @@ $defaults = @{
     # riverbed: golden-brown gravel (Pebbles_01 tinted warm, as the Big Sur
     # River bed shows through its clear water)
     riverbed     = '{878A3CA79940D73B}Terrains/BiomeBrain/BB_RiverBed_01.emat'
+    # late edge layers (groundedges.py): ungrazed tall grass beside roads and
+    # fences (the golden grass, taller, oat grass, thistle, dock); raw
+    # orange-brown regolith on creek cut banks, the bluff, road cuts and
+    # steep bare grass (Dirt_03 tinted, small stones, nothing growing); the
+    # green rush, nettle and dock strip along open creeks
+    verge        = '{5212C62EBDCEE3F5}Terrains/BiomeBrain/BB_Verge_01.emat'
+    cut_bank     = '{D7A3D3A0F1C4B802}Terrains/BiomeBrain/BB_CutBank_01.emat'
+    creek_fringe = '{A3A0FFF937A8D2AF}Terrains/BiomeBrain/BB_CreekFringe_01.emat'
 }
 
 $json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json
@@ -156,12 +164,16 @@ public static class BBSurfaceWriter
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
     static readonly string[] KeepFirst = { "road_bed", "riverbed" };
+    // ...and these go first, before any stronger one, in this order: the
+    // edge strips (groundedges.py) are the least needed, and both hand their
+    // ground to the golden grass beside them.
+    static readonly string[] DropFirst = { "creek_fringe", "verge" };
     static readonly string[][] Families = {
-        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge" },
+        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "dune" },
-        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
+        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt", "cut_bank" } };
 
     // Grass cells: the engine splits a terrain block into n x n cells of about
     // 10 m. A material grows grass in a cell where its paint passes GrassMin
@@ -324,11 +336,13 @@ public static class BBSurfaceWriter
         int seaMat = mats.IndexOf(seabed);
         if (seaMat < 0) { seaMat = mats.Count; mats.Add(seabed); }
         int M = mats.Count;
-        var keep = new bool[M]; var family = new int[M];
+        var keep = new bool[M]; var family = new int[M]; var drop = new int[M];
         for (int k = 0; k < M; k++) family[k] = -1;
         for (int i = 0; i < layerEmats.Length; i++)
         {
             if (Array.IndexOf(KeepFirst, surfaces[i]) >= 0) keep[layerMat[i]] = true;
+            int d = Array.IndexOf(DropFirst, surfaces[i]);
+            if (d >= 0) drop[layerMat[i]] = d + 1;      // 1 = kept longer than 2
             for (int f = 0; f < Families.Length; f++)
                 if (family[layerMat[i]] < 0 && Array.IndexOf(Families[f], surfaces[i]) >= 0) family[layerMat[i]] = f;
         }
@@ -446,7 +460,9 @@ public static class BBSurfaceWriter
                         var used = new List<int>();
                         for (int k = 0; k < M; k++) if (peak[k] > 0.02f) used.Add(k);
                         if (used.Count == 0) used.Add(layerMat[0]);
-                        used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1) : total[b].CompareTo(total[a]));
+                        used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1)
+                                          : drop[a] != drop[b] ? drop[a].CompareTo(drop[b])
+                                          : total[b].CompareTo(total[a]));
                         maxWanted = Math.Max(maxWanted, used.Count);
                         if (used.Count > MaxPerBlock)
                         {

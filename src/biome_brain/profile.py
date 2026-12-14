@@ -276,3 +276,9 @@ def _validate(prof: Profile) -> None:
         air_block(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.verge / cut_bank / creek_fringe: the late edge paint
+    from .groundedges import validate_edges
+    try:
+        validate_edges(prof.output if isinstance(prof.output, dict) else None)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None

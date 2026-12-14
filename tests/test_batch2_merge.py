@@ -52,3 +52,11 @@ def test_stand_bushes_and_dune_fields_share_the_open_ground(tmp_path):
         assert len(d1) + len(g1) <= len(d0) + len(g0)
         if budget:
             assert len(d1) + len(g1) <= budget
+
+
+def test_edge_paint_takes_the_split_grass_and_leaves_the_dune_fields():
+    from biome_brain.groundedges import is_grass
+    for s in ("grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "rocky_grass"):
+        assert is_grass(s), s
+    for s in ("sand", "dune", "water_edge", "rock", "sage_scrub", "oak_floor", "road_bed"):
+        assert not is_grass(s), s

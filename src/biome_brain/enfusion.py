@@ -96,7 +96,9 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75,
                 "redwood_floor": 60, "sage_scrub": 95,
-                "dry_grass_green": 105, "dry_grass_bare": 130}
+                "dry_grass_green": 105, "dry_grass_bare": 130,
+                # late edge layers (groundedges.py)
+                "verge": 115, "creek_fringe": 120, "cut_bank": 145}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
 # beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
@@ -676,7 +678,8 @@ def build_mapping(biomes) -> dict:
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
 SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "crop", "dirt",
                        "scrub", "sage_scrub", "chaparral", "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
-                       "dune", "water_edge", "gravel", "asphalt", "sand", "rock",
+                       "verge", "creek_fringe",          # late edge layers (groundedges.py)
+                       "dune", "water_edge", "gravel", "asphalt", "sand", "cut_bank", "rock",
                        "riverbed", "road_bed"]
 
 
