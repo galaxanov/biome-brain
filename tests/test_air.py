@@ -154,13 +154,11 @@ def test_manifest_carries_the_air_keys_only_when_the_profile_names_them(tmp_path
     assert "environment" not in open(tmp_path / "b" / "manifest.json").read()
 
 
-def test_big_sur_profiles_take_the_coast_air_and_leave_the_untested_weather_off():
+def test_big_sur_profiles_take_the_coast_air_and_the_summer_weather():
     for name in ("point-sur-20k", "big-sur"):
         out = load_profile(os.path.join(ROOT, "profiles", name + ".yaml")).output
         assert out["environment"] == "ca-coast"
-        # the weather machine has not been loaded in Workbench yet
-        # (docs/workbench-tests/ground-and-air.md, E5): no shipped profile turns it on
-        assert "weather" not in out
+        assert out["weather"] == "ca-coast-summer"
     for path in os.listdir(os.path.join(ROOT, "profiles")):
         if path.startswith("ca-") or path == "worldwide.yaml":
             out = load_profile(os.path.join(ROOT, "profiles", path)).output or {}

@@ -647,7 +647,7 @@ manifest key `environment`) turns a new world's fog from grey to a cool
 blue-white coast haze. `output.weather` (manifest key `weather_machine`)
 sets the time-and-weather manager's `WeatherStateMachine` on every import:
 `ca-coast-summer`, `ca-coast-shoulder`, `ca-coast-winter`, or a
-`"{GUID}path.conf"` of your own. No shipped profile sets it yet. The three
+`"{GUID}path.conf"` of your own. `big-sur` and `point-sur-20k` set the summer one. The three
 machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
 one plus a `MarineLayer` state, with these
 shares of time, clear / marine layer / cloud / rain: summer (June-September)
