@@ -396,6 +396,10 @@ output:
   # October) or ca-coast-winter (November-March: rain). Not yet loaded in
   # Workbench (docs/workbench-tests/ground-and-air.md, E5): left off.
   # weather: ca-coast-summer
+  # Headlands (headland.py): rock paint from 32 degrees with no NDVI gate on
+  # the Point Sur rock (a dark volcanic knob under a low scrub mat).
+  headlands:
+    - {name: point_sur, center: [598604, 4018515], radius_m: 420}
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
