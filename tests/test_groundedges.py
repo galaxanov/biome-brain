@@ -110,7 +110,7 @@ def _bundle(tmp_path, *, ndvi=True):
     return bundle, area, rows, cols
 
 
-ALL_ON = {"verge": True, "cut_bank": True, "creek_fringe": True}
+ALL_ON = {"verge": {"fences": True}, "cut_bank": True, "creek_fringe": True}
 
 
 def _mask(bundle, name):
@@ -132,8 +132,55 @@ def test_profile_keys_turn_each_layer_on_and_override_its_constants():
     for name in ("point-sur-20k", "big-sur"):
         prof = load_profile(os.path.join(ROOT, "profiles", name + ".yaml"))
         assert set(GE.edge_settings(prof.output)) == set(GE.EDGE_SURFACES)
+        s = GE.edge_settings(prof.output)
+        assert s["verge"]["fences"] is False                     # waits for the block budget
+        assert any(abs(z["x"] - 598607) < 1 and z["r_m"] == 420 for z in s["cut_bank"]["exclude"])
     world = load_profile(os.path.join(ROOT, "profiles", "worldwide.yaml"))
     assert GE.edge_settings(world.output) == {}
+    # a rule set to false or null is off; the others keep their defaults
+    s = GE.edge_settings({"cut_bank": {"rules": {"grass": False, "coast": None, "road": [40, 10, 0.2]}}})
+    assert set(s["cut_bank"]["rules"]) == {"creek", "road"} and s["cut_bank"]["rules"]["road"] == (40, 10, 0.2)
+    assert GE.DEFAULTS["verge"]["fences"] is False
+
+
+@pytest.mark.parametrize("output, words", [
+    ({"verge": {"width": 8}}, "output.verge.width is not a setting"),
+    ({"verge": {"width_m": "4 m"}}, "output.verge.width_m must be a number"),
+    ({"verge": {"fences": "yes"}}, "true or false"),
+    ({"verge": "on"}, "true, false or a dict"),
+    ({"cut_bank": {"rules": {"creek": [30, 15]}}}, "output.cut_bank.rules.creek must be"),
+    ({"cut_bank": {"rules": {"cliff": [30, 15, 0.2]}}}, "cliff is not a rule"),
+    ({"cut_bank": {"rules": {"grass": [38, 10, 0.1]}}}, "reach must be null"),
+    ({"cut_bank": {"rules": {"road": [35, None, 0.1]}}}, "reach must be metres"),
+    ({"cut_bank": {"rules": {"coast": [95, 40, 0.1]}}}, "0-90 degrees"),
+    ({"cut_bank": {"rules": {"coast": [30, 40, 2]}}}, "NDVI must be -1 to 1"),
+    ({"cut_bank": {"exclude": [{"x": 1, "y": 2}]}}, "exclude[0] must be"),
+    ({"cut_bank": {"exclude": {"x": 1, "y": 2, "r_m": 3}}}, "must be a list"),
+    ({"creek_fringe": {"ndvi_min": 1.5}}, "from 0 to 1"),
+    ({"creek_fringe": {"kinds": "stream"}}, "list of waterway kinds"),
+])
+def test_wrong_edge_settings_stop_the_profile_load(tmp_path, output, words):
+    with pytest.raises(ValueError, match=re.escape(words)):
+        GE.validate_edges(output)
+    with pytest.raises(ValueError, match=re.escape(words)):
+        GE.edge_settings(output)
+    import yaml
+    from biome_brain.profile import ProfileError
+    raw = yaml.safe_load(open(os.path.join(ROOT, "profiles", "worldwide.yaml"), encoding="utf-8"))
+    raw.setdefault("output", {}).update(output)
+    p = tmp_path / "p.yaml"
+    p.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ProfileError, match=re.escape(words)):
+        load_profile(str(p))
+
+
+def test_right_edge_settings_pass():
+    GE.validate_edges({"verge": {"width_m": 6, "fences": True, "enabled": True},
+                       "cut_bank": {"rules": {"grass": None, "creek": (30, 15.0, 0.2)}, "min_m2": 0,
+                                    "exclude": [{"x": 598607, "y": 4018492, "r_m": 420}]},
+                       "creek_fringe": {"enabled": False, "kinds": ["stream", "ditch"]}})
+    GE.validate_edges(None)
+    GE.validate_edges({"verge": False, "cut_bank": None})
 
 
 def test_grass_and_scrub_kinds_include_the_split_grasses():
@@ -332,3 +379,138 @@ def test_a_crowded_block_loses_its_verge_before_a_weaker_ground(tmp_path):
     assert share["BB_Verge_01"] == 0
     assert (addon / "Terrains" / "BiomeBrain" / "BB_Verge_01.emat.meta").exists()
     assert (addon / "Configs" / "Clutter" / "BiomeBrain" / "BB_c_set_Verge_01.conf.meta").exists()
+
+
+# --------------------------------------------------------------------------- #
+# canopy gate, coast, exclusion zones, scrub banks, strips
+# --------------------------------------------------------------------------- #
+def _canopy(bundle, area, raw):
+    """A lidar canopy raster as lidar-canopy writes it: uint8 half metres at
+    1 m (2 x 2 per cell), CHM_NODATA unseen; forest_inputs.json names it."""
+    from biome_brain.lidar import CHM_NODATA
+    path = bundle / "canopy.tif"
+    with rasterio.open(path, "w", driver="GTiff", height=N * 2, width=N * 2, count=1, dtype="uint8",
+                       crs=area.crs, transform=from_origin(LEFT, TOP, 1.0, 1.0),
+                       nodata=CHM_NODATA) as ds:
+        ds.write(np.kron(raw, np.ones((2, 2))).astype("uint8"), 1)
+    (bundle / "handoff" / E.FOREST_INPUTS).write_text(json.dumps(
+        {"canopy": str(path), "land_km2": 0.04, "scattered": None, "sea_level_m": 0.0}))
+
+
+def test_the_canopy_gate_reads_the_raster_in_half_metres(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    from biome_brain.lidar import CHM_NODATA
+    raw = np.zeros((N, N), "uint8")
+    raw[60:71, 0:15] = 8             # 4 m: under a 5 m gate, still bare soil
+    raw[60:71, 15:30] = 12           # 6 m: brush over the gate
+    raw[60:71, 30:45] = CHM_NODATA   # unseen: no canopy
+    _canopy(bundle, area, raw)
+    assert GE._canopy_strip(str(bundle / "canopy.tif"), area, 60, 61)[0, :30].tolist() \
+        == [4.0] * 15 + [6.0] * 15
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": {"canopy_m": 5.0}})
+    cut = _mask(bundle, "cut_bank")
+    assert cut[61:70, 1:14].any(axis=0).all()                    # raw 8 = 4 m stays cut bank
+    assert not cut[60:71, 16:29].any()                           # raw 12 = 6 m does not
+    assert cut[61:70, 31:44].any(axis=0).all()                   # unseen counts as open
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": True})  # the default 2.5 m gate
+    cut = _mask(bundle, "cut_bank")
+    assert not cut[60:71, 1:29].any() and cut[61:70, 31:44].any(axis=0).all()
+
+
+def _with_sea(bundle):
+    """A 45 degree sea bluff in the south-east: rows 80-99, the ground falls
+    east from 30 m at col 80 to the sea (below 0) from col 95; bare in rows
+    80-89, green in rows 90-99."""
+    with rasterio.open(bundle / "heightmap.tif", "r+") as ds:
+        h = ds.read(1)
+        c = np.arange(N)
+        h[80:, 80:] = np.clip(2.0 * (95 - c[80:]), 0, None)
+        h[80:, 95:] = -1.0
+        ds.write(h, 1)
+    p = bundle / "handoff" / E.NDVI_PNG
+    v = np.asarray(Image.open(p)).copy()
+    v[80:90, 80:] = _ndvi_png(np.array(0.05))
+    v[90:, 80:] = _ndvi_png(np.array(0.30))
+    Image.fromarray(v, mode="L").save(p)
+
+
+def test_the_coast_rule_takes_the_bare_bluff_not_the_green_one_nor_the_sea(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    _with_sea(bundle)
+    rep = GE.write_ground_edges(str(bundle), area, {"cut_bank": {"rules": {"grass": False}}})
+    cut = _mask(bundle, "cut_bank")
+    assert cut[81:89, 82:94].all()                               # the bare bluff
+    assert not cut[91:, 80:].any()                               # the green bluff
+    assert not cut[:, 95:].any()                                 # never on the sea
+    assert rep["cut_bank_rules_ha"]["coast"] > 0 and "grass" not in rep["cut_bank_rules_ha"]
+
+
+def test_no_cut_bank_inside_an_exclusion_circle(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    _with_sea(bundle)
+    zone = {"x": LEFT + 2 * 88, "y": TOP - 2 * 85, "r_m": 8.0}   # the bare bluff's middle
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": {"exclude": [zone]}})
+    cut = _mask(bundle, "cut_bank")
+    x = LEFT + (cols + 0.5) * CELL
+    y = TOP - (rows + 0.5) * CELL
+    inside = np.hypot(x - zone["x"], y - zone["y"]) <= zone["r_m"]
+    assert inside.sum() > 40 and not (cut & inside).any()
+    assert cut[60:71, 0:50].any()                                # elsewhere the rules hold
+    assert (cut[80:90, 82:94] & ~inside[80:90, 82:94]).any()
+
+
+def test_a_bare_steep_scrub_bank_beside_a_creek_is_cut_bank_a_green_one_not(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    hoff = bundle / "handoff"
+    # sage scrub on both creek banks, cols 70-80
+    scrub = np.asarray(Image.open(hoff / "surface_sage_scrub.png")) > 127
+    scrub = scrub | ((rows >= 35) & (rows <= 58) & (cols >= 70) & (cols <= 80))
+    _save(hoff / "surface_sage_scrub.png", scrub)
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": {"rules": {"grass": False}}})
+    cut = _mask(bundle, "cut_bank")
+    assert cut[36:58, 73].all()                                  # dry west bank: bare scrub
+    assert not cut[36:58, 77].any()                              # green east bank
+    # without imagery scrub keeps its paint (only grass goes by slope alone)
+    os.remove(hoff / E.NDVI_PNG)
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": {"rules": {"grass": False}}})
+    cut = _mask(bundle, "cut_bank")
+    assert cut is None or not cut[36:58, 70:81].any()
+
+
+def test_strips_give_the_same_masks_as_one_pass(tmp_path, monkeypatch):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    _with_sea(bundle)
+    raw = np.zeros((N, N), "uint8")
+    raw[60:71, 15:30] = 12
+    _canopy(bundle, area, raw)
+    settings = GE.edge_settings(ALL_ON)
+    one = GE.edge_masks(str(bundle), area, settings)
+    monkeypatch.setattr(GE, "STRIP_ROWS", 7)
+    rep = {}
+    many = GE.edge_masks(str(bundle), area, settings, report=rep)
+    assert set(one) == set(GE.EDGE_SURFACES)
+    for name in GE.EDGE_SURFACES:
+        assert one[name].any() and (one[name] == many[name]).all(), name
+    assert sum(rep["cut_bank_rules_ha"].values()) == pytest.approx(one["cut_bank"].sum() * 4 / 1e4, abs=0.01)
+
+
+def test_the_report_handoff_lists_the_edge_layers(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    hoff = bundle / "handoff"
+    doc = json.loads((hoff / "surface_layers.json").read_text())
+    before = [lyr["surface"] for lyr in doc["layers"]]
+    pngs = sorted(lyr["mask"] for lyr in doc["layers"])
+    (hoff / "handoff_report.json").write_text(json.dumps(
+        {"surface_masks": pngs, "surface_layers": before}))
+    handoff = {"surface_masks": list(pngs), "surface_layers": list(before)}
+    GE.write_ground_edges(str(bundle), area, ALL_ON, handoff=handoff)
+    names = [lyr["surface"] for lyr in json.loads((hoff / "surface_layers.json").read_text())["layers"]]
+    assert handoff["surface_layers"] == names and set(GE.EDGE_SURFACES) <= set(names)
+    assert set(handoff["surface_masks"]) == set(pngs) | {f"surface_{n}.png" for n in GE.EDGE_SURFACES}
+    assert set(handoff["edges"]["layers_ha"]) == set(GE.EDGE_SURFACES)
+    disk = json.loads((hoff / "handoff_report.json").read_text())
+    assert disk["surface_masks"] == handoff["surface_masks"] and disk["surface_layers"] == names
+    # turned off: the lists lose them again, and the edges entry goes
+    GE.write_ground_edges(str(bundle), area, {}, handoff=handoff)
+    assert handoff["surface_layers"] == before and handoff["surface_masks"] == pngs
+    assert "edges" not in handoff

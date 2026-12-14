@@ -78,11 +78,13 @@ CUT_BANK_RULES = {
     "road": (35.0, 12.0, 0.15),
     "grass": (38.0, None, 0.10),
 }
-# under lidar crowns this tall it is a forest floor. Not lower: on Point Sur's
-# steep summer grass the canopy raster reads 1-4 m (median 2 m) where NAIP
-# shows bare ground (lidar noise on steep slopes, tall dead grass), and a 2 m
-# gate took two thirds of the bare slopes away.
-CUT_BANK_CANOPY_M = 5.0
+# under lidar crowns this tall (metres; the raster is in half metres,
+# lidar.CHM_STEP_M) it is not bare soil: tall brush or trees. Not lower: on
+# Point Sur's steep summer grass the canopy raster reads 0.5-2 m (median 1 m)
+# where NAIP shows bare ground (lidar noise on steep slopes, tall dead grass),
+# and a 1 m gate took two thirds of the bare slopes away. Point Sur window:
+# 22.3 ha of cut bank at 2.5 m, 24.7 ha at 5 m (the extra under 2.5-5 m brush).
+CUT_BANK_CANOPY_M = 2.5
 # patches smaller than this are left as they were: a cell or two of soil is
 # a smudge under the 3 m paint blur, yet takes one of the five materials of
 # its terrain block (Point Sur window: 1,388 blocks with cut bank at 4 m2,
@@ -101,23 +103,104 @@ FRINGE_NDVI_MIN = 0.18
 FRINGE_KINDS = ("stream",)        # the rivers have their riparian forest band
 
 DEFAULTS = {
-    VERGE: {"width_m": VERGE_M, "fence_m": VERGE_FENCE_M, "fences": True,
+    # fences: the fence verge waits for the block budget of the dry-grass
+    # split (look plan item 3) to be measured; `verge: {fences: true}` turns
+    # it on (Point Sur window: 4.5 of 21.9 ha)
+    VERGE: {"width_m": VERGE_M, "fence_m": VERGE_FENCE_M, "fences": False,
             "building_m": VERGE_BUILDING_M},
+    # exclude: [{x, y, r_m}, ...] circles in the map's CRS that get no cut
+    # bank (a headland of dark rock that the paint cannot make)
     CUT_BANK: {"rules": CUT_BANK_RULES, "canopy_m": CUT_BANK_CANOPY_M,
                "min_m2": CUT_BANK_MIN_M2,
-               "road_up_m": ROAD_CUT_UP_M},
+               "road_up_m": ROAD_CUT_UP_M, "exclude": ()},
     CREEK_FRINGE: {"near_m": FRINGE_NEAR_M, "far_m": FRINGE_FAR_M,
-                   "ndvi_min": FRINGE_NDVI_MIN},
+                   "ndvi_min": FRINGE_NDVI_MIN, "kinds": FRINGE_KINDS},
 }
+_FLAGS = {"enabled", "fences"}
+_NDVI_KEYS = {"ndvi_min"}
 
 STRIP_ROWS = 1024
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(v)
+
+
+def validate_edges(output: dict | None) -> None:
+    """Raise ValueError naming the first wrong edge-layer setting of a
+    profile's `output` (an unknown key, a value that is not a number, a cut
+    bank rule that is not [min slope deg, reach m or null, max NDVI]), so a
+    mistake stops the profile load, not the end of a long build. A rule set
+    to false or null is off."""
+    output = output if isinstance(output, dict) else {}
+    for name in EDGE_SURFACES:
+        v = output.get(name)
+        where = f"output.{name}"
+        if v is None or isinstance(v, bool):
+            continue
+        if not isinstance(v, dict):
+            raise ValueError(f"{where} must be true, false or a dict of settings, not {v!r}")
+        known = set(DEFAULTS[name]) | {"enabled"}
+        for k, x in v.items():
+            if k not in known:
+                raise ValueError(f"{where}.{k} is not a setting (known: {', '.join(sorted(known))})")
+            if k in _FLAGS:
+                if not isinstance(x, bool):
+                    raise ValueError(f"{where}.{k} must be true or false, not {x!r}")
+            elif k == "rules":
+                _validate_rules(x, f"{where}.rules")
+            elif k == "exclude":
+                _validate_exclude(x, f"{where}.exclude")
+            elif k == "kinds":
+                if not isinstance(x, (list, tuple)) or not all(isinstance(i, str) for i in x):
+                    raise ValueError(f"{where}.kinds must be a list of waterway kinds, not {x!r}")
+            elif not _number(x) or x < 0 or (k in _NDVI_KEYS and x > 1):
+                raise ValueError(f"{where}.{k} must be a number"
+                                 + (" from 0 to 1" if k in _NDVI_KEYS else " of 0 or more")
+                                 + f", not {x!r}")
+
+
+def _validate_rules(rules, where: str) -> None:
+    if not isinstance(rules, dict):
+        raise ValueError(f"{where} must be a dict of rules ({', '.join(CUT_BANK_RULES)})")
+    for k, r in rules.items():
+        if k not in CUT_BANK_RULES:
+            raise ValueError(f"{where}.{k} is not a rule (known: {', '.join(CUT_BANK_RULES)})")
+        if r is None or r is False:
+            continue                                  # the rule is off
+        shape = "[min slope deg, " + ("null" if k == "grass" else "reach m") + ", max NDVI]"
+        if not isinstance(r, (list, tuple)) or len(r) != 3:
+            raise ValueError(f"{where}.{k} must be {shape} or false, not {r!r}")
+        deg, reach, ndvi_max = r
+        if not _number(deg) or not 0 <= deg <= 90:
+            raise ValueError(f"{where}.{k}: the slope must be 0-90 degrees, not {deg!r}")
+        if k == "grass":
+            if reach is not None:
+                raise ValueError(f"{where}.grass holds anywhere: its reach must be null, not {reach!r}")
+        elif not _number(reach) or reach < 0:
+            raise ValueError(f"{where}.{k}: the reach must be metres of 0 or more, not {reach!r}")
+        if not _number(ndvi_max) or not -1 <= ndvi_max <= 1:
+            raise ValueError(f"{where}.{k}: the NDVI must be -1 to 1, not {ndvi_max!r}")
+
+
+def _validate_exclude(zones, where: str) -> None:
+    if not isinstance(zones, (list, tuple)):
+        raise ValueError(f"{where} must be a list of {{x, y, r_m}} circles, not {zones!r}")
+    for i, z in enumerate(zones):
+        if not isinstance(z, dict) or set(z) != {"x", "y", "r_m"} \
+                or not all(_number(z[k]) for k in ("x", "y", "r_m")) or z["r_m"] <= 0:
+            raise ValueError(f"{where}[{i}] must be {{x: <easting>, y: <northing>, r_m: <metres>}} "
+                             f"in the map's CRS, not {z!r}")
 
 
 def edge_settings(output: dict | None) -> dict:
     """{surface: settings} of the edge layers a profile's `output` turns on.
     A key that is true takes DEFAULTS; a dict overrides them (a `rules` dict
-    of the cut bank overrides single rules) unless it holds enabled: false."""
+    of the cut bank overrides single rules, a rule set to false or null is
+    off) unless it holds enabled: false. Wrong settings raise ValueError
+    (validate_edges)."""
     output = output or {}
+    validate_edges(output)
     out = {}
     for name in EDGE_SURFACES:
         v = output.get(name)
@@ -128,7 +211,9 @@ def edge_settings(output: dict | None) -> dict:
                 continue
             s = {**DEFAULTS[name], **{k: x for k, x in v.items() if k != "enabled"}}
             if name == CUT_BANK:
-                s["rules"] = {**CUT_BANK_RULES, **(v.get("rules") or {})}
+                s["rules"] = {k: tuple(r) for k, r in
+                              {**CUT_BANK_RULES, **(v.get("rules") or {})}.items()
+                              if r is not None and r is not False}
             out[name] = s
         else:
             out[name] = dict(DEFAULTS[name])
@@ -233,11 +318,14 @@ def _sea_level(bundle: str) -> float:
 
 
 def _canopy_strip(path, area: TerrainArea, r0: int, r1: int) -> np.ndarray | None:
-    """Lidar canopy height (m) on grid rows r0:r1, the tallest within a cell."""
+    """Lidar canopy height (m) on grid rows r0:r1, the tallest within a cell
+    (0 where the raster saw nothing). The raster holds half metres
+    (lidar.CHM_STEP_M, CHM_NODATA unseen), as enfusion.canopy_mask reads it."""
     if not path or not os.path.exists(path):
         return None
     import rasterio
     from rasterio.windows import from_bounds
+    from .lidar import CHM_NODATA, CHM_STEP_M
     left, _b, right, top = area.bounds
     cell = area.cell_m
     try:
@@ -247,9 +335,11 @@ def _canopy_strip(path, area: TerrainArea, r0: int, r1: int) -> np.ndarray | Non
             k = max(1, int(round(cell / abs(ds.transform.a))))
             win = from_bounds(left, top - r1 * cell, right, top - r0 * cell, ds.transform)
             a = ds.read(1, window=win, out_shape=((r1 - r0) * k, area.cols * k), boundless=True,
-                        fill_value=0).astype("float32")
+                        fill_value=CHM_NODATA)
+            unseen = a == CHM_NODATA
             if ds.nodata is not None:
-                a[a == ds.nodata] = 0
+                unseen |= a == ds.nodata
+            a = np.where(unseen, 0, a).astype("float32") * CHM_STEP_M
     except Exception:
         return None
     a[~np.isfinite(a)] = 0
@@ -335,6 +425,11 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     rule_cells = {k: 0 for k in rules}
     rules_ix = {k: i + 1 for i, k in enumerate(rules)}
     rule_of = np.zeros(shape, "uint8") if cut is not None else None   # the rule that took a cell
+    keep_out = None                               # cut-bank exclusion circles
+    if cut is not None and settings[CUT_BANK].get("exclude"):
+        from shapely.geometry import Point
+        keep_out = rio.rasterize_mask([Point(float(z["x"]), float(z["y"])).buffer(float(z["r_m"]))
+                                       for z in settings[CUT_BANK]["exclude"]], area)
     sea_all = np.zeros(shape, bool)               # the sea, for every layer
     if settings:
         import rasterio
@@ -409,6 +504,8 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                                "coast": lambda: dist(sea),
                                "road": road_cut}
                     land = ~sea[inner] & ~bed[r0:r1] & ~river_bed[r0:r1] & ~shaded
+                    if keep_out is not None:
+                        land &= ~keep_out[r0:r1]
                     for name, (deg, reach, ndvi_max) in rules.items():
                         hit = land & (slope >= float(deg))
                         if reach is not None:
@@ -516,12 +613,46 @@ def write_edge_layers(hoff: str, masks: dict, materials: dict | None = None) -> 
     return written
 
 
+def sync_handoff_report(hoff: str, handoff: dict | None) -> None:
+    """Bring a build's report `handoff` block (and handoff_report.json) up to
+    date with the paint on disk after the late layers (the riverbed, the edge
+    layers): `surface_layers` from surface_layers.json, `surface_masks` the
+    surface_*.png files of its layers and the earlier masks still there."""
+    path = os.path.join(hoff, "surface_layers.json")
+    if not os.path.exists(path):
+        return
+    with open(path) as f:
+        layers = json.load(f).get("layers", [])
+    names = [str(lyr.get("surface")) for lyr in layers]
+    pngs = {str(lyr["mask"]) for lyr in layers if lyr.get("mask")}
+    docs = [handoff] if isinstance(handoff, dict) else []
+    rpath = os.path.join(hoff, "handoff_report.json")
+    disk = None
+    if os.path.exists(rpath):
+        try:
+            with open(rpath) as f:
+                disk = json.load(f)
+        except (OSError, ValueError):
+            disk = None
+        if isinstance(disk, dict):
+            docs.append(disk)
+    for d in docs:
+        old = set(d.get("surface_masks") or [])
+        d["surface_layers"] = names
+        d["surface_masks"] = sorted(p for p in old | pngs if os.path.exists(os.path.join(hoff, p)))
+    if isinstance(disk, dict):
+        with open(rpath, "w") as f:
+            json.dump(disk, f, indent=2)
+
+
 def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dict | None = None,
-                       *, debug: bool = False) -> dict:
+                       *, debug: bool = False, handoff: dict | None = None) -> dict:
     """The late edge layers of a bundle (see the module doc), from the
     profile's `output` (its `verge`, `cut_bank`, `creek_fringe` keys and
     `surface_materials`). Returns {surface: hectares, ...}; the layers that
-    are off are taken out of an earlier build's paint."""
+    are off are taken out of an earlier build's paint. `handoff` (a build's
+    report["handoff"]) gets the result as `edges` and its surface lists
+    brought up to date (sync_handoff_report)."""
     if area is None:
         from .bundle_trees import bundle_area
         with open(os.path.join(bundle, "manifest.json")) as f:
@@ -538,4 +669,10 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
     if debug or written:
         print("  edges  : " + (", ".join(f"{n} {rep['layers_ha'][n]:g} ha" for n in written)
                                or "no edge layers"))
+    if isinstance(handoff, dict):
+        if written:
+            handoff["edges"] = rep
+        else:
+            handoff.pop("edges", None)
+        sync_handoff_report(hoff, handoff)
     return rep

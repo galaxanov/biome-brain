@@ -321,9 +321,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     # when the profile turns them off
     if (profile.output or {}).get("enfusion", True):
         from .groundedges import write_ground_edges
-        edges = write_ground_edges(out_dir, area, profile.output, debug=debug)
-        if edges.get("layers_ha") and isinstance(report.get("handoff"), dict):
-            report["handoff"]["edges"] = edges
+        write_ground_edges(out_dir, area, profile.output, debug=debug,
+                           handoff=report.get("handoff"))
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     t0 = time.time()
