@@ -704,7 +704,10 @@ def satmap_grade_settings(img: dict | None) -> dict | None:
         return None
     season = str(raw.get("season", "summer"))
     if "ratio" in raw:
-        ratio = tuple(float(v) for v in raw["ratio"])
+        try:
+            ratio = tuple(float(v) for v in raw["ratio"])
+        except TypeError:
+            ratio = ()
         if len(ratio) != 3 or min(ratio) <= 0:
             raise ValueError("sources.imagery.satmap_grade.ratio: three numbers over 0 (R, G, B)")
     elif season in SATGRADE_SEASONS:
@@ -712,6 +715,14 @@ def satmap_grade_settings(img: dict | None) -> dict | None:
     else:
         raise ValueError(f"sources.imagery.satmap_grade.season: {season!r} is not one of "
                          f"{', '.join(SATGRADE_SEASONS)} (or give a ratio)")
+    try:
+        return _satmap_grade_values(raw, season, ratio)
+    except TypeError as e:          # a null or a list where a number goes
+        raise ValueError(f"sources.imagery.satmap_grade: a value of the wrong type ({e})") from None
+
+
+def _satmap_grade_values(raw: dict, season: str, ratio) -> dict | None:
+    """The numbers of satmap_grade_settings (TypeError for a wrong type)."""
     strength = float(raw.get("strength", SATGRADE_STRENGTH))
     if not 0.0 <= strength <= 1.0:
         raise ValueError(f"sources.imagery.satmap_grade.strength: 0..1, not {strength}")

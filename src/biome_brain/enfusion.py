@@ -121,8 +121,17 @@ DUNE_NDVI_MIN = -0.07     # with satellite imagery: above bare sand (NAIP Big Su
 # under 0.30 m. Without NDVI the whole field is dune.
 DUNE_FIELD_WINDOW_M = 20.0
 DUNE_FIELD_REACH_M = 16.0
-DUNE_SAND_NDVI_MAX = 0.0
+DUNE_SAND_NDVI_MAX = 0.03
 DUNE_SWALE_NDVI_MIN = 0.22
+# The split is not a hard NDVI contour (sand ovals with crisp rims, a
+# camouflage pattern from above): the sand limit rises by DUNE_CREST_SAND_NDVI
+# on crests (ground above its Gaussian of sigma DUNE_CREST_SIGMA_M), where the
+# wind keeps the sand open, and is warped by DUNE_EDGE_NOISE of world-fixed
+# noise (edge_noise; 12 m and 4 m), so sand frays into the dune grass. A swale
+# is only a hollow (ground below that Gaussian).
+DUNE_CREST_SIGMA_M = 8.0
+DUNE_CREST_SAND_NDVI = 0.06
+DUNE_EDGE_NOISE = 0.05
 
 # Golden grass mottling (needs NDVI): one golden material on 41.5% of Point
 # Sur's land, in patches up to 165 ha, where the real terrace is 10-40 m
@@ -132,8 +141,12 @@ DUNE_SWALE_NDVI_MIN = 0.22
 # GRASS_GREEN_NDVI_MIN, dry_grass_bare under GRASS_BARE_NDVI_MAX (bare soil,
 # trails and cattle tracks), golden dry_grass between.
 GRASS_SMOOTH_M = 3.0
-GRASS_GREEN_NDVI_MIN = 0.22
+GRASS_GREEN_NDVI_MIN = 0.25
 GRASS_BARE_NDVI_MAX = 0.0
+# The limits are warped by GRASS_EDGE_NOISE of world-fixed noise (edge_noise,
+# 20 m and 7 m), so green and bare patches fray into the gold instead of
+# meeting it along a smooth NDVI contour (round bare discs, a straight seam).
+GRASS_EDGE_NOISE = 0.05
 # The stock lawn (Grass_01, green-white) only where the satellite shows green
 # turf: on a map that paints golden dry_grass, built land with no biome (a
 # ranch, a light station) and pasture under this NDVI take the golden grass.
@@ -303,18 +316,77 @@ def dune_mask(biome_id, reg, ndvi=None, field=None):
     return m
 
 
-def _relief_std(dem, cell_m: float, window_m: float = DUNE_FIELD_WINDOW_M):
-    """Standard deviation, over window_m, of the ground minus its Gaussian of
-    sigma window_m: the hummocks and ridges, not the slope they sit on."""
+def _land_filled(dem, land=None):
+    """`dem` as float64 with the cells off `land` (and the non-finite ones)
+    taken from the nearest land cell: a window build carries the sea floor's
+    depths there, a tiled bundle 0 m, and a filter must see the same ground."""
     from scipy import ndimage
     z = np.asarray(dem, "float64")
-    if not np.isfinite(z).all():
-        z = np.where(np.isfinite(z), z, np.nanmean(z) if np.isfinite(z).any() else 0.0)
+    ok = np.isfinite(z)
+    if land is not None and land.shape == z.shape:
+        ok &= land
+    if ok.all():
+        return z
+    if not ok.any():
+        return np.where(np.isfinite(z), z, 0.0)
+    idx = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True)
+    return z[tuple(idx)]
+
+
+def _relief_std(dem, cell_m: float, window_m: float = DUNE_FIELD_WINDOW_M, land=None):
+    """Standard deviation, over window_m, of the ground minus its Gaussian of
+    sigma window_m: the hummocks and ridges, not the slope they sit on. Cells
+    off `land` take the nearest land height first (_land_filled)."""
+    from scipy import ndimage
+    z = _land_filled(dem, land)
     n = max(window_m / cell_m, 1.0)
     rel = z - ndimage.gaussian_filter(z, n)
     size = max(int(round(n)), 1)
     var = ndimage.uniform_filter(rel * rel, size) - ndimage.uniform_filter(rel, size) ** 2
     return np.sqrt(np.maximum(var, 0.0))
+
+
+def _lattice_hash(i, j, seed: int):
+    """Values in [-1, 1] for integer lattice points (i, j): a 32-bit mix, so
+    the same world point gives the same value on every map and window."""
+    m = np.uint64(0xFFFFFFFF)
+    h = (i.astype("uint64") * np.uint64(0x9E3779B1) + j.astype("uint64") * np.uint64(0x85EBCA77)
+         + np.uint64((seed * 0xC2B2AE3D) & 0xFFFFFFFF)) & m
+    h ^= h >> np.uint64(15)
+    h = (h * np.uint64(0x2C1B3C6D)) & m
+    h ^= h >> np.uint64(12)
+    h = (h * np.uint64(0x297A2D39)) & m
+    h ^= h >> np.uint64(15)
+    return (h.astype("float64") / 4294967295.0 * 2.0 - 1.0).astype("float32")
+
+
+def _value_noise(transform, rows: slice, cols: slice, scale_m: float, seed: int):
+    """Smooth value noise in [-1, 1] on lattice points scale_m apart in world
+    metres, for the cells rows x cols of a north-up grid with this transform."""
+    def axis(sl, start, step):
+        c = np.arange(sl.start, sl.stop, dtype="float64")
+        t = (start + (c + 0.5) * step) / scale_m
+        i = np.floor(t)
+        f = t - i
+        return i.astype("int64"), (f * f * (3 - 2 * f)).astype("float32")
+    ix, sx = axis(cols, transform.c, transform.a)
+    iy, sy = axis(rows, transform.f, transform.e)
+    ux, uy = np.unique(np.concatenate([ix, ix + 1])), np.unique(np.concatenate([iy, iy + 1]))
+    gy, gx = np.meshgrid(uy, ux, indexing="ij")
+    lat = _lattice_hash(gx, gy, seed)                              # (lattice rows, lattice cols)
+    px, py = np.searchsorted(ux, ix), np.searchsorted(uy, iy)
+    along = lat[:, px] * (1 - sx) + lat[:, px + 1] * sx          # (lattice rows, cols)
+    return along[py] * (1 - sy)[:, None] + along[py + 1] * sy[:, None]
+
+
+def edge_noise(transform, rows: slice, cols: slice, scales_m=(20.0, 7.0), seed: int = 0):
+    """Two octaves of world-fixed value noise (_value_noise), weights 0.65 and
+    0.35, about -1..1: warps the limits that split a surface, so patch edges
+    fray instead of following a smooth contour. The same at a point whatever
+    window or tile it is built in."""
+    out = 0.65 * _value_noise(transform, rows, cols, scales_m[0], seed)
+    out += 0.35 * _value_noise(transform, rows, cols, scales_m[1], seed + 1)
+    return out.astype("float32")
 
 
 def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None) -> dict:
@@ -361,7 +433,8 @@ def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None
             # the relief of a padded window, so the filters see past the edge
             pr0, pr1 = max(r0 - pad, 0), min(r1 + pad, rows)
             pc0, pc1 = max(c0 - pad, 0), min(c1 + pad, cols)
-            rough = _relief_std(dem[pr0:pr1, pc0:pc1], cell) > f["relief_m"]
+            rough = _relief_std(dem[pr0:pr1, pc0:pc1], cell,
+                                land=land[pr0:pr1, pc0:pc1]) > f["relief_m"]
             if reach:
                 rough = ndimage.binary_dilation(rough, iterations=reach)
             rough = rough[r0 - pr0:r1 - pr0, c0 - pc0:c1 - pc0]
@@ -372,18 +445,40 @@ def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None
     sand = np.zeros(shape, bool)
     swale = np.zeros(shape, bool)
     if ndvi is not None and ndvi.shape == shape:
-        sand = ndimage.binary_opening(field & (np.nan_to_num(ndvi, nan=1.0) < DUNE_SAND_NDVI_MAX))
-        swale = field & ~sand & (np.nan_to_num(ndvi, nan=-1.0) > DUNE_SWALE_NDVI_MIN)
+        # worked in the field's box (a 20 km map is 10240 cells a side)
+        rr, cc = np.nonzero(field)
+        b = (slice(rr.min(), rr.max() + 1), slice(cc.min(), cc.max() + 1))
+        fb = field[b]
+        nd = ndvi[b]
+        limit = DUNE_SAND_NDVI_MAX + DUNE_EDGE_NOISE * edge_noise(
+            area.transform, b[0], b[1], scales_m=(12.0, 4.0), seed=11)
+        hollow = None
+        if dem is not None:
+            p = int(np.ceil(4 * DUNE_CREST_SIGMA_M / cell)) + 2
+            pr0, pr1 = max(b[0].start - p, 0), min(b[0].stop + p, rows)
+            pc0, pc1 = max(b[1].start - p, 0), min(b[1].stop + p, cols)
+            z = _land_filled(dem[pr0:pr1, pc0:pc1], land[pr0:pr1, pc0:pc1])
+            rel = z - ndimage.gaussian_filter(z, DUNE_CREST_SIGMA_M / cell)
+            rel = rel[b[0].start - pr0:b[0].stop - pr0, b[1].start - pc0:b[1].stop - pc0]
+            limit = limit + DUNE_CREST_SAND_NDVI * (rel > 0)
+            hollow = rel < 0
+        sb = ndimage.binary_opening(fb & (np.nan_to_num(nd, nan=1.0) < limit)) & fb
+        wb = fb & ~sb & (np.nan_to_num(nd, nan=-1.0) > DUNE_SWALE_NDVI_MIN)
+        if hollow is not None:
+            wb &= hollow
+        sand[b], swale[b] = sb, wb
     return {"field": field, "sand": sand, "swale": swale, "dune": field & ~sand & ~swale}
 
 
-def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048):
+def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048, transform=None):
     """(green, bare) bool grids splitting the golden-grass cells `dry` by the
     satellite: the NDVI smoothed with a Gaussian of sigma GRASS_SMOOTH_M
     (cells with no NDVI left out of the mean; cells with none near stay
     golden), green over GRASS_GREEN_NDVI_MIN, bare under GRASS_BARE_NDVI_MAX,
     then a 3 x 3 majority of the three, so patches are at least about 50 m2.
-    Worked in strips of rows (a 20 km map is 10240 cells a side)."""
+    With the grid's `transform` both limits are warped by GRASS_EDGE_NOISE of
+    world-fixed noise (edge_noise). Worked in strips of rows (a 20 km map is
+    10240 cells a side)."""
     from scipy import ndimage
     rows = dry.shape[0]
     green = np.zeros(dry.shape, bool)
@@ -403,10 +498,14 @@ def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048):
         sm = np.full(nd.shape, np.nan, "float32")
         np.divide(num, den, out=sm, where=den > 0.05)
         del num, den, nd, ok
-        votes = [ndimage.uniform_filter((d & ~(sm > GRASS_GREEN_NDVI_MIN) & ~(sm < GRASS_BARE_NDVI_MAX))
-                                        .astype("float32"), 3),
-                 ndimage.uniform_filter((d & (sm > GRASS_GREEN_NDVI_MIN)).astype("float32"), 3),
-                 ndimage.uniform_filter((d & (sm < GRASS_BARE_NDVI_MAX)).astype("float32"), 3)]
+        if transform is not None:
+            sm -= GRASS_EDGE_NOISE * edge_noise(transform, slice(pa, pb),
+                                                slice(0, dry.shape[1]), seed=7)
+        is_green, is_bare = sm > GRASS_GREEN_NDVI_MIN, sm < GRASS_BARE_NDVI_MAX
+        votes = [ndimage.uniform_filter((d & ~is_green & ~is_bare).astype("float32"), 3),
+                 ndimage.uniform_filter((d & is_green).astype("float32"), 3),
+                 ndimage.uniform_filter((d & is_bare).astype("float32"), 3)]
+        del is_green, is_bare
         pick = np.argmax(np.stack(votes), axis=0)     # ties stay golden
         del votes, sm
         green[a:b] = (d & (pick == 1))[a - pa:b - pa]
@@ -459,7 +558,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
             _add("grass", built_ground & lawn)
             _add("dry_grass", built_ground & ~lawn)
             if "grass" in masks:
-                dry = (masks["grass"] > 0) & ~lawn & np.isfinite(ndvi)
+                # pasture only (grass-kind biomes): a wet meadow keeps its green
+                pasture = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
+                dry = ((masks["grass"] > 0) & ~lawn & np.isfinite(ndvi)
+                       & np.isin(biome_id, pasture))
                 masks["grass"][dry] = 0
                 _add("dry_grass", dry)
         else:
@@ -467,7 +569,8 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     else:
         _add("grass", built_ground)
     if has_ndvi and "dry_grass" in masks:
-        green, bare = grass_mottling(masks["dry_grass"] > 0, ndvi, area.cell_m)
+        green, bare = grass_mottling(masks["dry_grass"] > 0, ndvi, area.cell_m,
+                                     transform=area.transform)
         masks["dry_grass"][green | bare] = 0
         _add("dry_grass_green", green)
         _add("dry_grass_bare", bare)

@@ -37,7 +37,9 @@ def test_settings_off_unless_asked():
 
 @pytest.mark.parametrize("bad", [{"season": "monsoon"}, {"strength": 1.5},
                                  {"ratio": [1, 0.8]}, {"ndvi": [0.3, 0.1]},
-                                 {"bare_ndvi": [-0.1, 0.0]}, {"bare_ndvi": [0.2, 0.0]}, "gold"])
+                                 {"bare_ndvi": [-0.1, 0.0]}, {"bare_ndvi": [0.2, 0.0]}, "gold",
+                                 {"strength": None}, {"ndvi": 0.1}, {"bare_ndvi": None},
+                                 {"ratio": 1}, {"strength": [0.5]}])
 def test_settings_refuse_bad_values(bad):
     with pytest.raises(ValueError):
         I.satmap_grade_settings({"satmap_grade": bad})
@@ -59,7 +61,9 @@ def test_profile_load_refuses_a_bad_grade(tmp_path):
     old = "satmap_grade: {season: summer, strength: 0.7}"
     assert old in src
     for new in ("satmap_grade: {season: winter}",
-                "satmap_grade: {biomes: [no_such_biome]}"):
+                "satmap_grade: {biomes: [no_such_biome]}",
+                "satmap_grade: {strength: null}",          # a wrong type: a message, not a traceback
+                "satmap_grade: {ndvi: 0.1}"):
         f = tmp_path / "p.yaml"
         f.write_text(src.replace(old, new), encoding="utf-8")
         with pytest.raises(ProfileError):

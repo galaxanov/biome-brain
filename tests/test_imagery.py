@@ -227,6 +227,73 @@ def test_scrub_lidar_gate_is_optional(tmp_path):
     assert open_scrub_lidar_kwargs(off, area) == {}
 
 
+def test_profile_load_checks_the_scrub_gate_keys(tmp_path):
+    # a string "false" left the gate on; a word for a limit stopped a build
+    # after the NDVI download: both are refused when the profile loads
+    import os
+    from biome_brain.profile import ProfileError, load_profile
+    src = open(os.path.join(os.path.dirname(__file__), "..", "profiles", "point-sur-20k.yaml"),
+               encoding="utf-8").read()
+    old = "    open_scrub_to: annual_grassland\n"
+    assert old in src
+    f = tmp_path / "p.yaml"
+    for extra in ('open_lidar: "false"', "open_chm_max_m: high", "open_shrub_max: 1.5",
+                  "open_shrub_min_m: -1", "open_chm_max_m: .nan", "open_shrub_max: true"):
+        f.write_text(src.replace(old, old + "    " + extra + "\n"), encoding="utf-8")
+        with pytest.raises(ProfileError, match="sources.imagery.open_"):
+            load_profile(str(f))
+    for extra in ("open_lidar: false", "open_chm_max_m: 0.6", "open_shrub_max: 0.2",
+                  "open_shrub_min_m: 0"):
+        f.write_text(src.replace(old, old + "    " + extra + "\n"), encoding="utf-8")
+        load_profile(str(f))
+
+
+def test_the_scrub_the_lidar_keeps_adds_no_bush(tmp_path, monkeypatch):
+    # the lidar gate gives dormant sage back to scrub; the scrub fill grew
+    # into it while its cap was not full (+107 bushes in the 5 km window).
+    # The bushes stay at what the NDVI rule alone gives
+    from types import SimpleNamespace
+    from rasterio.crs import CRS
+    from rasterio.transform import from_origin
+    from biome_brain import enfusion as E
+    from biome_brain import features as F
+    from biome_brain.area import TerrainArea
+    from biome_brain.imagery import open_scrub_to_grass
+    n = 120
+    area = TerrainArea(crs=CRS.from_epsg(26910), transform=from_origin(0, n * 2.0, 2.0, 2.0),
+                       cell_m=2.0, rows=n, cols=n)
+    biomes = [SimpleNamespace(code=1, key="redwood", kind="forest", forest_type=None),
+              SimpleNamespace(code=2, key="coastal_scrub", kind="scrub", forest_type=None),
+              SimpleNamespace(code=3, key="annual_grassland", kind="grass", forest_type=None)]
+    bid0 = np.full((n, n), 2, "uint8")
+    ndvi = np.full((n, n), 0.4, "float32"); ndvi[:, 40:100] = 0.08   # brown: grass or dormant sage
+    chm = np.zeros((n, n), "float32"); chm[:, 70:] = 1.2            # the lidar sees sage east
+    shrub = np.zeros((n, n), "float32"); shrub[:, 70:] = 0.9
+    gated, _ = open_scrub_to_grass(bid0, ndvi, biomes, "annual_grassland", cell_m=2.0,
+                                   chm=chm, shrub=shrub)
+    ndvi_only, _ = open_scrub_to_grass(bid0, ndvi, biomes, "annual_grassland", cell_m=2.0)
+    assert (gated == 2).sum() > (ndvi_only == 2).sum()
+    reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32"),
+           "dem": np.zeros((n, n), "float32")}
+    chm_file = tmp_path / "chm.tif"; chm_file.write_bytes(b"x")
+    prof = SimpleNamespace(biomes=biomes, output={},
+                           sources={"canopy": {"path": str(chm_file)},
+                                    "imagery": {"enabled": True, "open_scrub_to": "annual_grassland"}})
+    monkeypatch.setattr(E, "canopy_path", lambda p: str(chm_file))
+    total = lambda r: sum(r["counts"].values())
+    base = F.export_scrub(reg, area, str(tmp_path), profile=prof, biome_id=ndvi_only, ndvi=ndvi,
+                          max_count=40000)
+    now = F.export_scrub(reg, area, str(tmp_path), profile=prof, biome_id=gated, ndvi=ndvi,
+                         max_count=40000)
+    # (the NDVI-only grid is rebuilt from the gated one: within a few bushes)
+    assert total(base) * 0.97 <= total(now) <= total(base) + max(5, total(base) * 0.002)
+    # without the gate (no canopy raster) the fill grows as it always did
+    monkeypatch.setattr(E, "canopy_path", lambda p: None)
+    free = F.export_scrub(reg, area, str(tmp_path), profile=prof, biome_id=gated, ndvi=ndvi,
+                          max_count=40000)
+    assert total(free) > total(now)
+
+
 def test_flat_lidar_water_above_sea_level_is_sea_but_beaches_stay_land():
     # Point Sur: one lidar tile writes its water as a dead-flat 1.14 m, above the
     # 1.0 m sea level; it read as land 14 cm above the water (a pale flat in game)
