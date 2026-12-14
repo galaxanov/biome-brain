@@ -603,3 +603,37 @@ def test_the_import_sheet_lists_the_hand_placed_objects(tmp_path, monkeypatch):
     b, _area_, _folder, rep = _build(tmp_path, monkeypatch)
     objects._update_bundle_report(str(b), rep)
     assert "objects/handplaced.csv (3, from placements/<profile>/*.csv)" in build_sheet(str(b))
+
+
+BARRACKS = ("{56073EA03FCF2043}Prefabs/Structures/Military/Houses/Barracks_01/"
+            "Barracks_01_military_white.et")
+
+
+def test_a_measured_stock_model_covers_its_mesh_box_and_takes_its_outline():
+    from biome_brain import prefab_sizes
+    assert BARRACKS in prefab_sizes.MEASURED and not hp.is_known(BARRACKS)
+    assert hp.has_size(BARRACKS) and hp.has_size(SHED)
+    assert not hp.has_size("{0123456789ABCDEF}Prefabs/Structures/Mine/Bunker_01.et")
+    sx, sz, ox, oz, _h = prefab_sizes.MEASURED[BARRACKS]
+    fp = hp.footprint(BARRACKS, E0, N0, 0.0)
+    assert fp.area == pytest.approx(sx * sz, rel=1e-6)
+    x0, y0, x1, y1 = fp.bounds
+    assert (x1 - x0, y1 - y0) == (pytest.approx(sx), pytest.approx(sz))
+    assert ((x0 + x1) / 2 - E0, (y0 + y1) / 2 - N0) == (pytest.approx(ox), pytest.approx(oz))
+    turned = hp.footprint(BARRACKS, E0, N0, 90.0).bounds      # +Z points east
+    assert turned[2] - turned[0] == pytest.approx(sz) and turned[3] - turned[1] == pytest.approx(sx)
+    # a 30 x 16 m mapped outline under it is taken (a 3 m circle would not)
+    outline = box(E0 - sx / 2 + ox, N0 - sz / 2 + oz, E0 + sx / 2 + ox, N0 + sz / 2 + oz)
+    assert hp.covered_outlines([outline], [{"poly": fp, "structure": True}]) == [0]
+    rows, probs = hp.parse_site(HEAD + f'"{BARRACKS}",{E0},{N0},,,,\n', "s")
+    assert len(rows) == 1 and probs == []
+
+
+def test_measured_sizes_are_well_formed():
+    from biome_brain import prefab_sizes
+    assert len(prefab_sizes.MEASURED) > 50
+    for res, v in prefab_sizes.MEASURED.items():
+        assert hp.RESOURCE_RE.match(res), res
+        assert len(v) == 5 and all(isinstance(x, (int, float)) for x in v), res
+        assert v[0] >= 0 and v[1] >= 0 and v[4] > 0, res
+        assert res not in hp.KNOWN, res            # stockmodels.py sizes win
