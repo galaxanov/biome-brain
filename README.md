@@ -396,7 +396,14 @@ probe, and, for the Big Sur profiles (`output.environment: ca-coast`), a cool
 blue-white haze in place of the grey. Three weather sets for the Big Sur
 coast (summer with a morning marine layer and no rain, a shoulder season, a
 rainy winter) ship with the addon and are switched on per profile with
-`output.weather`. The new ground and air have not been checked in Workbench
+`output.weather`. `enfusion/tools/Update-Atmosphere.ps1` puts them into a world
+that is already built, without a rebuild:
+
+```powershell
+enfusion/tools/Update-Atmosphere.ps1 -AddonDir <addon> -World <world> -Weather ca-coast-summer
+```
+
+The new ground and air have not been checked in Workbench
 yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
 
 ### What the GUI decides, and fixing a step

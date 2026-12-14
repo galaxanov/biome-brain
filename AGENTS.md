@@ -419,18 +419,26 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
+   `Update-Atmosphere.ps1 -AddonDir <dir> -World <name> [-Weather
+   ca-coast-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
+   [-Fog "Key=value,..."] [-NoOcean] [-WhatIf] [-Force]` puts this checkout's
+   weather and ocean files into a built world and sets its weather, in seconds:
+   it copies the files and edits a few keys of the world's `.layer` text.
+   Workbench and the game must be closed (`-Force`: neither has this addon
+   open); what it replaces is backed up. The swell angle of the bundle's
+   manifest (`ocean.wind_angle`) is kept. A shore map is not made here.
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
-   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`, and
-   `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
+   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
+   `Update-Atmosphere.ps1`, and `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
    again. Never refused: `inspect`, `doctor`, `profiles`,
    `status`, `enfusion` without `--write`, `fetch --dry-run`,
-   `Remove-BiomeBrainImport.ps1 -WhatIf`, `gui`.
+   `Remove-BiomeBrainImport.ps1 -WhatIf`, `Update-Atmosphere.ps1 -WhatIf`, `gui`.
    ```bash
    biome-brain status --json
    ```
@@ -641,14 +649,24 @@ sets the time-and-weather manager's `WeatherStateMachine` on every import:
 `ca-coast-summer`, `ca-coast-shoulder`, `ca-coast-winter`, or a
 `"{GUID}path.conf"` of your own. No shipped profile sets it yet. The three
 machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
-one plus a `MarineLayer` state (fog, overcast, light wind), with these
+one plus a `MarineLayer` state, with these
 shares of time, clear / marine layer / cloud / rain: summer (June-September)
 58 / 35 / 7 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
 (November-March) 51 / 10 / 27 / 11. The summer one opens in the marine
 layer, clear by early afternoon, fog building again from the evening to
 dawn. The game's weather has no month or clock input: the season is the
 profile's choice, and a scenario that forces its own start hour or weather
-breaks the rhythm. Nothing in this paragraph and none of the new ground
+breaks the rhythm. `MarineLayer` is a grey deck at 500-800 m (500 is the
+lowest base the editor takes; the real one tops out at 250-450 m) over light
+fog and 1-4 m/s of wind; its coverage follows the sun, so it opens toward noon.
+`Clear` has the coast's north-west wind, sea haze that lies low, a warmer low
+sun and thin high cloud in the golden hour. Winter `Rainy` is a 10-15 m/s
+southerly with heavy rain and a 600 m base, no lightning. Fog is one value for
+the whole map: no bank can lie offshore while the land is clear. The configs
+are written by `enfusion/tools/make_weather.py`, which holds every number and
+what it means: edit there, run it, then `Update-Atmosphere.ps1` (states,
+transitions and hours are edited in the `BB_WeatherStates_*.conf` files).
+Nothing in this paragraph and none of the new ground
 materials has been seen in Workbench yet; what to look at, with pass and
 fail signs, is in `docs/workbench-tests/ground-and-air.md`.
 
