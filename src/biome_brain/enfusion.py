@@ -94,7 +94,7 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
                 "rock": 200, "sand": 220, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
-                "chaparral": 85, "dry_grass": 110, "oak_floor": 75,
+                "chaparral": 85, "dry_grass": 110, "oak_floor": 75, "rocky_grass": 120,
                 "redwood_floor": 60, "sage_scrub": 95}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
@@ -272,7 +272,7 @@ ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not r
 
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
-                        ndvi=None):
+                        ndvi=None, headlands=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
 
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
@@ -280,7 +280,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     far steeper ground than forest does (Big Sur's coastal sage covers 40-55
     degree slopes), so scrub cells turn to rock only from scrub_rock_slope_deg.
     So do dry-grass cells: golden grass is under ROCK_NDVI_MAX all summer, so
-    the satellite cannot tell it from rock, and it covers slopes that steep."""
+    the satellite cannot tell it from rock, and it covers slopes that steep.
+    `headlands` (profile output.headlands) and the bare-scrub and rocky-grass
+    rules: headland.py."""
+    from . import headland as hl
     land = reg["land"]
     masks = {}
 
@@ -312,9 +315,21 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         # NDVI keep the slope-only rule.
         if ndvi is not None and ndvi.shape == biome_id.shape:
             rock &= ~(np.isfinite(ndvi) & (ndvi >= ROCK_NDVI_MAX))
+        # bare scrub from 38 degrees, and a headland's rock without the NDVI gate
+        nd = ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None
+        is_scrub = np.isin(biome_id, [b.code for b in biomes if forest_type_for(b) == "scrub"])
+        rock |= hl.scrub_bare_rock(slope, nd, is_scrub, land)
+        zones = hl.headland_zones({"headlands": headlands})
+        rock |= hl.headland_rock(area, zones, slope, reg.get("elev", reg.get("dem")), land)
         for name, m in masks.items():
             m[rock] = 0                       # steep cells leave their ground class
         _add("rock", rock)
+        # steep bare golden grass that is not rock: grass with stones
+        stony = hl.rocky_grass(area, masks, slope, nd, exclude=rock)
+        if stony.any():
+            for m in masks.values():
+                m[stony] = 0
+            _add("rocky_grass", stony)
 
     # sand: a thin shoreline fringe (optional, needs dist_coast), and the bare
     # no-biome coast behind it (beach, sand spit, bare dune sand: the dune
@@ -391,7 +406,7 @@ def build_mapping(biomes) -> dict:
 # Paint order for the terrain material stack: bottom (base) first, each later
 # layer painted over it where its mask is set. Ground before cover before hard
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
-SURFACE_PAINT_ORDER = ["grass", "dry_grass", "crop", "dirt", "scrub", "sage_scrub", "chaparral",
+SURFACE_PAINT_ORDER = ["grass", "dry_grass", "rocky_grass", "crop", "dirt", "scrub", "sage_scrub", "chaparral",
                        "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "dune", "water_edge", "gravel", "asphalt", "sand", "rock",
                        "riverbed", "road_bed"]
@@ -1161,7 +1176,8 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     write_ndvi_png(out_dir, ndvi)
     write_buildings_png(out_dir, reg.get("buildings"))
 
-    masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi)
+    masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
+                                headlands=(profile.output or {}).get("headlands"))
     # the pebble riverbed comes from the river export (roadlayer.
     # write_riverbed_surface); a handoff rewrite keeps it while the rivers stay
     bed = os.path.join(out_dir, "surface_riverbed.png")

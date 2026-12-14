@@ -436,6 +436,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # `biome-brain objects <bundle>`, so a re-pick with no edit changes nothing
     if want_objects or want_roads:
         from .objects import place_bundle_objects
+        if want_objects:
+            from .outcrops import write_outcrop_settings
+            write_outcrop_settings(odir, profile)       # output.objects.outcrops
         orep = place_bundle_objects(bundle, area, objects=want_objects, mapping=obj_mapping,
                                     unknown=obj_unknown, debug=debug)
         rails = orep.pop("guardrails", None)

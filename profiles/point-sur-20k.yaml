@@ -410,6 +410,12 @@ output:
   # whole map: a --window test build, or a PC without the canopy raster above,
   # uses a tenth of its own total instead.
   scattered_trees: 120000
+  # Headlands (headland.py): rock paint from 30 degrees with no NDVI gate,
+  # ragged along ribs and gullies, fading out at the zone's edge. Point Sur
+  # is a dark volcanic knob under a low scrub mat; the general rule (55
+  # degrees, NDVI under 0.2) painted 1.5 of its 10 ha of steep flank.
+  headlands:
+    - {name: point_sur, center: [598604, 4018515], radius_m: 420}
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
@@ -433,6 +439,13 @@ output:
   # canopy above no fence stands under trees over 5 m. Options
   # (roadfence.DEFAULTS): roads (OSM classes), min_share, min_confirmed_m,
   # max_offset_m (for an 8 m road), offset_tol_m, min_piece_m, ...
+  # outcrops: groups of the game's granite rocks on the headlands above and at
+  # the foot of the sea bluffs and the ends of beaches (outcrops.py), in
+  # objects/outcrops.csv, seated on the slope. Entities, held by the server
+  # and every client: at most 1,500 per map (`max` lowers it). On the 5 km
+  # test window: 497 on the Point Sur rock, 426 at the shore. Off until a
+  # Workbench and server measurement of the entity cost exists.
   objects:
     enabled: false
     roadside_fences: {enabled: true}
+    outcrops: {enabled: false}

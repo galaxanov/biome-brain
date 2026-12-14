@@ -13,7 +13,9 @@
 //
 // Objects: reads objects/{buildings,fences,roadside_fences,walls,trees,powerlines,powertowers,guardrails,sites}.csv
 // rows `"prefab" X Y Z Yaw Pitch Roll Scale` (yaw = compass bearing, clockwise
-// from north/+Z). A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
+// from north/+Z). outcrops.csv (granite outcrops, outcrops.py) is the one file
+// whose Pitch and Roll (degrees the model's +Z end and +X side are raised) and
+// Y (the ground less the rock's sink) are used. A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
 // key <key> in objects/prefab_mapping.json, and that key's "yaw_offset" is
 // added at import. A key left as a placeholder there falls back to a tested
 // Arma Reforger prefab (DefaultObjectPrefab); rows with no prefab either way
@@ -24,6 +26,12 @@
 class BB_FeatureImporter
 {
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
+	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
+	// checked in Workbench: a rock on a slope must lean with it; if it leans
+	// against the slope, flip the sign here.
+	static const float OUTCROP_PITCH_SIGN = -1;
+	static const float OUTCROP_ROLL_SIGN = 1;
+	static const float OUTCROP_SINK_MAX_M = 12;
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
@@ -156,6 +164,10 @@ class BB_FeatureImporter
 		{
 			IEntitySource src = m_API.GetEditorEntity(i);
 			if (!Mine(src, "BB_Obj_"))
+				continue;
+			// outcrops were seated with their own sink at import, and keep
+			// clear of the roads whose generators reshape the ground
+			if (src.GetName().StartsWith("BB_Obj_outcrops_"))
 				continue;
 			vector pos;
 			src.Get("coords", pos);
@@ -1499,7 +1511,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers", "guardrails", "sites"};
+		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "outcrops", "powerlines", "powertowers", "guardrails", "sites"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -1560,13 +1572,33 @@ class BB_FeatureImporter
 				continue;
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
+			vector angles = Vector(0, yaw, 0);
 			if (kind == "rocks")
 				pos[1] = pos[1] - ROCK_SINK_M;
+			bool outcrop = kind == "outcrops" && nums.Count() >= 7;
+			if (outcrop)
+			{
+				// the CSV's Y is the shipped heightmap's ground less the sink
+				pos[1] = pos[1] - Math.Clamp(pos[1] - nums[1], 0, OUTCROP_SINK_MAX_M);
+				angles = Vector(OUTCROP_PITCH_SIGN * nums[4], yaw, OUTCROP_ROLL_SIGN * nums[5]);
+			}
 			serial++;
-			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, Vector(0, yaw, 0));
+			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, angles);
 			if (e)
 			{
 				made++;
+				if (outcrop)
+				{
+					// a terrain-relative prefab adds the ground to the stored Y
+					// (as SettleObjects measures): store what puts it at pos
+					IEntity ent = m_API.SourceToEntity(e);
+					if (ent)
+					{
+						float base = ent.GetOrigin()[1] - pos[1];
+						if (Math.AbsFloat(base) > 0.01)
+							m_API.SetVariableValue(e, null, "coords", string.Format("%1 %2 %3", pos[0], pos[1] - base, pos[2]));
+					}
+				}
 				// the CSV's last column; bushes and trees vary in size
 				if (nums.Count() >= 7 && Math.AbsFloat(nums[6] - 1) > 0.01)
 					m_API.SetVariableValue(e, null, "scale", nums[6].ToString());

@@ -2569,8 +2569,18 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
             src["site"] = gpd.GeoDataFrame({"kind": []}, geometry=[], crs=area.crs)
         for cls in unknown:
             src[cls] = None
+        roads = bundle_roads(bundle, area)
         report = place_objects(src, area, {"dem": dem}, mapping, odir, debug=debug,
-                               roads=bundle_roads(bundle, area))
+                               roads=roads)
+        # granite outcrops on the headlands and the shore (off unless the
+        # profile turns them on: objects/outcrops.json)
+        from .outcrops import write_bundle_outcrops
+        orep = write_bundle_outcrops(bundle, area, dem, roads=_Roads(roads))
+        if orep is not None:
+            report["outcrops"] = orep
+            print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
+                  f"(headland {orep['pieces_by_place']['headland']}, shore "
+                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
@@ -2594,7 +2604,7 @@ def refresh_bundle_objects(bundle: str) -> dict:
 
 # manifest.json layer rows the object export and the guard rails write
 _OBJECT_LAYERS = ("buildings", "fences", "roadside_fences", "walls", "powerlines",
-                  "powertowers", "sites", "guardrails")
+                  "powertowers", "sites", "guardrails", "outcrops")
 
 
 def _update_bundle_report(bundle, report):
