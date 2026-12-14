@@ -26,10 +26,20 @@
                                (0-255) of the block's materials 2..5; the block's
                                first material takes what is left (255 - sum).
                                Rows run south to north, like the heights.
+    .Data/<Name>_<N>.ttile     GCTD = where grass blades grow: uint16 1 + n*n,
+                               then per block with any grass uint16 bx, bz, the
+                               OR of its cells, and n*n cells (rows south to
+                               north): bit i = the block's material i grows
+                               grass there. <Name>.terr GRAS = float metres per
+                               cell, uint16 n (Arland: 64 m blocks, 10.667, 6).
+                               Without them the game draws no grass blades at
+                               all, only the clutter plants.
 
   The layout was read from Arland's painted terrain (tiles 100, 140, 180, 200):
   every block whose first material is the base matched this model exactly.
-  A block holds at most 5 materials; the smallest extra ones are dropped.
+  A block holds at most 5 materials; the smallest extra ones are dropped
+  (never a road or river bed) and hand their ground to a like material left
+  in the block. The summary line says how many blocks that happened in.
 
   Close the world in Workbench first (open another one): the editor keeps the
   terrain in memory and would overwrite these on its next save.
@@ -55,15 +65,29 @@ $defaults = @{
     grass        = '{5E80F5F438B08C00}Terrains/Common/Surfaces/Grass_01.emat'
     pine_floor   = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
     forest_floor = '{1D56AF99835B3D59}Terrains/Common/Surfaces/ForestDeciduous_01_Base.emat'
-    sand         = '{E9483C91F7CE3928}Terrains/Common/Surfaces/SeaBed_01.emat'
+    # sand: pale dry sand (Dirt_03 tinted; the game ships no sand texture),
+    # sand footsteps, nothing growing. SeaBed_01 grew seaweed on the beach.
+    sand         = '{C32430231559C6CC}Terrains/BiomeBrain/BB_Sand_01.emat'
     rock         = '{F606AF5AE35A6C4C}Terrains/Common/Surfaces/Rock_01.emat'
     water_edge   = '{C46E7B12213D58DE}Terrains/Common/Surfaces/Grass_03_coastal.emat'
     crop         = '{07FC277559849F54}Terrains/Common/Surfaces/Crop_Field_01.emat'
     scrub        = '{5DB25651114863A5}Terrains/Common/Surfaces/Heather_01.emat'
     # chaparral: red-brown soil (ForestClearing_Deciduous_01 tinted to the
     # Santa Lucia trail and road-cut colour, USDA 5YR-7.5YR; the stock dirts
-    # read grey-yellow and mountain grass olive)
+    # read grey-yellow and mountain grass olive) under dense shrub clutter
+    # (Configs/Clutter/BiomeBrain: big coppice and dwarf-birch shrubs, dry
+    # heather, Artemisia), blended with the satellite colour (SatMapBlend 0.7)
+    # so slopes past the clutter range still read as brush, not bare soil
     chaparral    = $redSoil
+    # California's summer-dry ground (enfusion.py surface_for): tall golden
+    # grass with dry thistle; the same grass with leaf litter under open
+    # oaks; dark duff with ferns under redwood; dry ground with low
+    # grey-green shrubs for coastal sage. Flat copies of stock materials, a
+    # few lines changed each (enfusion/addon/Terrains/BiomeBrain).
+    dry_grass     = '{7359F9BFE135331F}Terrains/BiomeBrain/BB_GoldenGrass_01.emat'
+    oak_floor     = '{9704643F689FB8A1}Terrains/BiomeBrain/BB_OakFloor_01.emat'
+    redwood_floor = '{2BFC1CA69740A225}Terrains/BiomeBrain/BB_RedwoodFloor_01.emat'
+    sage_scrub    = '{8D3E940C889C935E}Terrains/BiomeBrain/BB_SageScrub_01.emat'
     dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
     dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
     road_bed     = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
@@ -75,23 +99,36 @@ $defaults = @{
 $json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json
 $masks = New-Object System.Collections.Generic.List[string]
 $emats = New-Object System.Collections.Generic.List[string]
+$surfs = New-Object System.Collections.Generic.List[string]
 foreach ($l in ($json.layers | Sort-Object order)) {
     $emat = "$($l.material_prefab)"
     if (-not $emat) { $emat = $defaults["$($l.surface)"] }
     if (-not $emat) { Write-Warning "surface '$($l.surface)' has no material; using grass"; $emat = $defaults.grass }
     $m = Join-Path $Handoff $l.mask
     if (-not (Test-Path $m)) { Write-Warning "missing mask $m; skipped"; continue }
-    $masks.Add($m); $emats.Add($emat)
+    $masks.Add($m); $emats.Add($emat); $surfs.Add("$($l.surface)")
 }
 if ($masks.Count -eq 0) { throw "no surface masks in $Handoff" }
 # Biome Brain's own materials go into the addon (with their .meta, so their
 # GUIDs hold) before the terrain names them.
 if ($emats | Where-Object { $_ -match '\}Terrains/BiomeBrain/' }) {
     $addonRoot = Split-Path (Resolve-Path $TerrainDir).Path -Parent
-    $own = Join-Path $PSScriptRoot '../addon/Terrains/BiomeBrain'
-    $to = Join-Path $addonRoot 'Terrains/BiomeBrain'
-    New-Item -ItemType Directory -Force $to | Out-Null
-    Copy-Item (Join-Path $own '*') $to -Force
+    foreach ($sub in 'Terrains/BiomeBrain', 'Configs/Clutter/BiomeBrain') {   # materials and their ground cover
+        $own = Join-Path $PSScriptRoot "../addon/$sub"
+        $to = Join-Path $addonRoot $sub
+        New-Item -ItemType Directory -Force $to | Out-Null
+        Copy-Item (Join-Path $own '*') $to -Recurse -Force
+    }
+}
+
+# Which materials grow grass blades: a material file with a PlantMat. Ours are
+# read; of the game's, these have one (the ones Arland's GCTD data names, and
+# their relatives). Forest floors, rock, sand, dirt and roads have none.
+$stockGrass = '/(Grass_|BeachGrass_|MountainGrass_|Heather_|Crop_Field_)[^/]*\.emat$'
+$grows = New-Object System.Collections.Generic.List[bool]
+foreach ($e in $emats) {
+    $own = Join-Path $PSScriptRoot ('../addon/' + ($e -replace '^\{[0-9A-F]{16}\}', ''))
+    $grows.Add($(if (Test-Path $own) { [bool](Select-String -Path $own -Pattern '^\s*PlantMat\s' -Quiet) } else { $e -match $stockGrass }))
 }
 
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -107,6 +144,24 @@ public static class BBSurfaceWriter
 {
     const int TexSize = 256;      // layer pixels per tile (Arland: 256)
     const int MaxPerBlock = 5;    // base + 4 weight channels
+    // A block with more than MaxPerBlock materials loses its weakest. Road and
+    // river beds are never the ones to go (plants would grow through the road),
+    // and a material that goes hands its ground to a relative left in the
+    // block (a redwood floor to another forest floor; the oak floor, which is
+    // golden grass with leaf litter, to a grass), not to whatever is there.
+    static readonly string[] KeepFirst = { "road_bed", "riverbed" };
+    static readonly string[][] Families = {
+        new[] { "grass", "dry_grass", "oak_floor", "crop", "water_edge" },
+        new[] { "forest_floor", "pine_floor", "redwood_floor" },
+        new[] { "scrub", "sage_scrub", "chaparral" },
+        new[] { "sand", "dune" },
+        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
+
+    // Grass cells: the engine splits a terrain block into n x n cells of about
+    // 10 m. A material grows grass in a cell where its paint passes GrassMin
+    // (of 255) anywhere in it; that gives 99 % of Arland's own cells.
+    const double GrassCellM = 10.0;
+    const int GrassMin = 14;
 
     static int BE32(byte[] b, int o) { return (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]; }
     static void PutBE32(Stream s, int v) { s.WriteByte((byte)(v >> 24)); s.WriteByte((byte)(v >> 16)); s.WriteByte((byte)(v >> 8)); s.WriteByte((byte)v); }
@@ -231,7 +286,7 @@ public static class BBSurfaceWriter
         return m.ToArray();
     }
 
-    public static string Run(string terrDir, string[] maskPaths, string[] layerEmats, string seabed, double seaLevel, int blurPx)
+    public static string Run(string terrDir, string[] maskPaths, string[] layerEmats, string[] surfaces, bool[] layerGrows, string seabed, double seaLevel, int blurPx)
     {
         string terrPath = Directory.GetFiles(terrDir, "*.terr")[0];
         string name = Path.GetFileNameWithoutExtension(terrPath);
@@ -248,6 +303,8 @@ public static class BBSurfaceWriter
         int bpx = TexSize / blocks;                 // layer pixels per block side (64)
         int N = tiles * TexSize;                    // global layer grid
         int tv = tileCells + 1;
+        double blockM = blockCells * BitConverter.ToSingle(head, 16);
+        int gn = Math.Max(1, (int)Math.Floor(blockM / GrassCellM));   // grass cells per block side
 
         // material table: layer materials, then seabed
         var mats = new List<string>();
@@ -261,6 +318,18 @@ public static class BBSurfaceWriter
         int seaMat = mats.IndexOf(seabed);
         if (seaMat < 0) { seaMat = mats.Count; mats.Add(seabed); }
         int M = mats.Count;
+        var keep = new bool[M]; var family = new int[M];
+        for (int k = 0; k < M; k++) family[k] = -1;
+        for (int i = 0; i < layerEmats.Length; i++)
+        {
+            if (Array.IndexOf(KeepFirst, surfaces[i]) >= 0) keep[layerMat[i]] = true;
+            for (int f = 0; f < Families.Length; f++)
+                if (family[layerMat[i]] < 0 && Array.IndexOf(Families[f], surfaces[i]) >= 0) family[layerMat[i]] = f;
+        }
+        var grows = new bool[M];
+        for (int i = 0; i < layerEmats.Length; i++) grows[layerMat[i]] = layerGrows[i];
+        long grassCells = 0;
+        if (family[seaMat] < 0) family[seaMat] = 3;      // the sea floor's relatives are the beach
 
         // masks resampled to the layer grid (row 0 = south), softened
         var layers = new byte[maskPaths.Length][];
@@ -302,7 +371,7 @@ public static class BBSurfaceWriter
         double cellsPerPx = (double)tileCells / TexSize;
 
         var count = new long[M];
-        int painted = 0, maxInBlock = 0;
+        int painted = 0, maxInBlock = 0, overBlocks = 0, maxWanted = 0; double lostPx = 0, movedPx = 0;
         var w8 = new float[M];
         for (int tz = 0; tz < tiles; tz++)
             for (int tx = 0; tx < tiles; tx++)
@@ -314,14 +383,29 @@ public static class BBSurfaceWriter
                     {
                         int gz = tz * TexSize + py, gx = tx * TexSize + px;
                         Array.Clear(w8, 0, M);
-                        w8[layerMat[0]] = 1;
+                        // The base shows only where no layer paints. Painted over
+                        // one another, two layers meeting at a soft edge (half and
+                        // half) would leave a quarter to the base: a fringe of the
+                        // base material along every edge, and one of the block's
+                        // five materials spent on it. So the layers share what
+                        // their masks cover between them.
+                        float rest = 1, cover = 0;
                         for (int l = 1; l < layers.Length; l++)
                         {
                             float a = layers[l][gz * N + gx] / 255f;
                             if (a <= 0) continue;
                             for (int k = 0; k < M; k++) w8[k] *= 1 - a;
                             w8[layerMat[l]] += a;
+                            rest *= 1 - a; cover += a;
                         }
+                        float open = Math.Max(0f, 1 - cover);
+                        if (rest > open && rest < 0.9999f)
+                        {
+                            float up = (1 - open) / (1 - rest);
+                            for (int k = 0; k < M; k++) w8[k] *= up;
+                            rest = open;
+                        }
+                        w8[layerMat[0]] += rest;
                         // seabed below sea level, blended over the last metre
                         double u = gx * cellsPerPx + cellsPerPx / 2, v = gz * cellsPerPx + cellsPerPx / 2;
                         int x0 = Math.Min((int)u, verts - 2), z0 = Math.Min((int)v, verts - 2);
@@ -338,6 +422,8 @@ public static class BBSurfaceWriter
                 var tile = ReadForm(File.ReadAllBytes(Path.Combine(data, name + "_" + n + ".ttile")), out kt);
                 var lrs = new MemoryStream(); var lw = new BinaryWriter(lrs);
                 var tmat = new MemoryStream();
+                var gctd = new MemoryStream(); var gw = new BinaryWriter(gctd);
+                gw.Write((ushort)(1 + gn * gn));
                 byte[] pix = new byte[TexSize * TexSize * 4];
 
                 for (int bz = 0; bz < blocks; bz++)
@@ -354,8 +440,27 @@ public static class BBSurfaceWriter
                         var used = new List<int>();
                         for (int k = 0; k < M; k++) if (peak[k] > 0.02f) used.Add(k);
                         if (used.Count == 0) used.Add(layerMat[0]);
-                        used.Sort((a, b) => total[b].CompareTo(total[a]));
-                        if (used.Count > MaxPerBlock) used.RemoveRange(MaxPerBlock, used.Count - MaxPerBlock);
+                        used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1) : total[b].CompareTo(total[a]));
+                        maxWanted = Math.Max(maxWanted, used.Count);
+                        if (used.Count > MaxPerBlock)
+                        {
+                            overBlocks++;                  // the engine holds 5 per block: the weakest go
+                            for (int j = MaxPerBlock; j < used.Count; j++)
+                            {
+                                int gone = used[j], heir = -1;
+                                for (int i = 0; i < MaxPerBlock; i++)
+                                    if (family[gone] >= 0 && family[used[i]] == family[gone] && (heir < 0 || total[used[i]] > total[heir])) heir = used[i];
+                                if (heir < 0) { lostPx += total[gone]; continue; }
+                                movedPx += total[gone];
+                                for (int y = 0; y < bpx; y++)
+                                    for (int x = 0; x < bpx; x++)
+                                    {
+                                        int p = (bz * bpx + y) * TexSize + bx * bpx + x;
+                                        W[p, heir] += W[p, gone];
+                                    }
+                            }
+                            used.RemoveRange(MaxPerBlock, used.Count - MaxPerBlock);
+                        }
                         used.Sort();                       // ascending material index; first = base
                         int cnt = used.Count;
                         maxInBlock = Math.Max(maxInBlock, cnt);
@@ -370,6 +475,7 @@ public static class BBSurfaceWriter
                         foreach (int k in used) bw.Write((ushort)k);
                         int bits = cnt <= 1 ? 0 : cnt <= 2 ? 1 : cnt <= 4 ? 2 : 3;
                         byte[] packed = new byte[bpx * bpx * bits / 8];
+                        var cells = new byte[gn * gn]; byte any = 0;
                         for (int y = 0; y < bpx; y++)
                             for (int x = 0; x < bpx; x++)
                             {
@@ -377,6 +483,15 @@ public static class BBSurfaceWriter
                                 double sum = 0;
                                 foreach (int k in used) sum += W[p, k];
                                 if (sum <= 1e-6) sum = 1;
+                                // the grass cells this pixel touches (one, or two on a border)
+                                int cy0 = y * gn / bpx, cy1 = Math.Min(gn - 1, ((y + 1) * gn - 1) / bpx);
+                                int cx0 = x * gn / bpx, cx1 = Math.Min(gn - 1, ((x + 1) * gn - 1) / bpx);
+                                for (int j = 0; j < cnt; j++)
+                                    if (grows[used[j]] && W[p, used[j]] / sum * 255 > GrassMin)
+                                    {
+                                        byte b = (byte)(1 << j); any |= b;
+                                        for (int cy = cy0; cy <= cy1; cy++) for (int cx = cx0; cx <= cx1; cx++) cells[cy * gn + cx] |= b;
+                                    }
                                 int best = 0; double bestW = -1; int acc = 0;
                                 for (int j = 0; j < cnt; j++)
                                 {
@@ -401,13 +516,21 @@ public static class BBSurfaceWriter
                             bw.Write(new byte[] { 0x00, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 0x10, 0x00, 0x00 });
                             bw.Write(packed);
                         }
+                        if (any != 0)
+                        {
+                            gw.Write((ushort)(tx * blocks + bx)); gw.Write((ushort)(tz * blocks + bz));
+                            gw.Write(any); gw.Write(cells);
+                            foreach (byte c in cells) if (c != 0) grassCells++;
+                        }
                         byte[] body = bm.ToArray();
                         tmat.Write(Encoding.ASCII.GetBytes("BMAT"), 0, 4);
                         PutBE32(tmat, body.Length);
                         tmat.Write(body, 0, body.Length);
                     }
 
-                Set(tile, "LRS2", lrs.ToArray(), "BERR");
+                for (int i = tile.Count - 1; i >= 0; i--) if (tile[i].Key == "GCTD") tile.RemoveAt(i);
+                if (gctd.Length > 2) Set(tile, "GCTD", gctd.ToArray(), "BERR");   // before LRS2, as the game has it
+                Set(tile, "LRS2", lrs.ToArray(), gctd.Length > 2 ? "GCTD" : "BERR");
                 Set(tile, "TMAT", tmat.ToArray(), "LRS2");
                 File.WriteAllBytes(Path.Combine(data, name + "_" + n + ".ttile"), WriteForm(kt, tile));
                 File.WriteAllBytes(Path.Combine(data, name + "_" + n + "_layer.edds"), LayerEdds(pix));
@@ -418,6 +541,9 @@ public static class BBSurfaceWriter
         mw.Write((ushort)8);
         foreach (string s in mats) { byte[] a = Encoding.ASCII.GetBytes(s); mw.Write(a.Length + 1); mw.Write(a); mw.Write((byte)0); }
         Set(terr, "MATS", ms.ToArray(), "TEXS");
+        var gs = new MemoryStream(); var gsw = new BinaryWriter(gs);
+        gsw.Write((float)(blockM / gn)); gsw.Write((ushort)gn);
+        Set(terr, "GRAS", gs.ToArray(), "MATS");
         byte[] texs = Get(terr, "TEXS");
         if (texs != null && texs.Length >= 6) { texs[4] = (byte)(TexSize & 0xFF); texs[5] = (byte)(TexSize >> 8); }
         File.WriteAllBytes(terrPath, WriteForm(kind, terr));
@@ -430,8 +556,12 @@ public static class BBSurfaceWriter
             string s = mats[k]; int slash = s.LastIndexOf('/');
             sb.AppendFormat("{0} {1:0.#}%{2}", s.Substring(slash + 1).Replace(".emat", ""), 100.0 * count[k] / Math.Max(1, all), k < M - 1 ? ", " : "");
         }
+        sb.AppendFormat("; grass blades on {0:0.#}% of the map", 100.0 * grassCells / ((double)blocksX * blocksX * gn * gn));
+        if (overBlocks > 0)
+            sb.AppendFormat("; {0} of {1} blocks had more than {2} materials (up to {3}): {4:0.###}% of the map went to a like material, {5:0.###}% to its neighbours",
+                overBlocks, blocksX * blocksX, MaxPerBlock, maxWanted, 100.0 * movedPx / ((double)N * N), 100.0 * lostPx / ((double)N * N));
         return sb.ToString();
     }
 }
 '@
-Write-Host ([BBSurfaceWriter]::Run((Resolve-Path $TerrainDir).Path, $masks.ToArray(), $emats.ToArray(), $Seabed, $SeaLevel, $BlurPx))
+Write-Host ([BBSurfaceWriter]::Run((Resolve-Path $TerrainDir).Path, $masks.ToArray(), $emats.ToArray(), $surfs.ToArray(), $grows.ToArray(), $Seabed, $SeaLevel, $BlurPx))

@@ -79,6 +79,27 @@ def test_canopy_height_keeps_tree_tops_not_buildings_or_noise():
     assert chm[0, 9] == lidar.CHM_NODATA
 
 
+def test_canopy_height_on_a_2m_grid_and_unsurveyed_land():
+    # 40 x 40 m at 2 m: a tree at (31 m E, 9 m N), returns only on the east
+    # half; the west half of the land has no survey and reads unknown, not 0 %
+    area = TerrainArea(crs=CRS.from_epsg(3857), transform=from_origin(0, 40, 2, 2),
+                       cell_m=2.0, rows=20, cols=20)
+    pts = [(x + 0.5, y + 0.5, 133.0, 2) for x in range(20, 40, 2) for y in range(0, 40, 2)]
+    pts += [(31.0, 9.0, 150.0, 1)]                                     # a 17 m tree
+    data = _laz(pts)
+    info = {"bounds": [0, 0, 0, 64, 64, 64], "span": 128}
+    dem = np.full((20, 20), 100.0, np.float32)
+    chm, rep = lidar.canopy_height(
+        dem, area, ["P"], max_depth=0, workers=2,
+        fetch_json=lambda u: info if u.endswith("ept.json") else {"0-0-0-0": len(pts)},
+        fetch_node=lambda u: data, progress=lambda *_: None)
+    m = lidar.chm_metres(chm)
+    assert m[15, 15] == pytest.approx(17.0)          # row (40-9)//2, col 31//2
+    assert (chm[:, :8] == lidar.CHM_NODATA).all()     # west half: no returns at all
+    assert (chm[:, 12:] != lidar.CHM_NODATA).all()
+    assert rep["unsurveyed_land_cells"] >= 8 * 20
+
+
 def test_get_retries_a_reset_connection(monkeypatch):
     import urllib.error
     calls = []

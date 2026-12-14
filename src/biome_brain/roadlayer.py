@@ -411,11 +411,33 @@ _HEADER = (
 )
 
 
+def _is_bridge(v) -> bool:
+    """True for a road row's `bridge` value that says bridge (Geofabrik "T",
+    OSM "yes", "viaduct", ...); False for none, "F", "no" and blanks."""
+    if v is None or isinstance(v, float):      # NaN: the tag is absent
+        return False
+    return str(v).strip().lower() not in ("", "f", "no", "false", "0", "none", "nan")
+
+
+def _guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea, ref_csv_path: str) -> dict:
+    """objects/guardrails.csv for the roads just written (guardrails.py): crash
+    barriers where a main road has a drop beside it."""
+    from .guardrails import write_guardrails
+    rep = write_guardrails(layer_path, dem, area, os.path.dirname(os.path.abspath(ref_csv_path)))
+    if rep["pieces"]:
+        print(f"  guard rails: {rep['pieces']} pieces on {rep['length_m']:.0f} m of main road "
+              f"with a drop over {rep['drop_m']:g} m beside it")
+    return rep
+
+
 def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
-                      *, ref_csv_path: str | None = None, debug: bool = False) -> dict:
+                      *, ref_csv_path: str | None = None, debug: bool = False,
+                      guardrails: bool = True) -> dict:
     """Write `roads.layer` (and an optional reference CSV) from road LINES in the
     grid CRS (as `roads.load_roads` returns). Returns a report dict with counts,
-    the output files, and how many splines were skipped or chunked."""
+    the output files, and how many splines were skipped or chunked. With
+    ref_csv_path and `guardrails` on, objects/guardrails.csv on `dem` too (a
+    bundle build lays them later, on its final heights: place_bundle_objects)."""
     report = {"counts": {"roads": 0, "trails": 0, "splines": 0},
               "files": {}, "skipped": 0, "chunked": 0}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -424,6 +446,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         with open(out_path, "w") as f:
             f.write(_HEADER + "// No roads or trails found in this area.\n")
         report["files"]["roads.layer"] = os.path.basename(out_path)
+        if ref_csv_path and guardrails:       # no roads: no rails either
+            report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
         return report
 
     import shapely
@@ -433,7 +457,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     # clip to the map: a vertex past the edge has no ground under it (height 0)
     inside = box(left, bottom, right, top)
     entities: list[str] = []
-    csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count"]
+    csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count,bridge"]
     idx = 0
     trail_surfaces = {"dirt"}
 
@@ -442,6 +466,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         tag = tag_for_highway(hw)
         prefab = tag["prefab"]
         fq = fully_qualified_road_prefab(prefab) or ""
+        bridge = int(_is_bridge(row.get("bridge")))
         geom = row.geometry
         if geom is None or geom.is_empty:
             continue
@@ -486,7 +511,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 entities.append("\n".join(body))
                 report["counts"]["splines"] += 1
                 csv_rows.append(f'{idx},{hw},{tag["surface"]},{tag["width"]},'
-                                f'{prefab},{fq},{len(chunk)}')
+                                f'{prefab},{fq},{len(chunk)},{bridge}')
             if tag["surface"] in trail_surfaces:
                 report["counts"]["trails"] += 1
             else:
@@ -501,6 +526,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         with open(ref_csv_path, "w") as f:
             f.write("\n".join(csv_rows) + "\n")
         report["files"]["roads_reference.csv"] = os.path.basename(ref_csv_path)
+        if guardrails:
+            report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
 
     if debug:
         c = report["counts"]
@@ -535,6 +562,38 @@ RIVER_SNAP_FINAL_M = {"river": 0.0, "canal": 0.0, "stream": 5.0}
 # goes under it rather than through a trench).
 RIVER_MAX_CUT_M = 1.5
 RIVER_MIN_M = 30.0            # shorter pieces (a clipped corner) are left out
+# Every creek holds water, steep gullies included (the user, 2026-12-09: a
+# ribbon down a steep reach may look like a water slide or a waterfall; dry
+# gullies looked wrong). STREAM_WET_MAX_GRADE (measured over
+# STREAM_GRADE_SPAN_M) can bring back dry rocky gullies: reaches steeper than
+# it stay dry, and reaches shorter than STREAM_MIN_RUN_M take their
+# neighbours' state. None = no limit. A wet
+# reach's header carries `water: <m>`, the water ribbon's width: the creek's
+# width (STREAM_WATER_SHARE of the lidar channel, held to STREAM_WATER_M) plus
+# STREAM_RIBBON_MARGIN_M; `width:` stays the forest/bank ribbon.
+# Mapped waterway lines are drawn coarsely: long straight runs across real
+# bends. Each is re-traced as the cheapest path through the ground within
+# TRACE_CORRIDOR_M of it, so it follows the actual channel bottom in the lidar
+# (meanders included, under canopy too). A cell costs 1 on the channel bed,
+# plus (height above the bed / TRACE_REL_M)^2, plus TRACE_PULL x (distance from
+# the mapped line / corridor)^2 so a wide flat floor keeps to the mapped side.
+# The path is smoothed over TRACE_SMOOTH_M; its ends stay on the mapped ends.
+TRACE_CORRIDOR_M = {"river": 40.0, "canal": 0.0, "stream": 20.0}
+TRACE_REL_M = 0.5
+TRACE_PULL = 1.0
+TRACE_SMOOTH_M = 8.0
+TRACE_MAX_DETOUR = 2.0        # a trace longer than this x the mapped line is a wrong turn
+STREAM_WET_MAX_GRADE = None  # was 0.10 (10 %) until 2026-12-09
+STREAM_GRADE_SPAN_M = 50.0
+STREAM_MIN_RUN_M = 60.0
+STREAM_WATER_M = (1.0, 3.0)
+STREAM_WATER_SHARE = 0.6
+# A wet creek reach is carved to its water width (never under one grid cell)
+# and STREAM_WET_DEPTH_M deep, and its water ribbon is STREAM_RIBBON_MARGIN_M
+# wider than that cut so the banks hide its edges: a ribbon narrower than its
+# channel hangs in the air over it.
+STREAM_WET_DEPTH_M = 0.25
+STREAM_RIBBON_MARGIN_M = 1.0
 RIVER_PREFAB = ""             # "" = the plugin default, R_RiverMedium_01 (BB_Features.c)
 
 # Channel carving. The water ribbon sits RIVER_LEVEL_UP above the spline (the
@@ -590,7 +649,9 @@ _RIVER_HEADER = (
     "// One SplineShapeEntity per waterway, in local metres from the map SW\n"
     "// corner (+X east, +Z north), points in flow direction. Y is the channel\n"
     "// bed and never rises downstream. The Biome Brain Workbench plugin adds a\n"
-    "// river generator under each spline; `width:` is the water width in metres.\n"
+    "// river generator under each river and canal spline, and under each creek\n"
+    "// reach marked `water: <m>` (the water width; an unmarked creek reach\n"
+    "// stays dry). `width:` is the ribbon, the widest cut plus 2 m.\n"
 )
 
 
@@ -619,6 +680,139 @@ def _snap_to_floor(pts: list[dict], area: TerrainArea, dem: np.ndarray, reach: f
     shift[0] = shift[-1] = 0.0     # the ends stay put: they meet the map edge or another water
     return [{**p, "x": float(xy[i, 0] + nrm[i, 0] * shift[i]),
              "z": float(xy[i, 1] + nrm[i, 1] * shift[i])} for i, p in enumerate(pts)]
+
+
+def _trace_channel(pts: list[dict], area: TerrainArea, dem: np.ndarray,
+                   corridor_m: float) -> list[dict]:
+    """The waterway re-traced along the channel bottom in `dem`: the cheapest
+    8-connected path between the mapped ends through the cells within
+    corridor_m of the mapped line (see TRACE_CORRIDOR_M), smoothed and
+    resampled every DENSIFY_M. Returns the points unchanged when there is no
+    corridor, the ends are off the grid, or the trace is a wrong turn."""
+    if corridor_m <= 0 or len(pts) < 3:
+        return pts
+    import rasterio.features
+    from affine import Affine
+    from scipy.ndimage import median_filter
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    from scipy.spatial import cKDTree
+    from shapely.geometry import LineString
+
+    cell = float(area.cell_m)
+    xy = np.array([[p["x"], p["z"]] for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    length = float(s[-1])
+    if length < 3 * cell:
+        return pts
+    ss = np.arange(0.0, length + cell / 4, cell / 2)
+    line = np.column_stack([np.interp(ss, s, xy[:, 0]), np.interp(ss, s, xy[:, 1])])
+    # the corridor, as grid cells
+    c0 = max(0, int((line[:, 0].min() - corridor_m) // cell))
+    c1 = min(area.cols, int((line[:, 0].max() + corridor_m) // cell) + 1)
+    r0 = max(0, area.rows - 1 - int((line[:, 1].max() + corridor_m) // cell))
+    r1 = min(area.rows, area.rows - int((line[:, 1].min() - corridor_m) // cell))
+    if c1 - c0 < 3 or r1 - r0 < 3:
+        return pts
+    tr = Affine(cell, 0, c0 * cell, 0, -cell, (area.rows - r0) * cell)
+    mask = rasterio.features.rasterize([LineString(line).buffer(corridor_m)],
+                                       out_shape=(r1 - r0, c1 - c0), transform=tr,
+                                       fill=0, default_value=1, dtype="uint8").astype(bool)
+    win = dem[r0:r1, c0:c1].astype(float)
+    mask &= np.isfinite(win) & (win != area.nodata)
+    rr, cc = np.nonzero(mask)
+    if len(rr) < 3:
+        return pts
+    h = win[rr, cc]
+    cx, cz = (c0 + cc + 0.5) * cell, (area.rows - (r0 + rr) - 0.5) * cell
+    dist, near = cKDTree(line).query(np.column_stack([cx, cz]))
+    # the bed along the line: the lowest ground across the corridor at each
+    # station, then a running median so one pit does not set a whole reach
+    bed = np.full(len(line), np.inf)
+    np.minimum.at(bed, near, h)
+    ok = np.isfinite(bed)
+    if not ok.any():
+        return pts
+    bed = np.interp(np.arange(len(line)), np.nonzero(ok)[0], bed[ok])
+    bed = median_filter(bed, size=max(3, int(round(10.0 / (cell / 2)))), mode="nearest")
+    rel = np.maximum(h - bed[near], 0.0)
+    cost = 1.0 + (rel / TRACE_REL_M) ** 2 + TRACE_PULL * (dist / corridor_m) ** 2
+    # 8-connected graph over the corridor cells
+    idx = np.full(mask.shape, -1, int)
+    idx[rr, cc] = np.arange(len(rr))
+    a_list, b_list, w_list = [], [], []
+    pairs = ((idx[:, :-1], idx[:, 1:], 1.0),                 # east
+             (idx[:-1, :], idx[1:, :], 1.0),                 # south
+             (idx[:-1, :-1], idx[1:, 1:], math.sqrt(2)),     # south-east
+             (idx[:-1, 1:], idx[1:, :-1], math.sqrt(2)))     # south-west
+    for src, dst, step in pairs:
+        both = (src >= 0) & (dst >= 0)
+        a, b = src[both], dst[both]
+        a_list.append(a); b_list.append(b)
+        w_list.append((cost[a] + cost[b]) / 2 * cell * step)
+    a = np.concatenate(a_list); b = np.concatenate(b_list); w = np.concatenate(w_list)
+    graph = coo_matrix((w, (a, b)), shape=(len(rr), len(rr))).tocsr()
+
+    tree = cKDTree(np.column_stack([cx, cz]))
+
+    def node(x, z):
+        # the corridor cell nearest the end: a line clipped at the map edge ends
+        # ON the edge (one cell past the grid), a river mouth often on nodata sea
+        d_end, k = tree.query((x, z))
+        return int(k) if d_end <= 2 * cell else -1
+    start, end = node(*xy[0]), node(*xy[-1])
+    if start < 0 or end < 0:
+        return pts
+    d, pred = dijkstra(graph, directed=False, indices=start, return_predecessors=True)
+    if not np.isfinite(d[end]):
+        return pts
+    path = [end]
+    while path[-1] != start:
+        path.append(pred[path[-1]])
+    path = path[::-1]
+    P = np.column_stack([cx[path], cz[path]])
+    P[0], P[-1] = xy[0], xy[-1]                   # the ends stay on the mapped ends
+    k = max(1, int(round(TRACE_SMOOTH_M / cell / 2)))
+    if len(P) > 2 * k + 2:
+        sm = np.array([P[max(0, i - k): i + k + 1].mean(axis=0) for i in range(len(P))])
+        sm[0], sm[-1] = P[0], P[-1]
+        P = sm
+    ps = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))])
+    if ps[-1] > TRACE_MAX_DETOUR * length:
+        return pts
+    n = max(2, int(math.ceil(ps[-1] / DENSIFY_M)) + 1)
+    q = np.linspace(0.0, ps[-1], n)
+    X, Z = np.interp(q, ps, P[:, 0]), np.interp(q, ps, P[:, 1])
+    y0 = pts[0]["y"]
+    return [{**pts[0], "x": float(x), "y": y0, "z": float(z)} for x, z in zip(X, Z)]
+
+
+def _downhill_fit(y: np.ndarray) -> np.ndarray:
+    """The closest never-rising profile to `y` in least squares (pool adjacent
+    violators): it cuts the humps and fills the dips by equal measure, where a
+    running minimum only ever cuts."""
+    blocks = []                                   # [mean, weight]
+    for v in y:
+        blocks.append([float(v), 1])
+        while len(blocks) > 1 and blocks[-2][0] < blocks[-1][0]:
+            m2, w2 = blocks.pop()
+            m1, w1 = blocks.pop()
+            blocks.append([(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2])
+    return np.concatenate([np.full(w, m) for m, w in blocks])
+
+
+def _creek_bed(pts: list[dict], area: TerrainArea, dem: np.ndarray) -> list[dict]:
+    """A creek's bed on its traced centre line: the ground there fitted to a
+    never-rising profile (_downhill_fit), so the water runs on unbroken where
+    a running minimum would leave humps above it (dry spots) after a pit."""
+    if len(pts) < 3:
+        return pts
+    g = _sample(dem, area, np.array([p["x"] for p in pts]), np.array([p["z"] for p in pts]))
+    y = np.array([p["y"] for p in pts], float)
+    g = np.where(np.isfinite(g), g, y)
+    if g[-1] > g[0]:                              # keep the flow direction _bed_profile chose
+        return pts
+    return [{**p, "y": float(v)} for p, v in zip(pts, _downhill_fit(g))]
 
 
 def _bed_profile(pts: list[dict], area: TerrainArea, dem: np.ndarray) -> list[dict]:
@@ -660,6 +854,63 @@ def _sample(dem: np.ndarray, area: TerrainArea, x: np.ndarray, z: np.ndarray) ->
     v[~np.isfinite(v) | (v == area.nodata)] = np.nan
     out[ok] = v
     return out
+
+
+def _wet_runs(pts: list[dict], *, max_grade: float | None = STREAM_WET_MAX_GRADE,
+              span_m: float = STREAM_GRADE_SPAN_M,
+              min_run_m: float = STREAM_MIN_RUN_M) -> list[tuple[int, int, bool]]:
+    """A creek split into reaches by how steeply its bed falls: (first, last,
+    wet) point indices, neighbours sharing their boundary point. Each segment's
+    grade is the bed's fall over span_m around it; a segment is wet under
+    max_grade. Reaches shorter than min_run_m merge into the reach before them
+    (the first into the one after). max_grade None: one wet reach, the whole
+    creek."""
+    n = len(pts)
+    if n < 2:
+        return [(0, max(0, n - 1), False)]
+    if max_grade is None:
+        return [(0, n - 1, True)]
+    xz = np.array([[p["x"], p["z"]] for p in pts], float)
+    y = np.array([p["y"] for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
+    mid = (s[:-1] + s[1:]) / 2
+    a = np.interp(mid - span_m / 2, s, y)
+    b = np.interp(mid + span_m / 2, s, y)
+    run = np.minimum(mid + span_m / 2, s[-1]) - np.maximum(mid - span_m / 2, 0.0)
+    wet = (a - b) / np.maximum(run, 1e-6) < max_grade
+    runs = []                                  # [first segment, last segment, wet]
+    for j, w in enumerate(wet):
+        if runs and runs[-1][2] == w:
+            runs[-1][1] = j
+        else:
+            runs.append([j, j, bool(w)])
+    def length(r):
+        return s[r[1] + 1] - s[r[0]]
+    merged = True
+    while merged and len(runs) > 1:
+        merged = False
+        for i, r in enumerate(runs):
+            if length(r) < min_run_m:
+                k = i - 1 if i > 0 else i + 1
+                lo, hi = sorted((i, k))
+                runs[lo] = [runs[lo][0], runs[hi][1], runs[k][2]]
+                del runs[hi]
+                # join with a same-state neighbour the merge now touches
+                for m in (lo - 1, lo):
+                    if 0 <= m < len(runs) - 1 and runs[m][2] == runs[m + 1][2]:
+                        runs[m] = [runs[m][0], runs[m + 1][1], runs[m][2]]
+                        del runs[m + 1]
+                merged = True
+                break
+    return [(r[0], r[1] + 1, r[2]) for r in runs]
+
+
+def _stream_water_m(channel_widths) -> float:
+    """Water width of a wet creek reach from its lidar channel width, in 0.5 m
+    steps within STREAM_WATER_M."""
+    lo, hi = STREAM_WATER_M
+    w = STREAM_WATER_SHARE * float(np.median(channel_widths))
+    return float(np.clip(round(w * 2) / 2, lo, hi))
 
 
 def _channel_widths(pts: list[dict], area: TerrainArea, dem: np.ndarray, kind: str) -> np.ndarray:
@@ -724,11 +975,22 @@ def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
                    ground: np.ndarray, *, inplace: bool = False) -> np.ndarray:
     """`ground` with every channel cut into it (see RIVER_CHANNEL_M). Each
     channel is (pts with x, y, z in local metres, widths, depth[, kind]); `dem`
-    is the uncarved ground the banks blend back to. Only lowers cells. With
-    `inplace`, `ground` itself is cut (no full-map copy: a 16 km map is 268
-    million cells)."""
+    is the uncarved ground the banks blend back to. Lowers cells, except
+    beside a wet creek (depth STREAM_WET_DEPTH_M): its fitted water level can
+    stand over a dip, so the banks there are first raised to just above the
+    water for STREAM_RIBBON_MARGIN_M past the cut, so its water never hangs in
+    the air. With `inplace`, `ground` itself is cut (no full-map copy: a 16 km
+    map is 268 million cells)."""
     out = ground if inplace else ground.astype(float).copy()
-    for _kind, depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(channels, area, RIVER_BANK_M):
+    wet = [c for c in channels if len(c) > 3 and c[3] == "stream" and c[2] == STREAM_WET_DEPTH_M]
+    ring_m = STREAM_RIBBON_MARGIN_M + float(area.cell_m)     # at least one cell wide
+    for _kind, _depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(wet, area, ring_m):
+        sub = out[r0:r1, c0:c1]
+        lift = w + 0.05
+        ring = (dist > h) & (dist <= h + ring_m) & np.isfinite(sub) & \
+            (sub != area.nodata) & (sub < lift)
+        sub[ring] = lift[ring]
+    for kind, depth, (r0, r1, c0, c1), dist, h, w in _channel_segments(channels, area, RIVER_BANK_M):
         edge = w - RIVER_EDGE_M
         bed = edge - (depth - RIVER_EDGE_M) * (1 - np.clip(dist / np.maximum(h, 1e-6), 0, 1) ** 2)
         s = np.clip((dist - h) / RIVER_BANK_M, 0, 1)
@@ -736,6 +998,8 @@ def carve_channels(channels: list, area: TerrainArea, dem: np.ndarray,
         bank = np.where(np.isfinite(orig), edge * (1 - s) + orig * s, np.inf)
         tgt = np.where(dist <= h, bed, np.where(dist < h + RIVER_BANK_M, bank, np.inf))
         tgt = np.maximum(tgt, np.where(np.isfinite(orig), orig - depth - RIVER_MAX_CUT_M, np.inf))
+        if kind == "stream" and depth == STREAM_WET_DEPTH_M:
+            tgt = np.where((dist > h) & (dist <= h + ring_m), np.inf, tgt)   # the raised banks stay
         sub = out[r0:r1, c0:c1]
         ok = np.isfinite(sub) & (sub != area.nodata) & (tgt < sub)
         sub[ok] = tgt[ok]
@@ -886,43 +1150,131 @@ def write_riverbed_surface(mask: np.ndarray, handoff: str) -> bool:
     return True
 
 
-def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river", "// canal")):
-    """The water of a rivers.layer as one polygon in local metres (SW corner =
-    0,0): each river and canal spline (not streams: a creek runs under the
-    canopy) buffered by half its `width:` plus margin_m. None if the
-    file is missing or has no rivers. Forest outlines are cut by it, so no
-    tree stands in the water."""
+def _layer_splines(layer_path: str):
+    """(header line, [(x, z), ...] in local metres) of each spline in a .layer;
+    nothing when the file is missing."""
     import re
-    import shapely
-    from shapely.geometry import LineString
     if not os.path.exists(layer_path):
-        return None
+        return
     with open(layer_path) as f:
         text = f.read()
-    parts = []
     for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
-        head = block.split("\n", 1)[0]
-        m = re.search(r"width: ([\d.]+)", head)
         o = re.search(r"coords ([-\d. ]+)", block)
-        if not (m and o) or not any(k in head for k in kinds):
+        if not o:
             continue
         ox, _oy, oz = (float(v) for v in o.group(1).split())
         pts = [(ox + float(a), oz + float(c)) for a, _b, c in
                (ln.split()[1:4] for ln in block.splitlines() if ln.strip().startswith("Position "))]
         if len(pts) >= 2:
+            yield block.split("\n", 1)[0], pts
+
+
+# The water of every river and canal at its local width (the cut), in local
+# metres, written beside rivers.layer. A spline's `width:` is its WIDEST
+# point plus a margin, so clearing trees by it left a bare strip several
+# metres wide wherever the channel is narrower than that.
+RIVER_WATER_FILE = "rivers_water.geojson"
+
+
+def _water_polygon(channels: list):
+    """The water of the river and canal channels (pts, widths, depth, kind):
+    each segment buffered by its local half width. None without any."""
+    import shapely
+    from shapely.geometry import LineString
+    parts = []
+    for ch in channels:
+        kind = ch[3] if len(ch) > 3 else "river"
+        if kind not in ("river", "canal"):
+            continue
+        pts, widths = ch[0], np.asarray(ch[1], float)
+        for j in range(len(pts) - 1):
+            a, b = pts[j], pts[j + 1]
+            parts.append(LineString([(a["x"], a["z"]), (b["x"], b["z"])]).buffer(
+                max(widths[j], widths[j + 1]) / 2, quad_segs=4))
+    return shapely.unary_union(parts) if parts else None
+
+
+def write_water_polygon(channels: list, path: str) -> bool:
+    """rivers_water.geojson (see RIVER_WATER_FILE); removes a stale one when
+    there is no river water. True when written."""
+    import json
+    from shapely.geometry import mapping
+    poly = _water_polygon(channels)
+    if poly is None or poly.is_empty:
+        if os.path.exists(path):
+            os.remove(path)
+        return False
+    with open(path, "w") as f:
+        json.dump({"type": "FeatureCollection", "note": "local metres, SW corner = 0,0",
+                   "features": [{"type": "Feature", "properties": {},
+                                 "geometry": mapping(poly)}]}, f)
+    return True
+
+
+def river_water(layer_path: str):
+    """The river water polygon written beside `layer_path`, or None."""
+    import json
+    from shapely.geometry import shape
+    path = os.path.join(os.path.dirname(os.path.abspath(layer_path)), RIVER_WATER_FILE)
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        feats = json.load(f).get("features") or []
+    return shape(feats[0]["geometry"]) if feats else None
+
+
+def road_corridors(layer_path: str, *, margin_m: float = 1.0):
+    """The roads and trails of a roads.layer as one polygon in local metres: each
+    spline buffered by half its highway width plus margin_m. None if the file
+    is missing or has no roads. Forest outlines are cut by it, so no tree stands
+    on a road; the margin is small so that trees still crowd the verge."""
+    import re
+    import shapely
+    from shapely.geometry import LineString
+    parts = []
+    for head, pts in _layer_splines(layer_path):
+        m = re.search(r"// (\S+) \| prefab", head)
+        tag = tag_for_highway(m.group(1) if m else "")
+        parts.append(LineString(pts).buffer(float(tag["width"]) / 2 + margin_m))
+    return shapely.unary_union(parts) if parts else None
+
+
+def river_channels(layer_path: str, *, margin_m: float = 1.0, kinds=("// river", "// canal")):
+    """The water of a rivers.layer as one polygon in local metres (SW corner =
+    0,0): each river and canal spline (not streams: a creek runs under the
+    canopy) buffered by half its `width:` plus margin_m. None if the
+    file is missing or has no rivers. Forest outlines are cut by it, so no
+    tree stands in the water. With rivers_water.geojson beside the layer, the
+    water at its local width instead (no bare strip where it narrows)."""
+    import re
+    import shapely
+    from shapely.geometry import LineString
+    if set(kinds) <= {"// river", "// canal"}:
+        water = river_water(layer_path)
+        if water is not None:
+            return water.buffer(margin_m)
+    parts = []
+    for head, pts in _layer_splines(layer_path):
+        m = re.search(r"width: ([\d.]+)", head)
+        if m and any(k in head for k in kinds):
             parts.append(LineString(pts).buffer(float(m.group(1)) / 2 + margin_m))
     return shapely.unary_union(parts) if parts else None
 
 
-def _ragged_strip(line, half: float, width: float, rng):
+def _ragged_strip(line, half: float, width: float, rng, water=None, edge=None):
     """The water (`half` each side of `line`) plus bank trees `width` beyond it
     on average: a solid core of RIPARIAN_RAGGED[0] x width, then overlapping
     discs along each bank whose outer edge wanders out to RIPARIAN_RAGGED[1]
-    x width, so the strip ends in a broken, uneven line rather than a wall."""
+    x width, so the strip ends in a broken, uneven line rather than a wall.
+    With `water` (this piece of the river's real outline), the strip follows
+    it: `half` is then the local distance from the line to `edge` (the whole
+    outline's boundary, so a piece's cut ends do not count as banks)."""
     import shapely
     from shapely.geometry import Point
     lo, hi = RIPARIAN_RAGGED
-    parts = [line.buffer(half + width * lo)]
+    parts = [water.buffer(width * lo) if water is not None else line.buffer(half + width * lo)]
+    if water is not None and edge is None:
+        edge = water.boundary
     step = max(3.0, width * 0.8)
     length = line.length
     d = 0.0
@@ -933,6 +1285,8 @@ def _ragged_strip(line, half: float, width: float, rng):
         n = float(np.hypot(tx, ty))
         if n > 0:
             nx, ny = -ty / n, tx / n
+            if edge is not None:
+                half = min(float(edge.distance(p)), 30.0)
             for side in (1.0, -1.0):
                 reach = width * rng.uniform(lo, hi)        # outer edge, beyond the water
                 r = width * rng.uniform(0.35, 0.6)
@@ -955,6 +1309,7 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
         return None
     with open(layer_path) as f:
         text = f.read()
+    water = river_water(layer_path)
     by_kind = {}
     for block in re.split(r"(?m)^(?=SplineShapeEntity )", text):
         head = block.split("\n", 1)[0]
@@ -969,8 +1324,17 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
         if len(pts) >= 2:
             half = float(m.group(1)) / 2 - RIVER_RIBBON_MARGIN_M / 2   # the water, not the ribbon
             rng = np.random.default_rng(int(abs(ox * 31.0 + oz * 17.0)) % (2 ** 32))
+            line = LineString(pts)
+            local = near_edge = None
+            if water is not None and k.group(1) in ("river", "canal"):
+                local = water.intersection(line.buffer(half + 2.0))   # this piece's water
+                local = None if local.is_empty else local
+                # its banks: the water within 40 m (the clip's own edge is
+                # always farther from the line than a real bank)
+                near_edge = water.intersection(line.buffer(half + 40.0)).boundary                     if local is not None else None
             by_kind.setdefault(k.group(1), []).append(
-                _ragged_strip(LineString(pts), half, RIPARIAN_M[k.group(1)], rng))
+                _ragged_strip(line, half, RIPARIAN_M[k.group(1)], rng, water=local,
+                              edge=near_edge))
     if not by_kind:
         return None
     parts = by_kind.get("river", []) + by_kind.get("canal", [])
@@ -982,9 +1346,16 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
         trees = [g for g, f in zip(veg.geometry, ft if ft is not None else [""] * len(veg))
                  if g is not None and f in TREE_FOREST_TYPES and f != "riparian"]
         if trees:
-            forest = affinity.translate(shapely.unary_union([shapely.make_valid(g) for g in trees]),
-                                        xoff=-bounds[0], yoff=-bounds[1])
-            streams = streams.difference(forest)
+            # only the tree forests that touch a creek strip (a spatial index:
+            # merging all ~26,000 of a 20 km map took 128 s)
+            local = affinity.translate(streams, xoff=bounds[0], yoff=bounds[1])
+            tree_index = shapely.STRtree(trees)
+            near = tree_index.query(local, predicate="intersects")
+            if len(near):
+                forest = affinity.translate(
+                    shapely.unary_union([shapely.make_valid(trees[i]) for i in sorted(set(near))]),
+                    xoff=-bounds[0], yoff=-bounds[1])
+                streams = streams.difference(forest)
     if streams is not None and not streams.is_empty:
         parts.append(streams)
     out = shapely.unary_union(parts) if parts else None
@@ -1028,7 +1399,12 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                                        for p, q in zip(pts, pts[1:])) < RIVER_MIN_M:
                     report["skipped"] += 1
                     continue
-                pts = _snap_to_floor(pts, area, dem, RIVER_SNAP_M.get(kind, 0.0))
+                traced = _trace_channel(pts, area, dem, TRACE_CORRIDOR_M.get(kind, 0.0))
+                if traced is not pts:
+                    report["counts"]["traced"] = report["counts"].get("traced", 0) + 1
+                    pts = traced                      # already on the channel bottom
+                else:
+                    pts = _snap_to_floor(pts, area, dem, RIVER_SNAP_M.get(kind, 0.0))
                 pts = _bed_profile(pts, area, dem)
                 radius = max(CORNER_RADIUS_MIN_M, CORNER_RADIUS_WIDTHS * width)
                 pts = _round_corners(pts, _simplify(pts), radius)
@@ -1039,19 +1415,41 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                 if RIVER_SNAP_FINAL_M.get(kind, 0.0) > 0:
                     pts = _bed_profile(_snap_to_floor(pts, area, dem, RIVER_SNAP_FINAL_M[kind],
                                                       smooth=3), area, dem)
+                if kind == "stream":
+                    pts = _creek_bed(pts, area, dem)
                 widths = _channel_widths(pts, area, dem, kind)
-                channels.append((pts, widths, RIVER_DEPTH_M[kind], kind))
-                start = 0
-                for chunk in _chunk(pts):
+                # creeks: wet reaches and dry ones; rivers and canals are all water
+                reaches = (_wet_runs(pts, max_grade=STREAM_WET_MAX_GRADE) if kind == "stream"
+                           else [(0, len(pts) - 1, True)])
+                pieces = []                            # (points, channel widths, wet, water m)
+                for first, last, wet in reaches:
+                    rw = widths[first:last + 1]
+                    depth = RIVER_DEPTH_M[kind]
+                    water_m = 0.0
+                    if kind == "stream" and wet:
+                        # the water fills the whole lidar channel; its ribbon a
+                        # margin wider so the banks hide its edges
+                        rw = np.maximum(rw, float(area.cell_m))
+                        depth = STREAM_WET_DEPTH_M
+                        water_m = 1.0
+                    channels.append((pts[first:last + 1], rw, depth, kind))
+                    start = 0
+                    for chunk in _chunk(pts[first:last + 1]):
+                        pieces.append((chunk, rw[start:start + len(chunk)], wet, water_m))
+                        start += len(chunk) - 1        # chunks share their end point
+                for chunk, cw, wet, water_m in pieces:
                     idx += 1
                     o = chunk[0]
                     # the ribbon covers the widest cut in this piece; banks trim it
-                    cw = widths[start:start + len(chunk)]
-                    start += len(chunk) - 1           # chunks share their end point
                     ribbon = math.ceil(float(cw.max()) + RIVER_RIBBON_MARGIN_M)
+                    water = ""
+                    if water_m > 0:
+                        water = f" | water: {math.ceil(float(cw.max()) * 2) / 2 + STREAM_RIBBON_MARGIN_M:g}"
+                        report["counts"]["wet_stream_m"] = report["counts"].get("wet_stream_m", 0) + round(
+                            sum(math.hypot(q["x"] - p["x"], q["z"] - p["z"]) for p, q in zip(chunk, chunk[1:])))
                     body = [f"SplineShapeEntity River_{idx} {{ // {kind}"
                             + (f" | {name}" if name else "")
-                            + f" | width: {ribbon:g}"
+                            + f" | width: {ribbon:g}" + water
                             + (f" | fq: {RIVER_PREFAB}" if RIVER_PREFAB else ""),
                             f' coords {o["x"]:.3f} {o["y"]:.3f} {o["z"]:.3f}',
                             " Points {"]
@@ -1068,6 +1466,9 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
         f.write(_RIVER_HEADER + ("\n" + "\n".join(entities) + "\n" if entities
                                  else "// No rivers or streams in this area.\n"))
     report["files"]["rivers.layer"] = os.path.basename(out_path)
+    if write_water_polygon(channels, os.path.join(os.path.dirname(os.path.abspath(out_path)),
+                                                  RIVER_WATER_FILE)):
+        report["files"][RIVER_WATER_FILE] = RIVER_WATER_FILE
     if carve_asc and channels and os.path.exists(carve_asc):
         tif = os.path.splitext(carve_asc)[0] + ".tif"
         if os.path.exists(tif):

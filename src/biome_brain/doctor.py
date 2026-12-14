@@ -75,18 +75,30 @@ def inventory(profile, out_root: str = "out") -> dict:
     # --- OSM (secondary; network, cached) ----------------------------------
     osm_cfg = srcs.get("osm") or {}
     cache = osm_cfg.get("cache_dir")
+    osm_src = osm_cfg.get("source") or ("file" if osm_cfg.get("file") else "overpass")
     C["osm"] = {
-        "configured": "osm" in srcs, "cache_dir": cache,
-        "cache_present": _exists(cache),
-        "hint": "OSM enabled (fetched from Overpass, cached)." if "osm" in srcs
-                else "OSM not configured (secondary land cover + exclusions off).",
+        "configured": "osm" in srcs, "source": osm_src if "osm" in srcs else None,
+        "cache_dir": cache, "cache_present": _exists(cache),
+        "hint": ({"geofabrik": "OSM from a Geofabrik extract (downloaded once, read offline; "
+                               "--features too).",
+                  "file": "OSM from a local file."}.get(
+                     osm_src, "OSM from live Overpass (throttled; cached per window).")
+                 if "osm" in srcs
+                 else "OSM not configured (secondary land cover + exclusions off)."),
     }
 
     # --- imagery (NAIP tertiary; presence/density) -------------------------
     img = srcs.get("imagery") or {}
+    from .imagery import SATMAP_M_PER_PX
+    sfile = img.get("satmap_file")
     C["imagery"] = {
         "enabled": bool(img.get("enabled")), "year": img.get("year"),
-        "hint": "NAIP NDVI on (presence + density refine)." if img.get("enabled")
+        "satmap_m_per_px": float(img.get("satmap_m_per_px", SATMAP_M_PER_PX)),
+        "satmap_file": sfile, "satmap_file_present": _exists(sfile) if sfile else None,
+        "hint": ("NAIP NDVI on (presence + density refine); satellite map "
+                 + (f"from {os.path.basename(sfile)}" if sfile else "from NAIP")
+                 + (" (file MISSING: NAIP is used)" if sfile and not _exists(sfile) else "") + ".")
+                if img.get("enabled")
                 else "NAIP off. Density from CALVEG canopy only. Enable for the tertiary tier.",
     }
 

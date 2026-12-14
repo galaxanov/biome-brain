@@ -132,6 +132,11 @@ the 2 km map. They do not scale to a full map. The plan:
    ground paint, satellite map, roads, rivers, buildings, bushes, rocks) that
    `Build-EnfusionMap.ps1` imports. The per-map budgets (item 3) would also
    thin a 20 km map's forests about 100 times.
+   *Since then:* `bundle-full` writes that bundle (about 10-15 min at 20 km),
+   and the 20 km Point Sur map built in Workbench with `-TileSize 1024` in
+   3.5 h, peaking at 12 GB. `-Resume` finishes a stopped build and `-Update`
+   rebuilds a world that already holds an import. The web GUI drives all of
+   it.
 2. **Shrubs as ground clutter.** Draw chaparral and scrub cover with terrain
    material clutter (batched, cheap), not one entity per bush. Keep single bushes
    and trees for landmarks: windbreaks, lone oaks, forest edges.

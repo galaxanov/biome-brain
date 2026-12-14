@@ -26,7 +26,7 @@ function Read-BuildProgress([string] $Path, [string] $Signature) {
     if (-not (Test-Path $Path)) { return @() }
     $p = Get-Content $Path -Raw | ConvertFrom-Json
     if ($p.signature -ne $Signature) {
-        throw "the bundle or the build options changed since $Path was written, so its saved tiles would mix two builds. Run again without -Resume to start over."
+        throw "the bundle or the build options changed since $Path was written, so its saved tiles would mix two builds. Build into a new -AddonDir (and -World) to start over."
     }
     return @($p.done)
 }

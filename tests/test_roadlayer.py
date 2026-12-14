@@ -304,11 +304,130 @@ def test_river_kinds_widths_and_short_pieces(tmp_path):
         crs=area.crs)
     rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
     assert rep["counts"]["splines"] == 1 and rep["skipped"] == 2   # ditch, 15 m stub
-    # flat ground: the widest stream channel (5 m) plus the ribbon margin
-    assert "// stream | width: 7" in (tmp_path / "rivers.layer").read_text()
+    # flat ground: the widest stream channel (5 m) plus the 2 m bank margin;
+    # a flat creek holds water across its whole channel, its water ribbon 1 m
+    # wider than the channel so the banks hide its edges
+    assert "// stream | width: 7 | water: 6" in (tmp_path / "rivers.layer").read_text()
     empty = roadlayer.write_rivers_layer(None, area, dem, str(tmp_path / "none.layer"))
     assert empty["counts"]["splines"] == 0
     assert "No rivers" in (tmp_path / "none.layer").read_text()
+
+
+def _winding_valley(rows=150, cols=300, cell=2.0, amp=12.0, wave=120.0):
+    """Ground falling east, with a V valley whose floor winds about z = rows."""
+    area = _area(rows=rows, cols=cols, cell=cell)
+    x = (np.arange(cols) + 0.5) * cell
+    z = (rows - np.arange(rows) - 0.5) * cell
+    X, Z = np.meshgrid(x, z)
+    floor = rows * cell / 2 + amp * np.sin(2 * np.pi * X / wave)
+    dem = (0.02 * (cols * cell - X) + 0.3 * np.abs(Z - floor)).astype("float32")
+    centre = lambda xs: rows * cell / 2 + amp * np.sin(2 * np.pi * np.asarray(xs) / wave)
+    return area, dem, centre
+
+
+def test_a_straight_mapped_creek_is_traced_along_its_winding_floor():
+    area, dem, centre = _winding_valley()
+    mid = 150.0
+    pts = [{"x": float(x), "y": 0.0, "z": mid} for x in np.arange(6.0, 595.0, 5.0)]
+    traced = roadlayer._trace_channel(pts, area, dem, 20.0)
+    assert traced is not pts
+    xs = np.array([p["x"] for p in traced]); zs = np.array([p["z"] for p in traced])
+    inner = (xs > 30) & (xs < 570)                      # the ends stay on the mapped ends
+    off = np.abs(zs[inner] - centre(xs[inner]))
+    assert np.mean(off) < 2.5 and np.max(off) < 6.0     # the straight line was 12 m off
+    assert (traced[0]["x"], traced[0]["z"]) == (pts[0]["x"], pts[0]["z"])
+    assert (traced[-1]["x"], traced[-1]["z"]) == (pts[-1]["x"], pts[-1]["z"])
+    gaps = np.hypot(np.diff(xs), np.diff(zs))
+    assert gaps.max() <= roadlayer.DENSIFY_M + 0.01
+
+
+def test_tracing_leaves_a_line_without_a_corridor_alone():
+    area, dem, _ = _winding_valley()
+    pts = [{"x": float(x), "y": 0.0, "z": 150.0} for x in np.arange(6.0, 595.0, 5.0)]
+    assert roadlayer._trace_channel(pts, area, dem, 0.0) is pts          # canals
+    off_grid = [{"x": -50.0, "y": 0.0, "z": 150.0}] + pts[1:]
+    assert roadlayer._trace_channel(off_grid, area, dem, 20.0) is off_grid
+
+
+def test_a_river_clipped_at_the_map_edges_is_still_traced():
+    # a waterway clipped to the map square starts and ends ON its edges (x = 0
+    # and x = 600, one cell past the last column): it was left on the mapped line
+    area, dem, centre = _winding_valley()
+    pts = [{"x": float(x), "y": 0.0, "z": 150.0} for x in np.arange(0.0, 600.1, 5.0)]
+    traced = roadlayer._trace_channel(pts, area, dem, 20.0)
+    assert traced is not pts
+    xs = np.array([p["x"] for p in traced]); zs = np.array([p["z"] for p in traced])
+    inner = (xs > 30) & (xs < 570)
+    assert np.mean(np.abs(zs[inner] - centre(xs[inner]))) < 2.5
+    assert (traced[0]["x"], traced[-1]["x"]) == (0.0, 600.0)
+
+
+def _creek(profile, step=5.0):
+    return [{"x": i * step, "y": float(y), "z": 0.0} for i, y in enumerate(profile)]
+
+
+def test_creek_is_wet_where_gentle_and_dry_where_steep():
+    x = np.arange(0, 405, 5.0)
+    y = np.where(x < 200, 100 - 0.2 * x, 60 - 0.02 * (x - 200))   # 20 % then 2 %
+    runs = roadlayer._wet_runs(_creek(y), max_grade=0.10)
+    assert [w for _a, _b, w in runs] == [False, True]
+    (a0, b0, _), (a1, b1, _) = runs
+    assert a0 == 0 and b1 == len(x) - 1 and b0 == a1          # they share a point
+    assert 170 <= x[b0] <= 230                                  # the break is near the knee
+
+
+def test_a_short_gentle_step_in_a_steep_gully_stays_dry():
+    x = np.arange(0, 505, 5.0)
+    y = 200 - 0.25 * x
+    flat = (x >= 240) & (x < 270)                                # a 30 m bench
+    y = np.where(x >= 240, y + 0.23 * np.minimum(x - 240, 30), y)
+    assert flat.any()
+    assert [w for _a, _b, w in roadlayer._wet_runs(_creek(y), max_grade=0.10)] == [False]
+
+
+def test_every_creek_is_wet_by_default_steep_gullies_too():
+    # dry gullies looked wrong; a steep reach may look like a slide or a fall
+    assert roadlayer.STREAM_WET_MAX_GRADE is None
+    x = np.arange(0, 405, 5.0)
+    y = np.where(x < 200, 100 - 0.35 * x, 30 - 0.02 * (x - 200))   # 35 % then 2 %
+    assert roadlayer._wet_runs(_creek(y)) == [(0, len(x) - 1, True)]
+
+
+def test_creek_water_is_one_to_three_metres_from_the_channel():
+    assert roadlayer._stream_water_m(np.array([2.0, 2.0])) == 1.0
+    assert roadlayer._stream_water_m(np.array([3.5, 3.5])) == 2.0
+    assert roadlayer._stream_water_m(np.array([5.0, 5.0])) == 3.0
+
+
+def _steep_then_gentle_creek(tmp_path):
+    import geopandas as gpd
+    area = _area(rows=100, cols=200, cell=2.0)
+    left, top = 600000.0, 4020000.0
+    cols = np.arange(200) * 2.0 + 1.0
+    # falls 25 % over the first 160 m east, then 1 %: water flows east
+    ground = np.where(cols < 160, 100 - 0.25 * cols, 60 - 0.01 * (cols - 160))
+    dem = np.tile(ground.astype("float32"), (100, 1))
+    g = gpd.GeoDataFrame({"kind": ["stream"], "name": [None]},
+                         geometry=[LineString([(left + 4, top - 100), (left + 396, top - 100)])],
+                         crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"))
+    heads = [ln for ln in (tmp_path / "rivers.layer").read_text().splitlines()
+             if ln.startswith("SplineShapeEntity")]
+    return rep, heads
+
+
+def test_steep_creek_reaches_get_water_by_default(tmp_path):
+    rep, heads = _steep_then_gentle_creek(tmp_path)
+    assert heads and all("water:" in h for h in heads)
+    assert rep["counts"]["wet_stream_m"] >= 370               # the whole ~390 m creek
+
+
+def test_steep_creek_reaches_stay_dry_with_a_grade_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(roadlayer, "STREAM_WET_MAX_GRADE", 0.10)
+    rep, heads = _steep_then_gentle_creek(tmp_path)
+    assert len(heads) == 2
+    assert "water:" not in heads[0] and "water:" in heads[1]
+    assert 150 <= rep["counts"]["wet_stream_m"] <= 260
 
 
 def test_river_drawn_upstream_is_turned_to_flow_downhill(tmp_path):
@@ -515,3 +634,96 @@ def test_river_stones_line_the_edges_and_stay_under_the_cap(monkeypatch):
     assert all(r["prefab"] != "PLACEHOLDER_ROCK_C" for r in small)            # no boulder as a cobble
     monkeypatch.setattr(roadlayer, "RIVER_ROCK_MAX", 20)
     assert len(roadlayer.river_rocks([channel], area, dem)) == 20
+
+
+def test_forest_outlines_are_cut_back_from_roads(tmp_path):
+    """Merging closes narrow gaps, so roads have to be cut out afterwards."""
+    import geopandas as gpd
+    from shapely.geometry import Polygon, box
+    from biome_brain.enfusion import write_vegetation_outlines
+
+    layer = tmp_path / "roads.layer"
+    layer.write_text(
+        "SplineShapeEntity Road_1 { // trunk | prefab: RG_Road_Asphalt_E_02\n"
+        " coords 0.000 0.000 100.000\n Points {\n"
+        "  ShapePoint sp_0 {\n   Position 0.000 0.000 0.000\n  }\n"
+        "  ShapePoint sp_1 {\n   Position 200.000 0.000 0.000\n  }\n }\n}\n")
+    roads = roadlayer.road_corridors(str(layer))
+    assert roads.bounds[3] - 100 == pytest.approx(6.0)     # 10 m road + 1 m
+
+    left, bottom = 600000.0, 4000000.0
+    veg = gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3], "biome": ["x"]},
+                           geometry=[box(left, bottom, left + 200, bottom + 200)], crs="EPSG:32610")
+    out = tmp_path / "veg.txt"
+    n = write_vegetation_outlines(veg, "EPSG:32610", [left, bottom, left + 200, bottom + 200],
+                                  str(out), roads=roads)
+    assert n == 2                                          # one each side
+    for block in out.read_text().split("\nAREA ")[1:]:      # not the header comment
+        ring = [tuple(map(float, ln.split())) for ln in block.splitlines()[1:] if ln != "END"]
+        assert not Polygon(ring).intersects(box(0, 95, 200, 105))
+        assert Polygon(ring).distance(box(0, 95, 200, 105)) < 1.5     # up to the verge
+
+
+def test_forest_rewrite_reuses_the_build_canopy_and_land_area(tmp_path):
+    from biome_brain.enfusion import _forest_inputs, _record_forest_inputs
+    assert _forest_inputs(str(tmp_path)) == (None, None)
+    _record_forest_inputs(str(tmp_path), str(tmp_path / "chm.tif"), 4.5)
+    assert _forest_inputs(str(tmp_path)) == (str(tmp_path / "chm.tif"), 4.5)
+
+
+def test_bundle_rewrite_passes_the_recorded_inputs_on(tmp_path, monkeypatch):
+    """`biome-brain enfusion <bundle> --write` gives neither input: the build's are used."""
+    import json
+    import os
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain import enfusion
+
+    left, bottom = 600000.0, 4000000.0
+    hoff = tmp_path / "handoff"
+    hoff.mkdir()
+    gpd.GeoDataFrame({"forest_type": ["coniferous"], "density_class": [3], "biome": ["x"]},
+                     geometry=[box(left, bottom, left + 200, bottom + 200)],
+                     crs="EPSG:32610").to_file(hoff / "biome_forests.geojson", driver="GeoJSON")
+    (tmp_path / "manifest.json").write_text(json.dumps(
+        {"crs": "EPSG:32610", "grid": {"bounds": [left, bottom, left + 200, bottom + 200]}}))
+    seen = []
+    real = enfusion.tree_total
+    monkeypatch.setattr(enfusion, "tree_total",
+                        lambda canopy, land_km2=None, *a, **k:
+                        seen.append(land_km2) or real(canopy, land_km2, *a, **k))
+    monkeypatch.chdir(tmp_path)
+
+    enfusion.write_bundle_vegetation_outlines(str(tmp_path), canopy="chm.tif", land_km2=4.5,
+                                              scattered=700)
+    enfusion.write_bundle_vegetation_outlines(str(tmp_path))
+    assert seen == [4.5, 4.5]
+    assert enfusion._forest_inputs(str(hoff)) == (os.path.abspath("chm.tif"), 4.5)
+    assert enfusion._scattered_setting(str(hoff)) == 700
+    assert json.loads((hoff / enfusion.TREE_BUDGET_FILE).read_text())["scattered_budget"] == 700
+
+
+def test_trees_are_cleared_to_the_local_water_width_not_the_widest(tmp_path):
+    # a river 6 m wide at one end and 16 m at the other: its spline's `width:`
+    # is the widest (18), which used to clear trees 10 m out all along it
+    pts = [{"x": float(x), "y": 0.0, "z": 50.0} for x in range(0, 101, 5)]
+    widths = np.linspace(6.0, 16.0, len(pts))
+    layer = tmp_path / "rivers.layer"
+    body = ["SplineShapeEntity River_1 { // river | width: 18", " coords 0 0 50", " Points {"]
+    body += [f"  ShapePoint sp_{j} {{\n   Position {p['x']:.3f} 0 0\n  }}" for j, p in enumerate(pts)]
+    body += [" }", "}"]
+    layer.write_text("\n".join(body) + "\n")
+    from shapely.geometry import Point
+    old = roadlayer.river_channels(str(layer))
+    assert old.contains(Point(2.0, 50 + 6.5))              # cleared at the narrow end
+    assert roadlayer.write_water_polygon([(pts, widths, 0.6, "river")],
+                                         str(tmp_path / roadlayer.RIVER_WATER_FILE))
+    new = roadlayer.river_channels(str(layer))
+    assert not new.contains(Point(2.0, 50 + 6.5))          # 3 m of water + 1 m margin
+    assert new.contains(Point(2.0, 50 + 3.5))
+    assert new.contains(Point(98.0, 50 + 8.5))             # the wide end still clear
+    strip = roadlayer.riparian_strip(str(layer))
+    assert strip.contains(Point(5.0, 50 + 4.5))            # bank trees right at the water
+    # no rivers left: a stale outline is removed
+    assert not roadlayer.write_water_polygon([], str(tmp_path / roadlayer.RIVER_WATER_FILE))
+    assert roadlayer.river_water(str(layer)) is None

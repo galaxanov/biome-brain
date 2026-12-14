@@ -26,7 +26,7 @@ import math
 import os
 
 from . import osm
-from .objects import _dem_height, _load_osm_lines, _load_osm_points, \
+from .objects import _dem_height, \
     linear_instances, point_instances, write_object_csv
 
 # Individual (non-forest) trees: a tree standing in a field, a row of trees.
@@ -46,6 +46,95 @@ PLACE_TAGS = {
               "isolated_dwelling", "neighbourhood"],
     "natural": ["peak", "bay", "cape", "beach", "spring", "hill", "ridge"],
 }
+
+
+# Geofabrik free-shapefile layers per OSM key, and the OSM key their `fclass`
+# column stands for. Natural landmarks the extract has no class for (bay,
+# cape, hill, ridge) and tree rows are simply absent from it.
+_GF_LAYERS = {
+    "waterway": [("gis_osm_waterways_*.shp", "waterway")],
+    "place":    [("gis_osm_places_free_*.shp", "place"), ("gis_osm_places_a_*.shp", "place")],
+    "natural":  [("gis_osm_natural_free_*.shp", "natural"), ("gis_osm_natural_a_*.shp", "natural")],
+}
+# water areas: fclass -> the OSM tags WATER_POLY_TAGS asks for
+_GF_WATER = {"water": {"natural": "water"}, "reservoir": {"natural": "water", "landuse": "reservoir"},
+             "river": {"natural": "water", "water": "river"}, "dock": {"natural": "water", "water": "dock"}}
+
+
+def _geofabrik_features(area, tags: dict, shp_dir: str, keep_geom):
+    """The OSM features for `tags` from a Geofabrik extract (the `gis_osm_*`
+    shapefiles in shp_dir), with the OSM tag columns the Overpass reply has
+    (`waterway`, `place`, `natural`, `water`, `landuse`). None when the extract
+    cannot answer these tags."""
+    import glob
+    import geopandas as gpd
+    import pandas as pd
+    parts = []
+
+    def read(pattern):
+        hits = glob.glob(os.path.join(shp_dir, pattern))
+        if not hits:
+            return None
+        g = osm.load_features_file(area, hits[0], keep_geom=None)
+        if "fclass" not in g.columns:            # nothing in the window
+            g = g.assign(fclass=pd.Series([], dtype=object))
+        return g
+
+    if tags == WATER_POLY_TAGS:
+        g = read("gis_osm_water_a_*.shp")
+        if g is None:
+            return None
+        g = g[g["fclass"].isin(list(_GF_WATER))].copy()
+        for key in ("natural", "water", "landuse"):
+            g[key] = [_GF_WATER[c].get(key) for c in g["fclass"]]
+        parts.append(g)
+    else:
+        for key, want in tags.items():
+            layers = _GF_LAYERS.get(key)
+            if not layers:
+                return None
+            for pattern, col in layers:
+                g = read(pattern)
+                if g is None:
+                    continue
+                if want is not True:
+                    g = g[g["fclass"].isin(want if isinstance(want, list) else [want])]
+                g = g.copy()
+                g[col] = g["fclass"]
+                parts.append(g)
+    if not parts:
+        return None
+    g = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=parts[0].crs)
+    if keep_geom == "polygon":
+        g = g[g.geom_type.isin(["Polygon", "MultiPolygon"])]
+    elif keep_geom == "line":
+        g = g[g.geom_type.isin(["LineString", "MultiLineString"])]
+    return g
+
+
+def _fetch(area, tags, name, *, cache_dir=None, ttl_days=30.0, keep_geom=None, shp_dir=None):
+    """OSM features for a tag filter: a fresh Overpass cache first (so a map
+    built before keeps the same input), then the Geofabrik extract when the
+    profile uses one (offline, no throttle), else live Overpass."""
+    if shp_dir and not (cache_dir and osm._fresh(osm._cache_path(cache_dir, name, area, tags), ttl_days)):
+        g = _geofabrik_features(area, tags, shp_dir, keep_geom)
+        if g is not None:
+            return g
+    return osm.fetch_features(area, tags, name=name, cache_dir=cache_dir,
+                              ttl_days=ttl_days, keep_geom=keep_geom)
+
+
+def _extract_dir(profile, area, cache_dir, debug=False):
+    """The Geofabrik extract folder when sources.osm.source is geofabrik, else None."""
+    src = ((getattr(profile, "sources", None) or {}).get("osm") or {}).get("source")
+    if src != "geofabrik":
+        return None
+    try:
+        from . import geofabrik
+        return geofabrik.ensure_extract(area, cache_dir=cache_dir, debug=debug)
+    except Exception as e:                     # no extract: Overpass as before
+        print(f"  features: Geofabrik extract unavailable ({type(e).__name__}); using Overpass")
+        return None
 
 
 def _clean(v):
@@ -87,14 +176,13 @@ def _write_geojson(gdf, cols, path):
 
 
 def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
-                 dem=None):
+                 dem=None, shp_dir=None):
     """Write water.geojson (polygons) + rivers.geojson (lines). Report dict.
     With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir."""
     rep = {"counts": {}, "files": {}}
 
-    polys = osm.fetch_features(area, WATER_POLY_TAGS, name="water_poly",
-                               cache_dir=cache_dir, ttl_days=ttl_days,
-                               keep_geom="polygon")
+    polys = _fetch(area, WATER_POLY_TAGS, "water_poly", cache_dir=cache_dir,
+                   ttl_days=ttl_days, keep_geom="polygon", shp_dir=shp_dir)
     if polys is not None and len(polys):
         # a single 'kind' column from whichever water tag is set
         nat, wat, lu = _col(polys, "natural"), _col(polys, "water"), _col(polys, "landuse")
@@ -109,9 +197,8 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
     rep["files"]["water_geojson"] = _write_geojson(
         polys, ["name", "kind"], os.path.join(out_dir, "water.geojson"))
 
-    lines = osm.fetch_features(area, WATERWAY_TAGS, name="waterways",
-                               cache_dir=cache_dir, ttl_days=ttl_days,
-                               keep_geom="line")
+    lines = _fetch(area, WATERWAY_TAGS, "waterways", cache_dir=cache_dir,
+                   ttl_days=ttl_days, keep_geom="line", shp_dir=shp_dir)
     if lines is not None and len(lines):
         lines = lines.copy()
         lines["kind"] = _col(lines, "waterway")
@@ -128,7 +215,7 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
         rep["counts"]["river_splines"] = rrep["counts"]["splines"]
         if "carve" in rrep:
             rep["counts"]["river_carved_cells"] = rrep["carve"]["cells"]
-        for k in ("rocks", "riverbed_cells"):
+        for k in ("rocks", "riverbed_cells", "wet_stream_m"):
             if k in rrep["counts"]:
                 rep["counts"][f"river_{k}"] = rrep["counts"][k]
         if "rocks.csv" in rrep["files"]:
@@ -137,12 +224,48 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
     return rep
 
 
+def load_waters(area, profile, *, cache_dir=None, ttl_days=30.0, use_osm=True, debug=False):
+    """The waterway lines and water areas of the map as one geometry in the
+    grid CRS (empty when there are none), from the same sources as
+    export_water (a fresh Overpass cache, the Geofabrik extract, live
+    Overpass), without writing any file: for a build without the features
+    export that still needs them (road-side fences). use_osm False: from a
+    fresh cache only. False when they could not be loaded."""
+    import shapely
+    geoms = []
+    for tags, name, keep in ((WATER_POLY_TAGS, "water_poly", "polygon"),
+                             (WATERWAY_TAGS, "waterways", "line")):
+        try:
+            if use_osm:
+                shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
+                g = _fetch(area, tags, name, cache_dir=cache_dir, ttl_days=ttl_days,
+                           keep_geom=keep, shp_dir=shp_dir)
+            else:
+                if not cache_dir:
+                    return False
+                path = osm._cache_path(cache_dir, name, area, tags)
+                if osm._fresh(path, ttl_days):
+                    import geopandas as gpd
+                    g = osm._postprocess(gpd.read_file(path), area, keep)
+                elif osm._fresh(path + ".none", ttl_days):
+                    g = None
+                else:
+                    return False
+        except Exception as e:
+            if debug:
+                print(f"  waters: {name} could not be loaded ({type(e).__name__}: {e})")
+            return False
+        if g is not None and len(g):
+            geoms += [x for x in g.to_crs(area.crs).geometry if x is not None and not x.is_empty]
+    return shapely.unary_union(geoms) if geoms else shapely.GeometryCollection()
+
+
 def export_locations(reg, area, out_dir, *, cache_dir=None, ttl_days=30.0,
-                     debug=False):
+                     debug=False, shp_dir=None):
     """Write locations.geojson + locations.csv (named places / landmarks)."""
     rep = {"counts": {}, "files": {}}
-    gdf = osm.fetch_features(area, PLACE_TAGS, name="places",
-                             cache_dir=cache_dir, ttl_days=ttl_days, keep_geom=None)
+    gdf = _fetch(area, PLACE_TAGS, "places", cache_dir=cache_dir,
+                 ttl_days=ttl_days, keep_geom=None, shp_dir=shp_dir)
 
     rows = []            # (name, kind, world_x, world_z, world_y, point_wgs)
     if gdf is not None and len(gdf):
@@ -234,7 +357,10 @@ def find_tree_crowns(ndvi, rgb, land, cell_m, *, exclude=None, ndvi_min=0.2,
         crown &= lum < around - contrast
     if exclude is not None:
         crown &= ~exclude
-    crown = ndimage.binary_opening(crown, np.ones((2, 2), bool))
+    # drop single-pixel speckle; on 2 m cells a 2x2 opening would take out every
+    # crown under about 8 m, so there the min_crown_m2 test below does it
+    if cell_m <= 1.0:
+        crown = ndimage.binary_opening(crown, np.ones((2, 2), bool))
     lab, n = ndimage.label(crown, np.ones((3, 3), bool))
     if n == 0:
         return np.array([], int), np.array([], int), np.array([], "float32")
@@ -247,9 +373,10 @@ def find_tree_crowns(ndvi, rgb, land, cell_m, *, exclude=None, ndvi_min=0.2,
     keep &= core < dark_max - core_margin
     keep[0] = False
     crown = keep[lab]
-    depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(crown), 1.0)
+    depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(crown), 1.0 / cell_m)
     win = max(3, int(round(spacing_m / cell_m)) | 1)
-    peaks = crown & (depth == ndimage.maximum_filter(depth, size=win)) & (depth >= 0.8)
+    peaks = (crown & (depth == ndimage.maximum_filter(depth, size=win))
+             & (depth * cell_m >= 0.8))     # 0.8 m inside the crown
     # flat-topped maxima give a cluster of equal pixels: keep one per cluster
     plab, pn = ndimage.label(peaks, np.ones((3, 3), bool))
     if pn == 0:
@@ -300,9 +427,18 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
     land = reg.get("land")
     if ndvi is None or biome_id is None:
         return []
+    # no tree on a road: crowns overhanging one are real, their trunks are not
+    bed = reg.get("road_bed")
+    if bed is not None and bed.shape == ndvi.shape:
+        from scipy import ndimage
+        bed = ndimage.binary_dilation(np.asarray(bed, bool))
+    else:
+        bed = None
     if rgb is not None:
         lm = land if land is not None else np.ones(ndvi.shape, bool)
         excl = np.isin(biome_id, list(tree_codes)) if tree_codes else None
+        if bed is not None:
+            excl = bed if excl is None else excl | bed
         r, c, rad = find_tree_crowns(ndvi, rgb, lm, area.cell_m, exclude=excl)
         ground = reg.get("dem")
         if ground is None:
@@ -313,6 +449,8 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
         hot &= land
     woody = np.isin(biome_id, list(woody_codes)) if woody_codes else np.zeros_like(hot)
     open_hot = hot & ~woody
+    if bed is not None:
+        open_hot &= ~bed
     if not open_hot.any():
         return []
 
@@ -334,6 +472,23 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
 
 
 TREE_MIN_GAP_M = 3.0      # a crown this close to a mapped tree is that tree
+# Every lone tree is its own World Editor entity that every client loads on
+# join. Crown detection on 2 m cells finds ~16,000 on the 20 km map; this caps
+# the trees found for trees.csv (the mapped OSM trees all stay and count
+# first, satellite crowns are thinned evenly to the room left). It is the
+# default: a build passes its own cap, the scattered trees of the map's tree
+# total (enfusion.lone_tree_cap: a tenth of the total, which is this number on
+# a map without lidar, or the profile's output.scattered_trees).
+LONE_TREE_MAX = 6_000
+
+
+def cap_lone_trees(mapped: list, found: list, max_count: int = LONE_TREE_MAX):
+    """(mapped, found) with `found` thinned so together they hold at most
+    max_count trees. The mapped (OSM) trees always stay, also when they alone
+    pass max_count (they count as lone trees and come out of the forests'
+    share); the satellite crowns in `found` are thinned evenly (_thin) to the
+    room left, none when there is no room."""
+    return mapped, _thin(found, max(0, max_count - len(mapped)))
 
 
 def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
@@ -354,36 +509,45 @@ def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
 
 def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
                  ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False,
-                 rgb=None):
+                 rgb=None, shp_dir=None, lidar=False, max_count=LONE_TREE_MAX):
     """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
     an NDVI grid is supplied, isolated canopy blobs in open ground are added too
-    (a tree in the middle of a field that nobody mapped)."""
+    (a tree in the middle of a field that nobody mapped), as many as max_count
+    leaves room for beside the mapped ones (which all stay). With `lidar` (the map has a lidar canopy) only the mapped
+    trees are written here: the lone trees come from the lidar once the forest
+    areas are known (bundle_trees.place_lidar_trees), outside them."""
     rep = {"counts": {}, "files": {}, "sources": {}}
     inst = []
 
-    pts = _load_osm_points(area, TREE_POINT_TAGS, "trees", cache_dir=cache_dir,
-                           ttl_days=ttl_days)
+    pts = _fetch(area, TREE_POINT_TAGS, "trees", cache_dir=cache_dir,
+                 ttl_days=ttl_days, shp_dir=shp_dir)
+    if pts is not None and len(pts):
+        pts = pts[pts.geom_type == "Point"]
     osm_pt = point_instances(pts, area, reg, kind="tree", prefab=prefab)
     inst += osm_pt
     rep["sources"]["osm_points"] = len(osm_pt)
 
-    rows = _load_osm_lines(area, TREE_ROW_TAGS, "tree_rows", cache_dir=cache_dir,
-                           ttl_days=ttl_days)
+    rows = _fetch(area, TREE_ROW_TAGS, "tree_rows", cache_dir=cache_dir,
+                  ttl_days=ttl_days, keep_geom="line", shp_dir=shp_dir)
     osm_row = linear_instances(rows, area, reg, kind="tree", prefab=prefab,
                                spacing=TREE_ROW_SPACING_M)
     inst += osm_row
     rep["sources"]["osm_rows"] = len(osm_row)
 
     canopy = []
-    if ndvi is not None and biome_id is not None:
+    if ndvi is not None and biome_id is not None and not lidar:
         woody = _woody_codes(profile.biomes) if profile is not None else set()
         trees_only = _tree_type_codes(profile.biomes) if profile is not None else set()
         canopy = detect_canopy_trees(ndvi, biome_id, area, reg, woody, prefab=prefab,
                                      rgb=rgb, tree_codes=trees_only)
         canopy = drop_near(canopy, inst)
+    n_found = len(canopy)
+    inst, canopy = cap_lone_trees(inst, canopy, max_count)
     rep["sources"]["satellite_canopy"] = len(canopy)
+    if len(canopy) < n_found:
+        rep["sources"]["satellite_canopy_found"] = n_found
 
     # The mapped trees alone, so `biome-brain trees` can redo the imagery part
     # later without mistaking these crowns for mapped trees.
@@ -404,8 +568,11 @@ SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
 # Every bush is its own World Editor entity. Big Sur village (a quarter of it
 # chaparral) asked for 374,000 and Workbench ran out of memory past 125,000
-# (27 GB). Above this many the spacing widens evenly over the whole map.
+# (27 GB). It caps every bush on a map (multiplayer servers hold each one):
+# dunes and grassland get at most OPEN_GROUND_MAX_SHARE of it, and the scrub
+# fill takes the rest, widening its spacing evenly when it asks for more.
 SCRUB_MAX_BUSHES = 40_000
+OPEN_GROUND_MAX_SHARE = 0.10
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
 # shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
 SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
@@ -566,16 +733,33 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1):
     return dunes, grass
 
 
+def _thin(rows: list, count: int, seed: int = 2) -> list:
+    """`count` of `rows`, picked evenly at random (all of them when fewer)."""
+    import numpy as np
+    if len(rows) <= count:
+        return rows
+    keep = np.sort(np.random.default_rng(seed).choice(len(rows), count, replace=False))
+    return [rows[i] for i in keep]
+
+
 def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
-                 avoid=None, ndvi=None) -> dict:
+                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES) -> dict:
     """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
     the dune and grassland scatter (open_ground_instances), kept clear of the
-    trees in `avoid`."""
+    trees in `avoid`. At most max_count bushes in all, the scrub fill first."""
     scrub, dunes, grass = [], [], []
     if profile is not None and biome_id is not None:
-        scrub = scrub_instances(biome_id, density_class, area, reg,
-                                _scrub_codes(profile.biomes))
         dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi)
+        open_max = int(max_count * OPEN_GROUND_MAX_SHARE)
+        if len(dunes) + len(grass) > open_max:
+            n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))
+            dunes, grass = _thin(dunes, n_dunes), _thin(grass, open_max - n_dunes)
+        scrub = scrub_instances(biome_id, density_class, area, reg,
+                                _scrub_codes(profile.biomes),
+                                max_count=max_count - len(dunes) - len(grass))
+        # every bush, before the trees clear their spots: the lidar tree step
+        # (bundle_trees.place_lidar_trees) filters scrub.csv again from this
+        write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub_all.csv"))
         scrub, dunes, grass = (drop_near(x, avoid or [], 2.5) for x in (scrub, dunes, grass))
     path = write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub.csv"))
     return {"counts": {"scrub_bushes": len(scrub), "dune_bushes": len(dunes),
@@ -589,12 +773,22 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
 
     Returns a combined report. `ndvi`/`biome_id` (optional) turn on the
     satellite tree detector on top of OSM trees; `rgb` (true colour on the
-    same grid) lets it find every crown, not just small isolated blobs."""
+    same grid) lets it find every crown, not just small isolated blobs. A
+    profile with a lidar canopy (sources.canopy) gets its lone trees from that
+    instead, later, in enfusion.write_bundle_vegetation_outlines."""
+    from .enfusion import canopy_path, lone_tree_cap
+    lidar = canopy_path(profile) is not None
+    land = reg.get("land")
+    max_trees = lone_tree_cap(profile, None if land is None else
+                              float(land.sum()) * area.cell_m ** 2 / 1e6, list(area.bounds))
     os.makedirs(out_dir, exist_ok=True)
+    shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
-                         dem=reg.get("dem"))
-    locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug)
+                         dem=reg.get("dem"), shp_dir=shp_dir)
+    locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug,
+                            shp_dir=shp_dir)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
+                         shp_dir=shp_dir, lidar=lidar, max_count=max_trees,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
@@ -609,7 +803,9 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     ts = trees["sources"]
     print(f"  features: {c['water_polygons']} water + {c['waterways']} waterway "
           f"+ {c['locations']} named locations + {c['trees']} lone trees "
-          f"(osm {ts['osm_points'] + ts['osm_rows']}, sat {ts['satellite_canopy']}) "
+          f"(osm {ts['osm_points'] + ts['osm_rows']}, "
+          + ("lidar crowns follow with the forests) " if lidar
+             else f"sat {ts['satellite_canopy']}) ") +
           f"+ {c['scrub_bushes']} scrub / {c['dune_bushes']} dune / "
           f"{c['grassland_bushes']} grassland bushes -> {out_dir}")
     return report

@@ -68,12 +68,15 @@ biome-brain gui
 The GUI drives the whole build from your browser. Two ways to get the data:
 
 - **My data**. Drop your own GeoTIFF tiles into one box. Land tiles mosaic into
-  the DEM. Sea-floor (bathymetry) tiles merge under it. The box guesses land vs
-  sea from each file name. Click a tile's pill to flip it. Fill in the data
-  sources (CALVEG, roads, water) or take the profile defaults.
+  the DEM. Sea-floor (bathymetry) tiles merge under it. Each dropped tile asks
+  what it is: click **terrain** or **ocean floor**. Picked wrong? Click the
+  tile's land/sea pill to flip it. Fill in the data sources (CALVEG, roads,
+  water) or take the profile defaults.
 - **Fetch (NASA + OSM)**. Build anywhere on Earth with no local data, GRM-style:
   SRTM elevation (keyless AWS terrain tiles) + ESA WorldCover land cover + live
-  OpenStreetMap vectors. Detail is lower than your own lidar. The GUI warns you.
+  OpenStreetMap vectors. On a surveyed US coast, NOAA CUDEM (~3 m) sharpens the
+  shoreline and near-shore sea floor. Detail is lower than your own lidar. The
+  GUI warns you.
 
 The same 2 km area, built both ways. Fetch uses coarse global data. My data uses
 1 m lidar and CALVEG species polygons, so the terrain and vegetation are sharper.
@@ -107,31 +110,68 @@ smallest Geofabrik region extract covering your area, caches it, then reads it
 offline. Roads add *TIGER/Line* (US Census, per county).
 
 **Object export (optional).** Turn on *Export objects* to also write per-class
-CSVs under `objects/` for the Arma Reforger **Object Import Tool** (or *Import
-Objects Extended*) to place in the World Editor:
-- `buildings.csv`: one prefab per footprint, yaw aligned to the longest wall.
-- `fences.csv`, `walls.csv`: a segment prefab stamped along each OSM barrier.
-- `powerlines.csv`: a pole along each power line. `powertowers.csv`: one per
-  OSM tower/pole node.
+CSVs under `objects/`. `Build-EnfusionMap.ps1` (see *Building the world in
+Workbench* below) places them for you. They also work with the Arma Reforger
+**Object Import Tool** (or *Import Objects Extended*) if you import by hand:
+- `buildings.csv`: one building per footprint, turned to its longest wall. Each
+  gets a house, cabin, barn, shed or garage from the game that fits its
+  outline, so a village is not the same house over and over. A town with
+  more doors, windows and furniture than the entity budget gets plainer
+  houses (still houses, with walls), and the export says how many.
+- `fences.csv`, `walls.csv`: fence and wall pieces laid end to end along each
+  mapped line, open where the line crosses a road, and moved to the roadside
+  where a line mapped along a road would stand on it.
+- `roadside_fences.csv` (with the profile's `output.objects.roadside_fences`
+  on and the satellite refine): the fences beside main roads that the map
+  data leaves out, only through grassland and only where the aerial imagery
+  shows one fence line along the road at a steady distance
+  (`objects/roadside_fences.geojson`), in a lighter post fence with a piece
+  cap of its own. Not where the imagery could not be read, not under tall
+  lidar canopy, not across streams (the waterways are loaded for this even
+  without *Export features*). Open-field fences come from the map data only.
+- `powerlines.csv`: poles along each power line (no wires yet), one per spot
+  where ways meet, kept off the roads. `powertowers.csv`: mapped poles that
+  stand on no line.
+- `sites.csv`: the small things a map shows: a lighthouse, water towers, tanks,
+  radio masts, latrines and picnic tables (kept off roads, water and steep
+  ground). No campfires: the game's only one burns from server start; add a
+  `fireplace` entry to `prefab_mapping.json` if you want it.
+- `guardrails.csv` (with *Export roads*): crash barriers along main roads where
+  the ground drops away beside them.
 
-Plus `buildings.geojson` + `vectors.geojson` (durable data) and an editable
-`prefab_mapping.json`. Buildings come from **Overture Maps** (OSM + Google +
-Microsoft + Esri, merged and de-duplicated), which fills the rural gaps bare OSM
-misses, falling back to OSM; fences/walls/power come from OSM. Overture needs the
-optional `duckdb` package (`pip install -e '.[objects]'`).
+Every row names a model that ships with Arma Reforger, so the objects appear
+without any setup. To use other models, edit `prefab_mapping.json` (each entry
+takes one model or a list to choose from) and run `biome-brain objects <bundle>`
+before building: the models are written into the CSVs, so an edit alone
+changes nothing at import (the build script warns when the file was edited
+since). The build picks the models with the same step, last, on the
+finished heights and road lines, so `biome-brain objects <bundle>` with
+nothing edited changes nothing. The objects keep off the roads also when
+roads are not exported (the road lines are loaded anyway and kept in
+`objects/road_lines.geojson`). Bush, rock and tree entries take one name and are read at import. A
+mapping file with a typing mistake stops the command and is left as it is. A
+bundle built with an earlier version needs `biome-brain objects <bundle>`
+once (walls and poles were skipped at import, buildings had 4 models).
+
+Plus `buildings.geojson` + `vectors.geojson` (durable data). Buildings come from
+**Overture Maps** (OSM + Google + Microsoft + Esri, merged and de-duplicated),
+which fills the rural gaps bare OSM misses, falling back to OSM; everything else
+comes from OSM. Overture needs the optional `duckdb` package
+(`pip install -e '.[objects]'`).
 
 ![Building footprints over downtown Monterey, on the hillshade](docs/img/building-placement-monterey.png)
 
 *A 2 km tile over downtown Monterey: 2,578 Overture building footprints, placed
-on the Enfusion grid over the terrain hillshade. Each exports as one prefab, yaw
-aligned to its longest wall.*
+on the Enfusion grid over the terrain hillshade. Each exports as one building, turned
+to its longest wall.*
 
-> Biome Brain does not place buildings itself. It feeds a tool that does. Read
-> the header of `src/biome_brain/objects.py` for the coordinate handoff: object
+> The Python side does not place buildings itself. It writes the CSVs, and the
+> Biome Brain Workbench plugin (run by `Build-EnfusionMap.ps1`) or the Object
+> Import Tool places them. Read the header of `src/biome_brain/objects.py` for the coordinate handoff: object
 > X/Z are Enfusion world metres from the map's south-west corner, Y is a
-> best-effort DEM sample (use the import tool's terrain snapping for exact), yaw
-> is the longest-wall bearing, and each prefab path in `prefab_mapping.json` is a
-> placeholder until you drop in a real resource name from your asset set.
+> best-effort DEM sample (use the import tool's terrain snapping for exact), and
+> yaw is the longest-wall bearing. The models in `prefab_mapping.json` are the
+> game's own; swap in your asset set's resource names if you have one.
 
 **Feature export (optional).** Turn on *Export features* to also write, into the
 same `objects/` folder:
@@ -143,8 +183,8 @@ same `objects/` folder:
   does not dam it. The channel is also cut into `heightmap.asc`: across the
   width the lidar shows (ground within 0.3 m of the water, 6-16 m for rivers,
   4-8 m for canals, 2-5 m for streams, smoothed along the river), 0.6 m deep in
-  the middle for rivers (0.4 m for streams; shallow like the Big Sur River at
-  the village), with low banks blending back over 5 m. Creeks are often mapped a few metres up their gully's side, so each
+  the middle for rivers (shallow like the Big Sur River at the village; 0.25 m
+  for streams, whose water fills the whole lidar channel), with low banks blending back over 5 m. Creeks are often mapped a few metres up their gully's side, so each
   stream is first moved sideways onto the lowest ground within 15 m (and once
   more, within 5 m, after its corners are rounded), and no cell is cut more
   than 1.5 m below the ground plus the channel depth: where a creek still runs
@@ -179,7 +219,13 @@ same `objects/` folder:
 - `trees.csv`: **lone trees**, individual trees standing in open ground, not in
   any forest polygon. Always includes OSM `natural=tree` points and `tree_row`
   lines. With *Satellite refine* on, it also places trees found from the imagery
-  (isolated canopy blobs the map never recorded).
+  (isolated canopy blobs the map never recorded). Each tree is an entity, so a
+  map holds at most a tenth of its tree total (6,000 without lidar) unless
+  the profile says otherwise (see *Scattered trees* below): OSM trees all
+  stay and count first, and the satellite-found ones are thinned evenly to
+  the room left.
+  `biome-brain trees <bundle>` places a built bundle's lone trees again
+  (off the roads, same limit) without a re-run.
 - `scrub.csv`: **scrub bushes**, one row per bush filling the scrub biomes
   (coastal sage, chaparral). Reforger's brushland generators leave scrub almost
   bare and mix in pines, so the bushes are placed one by one, and the scrub
@@ -215,6 +261,46 @@ clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
 another tree type is planted by that neighbour instead, so the village has 38
 forest generators.
 
+**Scattered trees.** The lone trees of `trees.csv` come out of the same tree
+budget as the forests, not on top of it: the forests are thinned a little to
+pay for them, so the number of trees on a map stays the same. A profile says
+how many trees may stand outside the mapped forests with
+`output.scattered_trees: <number>`; left out, it is a tenth of the map's
+total (6,000 on a map without lidar). It is a number of trees for the whole
+map, not a share (0.1 is refused); 0 means none. A test build of a window of
+the map, or a build on a PC that lacks the profile's lidar raster, uses the
+tenth instead and says so. Trees mapped in OpenStreetMap always stay, also
+inside a forest, and count towards the number.
+
+With a lidar canopy-height raster (`sources.canopy.path`, made by
+`biome-brain lidar-canopy`) the map's total is 6,000 trees per km² of land, each
+forest area's density is its real canopy cover, and the trees outside the
+forests are read from the lidar too:
+
+- A **grove** is tree cover of 1,000 m² or more that the vegetation map calls
+  scrub or open ground. It becomes a forest area: part of the forest it
+  touches, or an oak wood of its own (also beside a small oak patch that is
+  planted with the redwoods around it). It replaces the scrub under it, and
+  it is planted as densely as any forest with the same tree cover.
+- Smaller clumps and single crowns get **lone trees**, one per crown top
+  (5 m or taller, at least 4 m apart), never inside a forest area, on a road,
+  in water, on a building, on a cliff, on the shore or on ground the satellite
+  image shows bare. Power lines, poles and tall brush are left out. A big
+  crown (10 m tall or more) is kept on bare ground, and on steep ground that
+  is green: these are real trees, often leafless in the summer air photo.
+- Groves are paid first from the scattered-tree number, lone trees from the
+  rest. If there are more crowns than that, every 250 m square of the map
+  keeps its best trees in turn, trees out in the open before trees at a
+  forest's edge, the biggest first. What the crowns do not use goes back to
+  the forests. If the groves alone need more than the number, they are still
+  planted, no lone trees are, and the map's total holds.
+
+`handoff/tree_budget.json` in the bundle shows the sums, with a note when a
+number could not be used as given. `biome-brain trees <bundle> --scattered
+<number>` tries another number on a built bundle in a few minutes, forests
+included. Lone trees are part of the feature export (`--features`): a bundle
+built without it has none.
+
 **Californian species.** Every Reforger forest generator mixes in silver
 birch, which California has none of. The plugin swaps each birch for a tree of
 the forest's own kind at the same size (hornbeam in oak woodland, pine among
@@ -223,7 +309,7 @@ the spruce-pine stand (Douglas-fir and ridge pines), its birch turned to
 hornbeam for tanoak and madrone. Redwood forest uses the tall spruce stand.
 A profile's `refine:` rules re-class ground after land cover: `big-sur` turns
 the canyon floors and shady lower sides of its hardwood-conifer and oak
-polygons (`tpi_canyon < -15`) into redwood, as along every Big Sur creek. Rivers get a thin, broken line of bank trees (alder and crack willow, about
+polygons (`tpi_canyon < -15`, below 500 m) into redwood, as along every Big Sur creek. Rivers get a thin, broken line of bank trees (alder and crack willow, about
 7 m each side with a ragged edge; 6 m along creeks that run through open
 ground), cut out of the forest it lies on, so it replaces trees rather than
 adding them. Redwood stands keep a broadleaf understory (hornbeam standing in
@@ -236,14 +322,22 @@ road centre-lines, waterways, lone trees, and named places as map markers.*
 
 **Satellite refine (optional, US).** Turn on *Satellite refine* in the vegetation
 section to pull NAIP imagery (NDVI) as an upstream refiner: it sharpens canopy
-density, carves clearings, and feeds the lone-tree detector. Off = terrain +
-land cover alone. It never changes which *species* a biome is. It changes only
-how much, and where the odd field tree stands. One exception, set per profile:
-`sources.imagery.open_scrub_to: annual_grassland` (on in `big-sur`) turns the
+density, carves clearings, and feeds the lone-tree detector. It also keeps rock
+paint off green ground: steep ground (38°, 55° under scrub) is painted rock only
+where NDVI is under 0.2 (`ROCK_NDVI_MAX`); without imagery, slope alone decides.
+Off = terrain + land cover alone. It does not change which *species* a biome is,
+with one exception set per profile:
+`sources.imagery.open_scrub_to: annual_grassland` (on in `big-sur` and
+`point-sur-20k`) turns the
 summer-dry grass openings inside mapped chaparral and coastal scrub into
 grassland. CALVEG paints whole scrub hillsides, but on the Big Sur coast about
 a fifth of that ground is open grass (NAIP NDVI under 0.15), which used to be
 filled with bushes.
+
+With imagery on, the satellite map (`satellite_map.png`, what the terrain shows
+from a distance) is NAIP at 1 m per pixel, twice as sharp as the editor's
+default import. Set `sources.imagery.satmap_m_per_px` to change it: 2 m quarters
+the disk use and the addon download, 0.6 m is NAIP's own detail.
 
 **Surface layers.** The Enfusion handoff (`<profile>/handoff/`) writes the
 surface masks plus `surface_layers.json`. This is an ordered, importable terrain
@@ -251,13 +345,143 @@ material-layer stack (base first, hard surfaces on top). Each
 `material_prefab` comes from the profile's `output.surface_materials` (one
 `"{GUID}path.emat"` per surface name, e.g. `road_bed`; `big-sur` puts its road
 and trail beds on the red soil); an empty one takes `Write-SurfaceLayers.ps1`'s
-default for the surface. Scrub and chaparral get their own `scrub` class, and land with no
-biome just behind the beach becomes `dune` (with satellite imagery, only where
-it is not bare sand). Built-up land with no biome (CALVEG `URB`, OSM urban) is
+default for the surface. California's summer-dry ground has surfaces of its
+own, each with a Biome Brain material built from Reforger's own textures and
+plants (ground cover, not placed objects, so it costs a server nothing):
+`dry_grass` (tall golden grass, not a lawn), `oak_floor` (the same grass with
+leaf litter under open oaks), `redwood_floor` (dark duff with ferns),
+`sage_scrub` (coastal sage) and `chaparral`; the beach is pale `sand` with
+sand footsteps. Land with no
+biome just behind the beach becomes `dune` where plants grow and `sand` where
+it is bare. Built-up land with no biome (CALVEG `URB`, OSM urban) is
 `grass`, never dune. Every road and trail bed, at its road prefab's width,
 is `road_bed`, painted last with `Dirt_01` so terrain grass does not grow
-through the road meshes. `Write-SurfaceLayers.ps1` paints scrub and dune
-with Reforger's `Heather_01` and `BeachGrass_01`.
+through the road meshes. `Write-SurfaceLayers.ps1` paints other scrub and dune
+with Reforger's `Heather_01` and `BeachGrass_01`. Reforger holds five
+materials in one terrain block (64 m at 2 m cells); where more meet, the
+writer keeps the road and river beds and the strongest others, hands a
+dropped material's ground to a similar one, and says how many blocks that
+happened in. A bundle made before these surfaces existed has to be exported
+again to get them.
+
+A new Workbench world also gets its air: Everon's light settings, a sky
+probe, and, for the Big Sur profiles (`output.environment: ca-coast`), a cool
+blue-white haze in place of the grey. Three weather sets for the Big Sur
+coast (summer with a morning marine layer and no rain, a shoulder season, a
+rainy winter) ship with the addon and are switched on per profile with
+`output.weather`. The new ground and air have not been checked in Workbench
+yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
+
+### Big maps, bundle tools and Workbench in the GUI
+
+The GUI drives more than the one-window build:
+
+- **Big maps.** For a profile with an area and tiling block (e.g.
+  `point-sur-20k`), the GUI runs `run-full` (the map tile by tile, into
+  `out/<profile>_full`; choose the OSM source, skip OSM, or try the first few
+  tiles only), then `bundle-full` (the Enfusion bundle in `out/<profile>`:
+  ground paint, satellite map, objects, features, roads and sea floor; the
+  last four can be skipped). The bundle step takes 10-15 minutes at 20 km.
+- **Bundle tools.** Every bundle in `out/` is listed, newest first, with its
+  size and cell. For one bundle you can rewrite the forest outlines
+  (`enfusion --write`) or place its lone trees again (`trees`, optional NAIP
+  year) without rebuilding.
+- **Check a profile.** Runs `doctor` and shows what the profile has and needs.
+  This also works while a build is running.
+- **Build in Workbench** (Windows, with Arma Reforger Tools installed). Pick a
+  bundle, an addon folder (new or existing) and a world name, then build. This
+  runs `Build-EnfusionMap.ps1` for you (see below). Use a tile size of 1024 for
+  big maps. A world that already holds a Biome Brain import needs **Update**
+  ticked. **Resume** finishes a build that stopped. The panel shows whether
+  Workbench is running. Stopping a build stops the script only, never
+  Workbench. Run it again with Resume to finish the world.
+- **One build at a time, on the whole PC.** It does not matter where a build
+  was started: in the GUI, with `biome-brain run` in a terminal, or with the
+  Workbench build script. While one runs, a second one is refused, so two
+  builds never write the same files. In a terminal the second one says what
+  is running and exits with code 75. Checks still run. `biome-brain status`
+  says what is running. Only one GUI runs too: a second `biome-brain gui`
+  tells you the address of the first one and exits.
+- **The GUI shows whatever is running.** A build you started in a terminal
+  appears in the GUI by itself: what it is, that it came from the command
+  line, when it started, and its log as it runs. This also works when you
+  open the GUI or reload the page in the middle of a build. **Stop** works for
+  it too. One exception: a build script you typed into an open PowerShell
+  window is stopped in that window, with Ctrl+C.
+- **One status box.** It shows only what matters for the build running now:
+  the step and a bar for a small map; tile k of N and time left for a big map
+  or a tiled Workbench build; Workbench memory only when it passes 10 GB. When
+  the build ends, the same box shows the result (the key numbers and one next
+  step), or why it stopped and what to do. The log is folded under **Show
+  log**, with the latest line as a preview; it opens by itself when a build
+  fails.
+- **History.** Past and running builds stay listed after you reload the page
+  or restart the GUI, also the ones started in a terminal (marked "command
+  line"). Open one to see its log again; a running one keeps streaming. A
+  build that died (the PC restarted, the program was killed) shows as "Ended".
+  Every log is saved to `~/BiomeBrain/state/logs/<run id>.log` (the newest 30
+  are kept); builds started in the GUI also keep one in
+  `out/_gui_logs/<run id>.log`.
+
+Addons go in `%USERPROFILE%\BiomeBrain\addons` (`~/BiomeBrain/addons`) by
+default, outside OneDrive. Pick another folder with
+`biome-brain gui --addons-root PATH`.
+
+### Building the world in Workbench (Windows)
+
+One command takes a bundle to a finished Enfusion world: terrain, satellite
+map, normal maps, ground paint, roads, rivers, forests, objects, sky, ocean,
+lighting and the sun for the map's real place. It imports the roads, rivers,
+forests and objects itself, so there is no `RoadGeneratorEntity` to drag and
+no Object Import Tool step.
+The satellite map goes in at the bundle's resolution (1 m: 256 px per terrain
+tile). The tiles the game loads are BC1-compressed, so a 20 km map's satellite
+map adds about 0.5 GB to the addon instead of 3.6 GB (`-SatelliteUncompressed`
+keeps them raw).
+
+```powershell
+./enfusion/tools/Build-EnfusionMap.ps1 -Bundle out/point-sur-20k `
+    -AddonDir "$env:USERPROFILE/BiomeBrain/addons/point sur" -World pointsur -TileSize 1024
+```
+
+- `-TileSize <metres>` imports a big map one tile at a time, so Workbench's
+  memory follows the tile, not the map. Empty tiles (open sea) are passed
+  over, only tiles with roads or rivers wait for their generators before the
+  save, and the world is reopened only when memory has grown (`-ReopenGrowthGB
+  6`), the PC's memory is 80% full (`-ReopenAtUsedPct 80`) or 40 tiles have
+  passed (`-ReopenEveryTiles 40`). The 20 km map took 3.5 hours (12 GB peak)
+  before this; most of that was waiting, and about 1 to 1.25 hours is
+  expected now. A 2.56 km tile builds in about 3 minutes.
+- Memory guard: before each tile the script checks Workbench's memory and the
+  PC's free memory (`-MaxWorkbenchGB`, default 60% of RAM; `-MinFreeGB 3`).
+  Past the limit it saves and reopens the world, then pauses up to
+  `-MemoryPauseMinutes 15`; if memory never recovers it stops with everything
+  saved, for `-Resume`.
+- `-Update` rebuilds a world that already holds a Biome Brain import. Without
+  it such a world is refused (importing over an old import crashed Workbench).
+  It parks Workbench on an empty test world, takes the old import out of the
+  closed world's `.layer` files (backed up first), then builds as new. Your own
+  entities and layers stay. Edits to imported entities, hand-sculpted terrain
+  and hand-painted ground are replaced from the bundle.
+- `-Resume` finishes a build that stopped (a crash, a closed window, a
+  reboot). Progress is kept in `<AddonDir>/<World>.build_progress.json`; a
+  changed bundle or options stop it rather than mix two builds. `-Update` and
+  `-Resume` cannot go together.
+- Also: `-Title`, `-NoRoads`, `-NoObjects`, `-NoVegetation`, `-NoAutoApprove`
+  (answer Workbench's script prompt yourself).
+- One build at a time: if another Biome Brain build is running on the PC (a
+  `biome-brain run`, a build from the GUI, another copy of this script), the
+  script says what is running and exits with code 75 without changing
+  anything. Its own run shows in the GUI with its log.
+
+To take an import out without rebuilding, close the world (or the editor) and
+run `enfusion/tools/Remove-BiomeBrainImport.ps1 -AddonDir <addon> -World <world>`.
+It removes every `BB_Road_*`, `BB_River_*`, `BB_Veg_*` and `BB_Obj_*` entity
+and leaves the rest of each layer file byte for byte. It backs the layers up to
+`Documents/BiomeBrain backups` first (the newest 3 kept; `-KeepBackups N`,
+`-NoBackup`). `-WhatIf` only counts what it would remove.
+
+More detail: [docs/PC_ENFUSION_HANDOFF.md](docs/PC_ENFUSION_HANDOFF.md).
 
 ### Scripting (no GUI)
 
@@ -265,11 +489,19 @@ with Reforger's `Heather_01` and `BeachGrass_01`.
 biome-brain profiles                                   # list the bundled presets
 biome-brain profiles --json                            # same, machine-readable (agents)
 biome-brain run   profiles/big-sur.yaml --out out      # one window
-biome-brain run   profiles/big-sur.yaml --objects --features --out out
-biome-brain run-full profiles/big-sur.yaml --out out   # tile the whole AOI
+biome-brain run   profiles/big-sur.yaml --objects --features --roads --out out
+biome-brain run-full profiles/point-sur-20k.yaml --out out     # big map, tile by tile
+biome-brain bundle-full profiles/point-sur-20k.yaml --out out  # its Enfusion bundle
+biome-brain enfusion out/point-sur-20k --write         # rewrite the forest outlines
+biome-brain trees out/point-sur-20k                    # place the lone trees again
 biome-brain doctor profiles/big-sur.yaml --out out     # sanity-check a result
 biome-brain doctor profiles/big-sur.yaml --json        # report as JSON (agents)
+biome-brain status                                     # what is building on this PC right now
 ```
+
+Only one build runs at a time on a PC. A command that would start a second
+one prints what is running and exits with code 75; run it again when the first
+has finished. `biome-brain status --json` is the same answer for scripts.
 
 Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
 run, export objects, check results, all machine-readable). To make your own
@@ -354,10 +586,11 @@ tools above do that already.
 - [x] Fetch mode: build anywhere from SRTM + ESA WorldCover + OSM (GRM-style)
 - [x] Object export: Overture (OSM+ML) buildings + OSM fences/walls/power → World Editor CSVs
 - [ ] Object export phase 2: proper Wall/Powerline generator shapes (not stamped segments)
-- [ ] Imagery slot (NAIP NDVI / canopy density)
+- [x] Imagery slot (NAIP NDVI / canopy density)
+- [x] One-command Workbench build (`Build-EnfusionMap.ps1`, tile by tile, `-Update` / `-Resume`)
 - [ ] `profiles/big-sur.yaml` tuned against a hillshade
 - [ ] Hero per-tree scatter (optional)
-- [ ] Large maps: tile-by-tile Workbench import, shrubs as ground clutter, per-km² budgets measured from Everon (see `docs/ROADMAP.md` P6)
+- [ ] Large maps: shrubs as ground clutter, per-km² budgets measured from Everon (see `docs/ROADMAP.md` P6)
 
 ## Contributing
 

@@ -106,7 +106,9 @@ terrain:
   # nodata); treat ocean-connected finite cells <= 1 m as water so that band is
   # not vegetated into an offshore ribbon. Gated on ocean-connectivity -> inland
   # low spots stay land. Big Sur's coast is cliffs, so no real land is this low.
-  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 20000, sea_level_m: 1.0}
+  # flat_water_max_m: some tiles write water as a dead-flat 1.14 m; dead-flat
+  # ocean-connected cells up to this height are water too (beaches slope).
+  ocean: {from_nodata: true, nodata: -999999, min_area_m2: 20000, sea_level_m: 1.0, flat_water_max_m: 1.6}
   fog: {top_m: 450, fade_m: 150, reach_m: 6000}
   moisture: {fog: 0.4, canyon: 0.3, shade: 0.2, stream: 0.1}
   insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
@@ -374,7 +376,7 @@ fallback: {biome: annual_grassland}
 refine:
   - to: redwood
     from: [montane_hardwood_conifer, montane_hardwood, coastal_oak_woodland]
-    when: "tpi_canyon < -15 and northness > -0.2"
+    when: "tpi_canyon < -15 and northness > -0.2 and elev < 500"
     min_m2: 2000
 geometry:
   sieve_m2: 100
@@ -386,9 +388,34 @@ geometry:
 output:
   splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
   enfusion: true        # Phase 5 handoff: biome_forests.geojson + surface masks + mapping
+  # The air of a NEW Workbench world (an existing world keeps its own):
+  # ca-coast is a cool blue-white coast haze in place of the grey default.
+  environment: ca-coast
+  # The world's own weather: ca-coast-summer (June-September: marine layer
+  # most nights and mornings, no rain), ca-coast-shoulder (April, May,
+  # October) or ca-coast-winter (November-March: rain). Not yet loaded in
+  # Workbench (docs/workbench-tests/ground-and-air.md, E5): left off.
+  # weather: ca-coast-summer
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
-  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too.
+  # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too:
+  # the bare copy, without the chaparral shrub clutter (BB_RedSoil_01 grew
+  # shrubs through the asphalt of every road).
   surface_materials:
-    road_bed: "{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat"
+    road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"
+    # the Santa Lucia cliffs and scree are buff, not grey granite
+    rock: "{052265C991D509EE}Terrains/BiomeBrain/BB_Rock_01.emat"
+  # Object export settings (enabled: false: they apply when a build asks for
+  # objects with --objects; the export is not turned on by this block).
+  # roadside_fences: Highway 1 and the other main roads run between grazed
+  # pastures fenced with posts and wire that OSM does not map (Street View).
+  # A fence is placed beside a main road only through grassland and only
+  # where the NAIP imagery shows a line parallel to the road. It needs
+  # sources.imagery.enabled, which is off in this profile: without it the
+  # build prints a note and places none. Options (roadfence.DEFAULTS): roads
+  # (OSM classes), min_share, min_confirmed_m, max_offset_m (for an 8 m
+  # road), offset_tol_m, min_piece_m, ...
+  objects:
+    enabled: false
+    roadside_fences: {enabled: true}

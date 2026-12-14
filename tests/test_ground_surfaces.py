@@ -1,0 +1,359 @@
+"""California's summer-dry ground: the surface classes (dry_grass, oak_floor,
+redwood_floor, sage_scrub), the rules that paint them, and Biome Brain's own
+ground materials. Workbench is the only thing that can load a material, so
+what can be checked offline is checked here: every resource a ground or air
+file names is real (tests/stock_resources.json: path -> GUID of just the
+stock resources these files name, read from the game's resourceDatabase.rdb;
+a new stock reference needs its line added there, GUID from Workbench's
+"Copy Resource Name"), every surface has a default material, and each
+material keeps the few lines that make it what it is."""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+from types import SimpleNamespace as B
+
+import numpy as np
+import pytest
+
+rasterio = pytest.importorskip("rasterio")
+from rasterio.transform import from_origin                 # noqa: E402
+
+from biome_brain import enfusion as E                      # noqa: E402
+from biome_brain.area import TerrainArea                   # noqa: E402
+from biome_brain.profile import load_profile               # noqa: E402
+
+HERE = os.path.dirname(__file__)
+ROOT = os.path.join(HERE, "..")
+ADDON = os.path.join(ROOT, "enfusion", "addon")
+WRITER = os.path.join(ROOT, "enfusion", "tools", "Write-SurfaceLayers.ps1")
+STOCK = json.load(open(os.path.join(HERE, "stock_resources.json"), encoding="utf-8"))
+REF = re.compile(r'\{([0-9A-F]{16})\}([A-Za-z0-9_\-./ ]+?\.[A-Za-z0-9]+)(?=["\'\s,;)]|$)', re.M)
+
+
+def _read(*parts):
+    return open(os.path.join(*parts), encoding="utf-8").read()
+
+
+def _mat(name):
+    return _read(ADDON, "Terrains", "BiomeBrain", name)
+
+
+def _defaults():
+    block = re.search(r"\$defaults = @\{(.*?)\n\}", _read(WRITER), re.S).group(1)
+    block = block.replace("$redSoil", re.search(r"\$redSoil = ('[^']+')", _read(WRITER)).group(1))
+    return dict(re.findall(r"^\s*(\w+)\s*=\s*'([^']+)'", block, re.M))
+
+
+def _area(cell=2.0, n=100):
+    return TerrainArea(crs=rasterio.crs.CRS.from_epsg(26910),
+                       transform=from_origin(0, n * cell, cell, cell), cell_m=cell,
+                       rows=n, cols=n)
+
+
+# --------------------------------------------------------------------------- #
+# biome -> surface class
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("kind,key,want", [
+    ("grass", "annual_grassland", "dry_grass"), ("grass", "valley_grassland", "dry_grass"),
+    ("grass", "coastal_grassland", "dry_grass"),
+    ("grass", "pasture", "grass"), ("grass", "montane_meadow", "grass"),
+    ("grass", "grassland", "grass"),                 # the worldwide key: not California's
+    ("grass", "alpine_fellfield", "grass"), ("water_edge", "wet_meadow", "grass"),
+    ("forest", "coastal_oak_woodland", "oak_floor"), ("forest", "live_oak_woodland", "oak_floor"),
+    ("forest", "valley_oak_savanna", "oak_floor"), ("forest", "oak_woodland", "oak_floor"),
+    ("forest", "ponderosa_oak_forest", "pine_floor"),        # pine over oak: needles
+    ("forest", "bigcone_canyon_oak", "forest_floor"),        # a closed oak forest keeps its litter floor
+    ("forest", "montane_hardwood", "forest_floor"),
+    ("forest", "montane_hardwood_conifer", "forest_floor"),  # listed: the explicit map wins
+    ("forest", "redwood", "redwood_floor"), ("forest", "redwood_canyon", "redwood_floor"),
+    ("forest", "redwood_forest", "redwood_floor"),
+    ("forest", "closed_cone_pine_cypress", "pine_floor"),
+    ("forest", "mixed_conifer_forest", "pine_floor"), ("forest", "red_fir_forest", "pine_floor"),
+    ("forest", "pinyon_juniper", "pine_floor"), ("forest", "subalpine_forest", "pine_floor"),
+    ("scrub", "coastal_scrub", "sage_scrub"), ("scrub", "coastal_sage_scrub", "sage_scrub"),
+    ("scrub", "sagebrush_steppe", "sage_scrub"),
+    ("scrub", "creosote_bush_scrub", "scrub"), ("scrub", "krummholz", "scrub"),
+    ("scrub", "mixed_chaparral", "chaparral"), ("scrub", "montane_chaparral", "chaparral"),
+    ("scrub", "vineyard", "crop"),
+])
+def test_surface_class_of_a_biome(kind, key, want):
+    assert E.surface_for(B(kind=kind, key=key)) == want
+
+
+def test_every_surface_a_shipped_profile_can_paint_has_a_place_and_a_material():
+    defaults = _defaults()
+    names = {"dune", "sand", "rock", "road_bed", "riverbed", "grass"}     # painted by rule
+    for path in glob.glob(os.path.join(ROOT, "profiles", "*.yaml")):
+        prof = load_profile(path)
+        names |= {E.surface_for(b) for b in prof.biomes}
+        for surface, emat in ((prof.output or {}).get("surface_materials") or {}).items():
+            assert surface in E.SURFACE_PAINT_ORDER, f"{os.path.basename(path)}: no surface {surface}"
+            assert re.fullmatch(r"\{[0-9A-F]{16}\}\S+\.emat", emat), emat
+    assert {"dry_grass", "oak_floor", "redwood_floor", "sage_scrub"} <= names
+    for n in sorted(names):
+        assert n in E.SURFACE_PAINT_ORDER, f"{n} would be painted last, over the roads"
+        assert n in E.SURFACE_GRAY
+        assert n in defaults, f"{n} has no default material in Write-SurfaceLayers.ps1"
+    # ground, then cover, then the hard surfaces: roads and river beds stay on top
+    order = E.SURFACE_PAINT_ORDER
+    assert order[-2:] == ["riverbed", "road_bed"] and order.index("rock") > order.index("sand")
+    for ground in ("dry_grass", "sage_scrub", "oak_floor", "redwood_floor"):
+        assert order.index(ground) < order.index("dune")
+
+
+# --------------------------------------------------------------------------- #
+# the rules
+# --------------------------------------------------------------------------- #
+_BIOMES = [B(code=1, key="redwood", kind="forest"), B(code=2, key="coastal_scrub", kind="scrub"),
+           B(code=3, key="annual_grassland", kind="grass"), B(code=4, key="pasture", kind="grass")]
+
+
+def test_steep_golden_grass_stays_grass_as_scrub_does():
+    # dry grass is under ROCK_NDVI_MAX all summer, so the satellite cannot save
+    # it from the rock rule: 17.5% of Point Sur's grassland was painted granite
+    n = 100
+    bid = np.full((n, n), 3, np.uint8); bid[:, 50:] = 4          # dry grass | pasture
+    slope = np.zeros((n, n), "float32"); slope[0] = 45.0; slope[1] = 60.0
+    ndvi = np.full((n, n), 0.1, "float32")
+    reg = {"land": np.ones((n, n), bool), "slope_deg": slope}
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi)
+    assert m["dry_grass"][0, :50].all() and not m["rock"][0, :50].any()    # 45 deg: grass
+    assert m["rock"][1, :50].all() and not m["dry_grass"][1, :50].any()    # 60 deg: rock
+    assert m["rock"][0, 50:].all()                    # other grass keeps the 38 deg rule
+
+
+def test_bare_coast_with_no_biome_is_sand_not_the_base_layers_grass():
+    n = 100
+    bid = np.full((n, n), 3, np.uint8)
+    bid[:, :40] = 0                                   # no biome on the west 80 m
+    dc = np.tile(np.arange(n, dtype="float32") * 2.0, (n, 1))    # metres from the sea
+    elev = np.full((n, n), 5.0, "float32"); elev[50:, :] = 80.0  # a high headland south
+    reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32"),
+           "dist_coast_m": dc, "elev": elev}
+    ndvi = np.full((n, n), -0.2, "float32")           # bare sand everywhere...
+    ndvi[:25, 20:40] = 0.1                            # ...but dune plants here
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi)
+    assert m["sand"][:50, :20].all()                  # beach behind the 6 m fringe
+    assert m["dune"][:25, 20:40].all() and not m["sand"][:25, 20:40].any()
+    assert m["sand"][25:50, 20:40].all()              # bare sand between the dune plants
+    assert not m["sand"][:, 40:].any()                # land with a biome keeps it
+    assert not m["sand"][50:, 4:].any()               # high ground is not a beach
+    assert m["sand"][50:, :4].all()                   # the shoreline fringe is, at any height
+    # where the satellite saw nothing (no NDVI), land behind the beach band is
+    # unknown, not sand: it stays as it was
+    ndvi[:50, 20:40] = np.nan
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi)
+    assert not m["sand"][:50, 20:40].any() and m["sand"][:50, :15].all()
+
+
+# --------------------------------------------------------------------------- #
+# the materials
+# --------------------------------------------------------------------------- #
+def _own_guids():
+    out = {}
+    for d, _dirs, files in os.walk(ADDON):
+        for f in files:
+            if f.endswith(".meta"):
+                m = re.search(r'Name "\{([0-9A-F]{16})\}([^"]+)"', _read(d, f))
+                out[m.group(2)] = m.group(1)
+    return out
+
+
+def test_every_resource_the_ground_and_air_files_name_is_real():
+    from biome_brain import manifest
+    own = _own_guids()
+    assert len(set(own.values())) == len(own), "two Biome Brain files share a GUID"
+    assert not set(own.values()) & set(STOCK.values())
+    texts = {}
+    for d, _dirs, fs in os.walk(ADDON):                  # materials, ground cover, weather
+        for f in fs:
+            if not f.endswith(".meta"):
+                texts[f] = open(os.path.join(d, f), encoding="utf-8", errors="replace").read()
+    for path in [WRITER] + glob.glob(os.path.join(ROOT, "profiles", "*.yaml")):
+        texts[os.path.basename(path)] = open(path, encoding="utf-8", errors="replace").read()
+    # the plugin's environment code (the rest of the file belongs to other tests)
+    c = _read(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain", "BB_Features.c")
+    texts["BB_Features.c ApplyEnvironment"] = c[c.index("void ApplyEnvironment("):
+                                                c.index("//! First entity whose class name is cls")]
+    texts["manifest.py WEATHER_MACHINES"] = "\n".join('"%s"' % v for v in manifest.WEATHER_MACHINES.values())
+    seen = 0
+    for name, text in texts.items():
+        for guid, rel in REF.findall(text):
+            seen += 1
+            want = own.get(rel) if "/BiomeBrain/" in rel else STOCK.get(rel)
+            assert want is not None, f"{name} names {rel}: not a known resource"
+            assert want == guid, f"{name}: {rel} is {{{want}}}, not {{{guid}}}"
+    assert seen > 200
+
+
+def test_default_materials_fit_their_surface():
+    d = _defaults()
+    assert d["dry_grass"].endswith("BB_GoldenGrass_01.emat")
+    assert d["oak_floor"].endswith("BB_OakFloor_01.emat")
+    assert d["redwood_floor"].endswith("BB_RedwoodFloor_01.emat")
+    assert d["sage_scrub"].endswith("BB_SageScrub_01.emat")
+    assert d["sand"].endswith("BB_Sand_01.emat")          # not the sea bed: it grows seaweed
+    assert d["grass"].endswith("Grass_01.emat")           # lawns, pasture and meadows stay green
+
+
+def test_footsteps_and_ground_cover_of_each_material():
+    step = lambda s: re.search(r'SurfaceProperties "\{[0-9A-F]{16}\}Common/Materials/Game/([^"]+)\.gamemat"', s).group(1)
+    blend = lambda s: float(re.search(r"^ SatMapBlend (\S+)", s, re.M).group(1))
+    grass, oak, red = _mat("BB_GoldenGrass_01.emat"), _mat("BB_OakFloor_01.emat"), _mat("BB_RedwoodFloor_01.emat")
+    sage, sand, bare = _mat("BB_SageScrub_01.emat"), _mat("BB_Sand_01.emat"), _mat("BB_RedSoilBare_01.emat")
+    assert step(grass) == "grass_dry_tall" and step(sand) == "sand" and step(sage) == "grass_dry"
+    assert step(oak) == "foliage_fallen_leaves" and step(red) == "soil_forest_coniferous"
+    # the satellite shows tree crowns over a closed forest floor, and cloud and
+    # surf over a beach: those keep their own colour
+    assert blend(red) == 0 and blend(sand) == 0
+    assert 0.2 <= blend(grass) <= 0.5 and blend(sage) >= 0.4
+    # open oak woodland is the golden grass with leaf litter: from across a
+    # valley it must read as the grass does (same blades, textures, far colour
+    # and satellite blend), not as brown polygons on the gold
+    same = lambda key: re.search(r"^ %s .*$" % key, grass, re.M).group(0) == re.search(r"^ %s .*$" % key, oak, re.M).group(0)
+    assert all(same(k) for k in ("PlantMat", "BCRMap", "BCRMiddleMap", "MiddleColor", "SatMapBlend", "SatMapBrightness"))
+    litter = _read(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_collection_oak_floor_01.conf")
+    assert "c_fallen_leaves_02.conf" in litter and "c_fallen_leaves_01.conf" in litter
+    # nothing grows on sand or on a road bed
+    assert "ClutterConfig" not in sand and "PlantMat" not in sand
+    assert "ClutterConfig" not in bare and "PlantMat" not in bare
+    assert "BB_cp_GoldenGrass_01.emat" in grass and "BB_c_set_GoldenGrass_01.conf" in grass
+    assert "BB_c_set_OakFloor_01.conf" in oak and "BB_c_set_RedwoodFloor_01.conf" in red
+    assert "BB_c_set_SageScrub_01.conf" in sage
+    # flat files, as every Biome Brain material tested in Workbench is
+    for name in os.listdir(os.path.join(ADDON, "Terrains", "BiomeBrain")):
+        if name.endswith(".emat"):
+            assert re.match(r"\w+ \{\r?\n", _mat(name)), f"{name} inherits; not a pattern proven here"
+
+
+def test_redwood_floor_grows_ferns_whatever_the_mask_picks():
+    conf = lambda n: _read(ADDON, "Configs", "Clutter", "BiomeBrain", n)
+    cols = re.findall(r'^  "\{[0-9A-F]{16}\}([^"]+)"', conf("BB_c_set_RedwoodFloor_01.conf"), re.M)
+    assert len(cols) == 6 and cols[0].endswith("BB_c_collection_redwood_floor_01.conf")
+    assert sum(c.endswith("c_collection_fern_mixed.conf") for c in cols) == 4
+    base = conf("BB_c_collection_redwood_floor_01.conf")
+    assert "c_Dryopteris_filix-mas_01_small.conf" in base and "c_fallen_needles_01.conf" in base
+    assert "picea" not in base.lower() and "coppice" not in base.lower()   # no spruce seedlings
+
+
+def test_clutter_definition_ids_are_unique():
+    ids = []
+    for f in glob.glob(os.path.join(ADDON, "Configs", "Clutter", "BiomeBrain", "*.conf")):
+        ids += re.findall(r'ClutterDefinition "\{([0-9A-F]{16})\}"', open(f, encoding="utf-8").read())
+    assert len(ids) >= 20 and len(ids) == len(set(ids))
+
+
+def test_profiles_keep_shrubs_off_the_road_beds():
+    for name in ("point-sur-20k", "big-sur"):
+        mats = load_profile(os.path.join(ROOT, "profiles", name + ".yaml")).output["surface_materials"]
+        assert mats["road_bed"].endswith("BB_RedSoilBare_01.emat")
+        assert mats["rock"].endswith("BB_Rock_01.emat")
+
+
+def test_summer_dry_grassland_of_the_southern_presets_is_golden():
+    # their grass biome is keyed `grassland` / `mountain_grassland`: a key rule
+    # would also turn the worldwide profile's grassland gold, so the profiles say it
+    for name in ("ca-south-coast-chaparral", "ca-transverse-ranges"):
+        prof = load_profile(os.path.join(ROOT, "profiles", name + ".yaml"))
+        assert {E.surface_for(b) for b in prof.biomes if b.kind == "grass"} == {"grass"}
+        assert prof.output["surface_materials"]["grass"].endswith("BB_GoldenGrass_01.emat")
+    world = load_profile(os.path.join(ROOT, "profiles", "worldwide.yaml"))
+    assert "surface_materials" not in (world.output or {})
+
+
+# --------------------------------------------------------------------------- #
+# the ground-paint writer and the five materials a terrain block holds
+# --------------------------------------------------------------------------- #
+PS = __import__("shutil").which("powershell")
+TOOLS = os.path.abspath(os.path.join(ROOT, "enfusion", "tools"))
+
+
+@pytest.mark.skipif(PS is None, reason="needs Windows PowerShell")
+def test_a_crowded_block_keeps_its_road_and_takes_the_materials_with_it(tmp_path):
+    import subprocess
+    from PIL import Image
+    n = 128                                           # one tile: 4 x 4 blocks of 32 cells
+    asc = tmp_path / "heightmap.asc"
+    with open(asc, "w") as f:
+        f.write(f"ncols {n}\nnrows {n}\nxllcorner 0\nyllcorner 0\ncellsize 2.0\nNODATA_value -9999\n")
+        for _ in range(n):
+            f.write(" ".join(["50"] * n) + "\n")
+    hand = tmp_path / "handoff"; hand.mkdir()
+    # eight surfaces side by side in the west blocks: six grounds 4 cells wide,
+    # a 3-cell road (the weakest of them), then rock to the east edge
+    stripes = ["dry_grass", "sage_scrub", "forest_floor", "oak_floor", "pine_floor", "redwood_floor"]
+    masks = {s: np.zeros((n, n), np.uint8) for s in stripes + ["rock", "road_bed"]}
+    for i, s in enumerate(stripes):
+        masks[s][:, i * 4:i * 4 + 4] = 255
+    masks["road_bed"][:, 24:27] = 255
+    masks["rock"][:, 27:] = 255
+    order = ["grass"] + [s for s in E.SURFACE_PAINT_ORDER if s in masks]
+    Image.fromarray(np.zeros((n, n), np.uint8)).save(hand / "surface_grass.png")   # base: its mask is not read
+    for s, m in masks.items():
+        Image.fromarray(m).save(hand / f"surface_{s}.png")
+    bare = [k for k in _own_guids() if k.endswith("BB_RedSoilBare_01.emat")][0]
+    (hand / "surface_layers.json").write_text(json.dumps(E.build_surface_layers(
+        dict.fromkeys(order, 1), {"road_bed": "{%s}%s" % (_own_guids()[bare], bare)})))
+    addon, terr = tmp_path / "addon", tmp_path / "addon" / "Terrain"
+    script = f"""$ErrorActionPreference = 'Stop'
+& '{TOOLS}\\New-BiomeBrainAddon.ps1' -AddonDir '{addon}' -Title t -Cells {n} -CellSize 2
+& '{TOOLS}\\Write-TerrainHeights.ps1' -Asc '{asc}' -TerrainDir '{terr}' -NoBackup
+& '{TOOLS}\\Write-SurfaceLayers.ps1' -TerrainDir '{terr}' -Handoff '{hand}'
+"""
+    r = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-Command", script], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    line = next(l for l in r.stdout.splitlines() if l.startswith("surfaces:"))
+    share = {k: float(v) for k, v in re.findall(r"(\w+) ([0-9.]+)%", line)}
+    # the base (a lawn here) is under none of it: no fringe of it along the
+    # edges, and it takes none of the block's five places (8 materials, not 9)
+    assert "4 of 16 blocks had more than 5 materials (up to 8)" in line
+    assert share["Grass_01"] == 0
+    # the road bed is the weakest of the eight and still there
+    assert share["BB_RedSoilBare_01"] > 1.5
+    assert "max 5 materials in a block" in line
+    # a forest floor that had to go went to another forest floor
+    assert re.search(r"([0-9.]+)% of the map went to a like material", line)
+    assert float(re.search(r"([0-9.]+)% of the map went to a like material", line).group(1)) > 0
+    # the materials came with their ground cover
+    assert (addon / "Terrains" / "BiomeBrain" / "BB_GoldenGrass_01.emat.meta").exists()
+    assert (addon / "Configs" / "Clutter" / "BiomeBrain" / "BB_c_set_GoldenGrass_01.conf.meta").exists()
+    head = (terr / "Terrain.terr").read_bytes()
+    for name in (b"BB_GoldenGrass_01.emat", b"BB_OakFloor_01.emat", b"BB_RedwoodFloor_01.emat",
+                 b"BB_SageScrub_01.emat", b"BB_RedSoilBare_01.emat", b"Rock_01.emat"):
+        assert name in head
+    # grass blades (GRAS, GCTD): 64 m blocks in 6 x 6 cells; bit i of a cell =
+    # the block's material i grows grass there
+    import struct
+
+    def chunks(b):
+        o, out = 12, {}
+        while o + 8 <= len(b):
+            size = struct.unpack(">I", b[o + 4:o + 8])[0]
+            out[b[o:o + 4].decode()] = b[o + 8:o + 8 + size]
+            o += 8 + size
+        return out
+    assert struct.unpack("<fH", chunks(head)["GRAS"]) == (pytest.approx(64 / 6), 6)
+    names = [m.decode() for m in re.findall(rb"/(\w+)\.emat", chunks(head)["MATS"])]
+    tile = chunks((terr / ".Data" / "Terrain_0.ttile").read_bytes())
+    lrs, o, mats = tile["LRS2"], 0, {}
+    while o < len(lrs):
+        block, count = struct.unpack("<iH", lrs[o:o + 6])
+        mats[block] = [names[i] for i in struct.unpack(f"<{count}H", lrs[o + 6:o + 6 + 2 * count])]
+        o += 6 + 2 * count
+    g = tile["GCTD"]
+    assert struct.unpack("<H", g[:2])[0] == 37 and (len(g) - 2) % 41 == 0
+    cells = {}
+    for o in range(2, len(g), 41):
+        bx, bz = struct.unpack("<HH", g[o:o + 4])
+        c = np.frombuffer(g[o + 5:o + 41], np.uint8)
+        assert g[o + 4] == np.bitwise_or.reduce(c)
+        cells[bz * 4 + bx] = c.reshape(6, 6)
+    assert set(cells) == {0, 4, 8, 12}                  # the rock to the east grows nothing
+    grown = {mats[0][i] for i in range(5) if (cells[0] >> i & 1).any()}
+    assert grown and grown <= {"BB_GoldenGrass_01", "BB_SageScrub_01", "BB_OakFloor_01"}
+    assert cells[0][:, 0].all() and not cells[0][:, 5].any()      # grass in the west, rock in the east

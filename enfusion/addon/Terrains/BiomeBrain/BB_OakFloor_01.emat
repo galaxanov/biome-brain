@@ -1,0 +1,32 @@
+TerrainMaterial {
+ Color 1 0.74 0.5 1
+ SpecularIBL 0.502 0.502 0.502 1
+ Diffuse 1 1 1 1
+ SurfaceProperties "{703D15E21BC86995}Common/Materials/Game/foliage_fallen_leaves.gamemat"
+ BCRMap "{5D7229D92B909D92}Terrains/Common/Surfaces/Data/MountainGrass_01_BCR.edds"
+ NHOMap "{7A45629D28D6DB85}Terrains/Common/Surfaces/Data/MountainGrass_01_NHO.edds"
+ DielectricReflectance 0.03
+ ScaleUV 4
+ ParallaxScale 0.03
+ SatMapBlend 0.5
+ SatMapBrightness 0.4
+ LocalShadowBias 0.5
+ CavityFromAO 1
+ DetailMaxDistance 50
+ DetailBlendDistance 50
+ PlantMat "{168A6E309A8EE499}Terrains/BiomeBrain/BB_cp_GoldenGrass_01.emat"
+ ClutterConfig "{AC58884765556B07}Configs/Clutter/BiomeBrain/BB_c_set_OakFloor_01.conf"
+ DebugColor 0.7 0.55 0.25 1
+ MiddleColor 1.2 0.92 0.64 1
+ BCRMiddleMap "{EEB111A583C3C5CF}Terrains/Common/Surfaces/Data/MountainGrass_01_Middle_aut_BCR.edds"
+ NHOMiddleMap "{8BB579803DEA5C91}Terrains/Common/Surfaces/Data/Grass_01_Middle_NHO.edds"
+ MiddleNOBlend 0
+ MiddleNOPower 1
+ MiddleBCRBlend 0
+ WetnessScale 0.15
+ WaterAccumDetail 0
+ WaterAccumMiddle 0
+ WetnessFadeOverride 1
+ WetnessFadeStart 5
+ WetnessFadeSize 20
+}

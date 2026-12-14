@@ -93,7 +93,11 @@ Flags:
 - `--roads` - placed road + trail splines (`roads.layer`). Uses `sources.roads`;
   set it to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
 - `--objects` - buildings + fences/walls/power as World Editor import CSVs.
-- `--features` - water bodies, rivers, named places, and lone trees.
+- `--features` - water bodies, rivers, named places, lone trees (at most a
+  tenth of the map's tree total, 6,000 without lidar, unless the profile sets
+  `output.scattered_trees`; they come out of the forests' tree budget), scrub bushes (at most 40,000), river boulders, and `rivers.layer`
+  water splines. Every river, stream and canal gets water, steep creeks
+  included; the channels are cut into `heightmap.asc` and painted as pebbles.
 - `--no-seabed` - skip the sea floor (ocean keeps a flat fill). Omit it to get
   the real seabed.
 
@@ -124,10 +128,13 @@ example Point Sur) get a plausible procedural shelf, not measured depth.
 For a large map at 1 m, use the tiled, memory-bounded run:
 
 ```bash
-biome-brain run-full profiles/big-sur.yaml --out out/mymap
+biome-brain run-full profiles/big-sur.yaml --out out/mymap     # out/mymap/big-sur_full
+biome-brain bundle-full profiles/big-sur.yaml --out out/mymap  # the Enfusion bundle
 ```
 
-See [TILING.md](TILING.md).
+`bundle-full` writes the same bundle `run` does (ground paint, satellite map,
+objects, features, roads) for the whole map; `run-full --bundle` does both in
+one go. See [TILING.md](TILING.md).
 
 ### Check the result
 
@@ -149,8 +156,10 @@ Under `out/mymap/<profile>/`:
 | `handoff/surface_*.png` | one mask per surface (grass, rock, ...) | where each surface paints (white = here) |
 | `handoff/surface_layers.json` | ordered material stack, base first | fill `material_prefab` with your own paths |
 | `roads.layer` | placed road + trail splines | load as a World Editor layer |
-| `objects/buildings.csv`, `fences.csv`, ... | object placements | feed to the Object Import Tool |
-| `objects/prefab_mapping.json` | prefab path placeholders | swap in real resource names |
+| `rivers.layer` | river, stream and canal splines (`--features`) | water generators |
+| `handoff/vegetation_outlines.txt` | merged forest areas + density scale | forest generators |
+| `objects/buildings.csv`, `fences.csv`, `trees.csv`, `scrub.csv`, `rocks.csv`, ... | object placements | placed by the build script (needs `objects/prefab_mapping.json`, which only the objects export writes), or the Object Import Tool |
+| `objects/prefab_mapping.json` | the game models per class | edit, then `biome-brain objects <bundle>` |
 | `splines/biomes.geojson` | one spline set per biome | Forest Generator input |
 | `ENFUSION_IMPORT.md` | the exact terrain grid size + import checklist for this bundle | read this first |
 | `biome_id.tif`, `report.json`, `manifest.json` | biome index + run report + counts | reference |
@@ -164,12 +173,28 @@ grid size. Print it for any existing bundle with:
 biome-brain enfusion out/mymap/<profile>        # add --write to (re)write the file
 ```
 
-Prefab and material paths are **placeholders**. Biome Brain does not ship Reforger
-assets; you point each one at a resource in your own Reforger install.
+Object models are the game's own (buildings, fences, walls, poles, sites,
+guard rails; written into the CSVs, so after editing `prefab_mapping.json` run
+`biome-brain objects <bundle>`). Bushes, rocks and trees are placeholders the
+build script maps at import.
 
 ---
 
 ## 6. Import into the Enfusion World Editor
+
+**The quick way (Windows).** One command builds the whole world: addon, world,
+terrain, satellite map, ground paint, roads, rivers, forests and objects.
+
+```powershell
+./enfusion/tools/Build-EnfusionMap.ps1 -Bundle out/mymap/<profile> `
+    -AddonDir "$env:USERPROFILE/BiomeBrain/addons/mymap" -World mymap
+```
+
+The web GUI's **Build in Workbench** panel runs the same thing. Add
+`-TileSize 1024` for a big map, `-Update` to rebuild a world that already
+holds an import (your own entities stay), `-Resume` to finish a build that
+stopped. Details: [PC_ENFUSION_HANDOFF.md](PC_ENFUSION_HANDOFF.md#one-command-bundle-to-finished-world).
+Steps A-E below are the manual path.
 
 Assumes the Arma Reforger Tools are installed and Workbench is open. The summary
 below gets you from an empty world to a loaded map; for the detailed,
@@ -220,8 +245,9 @@ options, surface mask import, roads, diagnostics, troubleshooting) see
    `objects/roads_reference.csv` lists every road and its prefab.
 9. **Objects (buildings, fences, trees).** CSV rows are
    `"prefab" PosX PosY PosZ Yaw 0 0 Scale` in world metres from the SW corner.
-   Swap the placeholders in `objects/prefab_mapping.json` for real resource names,
-   then feed the CSVs to the **Object Import Tool**.
+   The CSVs name game models already (to change them, edit
+   `objects/prefab_mapping.json` and run `biome-brain objects <bundle>`); feed
+   them to the **Object Import Tool**.
 
 ### E. Finish and test
 

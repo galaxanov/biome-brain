@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import numpy as np
 
@@ -65,10 +66,16 @@ def _layers(report: dict) -> tuple[list, dict]:
         layers.append({"layer": "roads", "file": "roads.layer",
                        "count": int(rc.get("splines", 0) or 0),
                        "source": "roads source (OSM/Geofabrik/TIGER) splines",
-                       "import": "Workbench: drag a RoadGeneratorEntity onto each "
-                       "spline per surface group (prefab named in each // comment)"})
+                       "import": "Build-EnfusionMap.ps1 imports them; by hand, drag a "
+                       "RoadGeneratorEntity onto each spline per surface group (prefab "
+                       "named in each // comment)"})
         if not rc.get("splines"):
             empty["roads"] = "no roads/trails in this AOI, or roads source not set"
+        rails = int((roads.get("guardrails") or {}).get("pieces", 0) or 0)
+        if rails:
+            layers.append({"layer": "guardrails", "file": "objects/guardrails.csv",
+                           "count": rails,
+                           "source": "main roads with a drop beside them (terrain)"})
 
     obj = report.get("objects") or {}
     if obj:
@@ -79,11 +86,20 @@ def _layers(report: dict) -> tuple[list, dict]:
                               ("fences", "fence", "objects/fences.csv"),
                               ("walls", "wall", "objects/walls.csv"),
                               ("powerlines", "powerline", "objects/powerlines.csv"),
-                              ("powertowers", "powertower", "objects/powertowers.csv")):
+                              ("powertowers", "powertower", "objects/powertowers.csv"),
+                              ("sites", "sites", "objects/sites.csv")):
+            if key == "sites" and key not in oc:
+                continue                     # a report from before sites.csv
             n = int(oc.get(key, 0) or 0)
-            layers.append({"layer": name, "file": fn, "count": n, "source": src})
+            layers.append({"layer": name, "file": fn, "count": n,
+                           "source": (obj.get("source_used", src) if name == "buildings"
+                                      else "osm")})
             if not n:
                 empty[name] = "none found by the object source in this AOI"
+        if "roadside_fence" in oc:           # output.objects.roadside_fences
+            layers.append({"layer": "roadside_fences", "file": "objects/roadside_fences.csv",
+                           "count": int(oc.get("roadside_fence", 0) or 0),
+                           "source": "fences beside main roads seen in the NAIP imagery"})
     else:
         empty["objects"] = "object export not run (enable Export objects)"
 
@@ -95,7 +111,9 @@ def _layers(report: dict) -> tuple[list, dict]:
                               ("locations", "locations", "objects/locations.geojson"),
                               ("trees", "trees", "objects/trees.csv")):
             n = int(fc.get(key, 0) or 0)
-            layers.append({"layer": name, "file": fn, "count": n, "source": "OSM/NAIP"})
+            lidar = name == "trees" and "lidar_canopy" in (feat.get("tree_sources") or {})
+            layers.append({"layer": name, "file": fn, "count": n,
+                           "source": "OSM/lidar" if lidar else "OSM/NAIP"})
             if not n:
                 empty[name] = "none found in this AOI"
     else:
@@ -120,6 +138,44 @@ def location_block(crs, bounds) -> dict | None:
     return {"lat": round(lat, 5), "lon": round(lon, 5),
             "utc_offset_h": int(round(lon / 15.0)),
             "utc_offset_note": "standard time estimated from longitude; no DST"}
+
+# The air of a new Workbench world, by the name a profile gives in
+# output.environment (BB_Features.c ApplyEnvironment reads it from the manifest).
+ENVIRONMENTS = ("ca-coast",)
+# Weather state machines Biome Brain ships (enfusion/addon/Terrains/BiomeBrain/
+# WeatherPresets), by the name a profile gives in output.weather. The season is
+# the profile's choice: the game's weather has no month input, and a scenario
+# sets its own date when it starts. A "{GUID}path.conf" of your own works too.
+WEATHER_MACHINES = {
+    "ca-coast-summer": "{6B7E21C4D5A90321}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Summer.conf",
+    "ca-coast-shoulder": "{6B7E21C4D5A90322}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Shoulder.conf",
+    "ca-coast-winter": "{6B7E21C4D5A90323}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Winter.conf",
+}
+_RESOURCE_CONF = re.compile(r"\{[0-9A-F]{16}\}[^\s\"]+\.conf")
+
+
+def air_block(output: dict | None) -> dict:
+    """The manifest's air keys from a profile's `output`: "environment" (the
+    preset name) and "weather_machine" (the state machine's resource name).
+    A key the profile leaves out is left out here too: the Workbench plugin
+    reads a missing key as "keep the stock air". Raises ValueError on a name
+    Biome Brain does not know."""
+    output = output or {}
+    out = {}
+    env = output.get("environment")
+    if env:
+        if env not in ENVIRONMENTS:
+            raise ValueError(f"output.environment {env!r} is not one of {list(ENVIRONMENTS)}")
+        out["environment"] = env
+    weather = output.get("weather")
+    if weather:
+        machine = WEATHER_MACHINES.get(weather, weather)
+        if not _RESOURCE_CONF.fullmatch(str(machine)):
+            raise ValueError(f"output.weather {weather!r} is not one of {sorted(WEATHER_MACHINES)} "
+                             'or a "{GUID}path.conf"')
+        out["weather_machine"] = machine
+    return out
+
 
 def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
                    *, dem_source: str | None = None) -> dict:
@@ -151,6 +207,9 @@ def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
         },
         # centre of the map in WGS84 and a UTC offset: Enfusion's sun, moon and clock
         "location": location_block(area.crs, area.bounds),
+        # the air of a new Workbench world and the map's own weather, when the
+        # profile names them (output.environment, output.weather)
+        **air_block(getattr(profile, "output", None)),
         "sea_level_m": sea_level,
         "vertical_datum": ("DEM native vertical datum (3DEP lidar is NAVD88 metres; "
                            "SRTM/GEBCO is EGM96). Not reconciled across sources; treat "

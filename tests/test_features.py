@@ -6,6 +6,8 @@ the network. The satellite lone-tree detector runs on a synthetic NDVI grid.
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 
@@ -335,3 +337,340 @@ def test_chaparral_takes_wide_mounds_and_keeps_the_shared_cap():
                              max_count=1500)
     cw = sum(b["x"] < 100 for b in capped); ce = len(capped) - cw
     assert len(capped) <= 1500 and ce > 4 * cw     # one factor thins both styles
+
+
+@pytest.mark.parametrize("cell", [1.0, 2.0])
+@pytest.mark.parametrize("crown_m", [5, 6, 8])
+def test_find_tree_crowns_sees_small_crowns_on_2m_cells(cell, crown_m):
+    """36 lone dark crowns on pale grass, imaged as the mean of 0.5 m pixels."""
+    fine = int(240 / 0.5)
+    yy, xx = np.mgrid[0:fine, 0:fine] * 0.5 + 0.25
+    lum = np.full((fine, fine), 160.0)
+    rng = np.random.default_rng(1)
+    for i in range(6):
+        for j in range(6):
+            cy, cx = 20 + 40 * i + rng.uniform(-3, 3), 20 + 40 * j + rng.uniform(-3, 3)
+            lum[(yy - cy) ** 2 + (xx - cx) ** 2 <= (crown_m / 2) ** 2] = 60.0
+    k = int(cell / 0.5)
+    n = fine // k
+    lum = lum.reshape(n, k, n, k).mean((1, 3))
+    rgb = np.repeat(lum[..., None], 3, axis=2).astype("uint8")
+    ndvi = np.where(lum < 130, 0.6, 0.05)
+    rows, cols, _r = F.find_tree_crowns(ndvi, rgb, np.ones((n, n), bool), cell, dark_max=120)
+    assert len(rows) == 36
+
+
+def test_export_scrub_caps_every_bush_and_favours_the_scrub_fill(tmp_path, monkeypatch):
+    def rows(kind, n):
+        return [{"prefab": kind, "kind": "scrub", "x": float(i), "z": 0.0, "y": 0.0,
+                 "yaw": 0.0, "scale": 1.0} for i in range(n)]
+
+    asked = {}
+
+    def fake_scrub(*a, max_count, **kw):
+        asked["max"] = max_count
+        return rows("scrub", max_count)
+
+    monkeypatch.setattr(F, "scrub_instances", fake_scrub)
+    monkeypatch.setattr(F, "open_ground_instances",
+                        lambda *a, **kw: (rows("dune", 300), rows("grass", 2700)))
+    monkeypatch.setattr(F, "_scrub_codes", lambda biomes: {})
+    monkeypatch.setattr(F, "write_object_csv", lambda out, path: path)
+    profile = type("P", (), {"biomes": []})()
+    rep = F.export_scrub({}, None, str(tmp_path), profile=profile, biome_id=1, max_count=1000)
+    assert rep["counts"] == {"scrub_bushes": 900, "dune_bushes": 10, "grassland_bushes": 90}
+
+
+def test_satellite_trees_stay_off_the_road_bed():
+    from affine import Affine
+    ndvi, rgb, land = _crown_scene()
+    area = type("A", (), {"cell_m": 1.0, "rows": land.shape[0], "cols": land.shape[1],
+                          "bounds": (0.0, 0.0, land.shape[1] * 1.0, land.shape[0] * 1.0),
+                          "transform": Affine(1, 0, 0, 0, -1, land.shape[0])})()
+    biome = np.ones(land.shape, "uint8")
+    road = np.zeros(land.shape, bool)
+    road[:, 18:23] = True                                   # across the crown at col 20
+    seen = {}
+    real = F.find_tree_crowns
+
+    def spy(*a, **kw):
+        seen["exclude"] = kw["exclude"]
+        out = real(*a, **kw)
+        seen["cols"] = out[1]
+        return out
+
+    F.find_tree_crowns = spy
+    try:
+        F.detect_canopy_trees(ndvi, biome, area, {"land": land, "road_bed": road}, set(), rgb=rgb)
+    finally:
+        F.find_tree_crowns = real
+    assert seen["exclude"][:, 17:24].all()                  # the bed plus a cell each side
+    assert not seen["exclude"][:, :16].any()
+    assert not any(17 <= c <= 23 for c in seen["cols"])
+
+
+def test_ndvi_only_trees_stay_off_the_road_bed_too():
+    """Without true colour each small green blob is a tree: none on a road."""
+    from affine import Affine
+    n = 40
+    area = type("A", (), {"cell_m": 1.0, "rows": n, "cols": n, "bounds": (0.0, 0.0, n, n),
+                          "transform": Affine(1, 0, 0, 0, -1, n)})()
+    ndvi = np.zeros((n, n), "float32")
+    ndvi[5:9, 5:9] = 0.8                                    # a tree in a field
+    ndvi[20:24, 18:22] = 0.8                                # green on the road
+    road = np.zeros((n, n), bool)
+    road[:, 17:23] = True
+    biome = np.ones((n, n), "uint8")
+    got = F.detect_canopy_trees(ndvi, biome, area, {"road_bed": road}, set())
+    assert len(got) == 1 and got[0]["x"] < 10
+
+
+def test_lone_trees_capped_per_map_mapped_trees_first():
+    # 2 m crown detection finds ~16,000 lone trees on the 20 km map; every one
+    # is an entity each client loads, so trees.csv holds at most LONE_TREE_MAX
+    mapped = [{"x": float(i), "z": 0.0} for i in range(100)]
+    found = [{"x": float(i % 200) * 10, "z": float(i // 200) * 10} for i in range(16_000)]
+    keep, sat = F.cap_lone_trees(mapped, found, max_count=6_000)
+    assert keep == mapped and len(sat) == 5_900
+    zs = np.array([t["z"] for t in sat])
+    assert zs.min() < 50 and zs.max() > 750          # thinned evenly, not cut off
+    keep, sat = F.cap_lone_trees(mapped, found[:10], max_count=6_000)
+    assert keep == mapped and sat == found[:10]      # under the cap: untouched
+    # mapped trees always stay, also when they alone pass the cap (they count
+    # as lone trees and the forests give up their share): only found ones go
+    keep, sat = F.cap_lone_trees(mapped, found, max_count=50)
+    assert keep == mapped and sat == []
+    keep, sat = F.cap_lone_trees(mapped, found, max_count=0)
+    assert keep == mapped and sat == []
+    assert F.LONE_TREE_MAX == 6_000
+
+
+def test_export_trees_keeps_every_mapped_tree_under_any_cap(tmp_path, monkeypatch):
+    # output.scattered_trees: 0 (or any number under the mapped trees) must not
+    # delete OpenStreetMap trees from trees_osm.csv: the tree step keeps them
+    area = _area()
+    _patch_osm(monkeypatch, area)
+    full = F.export_trees(_reg(), area, str(tmp_path / "a"), profile=_Prof())
+    n = full["counts"]["trees"]
+    assert n >= 11
+    for cap in (0, 3, 6_000):
+        for lidar in (False, True):
+            out = tmp_path / f"c{cap}{lidar}"
+            rep = F.export_trees(_reg(), area, str(out), profile=_Prof(), max_count=cap,
+                                 lidar=lidar)
+            assert rep["counts"]["trees"] == n
+            assert len((out / "trees_osm.csv").read_text().splitlines()) == n
+            assert (out / "trees_osm.csv").read_text() == (tmp_path / "a" / "trees_osm.csv").read_text()
+
+
+def test_export_trees_caps_the_found_trees_not_the_mapped(tmp_path, monkeypatch):
+    area = _area()
+    _patch_osm(monkeypatch, area)
+    found = [{"prefab": "PLACEHOLDER_TREE", "kind": "tree", "x": 5.0 + (i % 20) * 9.0,
+              "z": 150.0 + (i // 20) * 4.5, "y": 30.0, "yaw": 0.0, "scale": 1.0}
+             for i in range(200)]
+    monkeypatch.setattr(F, "detect_canopy_trees", lambda *a, **k: list(found))
+    ndvi = np.full((20, 20), 0.6, "float32")
+    biome = np.ones((20, 20), "uint8")
+    mapped = len((lambda p: (F.export_trees(_reg(), area, str(p), profile=_Prof()),
+                             (p / "trees_osm.csv").read_text().splitlines())[1])(tmp_path / "m"))
+    rep = F.export_trees(_reg(), area, str(tmp_path / "x"), profile=_Prof(), ndvi=ndvi,
+                         biome_id=biome, max_count=mapped + 50)
+    assert rep["sources"]["satellite_canopy"] == 50
+    assert rep["sources"]["satellite_canopy_found"] > 50
+    assert rep["counts"]["trees"] == mapped + 50
+    # with a lidar canopy the imagery finder is not run at all
+    rep = F.export_trees(_reg(), area, str(tmp_path / "y"), profile=_Prof(), ndvi=ndvi,
+                         biome_id=biome, max_count=mapped + 50, lidar=True)
+    assert rep["sources"]["satellite_canopy"] == 0 and rep["counts"]["trees"] == mapped
+
+
+def test_export_features_caps_trees_at_the_profiles_scattered_number(tmp_path, monkeypatch):
+    # the build side of output.scattered_trees: the feature export passes it on
+    area = _area()
+    seen = {}
+
+    def fake_trees(reg, area, out_dir, **kw):
+        seen.update(kw)
+        open(os.path.join(out_dir, "trees.csv"), "w").close()
+        return {"counts": {"trees": 0}, "files": {"trees_csv": os.path.join(out_dir, "trees.csv")},
+                "sources": {"osm_points": 0, "osm_rows": 0, "satellite_canopy": 0}}
+
+    monkeypatch.setattr(F, "export_trees", fake_trees)
+    monkeypatch.setattr(F, "_extract_dir", lambda *a, **k: None)
+    monkeypatch.setattr(F, "export_water", lambda *a, **k: {
+        "counts": {"water_polygons": 0, "waterways": 0}, "files": {}})
+    monkeypatch.setattr(F, "export_locations", lambda *a, **k: {
+        "counts": {"locations": 0}, "files": {}})
+
+    class P(_Prof):
+        sources = {}
+        raw = {}
+        output = {"scattered_trees": 50}
+    F.export_features(_reg(), area, P(), str(tmp_path / "a"))
+    assert seen["max_count"] == 50 and seen["lidar"] is False
+
+    class Q(_Prof):
+        sources = {}
+        raw = {}
+    F.export_features(_reg(), area, Q(), str(tmp_path / "b"))
+    assert seen["max_count"] == 6_000                    # a tenth of the 60,000 total
+
+    class Gone(P):                                       # its lidar raster is not on this PC:
+        sources = {"canopy": {"path": str(tmp_path / "missing.tif")}}
+        output = {"scattered_trees": 120_000}
+    F.export_features(_reg(), area, Gone(), str(tmp_path / "c"))
+    assert seen["max_count"] == 6_000 and seen["lidar"] is False   # not the whole 60,000
+
+
+def test_trees_command_without_lidar_caps_at_the_bundles_scattered_number(tmp_path, monkeypatch):
+    import json
+    from PIL import Image
+    from biome_brain import bundle_trees as BT
+    rows = cols = 100
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "crs": "EPSG:32610", "sea_level_m": 0.0,
+        "grid": {"bounds": [600000, 4000000, 600200, 4000200], "cell_m": 2.0,
+                 "rows": rows, "cols": cols}}))
+    with open(tmp_path / "heightmap.asc", "w") as f:
+        f.write(f"ncols {cols}\nnrows {rows}\nxllcorner 0\nyllcorner 0\n"
+                "cellsize 2\nNODATA_value -9999\n")
+        for _ in range(rows):
+            f.write(" ".join(["10"] * cols) + "\n")
+    Image.new("RGB", (cols, rows), (40, 80, 40)).save(tmp_path / "satellite_map.png")
+    (tmp_path / "handoff").mkdir()
+    (tmp_path / "handoff" / "forest_inputs.json").write_text(json.dumps(
+        {"canopy": None, "land_km2": 0.04, "scattered": 50}))
+    (tmp_path / "objects").mkdir()
+    (tmp_path / "objects" / "trees_osm.csv").write_text(
+        '"PLACEHOLDER_TREE" 11.000 10.000 11.000 0.000 0 0 1\n')
+    tif = tmp_path / "ndvi.tif"
+    with rasterio.open(tif, "w", driver="GTiff", width=cols, height=rows, count=1,
+                       dtype="float32", crs="EPSG:32610",
+                       transform=from_origin(600000, 4000200, 2, 2)) as dst:
+        dst.write(np.full((1, rows, cols), 0.7, "float32"))
+
+    def fake_crowns(ndvi, rgb, land, cell_m, *, exclude=None, dark_max=None):
+        r, c = np.nonzero(land[::5, ::5])
+        return r * 5, c * 5, np.full(len(r), 2.0)       # 400 crowns
+
+    monkeypatch.setattr(BT, "find_tree_crowns", fake_crowns)
+    rep = BT.refresh_bundle_trees(str(tmp_path), ndvi_path=str(tif))
+    assert rep["osm"] == 1 and rep["total"] == 50      # the bundle's number, mapped tree in it
+    assert len(BT._read_rows(str(tmp_path / "objects" / "trees.csv"))) == 50
+    rep = BT.refresh_bundle_trees(str(tmp_path), ndvi_path=str(tif), scattered=20)
+    assert rep["total"] == 20
+    rep = BT.refresh_bundle_trees(str(tmp_path), ndvi_path=str(tif), scattered=0)
+    assert rep["total"] == rep["osm"] == 1             # the mapped tree stays
+
+
+def test_bundle_trees_stay_off_roads(tmp_path, monkeypatch):
+    # `biome-brain trees` re-finds crowns from imagery: it must keep them off
+    # the road bed and the roads.layer corridors, as the pipeline export does
+    import json
+    from PIL import Image
+    from biome_brain import bundle_trees as BT
+    rows = cols = 100                                   # 200 m at 2 m cells
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "crs": "EPSG:32610", "sea_level_m": 0.0,
+        "grid": {"bounds": [600000, 4000000, 600200, 4000200], "cell_m": 2.0,
+                 "rows": rows, "cols": cols}}))
+    with open(tmp_path / "heightmap.asc", "w") as f:
+        f.write(f"ncols {cols}\nnrows {rows}\nxllcorner 0\nyllcorner 0\n"
+                "cellsize 2\nNODATA_value -9999\n")
+        for _ in range(rows):
+            f.write(" ".join(["10"] * cols) + "\n")
+    Image.new("RGB", (cols, rows), (40, 80, 40)).save(tmp_path / "satellite_map.png")
+    (tmp_path / "handoff").mkdir()
+    bed = np.zeros((rows, cols), "uint8"); bed[:, 20] = 255     # a N-S track at x 40 m
+    Image.fromarray(bed).save(tmp_path / "handoff" / "surface_road_bed.png")
+    (tmp_path / "roads.layer").write_text(                       # E-W road at z = 100 m
+        "SplineShapeEntity Road_1 { // trunk | prefab: RG_Road_Asphalt_E_02\n"
+        " coords 0.000 0.000 100.000\n Points {\n"
+        "  ShapePoint sp_0 {\n   Position 0.000 0.000 0.000\n  }\n"
+        "  ShapePoint sp_1 {\n   Position 200.000 0.000 0.000\n  }\n }\n}\n")
+    tif = tmp_path / "ndvi.tif"
+    with rasterio.open(tif, "w", driver="GTiff", width=cols, height=rows, count=1,
+                       dtype="float32", crs="EPSG:32610",
+                       transform=from_origin(600000, 4000200, 2, 2)) as dst:
+        dst.write(np.full((1, rows, cols), 0.7, "float32"))
+    seen = {}
+
+    def fake_crowns(ndvi, rgb, land, cell_m, *, exclude=None, dark_max=None):
+        seen["exclude"] = exclude
+        r, c = np.nonzero(land & ~(exclude if exclude is not None else False))
+        return r, c, np.full(len(r), 2.0)
+
+    monkeypatch.setattr(BT, "find_tree_crowns", fake_crowns)
+    BT.refresh_bundle_trees(str(tmp_path), ndvi_path=str(tif))
+    ex = seen["exclude"]
+    assert ex[:, 19:22].all()                          # road bed, grown one cell
+    assert ex[rows - 1 - 50, :].all()                  # roads.layer, row of z = 100 m
+    assert not ex[10, 60]                              # open ground stays open
+    trees = BT._read_rows(str(tmp_path / "objects" / "trees.csv"))
+    assert trees and len(trees) <= F.LONE_TREE_MAX
+    assert not any(abs(t["z"] - 100.0) < 4.0 or abs(t["x"] - 41.0) < 2.0 for t in trees)
+
+
+def _geofabrik_dir(tmp_path, area):
+    """A tiny Geofabrik-style extract (EPSG:4326 shapefiles) inside `area`."""
+    d = tmp_path / "norcal"
+    d.mkdir()
+    left, bottom, right, top = area.bounds
+    cx, cy = (left + right) / 2, (bottom + top) / 2
+
+    def save(name, rows, geoms):
+        g = gpd.GeoDataFrame(rows, geometry=geoms, crs=area.crs).to_crs("EPSG:4326")
+        g.to_file(str(d / f"{name}.shp"))
+    save("gis_osm_waterways_free_1",
+         {"osm_id": ["1", "2", "3"], "fclass": ["river", "stream", "drain"],
+          "name": ["Big River", None, None]},
+         [LineString([(left + 5, cy), (right - 5, cy)]),
+          LineString([(cx, bottom + 5), (cx, top - 5)]),
+          LineString([(left + 5, bottom + 5), (right - 5, bottom + 6)])])
+    save("gis_osm_water_a_free_1",
+         {"osm_id": ["4", "5"], "fclass": ["reservoir", "wetland"], "name": ["Lake", None]},
+         [Point(cx, cy).buffer(20), Point(cx + 40, cy + 40).buffer(10)])
+    save("gis_osm_places_free_1",
+         {"osm_id": ["6"], "fclass": ["hamlet"], "name": ["Village"]}, [Point(cx, cy)])
+    save("gis_osm_natural_free_1",
+         {"osm_id": ["7", "8"], "fclass": ["tree", "peak"], "name": [None, "Pico"]},
+         [Point(cx + 10, cy), Point(cx - 10, cy)])
+    return str(d)
+
+
+def test_features_read_the_geofabrik_extract_offline(tmp_path, monkeypatch):
+    area = _area(n=20, cell=10.0)
+    shp = _geofabrik_dir(tmp_path, area)
+    monkeypatch.setattr(osm, "_fetch_overpass",
+                        lambda *a, **k: pytest.fail("Overpass called with an extract"))
+    ways = F._fetch(area, F.WATERWAY_TAGS, "waterways", cache_dir=str(tmp_path / "c"),
+                    keep_geom="line", shp_dir=shp)
+    assert sorted(ways["waterway"]) == ["drain", "river", "stream"]
+    water = F._fetch(area, F.WATER_POLY_TAGS, "water_poly", cache_dir=str(tmp_path / "c"),
+                     keep_geom="polygon", shp_dir=shp)
+    assert list(water["landuse"]) == ["reservoir"] and list(water["natural"]) == ["water"]
+    places = F._fetch(area, F.PLACE_TAGS, "places", shp_dir=shp)
+    assert sorted(zip(places["place"].fillna(""), places["natural"].fillna(""))) == \
+        [("", "peak"), ("hamlet", "")]
+    trees = F._fetch(area, F.TREE_POINT_TAGS, "trees", shp_dir=shp)
+    assert list(trees["natural"]) == ["tree"]
+    rows = F._fetch(area, F.TREE_ROW_TAGS, "tree_rows", keep_geom="line", shp_dir=shp)
+    assert len(rows) == 0                       # not in the extract: empty, still offline
+
+
+def test_a_fresh_overpass_cache_still_wins_over_the_extract(tmp_path, monkeypatch):
+    # a map built from Overpass before keeps the same input on a rebuild
+    area = _area(n=20, cell=10.0)
+    shp = _geofabrik_dir(tmp_path, area)
+    cache = str(tmp_path / "c")
+    left, bottom, right, top = area.bounds
+    cached = gpd.GeoDataFrame({"waterway": ["canal"]},
+                              geometry=[LineString([(left + 1, bottom + 1), (right - 1, top - 1)])],
+                              crs=area.crs)
+    monkeypatch.setattr(osm, "_fetch_overpass", lambda *a, **k: cached.to_crs("EPSG:4326"))
+    osm.fetch_features(area, F.WATERWAY_TAGS, name="waterways", cache_dir=cache)
+    monkeypatch.setattr(osm, "_fetch_overpass", lambda *a, **k: pytest.fail("no refetch"))
+    ways = F._fetch(area, F.WATERWAY_TAGS, "waterways", cache_dir=cache, keep_geom="line",
+                    shp_dir=shp)
+    assert list(ways["waterway"]) == ["canal"]

@@ -106,3 +106,23 @@ def test_manifest_seabed_and_empties(tmp_path):
     assert "vegetation" in m["empty_or_skipped"]
     assert "objects" in m["empty_or_skipped"]
     assert "features" in m["empty_or_skipped"]
+
+
+def test_manifest_lists_sites_and_guard_rails(tmp_path):
+    report = {
+        "objects": {"source": "auto", "source_used": "osm",
+                    "counts": {"buildings": 10, "fence": 4, "wall": 2, "powerline": 1,
+                               "powertower": 0, "sites": 6}},
+        "roads": {"counts": {"splines": 3, "roads": 2, "trails": 1},
+                  "guardrails": {"pieces": 12, "length_m": 80.0}},
+    }
+    m = write_manifest(str(tmp_path), report, _Prof(), _area(), _reg())
+    assert _layer(m, "sites")["count"] == 6 and _layer(m, "sites")["file"] == "objects/sites.csv"
+    assert _layer(m, "guardrails")["count"] == 12
+    # buildings name the source that answered; the other classes are always OSM
+    assert _layer(m, "buildings")["source"] == "osm" and _layer(m, "fences")["source"] == "osm"
+    # a report from before sites.csv and guard rails gets neither row
+    old = write_manifest(str(tmp_path), {"objects": {"source": "osm", "counts": {"buildings": 1}},
+                                         "roads": {"counts": {"splines": 3}}},
+                         _Prof(), _area(), _reg())
+    assert not [l for l in old["layers"] if l["layer"] in ("sites", "guardrails")]

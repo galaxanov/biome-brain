@@ -17,6 +17,16 @@ does not match your build. The Biome Brain numbers and file roles are stable.
 For the exact grid numbers of a specific bundle, read the `ENFUSION_IMPORT.md`
 inside it, or run `biome-brain enfusion <bundle>`.
 
+> **On Windows, one command does all of this.**
+> `enfusion/tools/Build-EnfusionMap.ps1 -Bundle <bundle> -AddonDir <addon> -World <world>`
+> (or **Build in Workbench** in `biome-brain gui`) creates the addon, world and
+> terrain and imports heights, satellite map, ground paint, roads, rivers,
+> forests and objects, with no generator dragging and no Object Import Tool.
+> Add `-Update` to rebuild a world that already holds an import, `-Resume` to
+> finish a stopped build. See
+> [PC_ENFUSION_HANDOFF.md](PC_ENFUSION_HANDOFF.md#one-command-bundle-to-finished-world).
+> This guide is the manual path.
+
 ---
 
 ## Before you start
@@ -139,7 +149,7 @@ blocks -> **Fix block border**; wrong or missing clutter / bad material tracing 
    paste-ready `{GUID}path.et` in a `//` comment; `objects/roads_reference.csv`
    repeats it per road.
 2. In Workbench, drag a **`RoadGeneratorEntity`** onto each spline as a **direct
-   child**, once per surface group.
+   child**, once per surface group. (`Build-EnfusionMap.ps1` adds them for you.)
    **Do not nest a generator inside the `.layer` file** - it hangs the editor at
    4 % on world load. That is why Biome Brain places splines only.
 3. Road generators flatten/edit the terrain under the road. To persist that into
@@ -154,10 +164,17 @@ The bundle writes placement CSVs in `objects/`. Each row is
 `"prefab" PosX PosY PosZ Yaw 0 0 Scale`, in world metres from the map's SW corner
 (the same origin as the terrain, so no offset is needed).
 
-1. Edit `objects/prefab_mapping.json`: swap each placeholder prefab path for a
-   real resource in your Reforger install.
-2. Feed `objects/buildings.csv`, `fences.csv`, `trees.csv` (and walls/power if
-   present) to the **Object Import Tool**.
+1. Buildings, fences, walls, power poles, sites and guard rails already name
+   models that ship with the game in their CSVs. To use others, edit
+   `objects/prefab_mapping.json` and run `biome-brain objects <bundle>`: the
+   models are written into the CSVs, so an edit alone changes nothing at
+   import. Bushes, rocks and trees stay `PLACEHOLDER_*` rows that the plugin
+   maps at import (`bush_a`, `rock_a`, `tree`, ... take one name each).
+2. Feed `objects/buildings.csv`, `fences.csv`, `roadside_fences.csv`, `walls.csv`, `powerlines.csv`,
+   `powertowers.csv`, `sites.csv`, `guardrails.csv`, `trees.csv`, `scrub.csv`
+   and `rocks.csv` to the **Object Import Tool**. (`Build-EnfusionMap.ps1`
+   places them for you, falling back to tested Reforger prefabs for bush,
+   rock and tree entries left as placeholders.)
 
 ---
 
@@ -195,7 +212,7 @@ The bundle writes placement CSVs in `objects/`. Each row is
 | `heightmap.asc` | Manage -> Height Map -> Import height map (resampling OFF) |
 | `satellite_map.png` | Manage -> Satellite Map -> Import satellite map |
 | `handoff/surface_*.png` + `surface_layers.json` | Paint -> Surface Layer List + Priority surface mask import |
-| `roads.layer` (+ `roads_reference.csv`) | Load layer; attach `RoadGeneratorEntity` per spline |
-| `objects/*.csv` (+ `prefab_mapping.json`) | Object Import Tool |
+| `roads.layer` (+ `roads_reference.csv`) | Load layer; attach `RoadGeneratorEntity` per spline (automatic with `Build-EnfusionMap.ps1`) |
+| `objects/*.csv` (+ `prefab_mapping.json`) | Object Import Tool (automatic with `Build-EnfusionMap.ps1`) |
 | `ENFUSION_IMPORT.md` | This bundle's exact numbers + checklist (auto-generated) |
 | `heightmap.tif`, `biome_id.tif`, `report.json`, `manifest.json` | GIS / reference only |

@@ -166,7 +166,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		if (m_bRoads || m_bObjects)
 			features.SettleObjects();
 		// sky, sun, clouds and the ocean: a new world has none of them
-		features.ApplyEnvironment();
+		features.ApplyEnvironment(features.ManifestField(dir, "environment"));
 		features.ApplyLocation(dir);
 		m_sReport += features.GetReport();
 

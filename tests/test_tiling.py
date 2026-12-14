@@ -127,3 +127,25 @@ def test_terrain_core_equivalence_edge_tile():
     for key in ("slope_deg", "tpi_canyon", "moisture"):
         assert np.allclose(full[key][r0:r1, c0:c1], tile[key][cs], atol=1e-4), \
             f"{key} edge-core mismatch"
+
+
+def test_bundle_dist_coast_on_grids_that_are_not_whole_2m_cells(monkeypatch):
+    # a 4 m map (k = 0.5) used to give an empty array, a 3 m one misplaced cells
+    import numpy as np
+    from rasterio.transform import from_origin
+    from rasterio.crs import CRS
+    from biome_brain import bundle_full, tiling
+    from biome_brain.area import TerrainArea
+    for cell in (1.0, 2.0, 3.0, 4.0):
+        n = int(round(240 / cell))
+        area = TerrainArea(crs=CRS.from_epsg(26910), transform=from_origin(0, 240, cell, cell),
+                           cell_m=cell, rows=n, cols=n, nodata=-9999.0)
+        ca = TerrainArea(crs=area.crs, transform=from_origin(0, 240, 2.0, 2.0), cell_m=2.0,
+                         rows=120, cols=120, nodata=-9999.0)
+        xs = (np.arange(120) + 0.5) * 2.0
+        dist = np.tile(xs, (120, 1)).astype("float32")          # distance = x (sea on the west)
+        monkeypatch.setattr(tiling, "coarse_scaffold", lambda *a, **k: (None, dist, ca))
+        out = bundle_full.dist_coast(None, area, None)
+        assert out.shape == (n, n)
+        x = (np.arange(n) + 0.5) * cell
+        assert np.allclose(out[n // 2], x, atol=1.5), cell

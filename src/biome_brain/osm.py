@@ -199,6 +199,8 @@ def load_features_file(area: TerrainArea, path: str, *, layer: str | None = None
     if layer:
         kw["layer"] = layer
     if bbox_filter:
+        from .geofabrik import local_clip
+        path = local_clip(path, tuple(area.wgs84_bbox()))
         # Geofabrik extracts are stored in EPSG:4326; filter in that CRS.
         kw["bbox"] = tuple(area.wgs84_bbox())   # (W, S, E, N)
     try:

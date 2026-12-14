@@ -15,3 +15,17 @@ def test_slope_in_strips_matches_the_whole_map_gradient():
     whole, _, _, _ = slope_aspect(dem, 1.0)
     for rows in (7, 64, 300, 1000):
         assert np.allclose(slope_in_strips(dem, 1.0, rows=rows), whole, atol=1e-4)
+
+
+def test_slope_in_strips_smooths_like_build_terrain():
+    from scipy.ndimage import gaussian_filter
+    dem = (np.random.default_rng(3).random((200, 64)) * 10).astype("float32")
+    land = np.ones(dem.shape, bool)
+    land[:, :5] = False
+    smoothed = gaussian_filter(dem, sigma=1.5, mode="nearest")
+    dz_r, dz_c = np.gradient(smoothed, 2.0)
+    whole = np.degrees(np.arctan(np.hypot(dz_c, dz_r))).astype("float32")
+    whole[~land] = 0.0
+    for rows in (7, 64, 500):
+        got = slope_in_strips(dem, 2.0, rows=rows, smooth_m=3.0, land=land)
+        assert np.allclose(got, whole, atol=1e-3)

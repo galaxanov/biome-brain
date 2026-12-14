@@ -306,85 +306,169 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
     rgb_grid = None          # the same colours on the terrain grid (tree finder)
     if img.get("enabled"):
-        from .imagery import satellite_rgb, satmap_grid
+        from .imagery import satellite_rgb, satmap_grid, SATMAP_M_PER_PX, SATMAP_MAX_PX
         icache = img.get("cache_dir") or os.path.join(
             os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
         # Render at NAIP native resolution, not the coarse heightmap cell, so the
         # satmap keeps its detail (the terrain grid can be 2 m; NAIP is ~0.6 m).
-        sat_area = satmap_grid(area, max_px=int(img.get("satmap_max_px", 8192)))
-        rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"))
-        if rgb is not None:
-            rio.write_png(os.path.join(out_root, profile.name, "satellite_map.png"), rgb)
-            from PIL import Image
-            rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
-                (area.cols, area.rows), Image.BOX))
-            report["satellite_map"] = {"file": "satellite_map.png",
-                                       "px": [sat_area.cols, sat_area.rows],
-                                       "cell_m": round(sat_area.cell_m, 3)}
+        sat_area = satmap_grid(area, m_per_px=float(img.get("satmap_m_per_px", SATMAP_M_PER_PX)),
+                               max_px=int(img.get("satmap_max_px", SATMAP_MAX_PX)))
+        png = os.path.join(out_root, profile.name, "satellite_map.png")
+        sm = None
+        if img.get("satmap_file"):
+            # a satellite map from elsewhere (a QGIS export) for the terrain;
+            # NAIP still feeds the NDVI refine and the tree finder, read
+            # straight onto the terrain grid (no full-resolution NAIP needed)
+            from .imagery import write_satmap_file
+            sm = write_satmap_file(img["satmap_file"], sat_area, png)
+            if sm:
+                rgb_grid = satellite_rgb(area, cache_dir=icache, year=img.get("year"))
+        if not sm:
+            rgb = satellite_rgb(sat_area, cache_dir=icache, year=img.get("year"))
+            if rgb is not None:
+                rio.write_png(png, rgb)
+                from PIL import Image
+                rgb_grid = np.asarray(Image.fromarray(rgb, "RGB").resize(
+                    (area.cols, area.rows), Image.BOX))
+                sm = {"file": "satellite_map.png", "px": [sat_area.cols, sat_area.rows],
+                      "cell_m": round(sat_area.cell_m, 3)}
+        if sm:
+            from .imagery import clean_satellite_png
+            _sc = clean_satellite_png(os.path.join(out_root, profile.name),
+                                      sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
+            report["satellite_map"] = {**sm, **(_sc or {})}
             if debug:
                 print(f"    satellite_map: NAIP true colour "
                       f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")
     # Phase 5: Enfusion / Reforger handoff (forests GeoJSON + surface masks +
     # prefab mapping). On by default; set output.enfusion: false to skip.
+    from .enfusion import remove_old_layers
+    remove_old_layers(os.path.join(out_root, profile.name))
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
-        # with features on, the forest outlines are written once, after the
-        # rivers (their water and bank trees are cut in)
-        will_features = bool(run_features or (profile.output or {}).get("features"))
+        # the forest outlines are written once, last: river water, bank trees
+        # and roads are cut in, and the lone trees share their tree total
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"),
-                               ndvi=ndvi, outlines=not will_features)
+                               ndvi=ndvi, outlines=False)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
-    # Off by default; enable with output.objects (true, or a config dict) or the
-    # run_objects argument (the GUI toggle).
-    if run_objects or (profile.output or {}).get("objects"):
-        from .objects import export_objects
+    # Off by default; enable with output.objects (true, or a settings dict
+    # without `enabled: false`: roadfence.objects_on) or the run_objects
+    # argument (the GUI toggle). The sources are gathered here; the models are
+    # chosen last (below), on the bundle's final heights and roads.
+    want_roads = bool(run_roads or (profile.output or {}).get("roads"))
+    from .roadfence import objects_on
+    want_objects = bool(run_objects or objects_on(profile))
+    bundle = os.path.join(out_root, profile.name)
+    odir = os.path.join(bundle, "objects")
+    rgdf = None
+    obj_meta = obj_mapping = None
+    obj_unknown = set()
+    if want_objects:
+        from .objects import gather_objects, write_object_sources
         cache_dir = _osm_cache_dir(profile, dem_path)
-        orep = export_objects(reg, area, profile,
-                              os.path.join(out_root, profile.name, "objects"),
-                              source=objects_source, cache_dir=cache_dir,
-                              debug=debug)
-        report["objects"] = orep
+        src, obj_mapping, obj_meta = gather_objects(
+            area, profile, odir, source=objects_source, cache_dir=cache_dir,
+            debug=debug, use_osm=use_osm)
+        obj_unknown = write_object_sources(src, area, odir)
+        del src
 
     # Optional: water bodies, rivers, and named locations (OSM) into the same
     # handoff folder. Off by default; enable with output.features or run_features.
-    if run_features or (profile.output or {}).get("features"):
+    want_features = bool(run_features or (profile.output or {}).get("features"))
+    if want_features:
         from .features import export_features
         cache_dir = _osm_cache_dir(profile, dem_path)
-        frep = export_features(reg, area, profile,
-                               os.path.join(out_root, profile.name, "objects"),
+        frep = export_features(reg, area, profile, odir,
                                cache_dir=cache_dir, debug=debug,
                                ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
                                density_class=density_class)
         report["features"] = frep
-        # the forest outlines, now with the river water and bank trees cut in
-        if (profile.output or {}).get("enfusion", True):
-            from .enfusion import write_bundle_vegetation_outlines
-            from .enfusion import canopy_path
-            n = write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
-                                                 crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
-                                                 canopy=canopy_path(profile),
-                                                 land_km2=float(reg["land"].sum()) * area.cell_m ** 2 / 1e6)
-            if isinstance(report.get("handoff"), dict):
-                report["handoff"]["vegetation_outlines"] = n
 
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same
     # roads source as the vegetation carve (sources.roads), so trails come
-    # through when that source is Geofabrik/OSM.
-    if run_roads or (profile.output or {}).get("roads"):
+    # through when that source is Geofabrik/OSM. The object export loads the
+    # road lines too when no roads are exported: it keeps things off them.
+    if want_roads or want_objects:
         from .roads import load_roads
-        from .roadlayer import write_roads_layer
         cache_dir = _osm_cache_dir(profile, dem_path)
-        rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
-                          debug=debug)
-        odir = os.path.join(out_root, profile.name, "objects")
+        try:
+            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
+                              debug=debug)
+        except Exception as e:
+            if want_roads:
+                raise
+            print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
+                  "fences, poles and houses are not kept off roads")
+    if want_roads:
+        from .roadlayer import write_roads_layer
         rrep = write_roads_layer(
-            rgdf, area, reg["dem"],
-            os.path.join(out_root, profile.name, "roads.layer"),
-            ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug)
+            rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
+            ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
+            guardrails=False)
         report["roads"] = rrep
+    if want_roads or want_objects:
+        from .objects import write_road_lines
+        write_road_lines(None if want_roads else rgdf, area, odir)
+    roadside = None
+    if want_objects:
+        # the fences the imagery shows beside main roads, as lines beside
+        # the other object sources (output.objects.roadside_fences)
+        # (they stop at every stream: without the features export the
+        # waterways are loaded for this step alone, as the road lines are)
+        from .roadfence import export_roadside_fences
+        waters = None
+        if not want_features:
+            from .features import load_waters
+            wcache = _osm_cache_dir(profile, dem_path)
+
+            def waters():
+                return load_waters(area, profile, cache_dir=wcache, use_osm=use_osm,
+                                   debug=debug)
+        roadside = export_roadside_fences(bundle, area, profile, biome_id=biome_id,
+                                          dem=reg["dem"], ocean=reg.get("ocean"),
+                                          dem_path=dem_path, waters=waters, debug=debug)
+
+    # the object models and the guard rails, once the river channels are cut
+    # into heightmap.asc and the road lines are final: the same step as
+    # `biome-brain objects <bundle>`, so a re-pick with no edit changes nothing
+    if want_objects or want_roads:
+        from .objects import place_bundle_objects
+        orep = place_bundle_objects(bundle, area, objects=want_objects, mapping=obj_mapping,
+                                    unknown=obj_unknown, debug=debug)
+        rails = orep.pop("guardrails", None)
+        if want_objects:
+            report["objects"] = {**orep, **obj_meta}
+            if roadside is not None:
+                report["objects"]["roadside_detection"] = roadside
+        if rails is not None and isinstance(report.get("roads"), dict):
+            report["roads"]["guardrails"] = rails
+
+    # the forest outlines and, with a lidar canopy, the lone trees, once the
+    # river water, bank trees and roads are known
+    if (profile.output or {}).get("enfusion", True):
+        from .enfusion import (canopy_path, remove_old_trees, scattered_setting,
+                               tree_budget_report, write_bundle_vegetation_outlines)
+        if "features" not in report:
+            # no feature export, no lone trees: not an earlier build's either
+            gone = remove_old_trees(os.path.join(out_root, profile.name))
+            if gone:
+                print(f"  trees  : removed an earlier build's {', '.join(gone)} "
+                      "(this build has no feature export)")
+        notes: list = []
+        scattered = scattered_setting(profile, list(area.bounds), notes)
+        for note in notes:
+            print(f"  trees  : note: {note}")
+        n = write_bundle_vegetation_outlines(os.path.join(out_root, profile.name),
+                                             crs=f"EPSG:{area.crs.to_epsg()}", bounds=list(area.bounds),
+                                             canopy=canopy_path(profile),
+                                             land_km2=float(reg["land"].sum()) * area.cell_m ** 2 / 1e6,
+                                             scattered=scattered)
+        if isinstance(report.get("handoff"), dict):
+            report["handoff"]["vegetation_outlines"] = n
+        tree_budget_report(os.path.join(out_root, profile.name), report)
 
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:

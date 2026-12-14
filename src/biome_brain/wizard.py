@@ -32,7 +32,10 @@ def _yn(q: str, default: bool = True) -> bool:
     return a.startswith("y")
 
 
-def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "out") -> int:
+def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "out",
+               locked=None) -> int:
+    """`locked` is runlock.locked_run when the CLI calls this: each build then
+    runs as the one build of this PC. Without it (Python API) no lock is used."""
     from .profile import load_profile
 
     if not sys.stdin.isatty():
@@ -40,6 +43,15 @@ def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "
               "  biome-brain doctor <profile> --json     # machine-readable state\n"
               "  biome-brain run-full <profile>          # non-interactive run")
         return 2
+
+    if locked is not None:
+        # Say so before the questions, not after them.
+        from . import runlock
+        if runlock.probe():
+            return runlock.refuse()
+    else:
+        def locked(_kind, _label, fn, **_fields):
+            return fn()
 
     print("Biome Brain setup wizard\n" + "-" * 34)
 
@@ -91,8 +103,11 @@ def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "
     if has_win and _yn(f"Quick WINDOW test first on {os.path.basename(win_dem)} "
                        f"(fast, recommended)?", default=True):
         from .pipeline import run_pipeline
-        rc = run_pipeline(profile, dem_path=win_dem, out_root=out_root,
-                          debug=True, use_osm=use_osm)
+        out_abs = os.path.abspath(out_root)
+        rc = locked("run", f"Small map: {profile.name}",
+                    lambda: run_pipeline(profile, dem_path=win_dem, out_root=out_root,
+                                         debug=True, use_osm=use_osm),
+                    profile=profile.name, out_dir=os.path.join(out_abs, profile.name))
         print(f"\n  window test -> {out_root}/{profile.name}/preview.png")
         if rc != 0 or not has_full:
             return rc
@@ -101,7 +116,10 @@ def run_wizard(default_profile: str = "profiles/big-sur.yaml", out_root: str = "
 
     if has_full and _yn(f"Build the FULL 1 m map now? ({C['aoi'].get('hint','')})", default=True):
         from .tiling import run_full
-        return run_full(profile, out_root=out_root, debug=True, use_osm=use_osm)
+        return locked("run_full", f"Big map: {profile.name}",
+                      lambda: run_full(profile, out_root=out_root, debug=True, use_osm=use_osm),
+                      profile=profile.name,
+                      out_dir=os.path.join(os.path.abspath(out_root), profile.name + "_full"))
 
     print(f"\n  nothing built. Suggested next step:\n    {rep.get('next_command') or '(none)'}")
     return 0

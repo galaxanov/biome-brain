@@ -146,12 +146,14 @@ the seabed imports flat, it is an import setting, not the data.
   (satmap, surface masks, `roads.layer`, object CSVs). The height-map picker can
   read from anywhere; the rest cannot. Copy the bundle into
   `<addon>/source/<map>/`.
-- **Roads:** load `roads.layer`, drag a `RoadGeneratorEntity` onto each spline as
-  a **direct child**. Do not nest the generator in the file (hangs at 4 % on
-  load). After roads edit terrain, `Manage -> Rebuild Height Map` (or Bake).
-- **Prefab/material paths are placeholders** (`objects/prefab_mapping.json`,
-  `handoff/surface_layers.json`). Swap in real resource paths from this Reforger
-  install.
+- **Roads:** `Build-EnfusionMap.ps1` adds the road generators itself (see "One
+  command" below). By hand: load `roads.layer`, drag a `RoadGeneratorEntity`
+  onto each spline as a **direct child**. Do not nest the generator in the file
+  (hangs at 4 % on load). After roads edit terrain, `Manage -> Rebuild Height Map` (or Bake).
+- **Object models** are the game's own and written into the CSVs (edit
+  `objects/prefab_mapping.json`, then `biome-brain objects <bundle>`); bush,
+  rock and tree rows stay placeholders mapped at import. Material paths in
+  `handoff/surface_layers.json` are placeholders.
 
 ---
 
@@ -230,8 +232,9 @@ Tested on addon `big sur test 5` with `map-coastal-full`. Result: heights, all
   `BB_Road_*` / `BB_Obj_*` entities first.
 - `BB_Features.c`: roads from `roads.layer` (one spline + a child generator
   prefab per road, points snapped to the terrain, clipped to the map) and
-  objects from the CSVs via `prefab_mapping.json` (`PLACEHOLDER_<KEY>` ->
-  mapping key, plus `yaw_offset`).
+  objects from the CSVs; only `PLACEHOLDER_<KEY>` rows (bushes, rocks, trees)
+  go through `prefab_mapping.json` (mapping key, plus `yaw_offset`). The other
+  classes carry their model in the row.
 - `BB_NetApi.c`: NET API commands `BB_Status`, `BB_Import`, `BB_Save`,
   `BB_FindResources` (search prefab names across all game data).
 - `tools/Invoke-Workbench.ps1`: NET API client (`127.0.0.1:5775`; enable NET API
@@ -265,7 +268,8 @@ Tile N = tz*16 + tx, tz = 0 at the south edge; tiles share edge vertices.
    runs from X 1243 to 10997 and Z -4555 to 4353, mostly off the 2048 m map.
    `Road_4` also ends past the east edge. The plugin now clips roads to the
    map, and the exporter now clips roads, fences, buildings and trees too.
-3. The `prefab_mapping.json` placeholders need real defaults. These worked:
+3. (History: object models are now chosen in Python from the game's own,
+   `stockmodels.py`.) The `prefab_mapping.json` placeholders needed real defaults. These worked:
    shed `Shed_01`, small `House_Wooden_E_1I01`, medium `FarmHouse_E_1L01`,
    large `Barn_E_01`, fence `PoleFence_01_3m`, tree `t_pinus_sylvestris_3s`,
    bushes (scrub.csv) `b_salix_cinerea_0`, `b_rosa_canina_0s`,
@@ -339,10 +343,13 @@ using `FileIO`. A box about any other script is left for you. Pass
 `ValidateScripts`; a script error shows as "Can't compile WorkbenchGame" in
 the log, and BB_* calls then answer "Undefined API func".
 
-**Prefabs:** a `prefab_mapping.json` entry left as `PLACEHOLDER_*` falls back to
-a tested Reforger prefab in the plugin (`DefaultObjectPrefab` in BB_Features.c:
-shed, three house sizes, pole fence with yaw_offset 270, Scots pine). Walls
-and power lines have no tested default yet and stay skipped. Forest areas
+**Prefabs:** buildings, fences, walls, poles, sites and guard rails carry game
+models in the CSV rows (run `biome-brain objects <bundle>` once on a bundle
+built before that). A `PLACEHOLDER_*` row (bushes, rocks, trees, or an old
+bundle) falls back to a tested Reforger prefab in the plugin
+(`DefaultObjectPrefab` in BB_Features.c: shed, three house sizes, pole fence
+with yaw_offset 270, Scots pine); old wall and power rows have none and stay
+skipped. Forest areas
 fall back the same way (`DefaultForestPrefab`).
 
 **Still to verify by eye:** building and fence yaw (adjust `yaw_offset`), and
@@ -363,7 +370,28 @@ Creates the addon, world and terrain if needed, starts Workbench, then over the
 NET API imports heights, roads, objects, the environment and the location, re-seats
 objects after the road generators flatten the ground, saves, writes the satellite
 map, normal maps and ground materials with the world closed, and reopens the world framed on the map.
-Re-running is safe. The plugin's **Import bundle** does the same steps that need
+A world that already holds an import (its `<world>_Layers/*.layer` files hold
+`BB_Road_`/`BB_River_`/`BB_Veg_`/`BB_Obj_` entities) is refused unless you add
+`-Update`. Importing over an old import crashed Workbench (`GPU error!`) at the
+first save every time on Point Sur (2026-12-08): opening the world set the old
+road generators reshaping the ground while the save ran. `-Update` never opens
+the world with the old roads in it. It parks Workbench on an empty test world
+(saving the open world), takes the old import out of the closed world's layer
+files with `enfusion/tools/Remove-BiomeBrainImport.ps1` (layers backed up
+first), then builds as if the world were new. Your own entities, layers and
+environment edits stay. Edits made to imported entities (a moved road point, a
+reshaped forest), hand-sculpted terrain and hand-painted ground do not: heights
+and ground materials are rewritten from the bundle. Run it as often as you
+like: change the profile or data, make a new bundle, build with `-Update`.
+
+`Remove-BiomeBrainImport.ps1 -AddonDir <addon> -World <world>` also runs on its
+own, with the world closed. It removes every `BB_Road_*`, `BB_River_*`,
+`BB_Veg_*` and `BB_Obj_*` entity (and an entity group that held only them) and
+changes nothing else in the file, byte for byte. Backups go to
+`Documents/BiomeBrain backups` (newest 3 kept; `-KeepBackups N`, `-NoBackup`);
+`-WhatIf` only reports what it would remove.
+
+The plugin's **Import bundle** does the same steps that need
 the editor (everything except the satellite map, normal maps and ground materials).
 
 For a big map add `-TileSize <metres>` (e.g. `-TileSize 1024`). Heights are
@@ -382,7 +410,14 @@ terrain heights, the heights and environment import, every tile, and the
 textures. A resumed run skips those and redoes the step that was cut off; a
 tile's import clears what that tile already had, so nothing doubles. If the
 bundle or the options changed since, `-Resume` stops instead of mixing two
-builds. Without `-Resume` the build starts over and removes the file.
+builds. Without `-Resume` the build starts over: into a world with no import
+yet, or with `-Update` into one that has one. `-Resume` also finishes a build
+that `-Update` started; `-Update` and `-Resume` together are refused.
+
+The web GUI (`biome-brain gui`) has a Build in Workbench panel that runs this
+script with the same options (Update, Resume, tile size, skip roads / objects /
+vegetation). Stopping it there stops the script only, never Workbench; run
+again with Resume to finish the world.
 
 What the import adds that a new world lacks (values copied from Bohemia's
 EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,

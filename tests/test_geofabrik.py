@@ -100,3 +100,25 @@ def test_safe_extract_allows_normal_members(tmp_path):
     with zipfile.ZipFile(buf) as z:
         G._safe_extract(z, str(dest))
     assert (dest / "gis_osm_water_a_free_1.shp").exists()
+
+
+def test_local_clip_caches_the_window_as_a_geopackage(tmp_path):
+    gpd = pytest.importorskip("geopandas")
+    from shapely.geometry import LineString
+    from biome_brain import geofabrik
+    shp = tmp_path / "gis_osm_roads_free_1.shp"
+    g = gpd.GeoDataFrame({"fclass": ["primary", "track", "path"]},
+                         geometry=[LineString([(-121.9, 36.3), (-121.8, 36.31)]),
+                                   LineString([(-121.7, 36.2), (-121.6, 36.25)]),
+                                   LineString([(-119.0, 35.0), (-118.9, 35.1)])],   # far away
+                         crs="EPSG:4326")
+    g.to_file(str(shp))
+    bbox = (-121.95, 36.15, -121.55, 36.45)
+    clip = geofabrik.local_clip(str(shp), bbox)
+    assert clip.endswith(".gpkg") and "_clips" in clip
+    got = gpd.read_file(clip)
+    assert sorted(got["fclass"]) == ["primary", "track"]        # the far line is not in the cell
+    assert geofabrik.local_clip(str(shp), bbox) == clip          # reused
+    other = tmp_path / "roads.shp"
+    g.to_file(str(other))
+    assert geofabrik.local_clip(str(other), bbox) == str(other)  # not a Geofabrik layer

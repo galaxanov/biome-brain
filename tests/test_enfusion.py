@@ -49,8 +49,9 @@ def test_forest_type_and_surface_maps(tmp_path):
     assert E.forest_type_for(by["redwood"]) == "redwood"      # tall spruce in the plugin
     assert E.forest_type_for(by["coastal_scrub"]) == "scrub"
     assert E.forest_type_for(by["annual_grassland"]) is None   # grass -> no veg spline
-    assert E.surface_for(by["redwood"]) == "pine_floor"
-    assert E.surface_for(by["annual_grassland"]) == "grass"
+    assert E.surface_for(by["redwood"]) == "redwood_floor"     # dark duff and ferns
+    assert E.surface_for(by["coastal_scrub"]) == "sage_scrub"
+    assert E.surface_for(by["annual_grassland"]) == "dry_grass"   # golden, not a lawn
 
 
 # Regression: non-Big-Sur profiles (the worldwide Fetch profile and the ca-*
@@ -103,15 +104,15 @@ def test_vegetation_features_woody_only(tmp_path):
 def test_surface_masks_encoding(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
-    bid = np.ones((100, 100), np.uint8)            # all redwood -> pine_floor
+    bid = np.ones((100, 100), np.uint8)            # all redwood -> redwood_floor
     bid[0, 0] = 3                                   # one grass cell
     reg = {"land": np.ones((100, 100), bool),
            "slope_deg": np.zeros((100, 100), "float32")}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes)
-    assert "pine_floor" in masks and "grass" in masks
-    assert masks["pine_floor"].dtype == np.uint8
-    assert set(np.unique(masks["pine_floor"])) <= {0, 255}
-    assert masks["grass"][0, 0] == 255
+    assert "redwood_floor" in masks and "dry_grass" in masks
+    assert masks["redwood_floor"].dtype == np.uint8
+    assert set(np.unique(masks["redwood_floor"])) <= {0, 255}
+    assert masks["dry_grass"][0, 0] == 255
 
 
 def test_surface_rock_from_slope(tmp_path):
@@ -122,7 +123,7 @@ def test_surface_rock_from_slope(tmp_path):
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0)
     assert "rock" in masks and masks["rock"][0, 0] == 255
-    assert masks["pine_floor"][0, 0] == 0          # steep cell ceded to rock
+    assert masks["redwood_floor"][0, 0] == 0       # steep cell ceded to rock
 
 
 def test_empty_vegetation_is_wgs84_with_schema(tmp_path):
@@ -138,12 +139,12 @@ def test_empty_vegetation_is_wgs84_with_schema(tmp_path):
 def test_rock_fully_covers_drops_ground_mask(tmp_path):
     prof = _prof(tmp_path)
     area = _area()
-    bid = np.ones((100, 100), np.uint8)            # all redwood -> pine_floor
+    bid = np.ones((100, 100), np.uint8)            # all redwood -> redwood_floor
     slope = np.full((100, 100), 45.0, "float32")   # everywhere steep -> all rock
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
     masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0)
     assert "rock" in masks
-    assert "pine_floor" not in masks               # fully ceded -> dropped, no all-zero PNG
+    assert "redwood_floor" not in masks            # fully ceded -> dropped, no all-zero PNG
 
 
 def test_surface_layers_paint_order_and_empty_prefabs():
@@ -275,12 +276,12 @@ def test_road_beds_are_bare_ground_on_top(tmp_path):
     # painted its own bare class, last, and taken out of every other class
     prof = _prof(tmp_path)
     bid = np.full((100, 100), 3, np.uint8)            # grass everywhere
-    slope = np.zeros((100, 100), "float32"); slope[:, 50:] = 45.0   # rock east
+    slope = np.zeros((100, 100), "float32"); slope[:, 50:] = 60.0   # rock east
     bed = np.zeros((100, 100), bool); bed[40:44, :] = True          # a road across
     reg = {"land": np.ones((100, 100), bool), "slope_deg": slope, "road_bed": bed}
     masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
     assert (masks["road_bed"][40:44, :] == 255).all()
-    assert not masks["grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
+    assert not masks["dry_grass"][40:44, :].any() and not masks["rock"][40:44, :].any()
     order = [l["surface"] for l in E.build_surface_layers(masks)["layers"]]
     assert order[-1] == "road_bed"
 
@@ -376,24 +377,59 @@ def test_forest_areas_merge_by_type_and_keep_their_clearings(tmp_path):
     assert all(p.intersection(clearing).area < 50 for p in pieces)   # meadow stays open
 
 
+def _outlines(path, left, bottom):
+    """(forest type, polygon in map metres) of each block of an outlines file."""
+    from shapely.geometry import Polygon
+    out = []
+    for block in path.read_text().split("\nAREA ")[1:]:
+        lines = block.splitlines()
+        ring = [(float(a) + left, float(b) + bottom)
+                for a, b in (ln.split() for ln in lines[1:] if ln != "END")]
+        out.append((lines[0].split()[0], Polygon(ring)))
+    return out
+
+
 def test_small_tree_patches_fold_into_the_forest_around_them(tmp_path):
     import geopandas as gpd
     from shapely.geometry import box
-    from biome_brain.enfusion import _fold_small_patches
+    from biome_brain.enfusion import write_vegetation_outlines
     x, y = 600000, 4019000
+    patches = [box(x, y, x + 400, y + 400),                 # 16 ha of mixed
+               box(x + 400, y + 100, x + 480, y + 200),     # 0.8 ha sliver touching it
+               box(x + 1000, y, x + 1080, y + 100),         # 0.8 ha on its own
+               box(x, y + 400, x + 300, y + 700),           # scrub touching the mixed
+               box(x + 300, y + 700, x + 380, y + 780)]     # 0.64 ha oak touching only scrub
     veg = gpd.GeoDataFrame(
         {"forest_type": ["mixed", "coniferous", "coniferous", "scrub", "deciduous"],
          "density_class": [3, 3, 3, 2, 2],
          "biome": ["montane", "redwood", "redwood", "coastal_scrub", "oak"]},
-        geometry=[box(x, y, x + 400, y + 400),                 # 16 ha of mixed
-                  box(x + 400, y + 100, x + 480, y + 200),     # 0.8 ha sliver touching it
-                  box(x + 1000, y, x + 1080, y + 100),         # 0.8 ha on its own
-                  box(x, y + 400, x + 300, y + 700),           # scrub touching the mixed
-                  box(x + 300, y + 700, x + 380, y + 780)],    # 0.64 ha oak touching only scrub
-        crs="EPSG:32610")
-    out = list(_fold_small_patches(veg)["forest_type"])
-    assert out == ["mixed", "mixed", "coniferous", "scrub", "deciduous"]
+        geometry=patches, crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 2000, y + 2000), str(out))
+    areas = _outlines(out, x, y)
 
+    def type_at(patch):
+        return [ft for ft, p in areas if p.contains(patch.centroid)]
+
+    assert [type_at(p) for p in patches] == [["mixed"], ["mixed"], ["coniferous"],
+                                             ["scrub"], ["deciduous"]]
+
+
+def test_one_cell_gaps_close_and_small_clearings_fill(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from biome_brain.enfusion import write_vegetation_outlines
+    x, y = 600000, 4019000
+    stand = box(x, y, x + 100, y + 100).difference(box(x + 40, y + 40, x + 60, y + 60))  # 400 m2
+    veg = gpd.GeoDataFrame(
+        {"forest_type": ["mixed"] * 3, "density_class": [3] * 3, "biome": ["montane"] * 3},
+        geometry=[stand, box(x + 102, y, x + 200, y + 100),     # 2 m east: one area
+                  box(x + 206, y, x + 300, y + 100)],           # 6 m further: its own
+        crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    assert write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 400, y + 400), str(out)) == 2
+    sizes = sorted(p.area for _, p in _outlines(out, x, y))
+    assert sizes == pytest.approx([9400, 20000], abs=50)
 
 def test_river_water_is_cut_out_of_the_forest_outlines(tmp_path):
     import geopandas as gpd
@@ -469,31 +505,143 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
     assert capped["deciduous"] / scales["deciduous"] == pytest.approx(0.8, abs=0.02)
 
 
-def test_union_retries_on_a_grid_when_geos_gives_up(monkeypatch):
+def test_huge_polygons_are_split_for_the_rasterizer_without_losing_ground():
     import shapely
-    from shapely.errors import GEOSException
+    from shapely.geometry import Point
+    from biome_brain.forestmerge import _split
+    big = Point(0, 0).buffer(500, quad_segs=2000).difference(Point(50, 0).buffer(100, quad_segs=500))
+    parts = list(_split(big, limit=200))
+    assert len(parts) > 10 and max(shapely.get_num_coordinates(p) for p in parts) <= 200
+    assert sum(p.area for p in parts) == pytest.approx(big.area)
+
+
+def test_a_short_road_inside_the_forest_is_not_filled_in(tmp_path):
+    # its 300 m2 is under the clearing size, but trees must not grow on it
+    import geopandas as gpd
     from shapely.geometry import box
-    from biome_brain import enfusion
-    real = shapely.unary_union
-    calls = []
-
-    def flaky(geoms, **kw):
-        calls.append(kw)
-        if "grid_size" not in kw:
-            raise GEOSException("TopologyException: unable to assign free hole to a shell")
-        return real(geoms, **kw)
-
-    monkeypatch.setattr(shapely, "unary_union", flaky)
-    u = enfusion._union([box(0, 0, 2, 2), box(1, 1, 3, 3)])
-    assert u.area == 7.0 and calls[-1] == {"grid_size": 0.01}
+    from biome_brain.enfusion import write_vegetation_outlines
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame({"forest_type": ["mixed"], "density_class": [3], "biome": ["montane"]},
+                           geometry=[box(x, y, x + 200, y + 200)], crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 200, y + 200), str(out),
+                              roads=box(70, 100, 130, 105))
+    pieces = [p for _, p in _outlines(out, x, y)]
+    assert sum(p.intersection(box(x + 71, y + 101, x + 129, y + 104)).area for p in pieces) < 1
+    assert sum(p.area for p in pieces) == pytest.approx(200 * 200 - 300, abs=20)
 
 
-def test_close_merges_near_patches_with_square_corners():
-    import shapely
+def test_a_short_stretch_of_water_inside_the_forest_is_not_filled_in(tmp_path):
+    # its 300 m2 is under the clearing size, but trees must not grow in it
+    import geopandas as gpd
     from shapely.geometry import box
-    from biome_brain import enfusion
-    m = enfusion._close([box(0, 0, 10, 10), box(12, 0, 22, 10)], 1.5)   # 2 m apart
-    assert m.geom_type == "Polygon" and m.area == 220.0                 # gap filled, no bulge
-    assert shapely.get_num_coordinates(m) <= 9                          # corners stay square
-    far = enfusion._close([box(0, 0, 10, 10), box(14, 0, 24, 10)], 1.5)  # 4 m apart
-    assert far.geom_type == "MultiPolygon"
+    from biome_brain.enfusion import write_vegetation_outlines
+    x, y = 600000, 4019000
+    veg = gpd.GeoDataFrame({"forest_type": ["mixed"], "density_class": [3], "biome": ["montane"]},
+                           geometry=[box(x, y, x + 200, y + 200)], crs="EPSG:32610")
+    out = tmp_path / "v.txt"
+    write_vegetation_outlines(veg, "EPSG:32610", (x, y, x + 200, y + 200), str(out),
+                              clear=box(70, 100, 130, 105))
+    pieces = [p for _, p in _outlines(out, x, y)]
+    assert sum(p.intersection(box(x + 71, y + 101, x + 129, y + 104)).area for p in pieces) < 1
+    assert sum(p.area for p in pieces) == pytest.approx(200 * 200 - 300, abs=60)
+
+
+def test_a_build_removes_the_layers_of_the_build_before_it(tmp_path):
+    # a build without roads or features must not cut its forests along the old ones
+    from biome_brain.roadlayer import RIVER_WATER_FILE
+    for name in ("roads.layer", "rivers.layer", RIVER_WATER_FILE, "heightmap.asc"):
+        (tmp_path / name).write_text("old")
+    E.remove_old_layers(str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["heightmap.asc"]
+    E.remove_old_layers(str(tmp_path))            # nothing left to remove: no error
+
+
+def test_forest_inputs_are_recorded_even_when_the_outlines_come_later(tmp_path):
+    # a build that writes the outlines after its rivers and roads may stop in
+    # between; a later rewrite must then find this build's inputs, not older ones
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32")}
+    out = tmp_path / "handoff"
+    out.mkdir()
+    (out / E.FOREST_INPUTS).write_text(json.dumps({"canopy": "old.tif", "land_km2": 99.0}))
+    E.export_enfusion(reg, bid, np.full((100, 100), 2, np.uint8), area, prof, str(out),
+                      outlines=False)
+    assert E._forest_inputs(str(out)) == (None, pytest.approx(0.01))
+    assert not (out / E.VEG_OUTLINES).exists()
+
+
+def test_outline_rings_snapped_before_writing_never_pinch():
+    # Two notches 0.006 m apart: valid as computed, but written at 2 decimals
+    # they touch, and the plugin gets a pinched (invalid) ring. Snapping to
+    # 0.01 m in local metres splits it into its valid halves instead.
+    from shapely.geometry import LinearRing, Polygon
+    left, bottom = 600000.0, 4000000.0
+    ring = LinearRing([(left + x, bottom + y) for x, y in
+                       [(0, 0), (5, 4.997), (10, 0), (10, 10), (5, 5.003), (0, 10)]])
+    assert Polygon(ring).is_valid
+    rounded = Polygon([(round(x - left, 2), round(y - bottom, 2)) for x, y in ring.coords])
+    assert not rounded.is_valid                       # what used to be written
+    parts = E._snapped_rings(ring, left, bottom)
+    assert len(parts) == 2
+    for p in parts:
+        pts = [(round(x, 2), round(y, 2)) for x, y in p.exterior.coords]
+        assert Polygon(pts).is_valid and max(x for x, _ in pts) <= 10.0
+    # a sliver thinner than the grid collapses and is dropped
+    sliver = LinearRing([(left, bottom), (left + 10, bottom), (left + 10, bottom + 0.001)])
+    assert E._snapped_rings(sliver, left, bottom) == []
+
+
+def test_rock_paint_only_where_steep_and_bare(tmp_path):
+    # Big Sur's steep slopes are mostly plants: steep ground is painted rock
+    # only where NAIP NDVI shows no greenery; with no NDVI the slope decides
+    prof = _prof(tmp_path)
+    area = _area()
+    bid = np.ones((100, 100), np.uint8)
+    slope = np.zeros((100, 100), "float32"); slope[:3, :] = 45.0   # three steep rows
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": slope}
+    ndvi = np.full((100, 100), 0.5, "float32")
+    ndvi[0, :] = 0.05                     # bare cliff
+    ndvi[1, :] = 0.6                      # sage on a cliff
+    ndvi[2, :] = np.nan                   # no imagery here
+    ndvi[50, :] = 0.05                    # bare but flat
+    masks = E.build_surface_masks(bid, reg, area, prof.biomes, rock_slope_deg=38.0,
+                                  ndvi=ndvi)
+    assert masks["rock"][0].all() and masks["redwood_floor"][0].max() == 0
+    assert masks["rock"][1].max() == 0 and masks["redwood_floor"][1].all()
+    assert masks["rock"][2].all()                 # missing NDVI: slope-only rule
+    assert masks["rock"][50].max() == 0           # flat ground is never rock
+    assert E.ROCK_NDVI_MAX == pytest.approx(0.2)
+
+
+def test_export_enfusion_leaves_the_tree_step_its_inputs(tmp_path):
+    # what the forest and tree step reads later, from the bundle alone: the
+    # scattered-tree number, the NDVI (bare ground) and the building footprints
+    from PIL import Image
+    prof = _prof(tmp_path)
+    prof.output["scattered_trees"] = 700
+    area = _area()
+    bid = np.ones((100, 100), np.uint8); bid[50:, :] = 2
+    dclass = np.full((100, 100), 2, np.uint8)
+    built = np.zeros((100, 100), bool); built[10:14, 20:26] = True
+    reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32"),
+           "buildings": built}
+    ndvi = np.full((100, 100), 0.5, "float32"); ndvi[0, 0] = np.nan; ndvi[5, 5] = -1.0
+    out = tmp_path / "handoff"
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out), ndvi=ndvi, outlines=False)
+    assert not (out / E.VEG_OUTLINES).exists()            # the step writes those, later
+    assert E._scattered_setting(str(out)) == 700
+    assert E._forest_inputs(str(out)) == (None, pytest.approx(0.01))
+    got = np.asarray(Image.open(out / E.NDVI_PNG))
+    assert got.shape == (100, 100) and got[0, 0] == 0 and got[5, 5] == 1   # unknown, lowest
+    assert got[50, 50] == 1 + round(1.5 * 127)
+    mask = np.asarray(Image.open(out / E.BUILDINGS_PNG))
+    assert ((mask > 0) == built).all()
+    # a rebuild without imagery or buildings does not keep the last build's
+    del reg["buildings"]
+    del prof.output["scattered_trees"]
+    E.export_enfusion(reg, bid, dclass, area, prof, str(out), outlines=False)
+    assert not (out / E.NDVI_PNG).exists() and not (out / E.BUILDINGS_PNG).exists()
+    assert E._scattered_setting(str(out)) is None

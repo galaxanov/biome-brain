@@ -129,3 +129,78 @@ def test_dry_grass_openings_in_scrub_become_grassland():
     assert opened.sum() == (out == 3).sum()
     same, none = open_scrub_to_grass(bid, None, biomes, "annual_grassland")
     assert same is bid and not none.any()
+
+
+def test_flat_lidar_water_above_sea_level_is_sea_but_beaches_stay_land():
+    # Point Sur: one lidar tile writes its water as a dead-flat 1.14 m, above the
+    # 1.0 m sea level; it read as land 14 cm above the water (a pale flat in game)
+    from biome_brain.terrain import ocean_land_masks
+    nd = -999999.0
+    dem = np.full((60, 80), nd, "float32")              # no-return sea on the west
+    dem[:, 20:40] = 1.14                                # flat water fill
+    dem[:, 40:50] = np.linspace(1.2, 3.0, 10)[None, :]  # a sloping beach
+    dem[:, 50:] = 30.0                                  # cliffs, land
+    ocean0, land0, _ = ocean_land_masks(dem, nd, 2.0, 100.0, sea_level_m=1.0)
+    assert land0[:, 20:40].all()                        # the old rule kept it as land
+    ocean, land, _ = ocean_land_masks(dem, nd, 2.0, 100.0, sea_level_m=1.0,
+                                      flat_water_max_m=1.6)
+    assert ocean[:, :40].all() and not land[:, 20:40].any()
+    assert land[:, 40:].all()                           # the beach slopes: still land
+    lake = dem.copy(); lake[:, :50] = 30.0; lake[20:30, 60:70] = 1.14   # inland flat
+    _o, l2, _ = ocean_land_masks(lake, nd, 2.0, 100.0, sea_level_m=1.0, flat_water_max_m=1.6)
+    assert l2[20:30, 60:70].all()                       # not ocean-connected: land
+
+
+def test_clean_satellite_colours_sea_floor_and_takes_surf_off_the_cliffs():
+    rgb = np.zeros((40, 60, 3), "uint8")
+    rgb[:, :20] = (230, 235, 240)                       # sun glint on the sea
+    rgb[:, 20:30] = (20, 60, 140)                       # deep blue pass
+    rgb[:, 30:] = (110, 120, 70)                        # green land
+    rgb[:, 30:33] = (240, 240, 240)                     # surf on the cliff foot
+    rgb[:, 33:35] = (30, 80, 150)                       # water on land (photo shift)
+    rgb[10:12, 50:52] = (245, 245, 245)                 # a white roof inland
+    h = np.full((40, 60), 50.0, "float32")
+    h[:, :30] = np.linspace(-120, -1, 30)[None, :]      # sea floor rising to the shore
+    out, rep = I.clean_satellite(rgb, h, 1.0, 2.5)
+    assert rep["sea_px"] == 40 * 30
+    # sea: one depth palette, glint and the blue pass gone, shallows lighter
+    assert tuple(out[5, 0]) == tuple(I.SEAFLOOR_RGB[-1]) or out[5, 0].max() < 60
+    assert out[5, 29].mean() > out[5, 0].mean()
+    assert not ((out[:, :30].min(-1) > 185).any())
+    # shore: surf and water replaced by the nearest land colour
+    assert (out[:, 30:35] == (110, 120, 70)).all()
+    # inland white roof (over 40 m from the sea) kept
+    assert tuple(out[10, 50]) == (245, 245, 245)
+
+
+def test_clean_satellite_png_in_strips_matches_one_pass(tmp_path, monkeypatch):
+    # a big satellite map is cleaned in overlapping strips (memory); the result
+    # must be the same picture as one pass over the whole image
+    rasterio = pytest.importorskip("rasterio")
+    from affine import Affine
+    from PIL import Image
+    rng = np.random.default_rng(3)
+    rows, cols = 300, 200
+    yy, xx = np.mgrid[0:rows, 0:cols]
+    shore = 80 + 30 * np.sin(yy / 25.0)                 # a wavy coast, sea to the west
+    h = np.where(xx < shore, -0.5 * (shore - xx), 2.0 + 0.1 * (xx - shore)).astype("float32")
+    rgb = np.dstack([rng.integers(60, 140, (rows, cols)) for _ in range(3)]).astype("uint8")
+    rgb[(xx >= shore) & (xx < shore + 4)] = (240, 240, 240)       # surf on the beach
+    rgb[(xx < shore)] = (20, 60, 150)
+    def bundle(d):
+        d.mkdir()
+        prof = {"driver": "GTiff", "height": rows // 2, "width": cols // 2, "count": 1,
+                "dtype": "float32", "crs": "EPSG:26910", "nodata": -9999.0,
+                "transform": Affine(2.0, 0, 600000, 0, -2.0, 4020000)}
+        with rasterio.open(str(d / "heightmap.tif"), "w", **prof) as ds:
+            ds.write(h[::2, ::2], 1)
+        Image.fromarray(rgb, "RGB").save(str(d / "satellite_map.png"))
+        return str(d)
+    one = I.clean_satellite_png(bundle(tmp_path / "one"), sea_level_m=0.0)
+    monkeypatch.setattr(I, "CLEAN_STRIP_PX", 40 * cols)            # 40-row strips
+    strips = I.clean_satellite_png(bundle(tmp_path / "strips"), sea_level_m=0.0)
+    a = np.asarray(Image.open(tmp_path / "one" / "satellite_map.png"))
+    b = np.asarray(Image.open(tmp_path / "strips" / "satellite_map.png"))
+    assert (a != b).any(-1).mean() < 0.002
+    assert strips["sea_px"] == one["sea_px"]
+    assert abs(strips["shore_fixed_px"] - one["shore_fixed_px"]) <= 0.01 * one["shore_fixed_px"] + 2
