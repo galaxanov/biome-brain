@@ -208,6 +208,11 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             report["satellite_map"].update(sc)
             print(f"  satmap : sea floor coloured on {sc['sea_px']} px, "
                   f"{sc['shore_fixed_px']} shore px cleaned")
+        # dry-season colour on the grass (sources.imagery.satmap_grade), as `run`
+        from .imagery import grade_bundle_satmap
+        gr = grade_bundle_satmap(out_dir, img, biome_id, ndvi, profile.biomes, area.cell_m)
+        if gr:
+            report["satellite_map"]["grade"] = gr
     import shutil
     for f in ("biome_id.tif", "density_class.tif", "zone.tif", "preview.png"):
         src = os.path.join(full_dir, f)
