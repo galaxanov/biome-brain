@@ -217,7 +217,7 @@ def _dune_scene(n=100):
            "dem": dem, "elev": elev}
     ndvi = np.full((n, n), 0.1, "float32")
     ndvi[:, 4:16] = -0.1                              # bare sand
-    ndvi[:, 16:30] = 0.3                              # a wet swale
+    ndvi[:, 16:30] = 0.24                             # a wet swale (dune grass over 0.25 is green anywhere)
     ndvi[50, 40] = -0.3                               # one bare cell: left out
     # the polygon: all but the north 20 rows (y > 160 m), in map metres
     field = {"name": "t", "polygon": [(-10, -10), (210, -10), (210, 160), (-10, 160)],
@@ -237,7 +237,7 @@ def test_a_dune_field_is_the_rough_grass_inside_its_polygon():
     assert not f[87:].any()                           # above max_elev_m
     assert not f[:, :4].any()                         # scrub is not grass
     m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi, dune_fields=[field])
-    assert m["sand"][25:80, 5:13].all()
+    assert (m["sand"][25:80, 8:12] > 0).mean() > 0.9    # its edges fray, its middle is sand
     # sand and dune grass interlock across a band, not along a line
     band = m["sand"][25:80, 15:19] > 0
     assert 0.1 < band.mean() < 0.9
@@ -248,8 +248,9 @@ def test_a_dune_field_is_the_rough_grass_inside_its_polygon():
     # (painted the olive green grass, not the stock coastal grass)
     assert "water_edge" not in m
     swale = m[E.DUNE_SWALE_SURFACE][25:80, 17:29] > 0
-    assert (swale & ~hollow[25:80, 17:29]).mean() < 0.1
-    assert (swale == hollow[25:80, 17:29]).mean() > 0.75
+    # (hollows here are narrower than the fray band, so some crosses their rim)
+    low = hollow[25:80, 17:29]
+    assert swale[low].mean() > 2.5 * swale[~low].mean()
     # dune grass between, frayed by a little sand on the windy crests
     dune = m["dune"][25:80, 33:48] > 0
     assert dune.mean() > 0.6 and (dune | (m["sand"][25:80, 33:48] > 0)).all()
@@ -257,9 +258,11 @@ def test_a_dune_field_is_the_rough_grass_inside_its_polygon():
         if g != E.DUNE_SWALE_SURFACE:
             assert g not in m or not m[g][f].any()
     assert m["dry_grass"][25:80, 66:].all()           # the grass beyond is golden as before
-    # without NDVI the whole field is dune grass
+    # without NDVI the whole field is dune grass, but where the scrub beside it
+    # is painted across the edge
     m = E.build_surface_masks(bid, reg, _area(), _BIOMES, dune_fields=[field])
-    assert m["dune"][f].all() and "sand" not in m
+    inn = E.dune_field_masks(bid, reg, _area(), _BIOMES, [field])["scrub_in"]
+    assert m["dune"][f & ~inn].all() and "sand" not in m
     # relief_m 0: all the grass of the polygon below max_elev_m (a sand flat)
     flat = E.dune_field_masks(bid, reg, _area(), _BIOMES, [{**field, "relief_m": 0.0}])["field"]
     assert flat[25:80, 4:].all() and not flat[87:].any()

@@ -389,7 +389,7 @@ biome just behind the beach becomes `dune` where plants grow and `sand` where
 it is bare. `output.dune_fields` marks old dunes the land cover maps as grass
 (hand-drawn polygons; Point Sur's dunes and tombolo): their rough ground is
 painted `dune`, bare `sand` and damp swale (the olive `dry_grass_green`) by
-the satellite, their edges dithered over 6-10 m so sand and dune grass
+the satellite, their edges frayed in clumps over 6-18 m so sand and dune grass
 interlock instead of meeting along a line. Built-up land with no biome
 (CALVEG `URB`, OSM urban) is `grass`, never dune (golden `dry_grass` on a
 map that paints it, olive `dry_grass_green` where the satellite shows green

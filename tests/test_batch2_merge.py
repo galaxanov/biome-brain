@@ -158,3 +158,48 @@ def test_bare_scrub_rock_adds_no_crumbs():
     assert got[20:30, 20:30].all()
     assert not got[40:42, 40:42].any()
     assert H.SCRUB_BARE_MIN_PATCH_M2 == 100.0
+
+
+def test_frayed_edges_come_in_clumps_the_paint_blur_keeps():
+    """Single random cells vanish in the writer's 3 m blur (the edge was one
+    crisp contour again in the game): clump_random keeps neighbours together,
+    spreads over 0..1 and is fixed to the world."""
+    t = _area(n=200).transform
+    a = E.clump_random(t, slice(0, 200), slice(0, 200), seed=3)
+    assert np.array_equal(a[40:60, 10:90], E.clump_random(t, slice(40, 60), slice(10, 90), seed=3))
+    assert 0.0 <= a.min() and a.max() < 1.0
+    counts = np.histogram(a, bins=4, range=(0, 1))[0] / a.size
+    assert counts.min() > 0.15 and counts.max() < 0.35
+    near = np.corrcoef(a[:, :-1].ravel(), a[:, 1:].ravel())[0, 1]
+    cell = E.cell_random(t, slice(0, 200), slice(0, 200), seed=3)
+    assert near > 0.6 > 0.1 > abs(np.corrcoef(cell[:, :-1].ravel(), cell[:, 1:].ravel())[0, 1])
+
+
+def test_scrub_and_dune_field_interlock_in_paint_only():
+    """Scrub met the sand along its biome's hard edge. Paint crosses it both
+    ways; the field itself (and so the bushes) does not change."""
+    bid, reg, ndvi, field = _dune_scene()
+    bid[:, :20] = 2                                    # scrub wide enough for the band
+    f = E.dune_field_masks(bid, reg, _area(), _BIOMES, [field], ndvi)
+    assert f["scrub_out"].any() and f["scrub_in"].any()
+    assert (bid[f["scrub_out"]] == 2).all() and f["field"][f["scrub_in"]].all()
+    half = int(E.DUNE_SCRUB_FRAY_M / 2 / 2) + 1
+    assert not f["scrub_out"][:, :20 - half].any() and not f["scrub_in"][:, 20 + half:].any()
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi, dune_fields=[field])
+    scrub = next(n for n in ("scrub", "sage_scrub", "chaparral") if n in m)
+    assert m["dune"][f["scrub_out"]].all() and not m[scrub][f["scrub_out"]].any()
+    assert m[scrub][f["scrub_in"]].all() and not m["sand"][f["scrub_in"]].any()
+
+
+def test_green_dune_grass_is_painted_olive_wherever_it_stands():
+    """Beach grass blades on green ground read as mint: over
+    DUNE_GREEN_NDVI_MIN they are painted as the swale, crest or hollow, and
+    still count as dune ground for the bushes."""
+    bid, reg, ndvi, field = _dune_scene()
+    ndvi[:, 30:45] = 0.4
+    f = E.dune_field_masks(bid, reg, _area(), _BIOMES, [field], ndvi)
+    g = f["green"]
+    assert g.any() and f["dune"][g].all()
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi, dune_fields=[field])
+    g = g & ~f["scrub_in"]
+    assert m[E.DUNE_SWALE_SURFACE][g].all() and not m["dune"][g].any()

@@ -724,14 +724,17 @@ warped by 0.05 of world-fixed noise (`enfusion.edge_noise`, 12 m and 4 m)
 so the sand frays into the grass (single cells left out), a damp swale
 over 0.22 in hollows only, painted `dry_grass_green` (the olive grass; the
 stock coastal grass, `water_edge`, read as a mint-green spring lawn),
-`dune` (beach grass) between; without NDVI all `dune`. Every edge is then
-dithered (`enfusion.fray_edges`, a world-fixed random value per cell,
-`cell_random`): across a band 8 m wide for sand (`DUNE_SAND_FRAY_M`; no
-sand more than 0.08 NDVI over its limit), 6 m for swales and 10 m for the
+`dune` (beach grass) between; without NDVI all `dune`. Dune grass over
+NDVI 0.25 is painted the same olive, hollow or not (`DUNE_GREEN_NDVI_MIN`;
+the pale beach grass blades took the photo's green and read as mint).
+Every edge is then frayed (`enfusion.fray_edges`) in world-fixed clumps of
+about 7 m (`clump_random`, `FRAY_CLUMP_M`; single cells vanish in the
+writer's 3 m blur): the band is 18 m wide for sand (`DUNE_SAND_FRAY_M`; no
+sand more than 0.08 NDVI over its limit), 6 m for swales, 14 m for the
 field's own edge into the grass beside it (inside the polygon and below
-`max_elev_m` only), cells are one or the other at random, the share
-running from all to none, so the paint blur turns the edge into a soft,
-speckled interlock instead of a hard-edged blob. Its grass bushes become dune
+`max_elev_m` only) and 16 m between the field and the scrub inside the
+polygon (`DUNE_SCRUB_FRAY_M`). The scrub and green-grass parts are paint
+only: biomes and bushes stay. Its grass bushes become dune
 bushes, and the dune bushes inside a field are thinned so dune plus grass
 bushes are no more than the map had without the fields (none added, also
 where the 4,000 open-ground cap does not bind). A bad entry stops the
@@ -764,7 +767,7 @@ and 7 m, so patches fray instead of following a smooth contour), then a
 3 x 3 majority): `dry_grass_green` over NDVI 0.25, `dry_grass_bare` under
 0.0 (bare soil, trails, cattle tracks), golden `dry_grass` between. Bare
 patches narrower than 14 m (`GRASS_BARE_MIN_WIDTH_M`) stay golden (they
-read as small pale discs), and the rest fray into the gold over 6 m
+read as small pale discs), and the rest fray into the gold over 10 m
 (`GRASS_BARE_FRAY_M`, as the dune field edges do). On a map that paints
 `dry_grass`, built land with no biome and pasture (grass-kind biomes, not a
 wet meadow) take `dry_grass`, and with NDVI over 0.25 (`LAWN_NDVI_MIN`)
