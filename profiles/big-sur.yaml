@@ -396,6 +396,27 @@ output:
   # October) or ca-coast-winter (November-March: rain). Not yet loaded in
   # Workbench (docs/workbench-tests/ground-and-air.md, E5): left off.
   # weather: ca-coast-summer
+  # Dune fields mapped as grassland (enfusion.dune_field_masks). CALVEG calls
+  # Point Sur's old dune field west of Highway 1 annual grass (about 34 ha of
+  # NW-SE dune ridges, hummocks and blowouts, bare sand and wet swales between
+  # them), and the sand flat of the tombolo grass. Inside each polygon (UTM
+  # 10N, drawn on NAIP and the 1 m lidar relief), the grass of ground rougher
+  # than relief_m (and within 16 m of it) below max_elev_m is painted bare
+  # sand, wet swale and dune grass by the satellite NDVI; relief_m 0 takes all
+  # of it. No bushes are added: the field's grass bushes become dune bushes.
+  dune_fields:
+    - name: el_sur_dunes
+      polygon: [[598784, 4018588], [598984, 4018518], [599224, 4018538], [599424, 4018538],
+                [599574, 4018638], [599624, 4018938], [599604, 4019138], [599504, 4019388],
+                [599344, 4019588], [599264, 4019788], [599124, 4019838], [598924, 4019288],
+                [598784, 4018788]]
+      relief_m: 0.30
+      max_elev_m: 25
+    - name: point_sur_tombolo
+      polygon: [[598784, 4018328], [598924, 4018298], [599084, 4018328], [599104, 4018488],
+                [599024, 4018568], [598864, 4018608], [598784, 4018538]]
+      relief_m: 0
+      max_elev_m: 8
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos

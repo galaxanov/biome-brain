@@ -715,20 +715,29 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
     return out
 
 
-def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1):
+def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
+                          dune_fields=None):
     """A light scatter of low bushes on vegetated dunes (enfusion.dune_mask) and
-    of single bushes across grass-kind biomes. Returns (dune rows, grass rows)."""
+    of single bushes across grass-kind biomes. Returns (dune rows, grass rows).
+    The grass of the profile's dune fields (enfusion.dune_field_masks) takes
+    the dune scatter on its dune grass and no grass bushes at all: the two
+    share one cap (export_scrub), so the bushes move, none are added."""
     import numpy as np
-    from .enfusion import dune_mask
+    from .enfusion import dune_field_masks, dune_mask
     if biome_id is None:
         return [], []
     rng = np.random.default_rng(seed)
+    field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
+                             ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None)
     sp, keep, size = DUNE_BUSHES
-    dunes = _scatter(_bush_ground(reg, dune_mask(biome_id, reg, ndvi)), sp, area, reg,
+    dunes = _scatter(_bush_ground(reg, dune_mask(biome_id, reg, ndvi, field)), sp, area, reg,
                      rng, keep=keep, size=size)
     grass_codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
+    grassland = np.isin(biome_id, grass_codes)
+    if field:
+        grassland &= ~field["field"]
     sp, keep, size = GRASSLAND_BUSHES
-    grass = _scatter(_bush_ground(reg, np.isin(biome_id, grass_codes)), sp, area, reg,
+    grass = _scatter(_bush_ground(reg, grassland), sp, area, reg,
                      rng, keep=keep, size=size)
     return dunes, grass
 
@@ -749,7 +758,9 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
     trees in `avoid`. At most max_count bushes in all, the scrub fill first."""
     scrub, dunes, grass = [], [], []
     if profile is not None and biome_id is not None:
-        dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi)
+        from .profile import dune_fields
+        dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi,
+                                             dune_fields=dune_fields(getattr(profile, "output", None)))
         open_max = int(max_count * OPEN_GROUND_MAX_SHARE)
         if len(dunes) + len(grass) > open_max:
             n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))

@@ -155,6 +155,47 @@ def scattered_count(value) -> float:
     return n
 
 
+DUNE_FIELD_RELIEF_M = 0.30     # output.dune_fields default: ground this rough is dune
+DUNE_FIELD_MAX_ELEV_M = 25.0   # ...and below this height
+
+
+def dune_fields(output) -> list:
+    """output.dune_fields: hand-drawn dune fields mapped as grassland (Point
+    Sur's old dunes west of Highway 1). A list of
+    {name, polygon: [[e, n], ...] in the profile's CRS, relief_m, max_elev_m}:
+    the grass inside the polygon below max_elev_m whose ground is that rough
+    (enfusion.dune_field_masks) is painted as dune, bare sand and wet swale;
+    relief_m 0 takes all of it (a sand flat). Returns the parsed list ([] when
+    unset); ValueError says what is wrong."""
+    import math
+    raw = output.get("dune_fields") if isinstance(output, dict) else None
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("must be a list of {name, polygon: [[e, n], ...]}")
+    out = []
+    for i, f in enumerate(raw):
+        if not isinstance(f, dict) or "polygon" not in f:
+            raise ValueError(f"[{i}] needs polygon: [[e, n], ...]")
+        pts = f["polygon"]
+        try:
+            pts = [(float(p[0]), float(p[1])) for p in pts]
+        except (TypeError, ValueError, IndexError, KeyError):
+            raise ValueError(f"[{i}] polygon must be [[e, n], ...] pairs of numbers") from None
+        if len(pts) < 3 or not all(math.isfinite(v) for p in pts for v in p):
+            raise ValueError(f"[{i}] polygon needs 3 or more finite [e, n] points")
+        field = {"name": str(f.get("name", f"dune_field_{i}")), "polygon": pts}
+        for key, default in (("relief_m", DUNE_FIELD_RELIEF_M),
+                             ("max_elev_m", DUNE_FIELD_MAX_ELEV_M)):
+            v = f.get(key, default)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                    or (key == "relief_m" and v < 0):
+                raise ValueError(f"[{i}] {key} must be a number{' of 0 or more' if key == 'relief_m' else ''} (got {v!r})")
+            field[key] = float(v)
+        out.append(field)
+    return out
+
+
 def _validate(prof: Profile) -> None:
     keys = [b.key for b in prof.biomes]
     if len(keys) != len(set(keys)):
@@ -175,6 +216,10 @@ def _validate(prof: Profile) -> None:
             scattered_count(n)
         except ValueError as e:
             raise ProfileError(f"output.scattered_trees {e}") from None
+    try:
+        dune_fields(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"output.dune_fields {e}") from None
     # Weights should be non-increasing so 'weight-primary' == 'declaration-order' (decision 3).
     ws = [b.weight for b in prof.biomes]
     if any(a < b for a, b in zip(ws, ws[1:])):

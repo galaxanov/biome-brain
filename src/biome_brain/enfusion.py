@@ -95,7 +95,8 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "rock": 200, "sand": 220, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75,
-                "redwood_floor": 60, "sage_scrub": 95}
+                "redwood_floor": 60, "sage_scrub": 95,
+                "dry_grass_green": 105, "dry_grass_bare": 130}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
 # beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
@@ -106,6 +107,38 @@ DUNE_MAX_ELEV_M = 40.0
 BEACH_BAND_M = 30.0
 DUNE_NDVI_MIN = -0.07     # with satellite imagery: above bare sand (NAIP Big Sur: sand
                           # ~ -0.16, dry-season dune plants and scrub ~ -0.02)
+
+# Dune fields mapped as grassland (profile output.dune_fields, hand-drawn
+# polygons: Point Sur's old dunes west of Highway 1 are CALVEG annual grass).
+# Inside a polygon, grass whose ground is rough (the DEM minus its Gaussian of
+# DUNE_FIELD_WINDOW_M, its standard deviation over the same window, above the
+# field's relief_m) is dune field, and so is the grass within
+# DUNE_FIELD_REACH_M of it (the swales and sand sheets between the hummocks;
+# holes filled). The field is painted by the satellite: bare sand under
+# DUNE_SAND_NDVI_MAX (single cells left out), wet swale (water_edge, coastal
+# grass) over DUNE_SWALE_NDVI_MIN, dune grass (BeachGrass) between. Point Sur
+# lidar: hummocks 1-4 m high, 4-7 per ha; terrace pasture 0.15 m mounds stay
+# under 0.30 m. Without NDVI the whole field is dune.
+DUNE_FIELD_WINDOW_M = 20.0
+DUNE_FIELD_REACH_M = 16.0
+DUNE_SAND_NDVI_MAX = 0.0
+DUNE_SWALE_NDVI_MIN = 0.22
+
+# Golden grass mottling (needs NDVI): one golden material on 41.5% of Point
+# Sur's land, in patches up to 165 ha, where the real terrace is 10-40 m
+# patches of green, gold and bare brown (NAIP: green 24%, near-bare 16%).
+# dry_grass cells split by the satellite NDVI, smoothed (Gaussian sigma
+# GRASS_SMOOTH_M) and cleaned by a 3 x 3 majority: dry_grass_green over
+# GRASS_GREEN_NDVI_MIN, dry_grass_bare under GRASS_BARE_NDVI_MAX (bare soil,
+# trails and cattle tracks), golden dry_grass between.
+GRASS_SMOOTH_M = 3.0
+GRASS_GREEN_NDVI_MIN = 0.22
+GRASS_BARE_NDVI_MAX = 0.0
+# The stock lawn (Grass_01, green-white) only where the satellite shows green
+# turf: on a map that paints golden dry_grass, built land with no biome (a
+# ranch, a light station) and pasture under this NDVI take the golden grass.
+LAWN_NDVI_MIN = 0.25
+GRASS_SURFACES = ("grass", "dry_grass", "dry_grass_green", "dry_grass_bare")
 
 
 # Leaf subtype inferred from the biome key for forest-kind biomes that are not
@@ -247,24 +280,138 @@ def developed_mask(reg, shape):
     return m
 
 
-def dune_mask(biome_id, reg, ndvi=None):
+def dune_mask(biome_id, reg, ndvi=None, field=None):
     """Vegetated dunes and coastal flats: land with no biome, past the beach band
     (BEACH_BAND_M), within DUNE_MAX_COAST_M of the sea and below DUNE_MAX_ELEV_M,
     and not built up (developed_mask: Point Sur's ranch and light station are a
     CALVEG URB polygon with no biome). With an NDVI grid, only cells at least
-    DUNE_NDVI_MIN green (bare sand, rock and pavement stay as they are)."""
+    DUNE_NDVI_MIN green (bare sand, rock and pavement stay as they are).
+    `field` (dune_field_masks) adds the dune grass of the profile's dune fields."""
     land = reg["land"]
     dc = reg.get("dist_coast_m")
-    if dc is None:
-        return np.zeros(biome_id.shape, bool)
-    m = land & (biome_id == 0) & (dc > BEACH_BAND_M) & (dc <= DUNE_MAX_COAST_M)
-    m &= ~developed_mask(reg, biome_id.shape)
-    elev = reg.get("elev", reg.get("dem"))
-    if elev is not None:
-        m &= np.nan_to_num(elev, nan=1e9) < DUNE_MAX_ELEV_M
-    if ndvi is not None and ndvi.shape == biome_id.shape:
-        m &= np.nan_to_num(ndvi, nan=-1.0) >= DUNE_NDVI_MIN
+    m = np.zeros(biome_id.shape, bool)
+    if dc is not None:
+        m = land & (biome_id == 0) & (dc > BEACH_BAND_M) & (dc <= DUNE_MAX_COAST_M)
+        m &= ~developed_mask(reg, biome_id.shape)
+        elev = reg.get("elev", reg.get("dem"))
+        if elev is not None:
+            m &= np.nan_to_num(elev, nan=1e9) < DUNE_MAX_ELEV_M
+        if ndvi is not None and ndvi.shape == biome_id.shape:
+            m &= np.nan_to_num(ndvi, nan=-1.0) >= DUNE_NDVI_MIN
+    if field:
+        m |= field["dune"]
     return m
+
+
+def _relief_std(dem, cell_m: float, window_m: float = DUNE_FIELD_WINDOW_M):
+    """Standard deviation, over window_m, of the ground minus its Gaussian of
+    sigma window_m: the hummocks and ridges, not the slope they sit on."""
+    from scipy import ndimage
+    z = np.asarray(dem, "float64")
+    if not np.isfinite(z).all():
+        z = np.where(np.isfinite(z), z, np.nanmean(z) if np.isfinite(z).any() else 0.0)
+    n = max(window_m / cell_m, 1.0)
+    rel = z - ndimage.gaussian_filter(z, n)
+    size = max(int(round(n)), 1)
+    var = ndimage.uniform_filter(rel * rel, size) - ndimage.uniform_filter(rel, size) ** 2
+    return np.sqrt(np.maximum(var, 0.0))
+
+
+def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None) -> dict:
+    """The profile's dune fields (profile.dune_fields) on the grid: {} without
+    any, else {"field", "sand", "swale", "dune"} (bool). The field is the land
+    of a grass biome (surface dry_grass or grass) inside a polygon, below its
+    max_elev_m, whose ground is rougher than its relief_m (_relief_std) or
+    lies within DUNE_FIELD_REACH_M of such ground (relief_m 0: all of it).
+    With NDVI it splits into bare sand, wet swale and dune grass (constants
+    above); without, all of it is dune grass."""
+    if not fields:
+        return {}
+    import rasterio.features
+    from rasterio.transform import Affine
+    from scipy import ndimage
+    from shapely.geometry import Polygon
+    shape = biome_id.shape
+    rows, cols = shape
+    cell = float(area.cell_m)
+    land = reg["land"]
+    grassy = [s.code for s in biomes if surface_for(s) in ("dry_grass", "grass")]
+    elev = reg.get("elev", reg.get("dem"))
+    dem = reg.get("dem", elev)
+    reach = max(int(round(DUNE_FIELD_REACH_M / cell)), 0)
+    pad = int(np.ceil(4 * DUNE_FIELD_WINDOW_M / cell)) + reach + 2
+    inv = ~area.transform
+    field = np.zeros(shape, bool)
+    for f in fields:
+        cc, rr = zip(*(inv * p for p in f["polygon"]))
+        r0, r1 = max(int(np.floor(min(rr))), 0), min(int(np.ceil(max(rr))) + 1, rows)
+        c0, c1 = max(int(np.floor(min(cc))), 0), min(int(np.ceil(max(cc))) + 1, cols)
+        if r0 >= r1 or c0 >= c1:
+            continue                               # not on this map
+        sub = (slice(r0, r1), slice(c0, c1))
+        inside = rasterio.features.rasterize(
+            [Polygon(f["polygon"])], out_shape=(r1 - r0, c1 - c0),
+            transform=area.transform * Affine.translation(c0, r0)).astype(bool)
+        m = inside & land[sub] & np.isin(biome_id[sub], grassy)
+        if elev is not None:
+            m &= np.nan_to_num(elev[sub], nan=1e9) < f["max_elev_m"]
+        if f["relief_m"] > 0:
+            if dem is None:
+                continue
+            # the relief of a padded window, so the filters see past the edge
+            pr0, pr1 = max(r0 - pad, 0), min(r1 + pad, rows)
+            pc0, pc1 = max(c0 - pad, 0), min(c1 + pad, cols)
+            rough = _relief_std(dem[pr0:pr1, pc0:pc1], cell) > f["relief_m"]
+            if reach:
+                rough = ndimage.binary_dilation(rough, iterations=reach)
+            rough = rough[r0 - pr0:r1 - pr0, c0 - pc0:c1 - pc0]
+            m = ndimage.binary_fill_holes(m & rough) & m
+        field[sub] |= m
+    if not field.any():
+        return {}
+    sand = np.zeros(shape, bool)
+    swale = np.zeros(shape, bool)
+    if ndvi is not None and ndvi.shape == shape:
+        sand = ndimage.binary_opening(field & (np.nan_to_num(ndvi, nan=1.0) < DUNE_SAND_NDVI_MAX))
+        swale = field & ~sand & (np.nan_to_num(ndvi, nan=-1.0) > DUNE_SWALE_NDVI_MIN)
+    return {"field": field, "sand": sand, "swale": swale, "dune": field & ~sand & ~swale}
+
+
+def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048):
+    """(green, bare) bool grids splitting the golden-grass cells `dry` by the
+    satellite: the NDVI smoothed with a Gaussian of sigma GRASS_SMOOTH_M
+    (cells with no NDVI left out of the mean; cells with none near stay
+    golden), green over GRASS_GREEN_NDVI_MIN, bare under GRASS_BARE_NDVI_MAX,
+    then a 3 x 3 majority of the three, so patches are at least about 50 m2.
+    Worked in strips of rows (a 20 km map is 10240 cells a side)."""
+    from scipy import ndimage
+    rows = dry.shape[0]
+    green = np.zeros(dry.shape, bool)
+    bare = np.zeros(dry.shape, bool)
+    sigma = GRASS_SMOOTH_M / cell_m
+    pad = int(np.ceil(4 * sigma)) + 2
+    for a in range(0, rows, strip):
+        b = min(a + strip, rows)
+        pa, pb = max(a - pad, 0), min(b + pad, rows)
+        d = dry[pa:pb]
+        if not d[a - pa:b - pa].any():
+            continue
+        nd = np.asarray(ndvi[pa:pb], "float32")
+        ok = np.isfinite(nd)
+        num = ndimage.gaussian_filter(np.where(ok, nd, 0).astype("float32"), sigma)
+        den = ndimage.gaussian_filter(ok.astype("float32"), sigma)
+        sm = np.full(nd.shape, np.nan, "float32")
+        np.divide(num, den, out=sm, where=den > 0.05)
+        del num, den, nd, ok
+        votes = [ndimage.uniform_filter((d & ~(sm > GRASS_GREEN_NDVI_MIN) & ~(sm < GRASS_BARE_NDVI_MAX))
+                                        .astype("float32"), 3),
+                 ndimage.uniform_filter((d & (sm > GRASS_GREEN_NDVI_MIN)).astype("float32"), 3),
+                 ndimage.uniform_filter((d & (sm < GRASS_BARE_NDVI_MAX)).astype("float32"), 3)]
+        pick = np.argmax(np.stack(votes), axis=0)     # ties stay golden
+        del votes, sm
+        green[a:b] = (d & (pick == 1))[a - pa:b - pa]
+        bare[a:b] = (d & (pick == 2))[a - pa:b - pa]
+    return green, bare
 
 
 ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not rock
@@ -272,7 +419,7 @@ ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not r
 
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
-                        ndvi=None):
+                        ndvi=None, dune_fields=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
 
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
@@ -280,9 +427,14 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     far steeper ground than forest does (Big Sur's coastal sage covers 40-55
     degree slopes), so scrub cells turn to rock only from scrub_rock_slope_deg.
     So do dry-grass cells: golden grass is under ROCK_NDVI_MAX all summer, so
-    the satellite cannot tell it from rock, and it covers slopes that steep."""
+    the satellite cannot tell it from rock, and it covers slopes that steep.
+    With NDVI the golden grass is mottled green, gold and bare (grass_mottling)
+    and the lawn kept to green turf (LAWN_NDVI_MIN); `dune_fields`
+    (profile.dune_fields) repaints the grass of hand-drawn dune fields as
+    dune, sand and swale (dune_field_masks)."""
     land = reg["land"]
     masks = {}
+    has_ndvi = ndvi is not None and ndvi.shape == biome_id.shape
 
     def _add(name, m):
         if m.any():
@@ -292,12 +444,40 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     surf_of_code = {spec.code: surface_for(spec) for spec in biomes}
     for code, name in surf_of_code.items():
         _add(name, (biome_id == code) & land)
-    dune = dune_mask(biome_id, reg, ndvi)
+    field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
+                             ndvi if has_ndvi else None)
+    dune = dune_mask(biome_id, reg, ndvi, field)
     built = developed_mask(reg, biome_id.shape)
-    _add("dune", dune)
     # built-up land with no biome (a ranch, a light station) is grass between the
-    # buildings; unpainted it shows the terrain's bare base layer as a pale block
-    _add("grass", land & (biome_id == 0) & built)
+    # buildings; unpainted it shows the terrain's bare base layer as a pale block.
+    # On a map of golden dry grass it is that grass, as are pasture cells the
+    # satellite shows dry: the stock lawn only where the turf is green.
+    built_ground = land & (biome_id == 0) & built
+    if "dry_grass" in surf_of_code.values():
+        if has_ndvi:
+            lawn = np.nan_to_num(ndvi, nan=-1.0) > LAWN_NDVI_MIN
+            _add("grass", built_ground & lawn)
+            _add("dry_grass", built_ground & ~lawn)
+            if "grass" in masks:
+                dry = (masks["grass"] > 0) & ~lawn & np.isfinite(ndvi)
+                masks["grass"][dry] = 0
+                _add("dry_grass", dry)
+        else:
+            _add("dry_grass", built_ground)
+    else:
+        _add("grass", built_ground)
+    if has_ndvi and "dry_grass" in masks:
+        green, bare = grass_mottling(masks["dry_grass"] > 0, ndvi, area.cell_m)
+        masks["dry_grass"][green | bare] = 0
+        _add("dry_grass_green", green)
+        _add("dry_grass_bare", bare)
+    if field:
+        for name in GRASS_SURFACES:
+            if name in masks:
+                masks[name][field["field"]] = 0
+        _add("sand", field["sand"])
+        _add("water_edge", field["swale"])
+    _add("dune", dune)
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
@@ -391,8 +571,8 @@ def build_mapping(biomes) -> dict:
 # Paint order for the terrain material stack: bottom (base) first, each later
 # layer painted over it where its mask is set. Ground before cover before hard
 # surfaces, so rock/sand/asphalt read on top of grass/forest floor.
-SURFACE_PAINT_ORDER = ["grass", "dry_grass", "crop", "dirt", "scrub", "sage_scrub", "chaparral",
-                       "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
+SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "crop", "dirt",
+                       "scrub", "sage_scrub", "chaparral", "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "dune", "water_edge", "gravel", "asphalt", "sand", "rock",
                        "riverbed", "road_bed"]
 
@@ -1161,7 +1341,9 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     write_ndvi_png(out_dir, ndvi)
     write_buildings_png(out_dir, reg.get("buildings"))
 
-    masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi)
+    from .profile import dune_fields
+    masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
+                                dune_fields=dune_fields(profile.output))
     # the pebble riverbed comes from the river export (roadlayer.
     # write_riverbed_surface); a handoff rewrite keeps it while the rivers stay
     bed = os.path.join(out_dir, "surface_riverbed.png")

@@ -260,15 +260,20 @@ def test_built_up_land_is_never_dune():
 
 
 def test_built_up_land_is_grass(tmp_path):
-    # unpainted, a URB polygon shows the terrain's bare base layer
+    # unpainted, a URB polygon shows the terrain's bare base layer. On a map of
+    # golden dry grass it is that grass (the stock lawn clashed around Point
+    # Sur's ranch and barn); a map with no dry grass keeps the lawn
     prof = _prof(tmp_path)
     bid = np.zeros((100, 100), np.uint8)
     code = np.full((100, 100), 1, np.uint16); code[:, :40] = 2     # AGS | URB
     reg = {"land": np.ones((100, 100), bool), "slope_deg": np.zeros((100, 100), "float32"),
            "calveg_codes": [None, "AGS", "URB"], "calveg_code": code}
     masks = E.build_surface_masks(bid, reg, _area(), prof.biomes)
-    assert (masks["grass"][:, :40] == 255).all()
-    assert not masks["grass"][:, 40:].any()          # no biome, not built up: untouched
+    assert (masks["dry_grass"][:, :40] == 255).all() and "grass" not in masks
+    assert not masks["dry_grass"][:, 40:].any()      # no biome, not built up: untouched
+    green = [b for b in prof.biomes if b.key != "annual_grassland"]
+    masks = E.build_surface_masks(bid, reg, _area(), green)
+    assert (masks["grass"][:, :40] == 255).all() and "dry_grass" not in masks
 
 
 def test_road_beds_are_bare_ground_on_top(tmp_path):
