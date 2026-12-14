@@ -1,0 +1,23 @@
+TerrainMaterial {
+ Color 1.18 1.02 0.85 1
+ SpecularIBL 0.502 0.502 0.502 1
+ SurfaceProperties "{4FB14A96BBC10CBF}Common/Materials/Game/grass_dry_low_density.gamemat"
+ BCRMap "{0C466CD605DB7E38}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_BCR.edds"
+ NHOMap "{2B712792069D382F}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_NHO.edds"
+ ScaleUV 3.99
+ ParallaxScale 0.015
+ SatMapBlend 0.5
+ LocalShadowBias 0.65
+ CavityFromAO 1
+ DetailBlendDistance 80
+ PlantMat "{4B761C8B59942CF2}Terrains/BiomeBrain/BB_cp_GrassBare_01.emat"
+ DebugColor 0.62 0.48 0.32 1
+ MiddleColor 0.062 0.078 0.042 1
+ BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"
+ NHOMiddleMap "{2E8FF726AA0A6DDE}Terrains/Common/Surfaces/Data/Dirt_01_Middle_NHO.edds"
+ MiddleScaleUV 75
+ MiddleNOBlend 0.5
+ MiddleNOPower 1.2
+ MiddleBCRBlend 2
+ WetnessScale 0.9
+}
