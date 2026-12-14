@@ -19,7 +19,7 @@ inside it, or run `biome-brain enfusion <bundle>`.
 
 > **On Windows, one command does all of this.**
 > `enfusion/tools/Build-EnfusionMap.ps1 -Bundle <bundle> -AddonDir <addon> -World <world>`
-> (or **Build in Workbench** in `biome-brain gui`) creates the addon, world and
+> (or **Build my map** in `biome-brain gui`) creates the addon, world and
 > terrain and imports heights, satellite map, ground paint, roads, rivers,
 > forests and objects, with no generator dragging and no Object Import Tool.
 > Add `-Update` to rebuild a world that already holds an import, `-Resume` to

@@ -8,8 +8,11 @@ module under the project's own interpreter instead:
 
 `info` prints the profile's current data-source defaults as JSON, to pre-fill
 the form. `run` combines any dropped DEM/bathy tiles, applies the chosen source
-overrides, and runs the Phase-1 pipeline — streaming its log to stdout so the
-server can relay it over SSE.
+overrides, and makes the map's bundle, streaming its log to stdout so the
+server can relay it over SSE. With `auto_path` in the job (every build from the
+"Build my map" button) it looks at the size of the terrain it ended up with:
+up to choices.ONE_PIECE_MAX points a side it runs the pipeline in one go, over
+that it goes piece by piece (run_full, then bundle_full, in this process).
 """
 
 from __future__ import annotations
@@ -289,7 +292,12 @@ def _apply_overrides(prof, src: dict) -> None:
 
 
 def _apply_imagery(prof, job: dict) -> None:
-    """Turn on the optional NAIP/NDVI satellite refine if the job asked for it."""
+    """Turn on the optional NAIP/NDVI satellite refine if the job asked for it
+    (`imagery_off`: turn it off even where the profile has it on)."""
+    if job.get("imagery_off"):
+        if prof.sources.get("imagery"):
+            prof.sources["imagery"] = {**prof.sources["imagery"], "enabled": False}
+        return
     if not job.get("imagery"):
         return
     img = dict(prof.sources.get("imagery") or {})
@@ -308,12 +316,141 @@ def _apply_imagery(prof, job: dict) -> None:
     print("  imagery: NAIP NDVI refine on (density + lone-tree detection)", flush=True)
 
 
-def _run_fetch(job: dict, out_root: str) -> int:
-    """Fetch an SRTM DEM + WorldCover for the AOI, then run the worldwide
-    profile with OSM (Overpass) vectors."""
+def _use_name(prof, job: dict) -> None:
+    """Build under the map's own name: the engine names the output folder after
+    the profile."""
+    name = job.get("map_name")
+    if name:
+        prof.name = prof.raw["profile"] = str(name)
+
+
+def _grid_of(dem: str, window=None):
+    """(cols, rows, cell_m, bounds, crs) of the terrain as it will be built, or
+    None when it is not on a square grid in metres (only the one-piece path
+    reads such a file)."""
+    import rasterio
+    with rasterio.open(dem) as s:
+        cell, cell_y = abs(s.transform.a), abs(s.transform.e)
+        if not s.crs or not s.crs.is_projected or abs(cell - cell_y) > 1e-6 * cell:
+            return None
+        b = tuple(window) if window else tuple(s.bounds)
+        return (round((b[2] - b[0]) / cell), round((b[3] - b[1]) / cell), cell, b, s.crs)
+
+
+def _build(prof, job: dict, out_root: str, *, dem: str, dem_source: str, window=None) -> int:
+    """Make the bundle from a ready terrain file: in one piece, or piece by
+    piece when the job leaves that to us and the map is big."""
     from ..pipeline import run_pipeline
+    if job.get("auto_path"):
+        from .choices import ONE_PIECE_MAX, in_pieces
+        g = _grid_of(dem, window)
+        if g and in_pieces(g[0], g[1]):
+            print(f"  split  : {g[0]} x {g[1]} points is over {ONE_PIECE_MAX} a side: "
+                  "made piece by piece", flush=True)
+            _aoi_from_grid(prof, dem, g, out_root)
+            return _run_in_pieces(prof, job, out_root)
+        if g:
+            print(f"  split  : {g[0]} x {g[1]} points: made in one piece", flush=True)
+    return run_pipeline(prof, dem_path=dem, window=window, out_root=out_root,
+                        debug=bool(job.get("debug", True)),
+                        seabed=bool(job.get("seabed", True)),
+                        use_osm=bool(job.get("use_osm", True)),
+                        run_objects=bool(job.get("objects")),
+                        objects_source=job.get("objects_source", "auto"),
+                        run_features=bool(job.get("features")),
+                        run_roads=bool(job.get("roads")),
+                        dem_source=dem_source)
+
+
+def _keep(path: str, out_root: str, full_dir: str, name: str) -> str:
+    """A file the next build would overwrite (it lies in _fetch or _gui_merge)
+    moves into this map's own folder: the bundle step reads it too, and may be
+    run again later. Any other file stays where it is."""
+    import shutil
+    path = os.path.abspath(os.path.expanduser(path))
+    for sub in ("_fetch", "_gui_merge"):
+        root = os.path.normcase(os.path.abspath(os.path.join(out_root, sub)) + os.sep)
+        if os.path.normcase(path).startswith(root):
+            dest = os.path.join(os.path.abspath(full_dir), name)
+            if os.path.exists(dest):
+                os.remove(dest)
+            shutil.move(path, dest)
+            return dest
+    return path
+
+
+def _aoi_from_grid(prof, dem: str, grid, out_root: str) -> None:
+    """Give the profile the `aoi` and `tiling` blocks run_full reads, for a
+    terrain file that is already cut to the map and at its cell size."""
+    import glob
+    import math
+    _cols, _rows, cell, b, crs = grid
+    full_dir = os.path.join(out_root, f"{prof.name}_full")
+    os.makedirs(full_dir, exist_ok=True)
+    dem = _keep(dem, out_root, full_dir, "source_dem.tif")
+    lc = prof.sources.get("landcover") or {}
+    wc = (lc.get("worldcover") or {}).get("path")
+    if wc:
+        prof.sources["landcover"] = {**lc, "worldcover": {
+            **lc["worldcover"], "path": _keep(wc, out_root, full_dir, "worldcover.tif")}}
+    epsg = crs.to_epsg()
+    prof.raw["aoi"] = {"crs": f"EPSG:{epsg}" if epsg else crs.to_wkt(),
+                       "bounds_utm": [float(x) for x in b], "cell_m": float(cell),
+                       "dem_tiles": glob.escape(dem)}
+    # Each piece is padded so the widest terrain measure sees past its edge.
+    reach = float(((prof.terrain or {}).get("tpi_radii_m") or {}).get("tpi_canyon", 300))
+    tiling = dict(prof.raw.get("tiling") or {})
+    tiling["margin_px"] = max(int(tiling.get("margin_px", 384)),
+                              math.ceil(1.25 * reach / cell))
+    prof.raw["tiling"] = tiling
+
+
+def _run_in_pieces(prof, job: dict, out_root: str) -> int:
+    """The tiled path: run_full, then bundle_full with the same choices. The
+    profile as built is kept beside the pieces (<map>_full/profile.yaml), so
+    the bundle can be made again without them being redone."""
+    import yaml
+    from ..bundle_full import bundle_full
+    from ..tiling import run_full
+    prof.raw["sources"] = prof.sources
+    full_dir = os.path.join(out_root, f"{prof.name}_full")
+    os.makedirs(full_dir, exist_ok=True)
+    with open(os.path.join(full_dir, "profile.yaml"), "w", encoding="utf-8") as f:
+        f.write(f"# {prof.name}: the profile this map was built with (written by the web GUI)\n")
+        yaml.safe_dump(prof.raw, f, sort_keys=False)      # biome order is their priority
+    debug, use_osm = bool(job.get("debug", True)), bool(job.get("use_osm", True))
+    rc = run_full(prof, out_root=out_root, debug=debug,
+                  limit_tiles=job.get("limit_tiles") or None, use_osm=use_osm)
+    if rc:
+        return rc
+    return bundle_full(prof, out_root=out_root, run_objects=bool(job.get("objects")),
+                       run_features=bool(job.get("features")), run_roads=bool(job.get("roads")),
+                       objects_source=job.get("objects_source", "auto"),
+                       seabed=bool(job.get("seabed", True)), use_osm=use_osm, debug=debug)
+
+
+def _run_area(job: dict, out_root: str) -> int:
+    """The profile's own area (its `aoi`), from its own terrain tiles. Those
+    are a set of files, so this always goes piece by piece."""
+    from ..profile import load_profile
+    prof = load_profile(job["profile_path"])
+    if not (prof.raw.get("aoi") or {}).get("bounds_utm"):
+        raise JobError("this look has no area of its own. Pick a place on the map instead.")
+    _use_name(prof, job)
+    _note_run(prof, out_root)
+    if job.get("osm_source"):
+        prof.sources.setdefault("osm", {})["source"] = job["osm_source"]
+    _apply_imagery(prof, job)
+    print("  split  : the ready-made area is made piece by piece", flush=True)
+    return _run_in_pieces(prof, job, out_root)
+
+
+def _run_fetch(job: dict, out_root: str) -> int:
+    """Fetch an SRTM DEM + WorldCover for the AOI, then run the chosen profile
+    (the worldwide one by default) with OSM vectors."""
     from ..profile import load_profile
     from .. import fetch_world as fw
+    from . import choices
 
     f = job.get("fetch") or {}
     try:
@@ -334,16 +471,30 @@ def _run_fetch(job: dict, out_root: str) -> int:
     pdir = job.get("profiles_dir") or os.path.join(
         job.get("project_root") or os.getcwd(), "profiles")
     wp = os.path.join(pdir, "worldwide.yaml")
+    if job.get("auto_path") and job.get("profile_path"):
+        wp = job["profile_path"]
     if not os.path.exists(wp):
         print(f"error: worldwide profile not found: {wp}")
         return 1
     prof = load_profile(wp)
+    _use_name(prof, job)
     _note_run(prof, out_root)
+    cal = (prof.sources.get("calveg") or {}).get("path")
+    if cal and not os.path.exists(os.path.expanduser(cal)):
+        print("  NOTE   : this look's own vegetation map is not on this PC; "
+              "land cover and terrain decide instead")
+        prof.sources.pop("calveg")
     # Vector sources (roads, water, buildings). Default is live Overpass, but the
     # Fetch panel can pick Geofabrik (download the region extract, then offline)
     # or TIGER roads (US, per county). The engine is source-agnostic, so this is
     # the same override the My-data path uses.
-    _apply_overrides(prof, {"roads": f.get("roads") or {}, "osm": f.get("osm") or {}})
+    # "auto" takes the source that suits the map's size.
+    roads, osm = dict(f.get("roads") or {}), dict(f.get("osm") or {})
+    best = choices.osm_source(choices.in_pieces(round(size_m / cell_m)))
+    for src in (roads, osm):
+        if src.get("source") == "auto":
+            src["source"] = best
+    _apply_overrides(prof, {"roads": roads, "osm": osm})
 
     tmp = os.path.join(out_root, "_fetch")
     cache = os.path.join(tmp, "cache")
@@ -357,7 +508,8 @@ def _run_fetch(job: dict, out_root: str) -> int:
     # coarser cell (e.g. 2 m), fetch at 1 m then downsample keeping cliffs,
     # ridges, channels and cuts sharp. Only the 1 m source is finer than a 2 m
     # cell; SRTM (~30 m) and 3DEP 10 m are not, so skip the fine path for those.
-    if preserve and str(dem_res) in ("1", "auto") and cell_m > 1.25:
+    if preserve and str(dem_res) in ("1", "auto") and cell_m > 1.25 \
+            and size_m <= choices.FINE_FETCH_MAX:
         fine = fw.fetch_dem_3dep(lat, lon, size_m, 1.0,
                                  os.path.join(tmp, "dem_1m.tif"), cache_dir=cache, res=1)
         if fine:
@@ -408,15 +560,8 @@ def _run_fetch(job: dict, out_root: str) -> int:
     osrc = (prof.sources.get("osm") or {}).get("source", "overpass")
     print(f"  vectors: roads via {rsrc}, water + buildings via {osrc}", flush=True)
     _apply_imagery(prof, job)
-    return run_pipeline(prof, dem_path=dem_info["path"], window=None,
-                        out_root=out_root, debug=bool(job.get("debug", True)),
-                        seabed=bool(job.get("seabed", True)),
-                        use_osm=bool(job.get("use_osm", True)),
-                        run_objects=bool(job.get("objects")),
-                        objects_source=job.get("objects_source", "auto"),
-                        run_features=bool(job.get("features")),
-                        run_roads=bool(job.get("roads")),
-                        dem_source=dem_info.get("source", "fetch"))
+    return _build(prof, job, out_root, dem=dem_info["path"],
+                  dem_source=dem_info.get("source", "fetch"))
 
 
 def _note_run(prof, out_root: str) -> None:
@@ -428,7 +573,6 @@ def _note_run(prof, out_root: str) -> None:
 
 
 def cmd_run(job_path: str) -> int:
-    from ..pipeline import run_pipeline
     from ..profile import load_profile
 
     with open(job_path) as f:
@@ -439,8 +583,11 @@ def cmd_run(job_path: str) -> int:
     # GRM-style. Overrides the supplied-data path entirely.
     if job.get("origin") == "fetch":
         return _run_fetch(job, out_root)
+    if job.get("origin") == "area":
+        return _run_area(job, out_root)
 
     prof = load_profile(job["profile_path"])
+    _use_name(prof, job)
     _note_run(prof, out_root)
     _apply_overrides(prof, job.get("sources") or {})
 
@@ -513,15 +660,8 @@ def cmd_run(job_path: str) -> int:
 
     _apply_imagery(prof, job)
     print(f"biome-brain run: {prof.name}  (dem={dem})", flush=True)
-    return run_pipeline(prof, dem_path=dem, window=window, out_root=out_root,
-                        debug=bool(job.get("debug", True)),
-                        seabed=bool(job.get("seabed", True)),
-                        use_osm=bool(job.get("use_osm", True)),
-                        run_objects=bool(job.get("objects")),
-                        objects_source=job.get("objects_source", "auto"),
-                        run_features=bool(job.get("features")),
-                        run_roads=bool(job.get("roads")),
-                        dem_source=f"supplied:{os.path.basename(dem)}")
+    return _build(prof, job, out_root, dem=dem, window=window,
+                  dem_source=f"supplied:{os.path.basename(dem)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -537,14 +677,23 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "run":
         def build() -> int:
             try:
-                return cmd_run(arg)
+                rc = cmd_run(arg)
+                with open(arg, encoding="utf-8") as f:
+                    job = json.load(f)
+                if rc == 0 and job.get("auto_path") and job.get("map_name"):
+                    # Written here, not only by the server: the GUI may have been
+                    # closed meanwhile, and "Build my map" then goes on from
+                    # these files instead of making them again.
+                    from .buildplan import write_stamp
+                    write_stamp(os.path.join(job["out_root"], job["map_name"]), job, True)
+                return rc
             except JobError as e:
                 print(f"error: {e}", flush=True)
                 return 1
-        # The small-map build is a build like any other: one at a time on
+        # Making the map files is a build like any other: one at a time on
         # this PC. The GUI passes the run id and label in the environment.
         from .. import runlock
-        return runlock.locked_run("run", "Small map", build,
+        return runlock.locked_run("run", "Map files", build,
                                   cmd=["biome-brain-gui", "run", arg])
     print(f"unknown job command: {cmd}", file=sys.stderr)
     return 2

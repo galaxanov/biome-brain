@@ -1,9 +1,12 @@
 """Local web GUI for Biome Brain — a stdlib-only control panel.
 
 No new dependencies: a threaded `http.server` serves one page and a small
-JSON/SSE API that drives the existing engine: the small-map build (`/api/run`),
-the big-map steps (`run-full`, `bundle-full`), `enfusion --write`, `trees`,
-`doctor`, and the Workbench build script (`Build-EnfusionMap.ps1`). It streams
+JSON/SSE API that drives the existing engine. The "Build my map" button posts
+to `/api/build` (`/api/plan` says what it would do): buildplan.py picks the
+path, makes the map files and goes on to the Workbench build by itself. The
+single steps are there too: `/api/run` (map files), and `/api/task` for
+`run-full`, `bundle-full`, `enfusion --write`, `trees`, `doctor` and the
+Workbench build script (`Build-EnfusionMap.ps1`). It streams
 each run's log live, keeps it in `<out>/_gui_logs/<run id>.log`, and lets a
 reloaded page find a run that is still going and pick its log up again.
 
@@ -46,6 +49,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .. import runlock
+from . import buildplan
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -378,6 +382,11 @@ class Run:
         self.host = "powershell" if self.workbench else "python"
         self.bundle = self.addon = self.world = ""
         self.app: App | None = None
+        # "Build my map" in two steps: which one this is, and what became of
+        # the next one ("", waiting, started, failed or dropped).
+        self.step: list[int] = []
+        self.next_step: dict | None = None
+        self.next_state = self.next_run_id = self.next_error = ""
         self._lock = threading.Lock()
         self._log = None
         if log_path:
@@ -428,7 +437,9 @@ class Run:
                 "host": self.host, "pid": self.pid(), "can_stop": self.can_stop(),
                 "stop_hint": self.stop_hint(), "out_here": True,
                 "profile": self.profile_name, "bundle": self.bundle,
-                "addon": self.addon, "world": self.world, "cmd": self.cmd}
+                "addon": self.addon, "world": self.world, "cmd": self.cmd,
+                "step": self.step, "next": self.next_state,
+                "next_run_id": self.next_run_id, "next_error": self.next_error}
 
     def pid(self) -> int | None:
         return self.proc.pid if self.proc is not None else None
@@ -458,7 +469,8 @@ class Run:
             self.append("$ stop requested: stopping the build script "
                         "(Workbench is never closed)")
             self.append("Stopped. Workbench was not closed (if it was running). To "
-                        "finish this world, tick \"Resume\" and build again.")
+                        "finish this world, press \"Build my map\" again, or build the "
+                        "same map files again under \"Fix or redo a step\".")
             app = self.app
             runner = app.run_kill if app else subprocess.run
             table = (app.process_table if app else _win_process_table)()
@@ -802,7 +814,8 @@ class ExternalRun(Run):
                 runlock.write_end(rec, 1, cancelled=True)
                 if script:
                     self.append("Stopped. Workbench was not closed (if it was running). To "
-                                "finish this world, tick \"Resume\" and build again.")
+                                "finish this world, build the same map files again "
+                                "under \"Fix or redo a step\".")
                 return True
             time.sleep(0.1)
         self.append("!! the build did not stop")
@@ -901,6 +914,10 @@ class App:
         self.open_folder = getattr(os, "startfile", None)
         self.workbench_running = self._workbench_running
         self.foreign_builds = self._foreign_builds   # -> pids of other build scripts
+        self.tools_found = buildplan.tools_found     # is Arma Reforger Tools installed
+        self.memory_gb = buildplan.memory_gb
+        self.bundle_signature = buildplan.bundle_signature
+        self._dem_cache: dict[tuple, str] = {}
         self.allowed_hosts = set(LOCAL_HOSTS)
 
     # ---- env for engine subprocesses ------------------------------------
@@ -927,12 +944,14 @@ class App:
                 if fn.endswith((".yaml", ".yml")):
                     p = os.path.join(self.profiles_dir, fn)
                     out.append({"name": fn.rsplit(".", 1)[0], "path": p,
-                                "profile_name": profile_name_of(p)})
+                                "profile_name": profile_name_of(p),
+                                "area": buildplan.area_of(p, self.project_root)})
         return out
 
     def check_profile(self, path) -> str:
         """A profile path from the page must be a YAML file inside the
-        profiles folder. Returns its absolute path."""
+        profiles folder, or the copy a big map keeps beside its pieces
+        (<out>/<map>_full/profile.yaml). Returns its absolute path."""
         if not isinstance(path, str) or not path.strip():
             raise BadRequest("Pick a profile first.")
         p = os.path.realpath(path)
@@ -942,6 +961,10 @@ class App:
                                          os.path.normcase(root)]) == os.path.normcase(root)
         except ValueError:
             inside = False
+        folder = os.path.dirname(p)
+        inside = inside or (os.path.basename(p) == "profile.yaml" and folder.endswith("_full")
+                            and os.path.normcase(os.path.dirname(folder))
+                            == os.path.normcase(os.path.realpath(self.out_root)))
         if not inside or not p.lower().endswith((".yaml", ".yml")) or not os.path.isfile(p):
             raise BadRequest("That profile is not in the profiles folder.")
         return p
@@ -959,6 +982,19 @@ class App:
             return {"error": (r.stderr or "info failed").strip()[:400]}
         except Exception as e:
             return {"error": f"{type(e).__name__}: {e}"}
+
+    def profile_dem(self, path: str) -> str:
+        """The terrain file a profile names itself, when it is on this PC."""
+        try:
+            key = (path, os.stat(path).st_mtime_ns)
+        except OSError:
+            return ""
+        if key not in self._dem_cache:
+            dem = self.profile_info(path).get("dem") or ""
+            self._dem_cache[key] = os.path.join(self.project_root, os.path.expanduser(dem)) \
+                if dem else ""
+        dem = self._dem_cache[key]
+        return dem if dem and os.path.isfile(dem) else ""
 
     def catalog(self) -> dict:
         """`biome-brain profiles --json` for the profile picker (title, biome
@@ -1272,8 +1308,14 @@ class App:
                     if run.proc is not None and not run.done}
         return sorted(pids - ours)
 
+    def workbench_tools(self) -> bool:
+        """Can this PC build the Workbench world?"""
+        return bool(self.is_windows and self.powershell
+                    and os.path.isfile(self.build_script) and self.tools_found())
+
     def workbench_status(self) -> dict:
         return {"windows": self.is_windows, "powershell": bool(self.powershell),
+                "tools": self.workbench_tools(),
                 "running": bool(self.workbench_running()),
                 "addons_root": self.addons_root,
                 "build_script": os.path.isfile(self.build_script)}
@@ -1367,7 +1409,8 @@ class App:
     def start_process(self, kind: str, label: str, cmd: list[str], *,
                       out_dir: str | None = None, profile_name: str = "",
                       exclusive: bool = True, encoding: str = "utf-8",
-                      job: dict | None = None, run_id: str | None = None) -> Run:
+                      job: dict | None = None, run_id: str | None = None,
+                      bundle: str = "", next_step: dict | None = None) -> Run:
         """Register a run and spawn `cmd` (an argv list, never a shell string),
         streaming its output into the run's lines and log file."""
         run_id = run_id or self._new_id()
@@ -1382,6 +1425,9 @@ class App:
             run = Run(run_id, out_dir, profile_name, kind=kind, label=label,
                       log_path=log_path, cmd=cmd)
             run.app = self
+            run.bundle = bundle
+            if next_step:
+                run.next_step, run.next_state, run.step = next_step, "waiting", [1, 2]
             self.runs[run_id] = run
             if exclusive:
                 self.active_run_id = run_id
@@ -1397,6 +1443,7 @@ class App:
             # Registered but never started: finish it and free the lock, or
             # every later build would get 409 until the GUI restarts.
             run.append(f"!! could not start: {type(e).__name__}: {e}")
+            run.next_state = "dropped" if run.next_state else ""
             run.finish(1)
             with self._lock:
                 if self.active_run_id == run.id:
@@ -1417,7 +1464,11 @@ class App:
                     raise RuntimeError("stopped before it started")
                 # Own process group (POSIX) so cancel() can signal the whole
                 # tree, including any child downloads the pipeline spawns.
-                popen_kwargs = {"start_new_session": True} if os.name == "posix" else {}
+                # On Windows its own hidden console: closing the GUI's window ends
+                # every program attached to that window, and a build must go on
+                # (the GUI finds it again when it is opened the next time).
+                popen_kwargs = {"start_new_session": True} if os.name == "posix" else \
+                    {"creationflags": subprocess.CREATE_NO_WINDOW}
                 proc = subprocess.Popen(
                     argv, cwd=self.project_root, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
@@ -1443,6 +1494,8 @@ class App:
                 rc = 1
             try:
                 self._after(run)
+                if rc is not None and job and job.get("auto_path") and run.out_dir:
+                    buildplan.write_stamp(run.out_dir, job, rc == 0)
             except Exception as e:  # pragma: no cover - defensive
                 run.append(f"!! could not read the results: {type(e).__name__}: {e}")
             run.finish(rc)
@@ -1452,6 +1505,11 @@ class App:
             self._record_own(run, rc)
             if rc == runlock.BUSY_RC:
                 self.sync_machine()        # another build won: show it now
+            if run.next_state == "waiting":
+                if rc == 0 and not run.cancelled:
+                    buildplan.go_on(self, run)
+                else:
+                    run.next_state = "dropped"
 
         threading.Thread(target=pump, daemon=True).start()
         return run
@@ -1484,7 +1542,7 @@ class App:
     def _engine_cmd(self, *args: str) -> list[str]:
         return [self.engine_python, "-u", "-m", "biome_brain.cli", *args]
 
-    # small-map build (/api/run) -------------------------------------------
+    # map files (/api/run) ------------------------------------------------
     def validate_run_job(self, job: dict) -> None:
         if not isinstance(job, dict):
             raise BadRequest("Bad request.")
@@ -1541,6 +1599,17 @@ class App:
             prof_name = profile_name_of(job["profile_path"])
             label = f"Build map: {prof_name}"
         out_dir = os.path.join(self.out_root, prof_name)
+        return self._start_job(run_id, label, job, out_dir, prof_name)
+
+    def start_files(self, name: str, job: dict, next_step: dict | None) -> Run:
+        """Step 1 of "Build my map": make the map files in <out>/<name>. With
+        `next_step` the Workbench build follows by itself (buildplan.go_on)."""
+        return self._start_job(self._new_id(), f"Map files: {name}", job,
+                               os.path.join(self.out_root, name), name,
+                               bundle=name, next_step=next_step)
+
+    def _start_job(self, run_id: str, label: str, job: dict, out_dir: str,
+                   prof_name: str, **kw) -> Run:
         job = dict(job)
         job["out_root"] = self.out_root
         job["project_root"] = self.project_root
@@ -1551,7 +1620,7 @@ class App:
         job_path = os.path.join(self.log_dir, f"{run_id}.job.json")
         cmd = [self.engine_python, "-u", "-m", "biome_brain.webgui.jobs", "run", job_path]
         return self.start_process("run", label, cmd, out_dir=out_dir,
-                                  profile_name=prof_name, job=job, run_id=run_id)
+                                  profile_name=prof_name, job=job, run_id=run_id, **kw)
 
     # /api/task ------------------------------------------------------------
     def start_task(self, req: dict) -> Run:
@@ -1660,15 +1729,15 @@ class App:
         tile = _int_field(req, "tile_size", "Tile size", 256, 8192, allow_zero=True)
         update, resume = _flag(req, "update"), _flag(req, "resume")
         if update and resume:
-            raise BadRequest("Tick \"Update\" or \"Resume\", not both. Resume finishes "
-                             "a build that stopped (an Update one too).")
+            raise BadRequest("Choose update or resume, not both. Resume finishes a "
+                             "build that stopped (an update too).")
         if not update and not resume:
             st = self.world_state(addon_dir, world)
             if st["has_import"]:
                 raise BadRequest(f"World \"{world}\" in addon \"{req['addon']}\" already "
-                                 "holds a Biome Brain import. Tick \"Update\" to replace "
-                                 "it (your own entities stay), or \"Resume\" to finish "
-                                 "a build that stopped.")
+                                 "holds a Biome Brain map. Choose update to replace it "
+                                 "(your own entities stay), or resume to finish a "
+                                 "build that stopped.")
         if not os.path.isfile(self.build_script):
             raise BadRequest("Build-EnfusionMap.ps1 is missing from enfusion/tools.")
         cmd = [self.powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
@@ -1852,6 +1921,9 @@ def make_handler(app: App):
             except HttpError as e:
                 self._drain()
                 return self._json({"error": str(e)}, e.code)
+            except buildplan.NeedsYes as e:
+                self._drain()
+                return self._json({"error": str(e), "plan": e.plan}, 428)
             except Busy as e:
                 self._drain()
                 return self._json({"error": str(e), "active_run_id": e.active_run_id}, 409)
@@ -1905,6 +1977,8 @@ def make_handler(app: App):
                     fn = "satellite_map.png" if tail == "satellite.png" else "preview.png"
                     return self._img(os.path.join(bp, fn), run)
                 return self._send(404, b"not found", "text/plain")
+            if path == "/api/tiles":
+                return self._json({"tiles": buildplan.list_tiles(app)})
             if path == "/api/addons":
                 return self._json(app.list_addons())
             if path == "/api/runs":
@@ -2018,6 +2092,12 @@ def make_handler(app: App):
                 return self._json({"run_id": run.id, "out_dir": run.out_dir,
                                    "kind": run.kind, "label": run.label,
                                    "started": run.started})
+            if path == "/api/plan":
+                return self._json(buildplan.plan(app, self._req_json()))
+            if path == "/api/build":
+                run = buildplan.build(app, self._req_json())
+                return self._json({"run_id": run.id, "kind": run.kind, "label": run.label,
+                                   "started": run.started, "out_dir": run.out_dir})
             if path == "/api/task":
                 run = app.start_task(self._req_json())
                 return self._json({"run_id": run.id, "kind": run.kind,

@@ -171,6 +171,9 @@ def gui(tmp_path, monkeypatch):
     app.open_folder = opened.append
     app.workbench_running = lambda: False
     app.foreign_builds = lambda: []
+    app.tools_found = lambda: True
+    app.memory_gb = lambda: 32.0
+    app.bundle_signature = lambda *a: "sig"
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     th = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -245,7 +248,7 @@ def test_status_and_workbench(gui):
     assert st["addons_root"] == str(gui.addons) and st["active_run_id"] is None
     code, wb = call(gui.base, "GET", "/api/workbench")
     assert code == 200
-    assert wb == {"windows": True, "powershell": True, "running": False,
+    assert wb == {"windows": True, "powershell": True, "running": False, "tools": True,
                   "addons_root": str(gui.addons), "build_script": True}
 
 
@@ -474,7 +477,7 @@ def test_workbench_existing_import_needs_update(gui):
     make_bundle(gui.out, "tee")
     _make_addon(gui.addons)
     code, j = _wb(gui)                                   # w1 holds BB_Road_
-    assert code == 400 and "Update" in j["error"] and "already" in j["error"]
+    assert code == 400 and "update" in j["error"] and "already" in j["error"]
     code, j = _wb(gui, world="w2")                       # w2 has no import
     assert code == 200, j
     wait_done(gui.app, j["run_id"])
@@ -525,14 +528,14 @@ def test_workbench_cancel_never_targets_workbench(gui, monkeypatch):
     for argv in gui.kills:
         assert argv[0] == "taskkill" and "/T" not in argv and "/IM" not in argv
     log = "\n".join(run.snapshot(0))
-    assert "Resume" in log and "Workbench was not closed" in log
-    # the Resume line is written before any kill, so the log file and a page
+    assert 'press "Build my map" again' in log and "Workbench was not closed" in log
+    # the line that says how to go on is written before any kill, so the log file and a page
     # reading the stream both have it
     logf = (gui.out / "_gui_logs" / f"{rid}.log").read_text(encoding="utf-8")
-    assert 'tick "Resume"' in logf
+    assert 'press "Build my map" again' in logf
     logs, done = read_stream(gui.base, rid)
     assert done["cancelled"] is True
-    assert any("Resume" in ln for _, ln in logs)
+    assert any("Build my map" in ln for _, ln in logs)
 
 
 def test_workbench_refused_while_another_build_script_runs(gui):

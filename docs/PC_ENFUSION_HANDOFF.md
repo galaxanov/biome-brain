@@ -70,8 +70,9 @@ build Point Sur. Pull the big raw sources only if you build a different area.
 ```powershell
 biome-brain gui        # open http://localhost:8713
 ```
-Data origin: **My data**. Profile: **big-sur**. Drag each file above into its
-box. Build area: **Whole DEM**, or a ~2 km square centred E 602024, N 4017324
+Where: **My own terrain files**. Look: **Big Sur**. Drop the terrain in step 1 and
+the other files under **Options**. Take **All of it**, or a ~2 km square centred
+E 602024, N 4017324
 (has buildings, water, roads, vegetation). A build from these four files is
 verified (CALVEG 78 polygons, 11 roads, 1 water, 11 buildings, real biomes).
 
@@ -414,10 +415,10 @@ builds. Without `-Resume` the build starts over: into a world with no import
 yet, or with `-Update` into one that has one. `-Resume` also finishes a build
 that `-Update` started; `-Update` and `-Resume` together are refused.
 
-The web GUI (`biome-brain gui`) has a Build in Workbench panel that runs this
-script with the same options (Update, Resume, tile size, skip roads / objects /
-vegetation). Stopping it there stops the script only, never Workbench; run
-again with Resume to finish the world.
+The web GUI (`biome-brain gui`) runs this script after the map files are made and
+chooses new, `-Update` or `-Resume` by itself (Options > Workbench has the same
+options). Stopping it there stops the script only, never Workbench; press the
+button again to finish the world.
 
 What the import adds that a new world lacks (values copied from Bohemia's
 EmptyArland): sky, stars/sun/moon, clouds, ocean (world settings); lighting,

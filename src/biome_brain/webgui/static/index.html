@@ -47,7 +47,7 @@
               margin-right:.42em; vertical-align:-.18em; }
 
   main { max-width: 1400px; margin: 0 auto; padding: 26px 28px 64px;
-         display: grid; grid-template-columns: minmax(520px, 640px) 1fr;
+         display: grid; grid-template-columns: minmax(420px, 620px) 1fr;
          gap: 22px; align-items: start; }
   @media (max-width: 900px)  { main { grid-template-columns: 1fr; } }
 
@@ -143,7 +143,7 @@
              letter-spacing: .06em; color: var(--ink-dim); }
   .field { margin-bottom: 16px; }
   label.lbl { display:block; font-size:.86rem; font-weight:560; margin-bottom:7px; }
-  .hint { font-size:.74rem; color:var(--ink-dim); margin-top:6px; word-break:break-all; }
+  .hint { font-size:.74rem; color:var(--ink-dim); margin-top:6px; overflow-wrap:anywhere; }
 
   select, input.txt {
     width: 100%; appearance: none; font: inherit; font-size: .92rem;
@@ -314,7 +314,6 @@
                  margin: 2px 0 2px; border:1px solid color-mix(in srgb, #e0a53a 45%, var(--line));
                  background: color-mix(in srgb, #e0a53a 14%, transparent);
                  color: color-mix(in srgb, #9a6a12 70%, var(--ink)); }
-  @media (prefers-color-scheme: dark) { .warn-banner { color:#f0c674; } }
 
   /* AOI area-select canvas */
   .aoi-info { font-family: ui-monospace, Menlo, monospace; font-size:.76rem; color:var(--ink-dim);
@@ -340,8 +339,7 @@
   .map-off { margin-top:10px; font-size:.8rem; line-height:1.45; color:var(--ink-dim);
              border:1px dashed var(--line); border-radius:12px; padding:14px; }
 
-  /* What-to-make switcher + locked forms while a run is active */
-  .seg.four { grid-template-columns: repeat(4, 1fr); }
+  /* Forms are locked while a run is active */
   fieldset.pane, fieldset.lockable { border:0; padding:0; margin:0; min-width:0; }
   fieldset:disabled .drop, fieldset:disabled .switch, fieldset:disabled .src-folder,
   fieldset:disabled .chip button { opacity:.55; pointer-events:none; }
@@ -418,6 +416,58 @@
   .doc-row .nm { font-weight:600; } .doc-row .h { color:var(--ink-dim); font-size:.78rem; }
   .doc-next code, .task-path code { display:block; margin-top:6px; font-size:.8rem; word-break:break-all;
              background:var(--surface-solid); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
+  /* The one flow: three numbered steps, then folded extras */
+  .step { margin-bottom:22px; }
+  .step h3 { margin:0 0 10px; font-size:1.05rem; font-weight:640; letter-spacing:-.01em;
+             display:flex; align-items:center; gap:10px; }
+  .step .num { width:25px; height:25px; border-radius:50%; display:grid; place-items:center; flex:0 0 auto;
+               font-size:.82rem; font-weight:700; background:var(--accent); color:var(--accent-ink); }
+  .sub { margin-top:12px; }
+  .seg.three { grid-template-columns:repeat(3,1fr); }
+  .fold { margin-top:8px; }
+  .fold > summary { cursor:pointer; font-size:.78rem; color:var(--accent); margin-bottom:8px; }
+  .link { all:unset; cursor:pointer; color:var(--accent); font-size:.78rem; }
+  .link:hover, .link:focus-visible { text-decoration:underline; }
+  .plan { border:1px solid var(--line); border-radius:13px; padding:13px 15px; margin-bottom:12px;
+          background:color-mix(in srgb, var(--accent) 6%, var(--surface-solid)); }
+  .plan-name { font-size:.88rem; margin-bottom:8px; overflow-wrap:anywhere; }
+  .plan-name .link { margin-left:8px; }
+  .plan-steps { margin:0; padding:0 0 0 20px; }
+  .plan-steps:empty { display:none; }
+  .plan-steps li { margin-bottom:8px; font-size:.9rem; }
+  .ps-t { display:flex; justify-content:space-between; gap:10px; }
+  .ps-t span { color:var(--ink-dim); font-size:.82rem; white-space:nowrap; }
+  .ps-d, .plan-total, .plan-note { font-size:.8rem; color:var(--ink-dim); line-height:1.45; overflow-wrap:anywhere; }
+  .plan-note.bad { color:#8a2a1a; font-weight:560; }
+  #optBox, #fixBox { margin-top:18px; padding-top:14px; }
+  #optBox > summary, #fixBox > summary { font-size:.95rem; text-transform:none; letter-spacing:0; color:var(--ink); }
+  #optBox:not([open]) > summary, #fixBox:not([open]) > summary { margin-bottom:0; }
+  .sum-note { text-transform:none; letter-spacing:0; font-weight:560; color:var(--accent); }
+  .opt-group { padding-bottom:18px; margin-bottom:16px; border-bottom:1px solid var(--line); }
+  .opt-group h4 { margin:0 0 12px; font-size:.95rem; font-weight:640; }
+  .opt-group .toggle { margin-bottom:13px; }
+  .opt-group .toggle .lbl { margin:0; }
+  .opt-group > .sub { margin:-4px 0 15px; padding-left:13px; border-left:2px solid var(--line); }
+  .opt-group .form-grid { margin-top:12px; }
+  .top { margin-top:13px !important; }
+  dialog { border:1px solid var(--line); border-radius:18px; padding:22px 24px; width:min(460px,92vw);
+           color:var(--ink); background:var(--surface-solid); box-shadow:var(--shadow); }
+  dialog::backdrop { background:rgba(10,13,18,.5); }
+  dialog h3 { margin:0 0 8px; } dialog p { font-size:.9rem; margin:0 0 10px; }
+  main.busy .out { position:sticky; top:88px; }
+  .ask-nav { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  #busyNote { margin-bottom:4px; }
+  @media (max-width: 900px) {
+    main { padding:16px 14px 48px; gap:16px; }
+    main.busy .out { order:-1; position:static; }        /* a running build comes first on a narrow page */
+    header { padding:14px 16px 12px; }
+  }
+  @media (max-width: 480px) {
+    .card { padding:15px; }
+    .seg.three { grid-template-columns:1fr; }
+    .ps-t { flex-direction:column; gap:0; }
+    .console-head .run-lbl { display:none; }
+  }
 </style>
 </head>
 <body>
@@ -431,384 +481,337 @@
 </header>
 
 <main>
-  <!-- Controls -->
+  <!-- Controls: where, look, one button; everything else folded away -->
   <section class="card" aria-label="Build controls" id="controls">
-    <h2>Build</h2>
-
     <div class="warn-banner hidden" id="serverWarn" style="margin-bottom:12px"></div>
-
-    <div class="field">
-      <label class="lbl">What to make<span class="info" tabindex="0" role="button" aria-label="About what to make">i<span class="tip">Small map builds one square in one go (best up to about 8 km). Big map builds a profile's whole area tile by tile at full detail, then the Enfusion bundle (for 16 to 20 km maps). Bundle tools fix up a bundle you already built, or check a profile. Workbench turns a bundle into a world in Arma Reforger Workbench.</span></span></label>
-      <div class="seg four" id="modeSeg">
-        <button type="button" data-mode="small" class="on">Small map</button>
-        <button type="button" data-mode="big">Big map</button>
-        <button type="button" data-mode="tools">Bundle tools</button>
-        <button type="button" data-mode="wb">Workbench</button>
-      </div>
-    </div>
-
     <div class="notice hidden" id="notice" role="status"></div>
 
-    <fieldset class="pane lockable" id="paneSmall">
-    <div class="form-grid">
+    <fieldset class="lockable" id="fsMain">
+      <!-- 1. Where -->
+      <div class="step" id="stepWhere">
+        <h3><span class="num">1</span>Where is your map?</h3>
+        <div class="seg three" id="whereSeg">
+          <button type="button" data-where="place" class="on">Pick a place</button>
+          <button type="button" data-where="area">Ready-made area</button>
+          <button type="button" data-where="files">My own terrain files</button>
+        </div>
 
-      <div class="field span2">
-        <label class="lbl">Data origin<span class="info" tabindex="0" role="button" aria-label="About data origin">i<span class="tip">Where the map's data comes from. My data builds from GeoTIFF files you supply: your own lidar DEM, optional sea-floor tiles, and local vector layers. Fetch (NASA + OSM) builds anywhere on Earth with no local data: SRTM elevation, ESA WorldCover land cover and live OpenStreetMap. Fetch is quicker to start but lower detail than your own lidar.</span></span></label>
-        <div class="seg" id="originSeg">
-          <button data-origin="supplied" class="on">My data</button>
-          <button data-origin="fetch">Fetch (NASA + OSM)</button>
-        </div>
-        <div class="warn-banner hidden" id="fetchWarn">
-          <strong>Elevation: USGS 3DEP lidar (1 m) in the US, SRTM (~30 m) elsewhere.</strong>
-          On surveyed US coasts the shoreline and nearshore sea floor are sharpened with
-          NOAA CUDEM (about 3 m). Fetch mode pulls elevation plus OpenStreetMap vectors and
-          ESA WorldCover land cover for the chosen area. Land cover is biome-level, not species,
-          so it skips species data (e.g. CALVEG) and forests are less detailed. Supply CALVEG
-          for named species.
-        </div>
-      </div>
-
-      <!-- Fetch mode: pan/zoom an OSM map, click to place the square -->
-      <div class="field fetch-only hidden span2" id="fetchPanel">
-        <label class="lbl">Location: pan the map, click to place the square<span class="info" tabindex="0" role="button" aria-label="About location">i<span class="tip">Choose where on Earth to build. Search a place name or type "lat, lon", then click the map to drop the centre of the terrain square. BB fetches elevation, land cover and OSM vectors for that exact area, anywhere in the world.</span></span></label>
-        <div class="search-row">
-          <input class="txt" id="fetchSearch" placeholder="place name, or 'lat, lon'">
-          <button id="fetchGo">Go</button>
-        </div>
-        <div id="fetchMap"></div>
-        <div class="map-off hidden" id="fetchMapOff">The map could not load (no internet, or unpkg.com is blocked). Type "lat, lon" in the box above and press Go to place the square.</div>
-        <div style="margin-top:10px">
-          <label class="lbl" for="fetchSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). In Fetch mode this sets how much ground is downloaded and the resolution it is built at.</span></span></label>
-          <select id="fetchSize"></select>
-        </div>
-        <div style="margin-top:10px">
-          <label class="lbl" for="fetchRes">Elevation source<span class="info" tabindex="0" role="button" aria-label="About elevation source">i<span class="tip">Where the DEM comes from. Auto picks USGS 3DEP lidar in the US (1 m, sharp), then falls back to global SRTM (~30 m) elsewhere. 1 m and 10 m force USGS 3DEP lidar (US only; if a spot has no lidar, it falls back). 30 m forces global SRTM, which is coarse but works anywhere and is the fastest to fetch.</span></span></label>
-          <select id="fetchRes">
-            <option value="auto">Auto: USGS 3DEP lidar in US, else SRTM (recommended)</option>
-            <option value="1">1 m: USGS 3DEP lidar (US only)</option>
-            <option value="10">10 m: USGS 3DEP (US only)</option>
-            <option value="30">30 m: global SRTM (fastest, works anywhere)</option>
-          </select>
-        </div>
-        <div style="margin-top:9px">
-          <label class="lbl" for="fetchPreserve" style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" id="fetchPreserve" checked style="width:auto;margin:0">
-            Keep cliffs and ridges sharp<span class="info" tabindex="0" role="button" aria-label="About keeping features sharp">i<span class="tip">When 1 m lidar is available (US) and you build a coarser cell such as 2 m, fetch at 1 m and keep cliffs, ridges, river channels and road cuts sharp. Flat ground is unchanged, so the file size is the same as plain 2 m. This suits multiplayer. No effect where only coarse elevation (SRTM) is available.</span></span>
-          </label>
-        </div>
-        <div style="margin-top:10px">
-          <label class="lbl" for="fetchRoadsSrc">Roads source<span class="info" tabindex="0" role="button" aria-label="About fetch roads source">i<span class="tip">Where road centre-lines come from. Overpass queries live OpenStreetMap (fast for small areas, but a busy mirror can return nothing). Geofabrik auto-downloads the OSM region extract for your area, caches it, then reads it offline (reliable, best for repeat builds). TIGER / Line is US Census roads per county; enter the county FIPS (06053 = Monterey).</span></span></label>
-          <select id="fetchRoadsSrc">
-            <option value="overpass">Overpass: live OpenStreetMap (default)</option>
-            <option value="geofabrik">Geofabrik: download region, then offline</option>
-            <option value="tiger">TIGER / Line: US Census (per county)</option>
-          </select>
-          <div id="fetchRoadsTiger" class="row2 hidden" style="margin-top:9px">
-            <input class="txt" id="fetchRoadsCounties" placeholder="county FIPS, e.g. 06053">
-            <input class="txt" id="fetchRoadsYear" inputmode="numeric" maxlength="4" placeholder="year">
+        <div id="wherePlace">
+          <div class="search-row">
+            <input class="txt" id="fetchSearch" placeholder="Search a place, or type: lat, lon" aria-label="Search a place">
+            <button id="fetchGo" type="button">Go</button>
+          </div>
+          <div id="fetchMap"></div>
+          <div class="map-off hidden" id="fetchMapOff">The map could not load (no internet, or unpkg.com is blocked). Type "lat, lon" in the box above and press Go to place the square.</div>
+          <div class="aoi-info" id="fetchInfo">Click the map to put the middle of your map there.</div>
+          <div class="sub">
+            <label class="lbl" for="fetchSize">Map size<span class="info" tabindex="0" role="button" aria-label="About map size">i<span class="tip">How wide the square is, and how far apart its height points are. Points closer together show finer ground, but the map is heavier for a server. 2 m suits most maps. Everon, the game's own island, is about 12 km across.</span></span></label>
+            <select id="fetchSize"></select>
           </div>
         </div>
-        <div style="margin-top:10px">
-          <label class="lbl" for="fetchOsmSrc">Water + buildings source<span class="info" tabindex="0" role="button" aria-label="About fetch water and buildings source">i<span class="tip">Lakes, rivers and building footprints. Overpass queries live OpenStreetMap (fast for small areas). Geofabrik auto-downloads the OSM region extract, caches it, then reads it offline (reliable). Water carves shorelines and riverbanks; buildings feed the object export.</span></span></label>
-          <select id="fetchOsmSrc">
-            <option value="overpass">Overpass: live OpenStreetMap (default)</option>
-            <option value="geofabrik">Geofabrik: download region, then offline</option>
-          </select>
+
+        <div id="whereArea" class="hidden">
+          <label class="lbl" for="areaSel" style="margin-top:8px">Area</label>
+          <select id="areaSel"></select>
+          <div class="hint" id="areaInfo"></div>
         </div>
-        <div class="aoi-info" id="fetchInfo">click the map to choose a centre</div>
-      </div>
 
-      <div class="field supplied-only">
-        <label class="lbl" for="profile">Profile<span class="info" tabindex="0" role="button" aria-label="About profile">i<span class="tip">The map's recipe: which species and biomes exist, and the rules that place them by elevation, slope, aspect, moisture and distance to water. It also sets default data sources. Big Sur is the flagship (CALVEG species data). The ca-* presets cover California's ecoregions and need no CALVEG. Swap the profile to paint a different landscape.</span></span></label>
-        <select id="profile"></select>
-        <div class="hint" id="profileInfo"></div>
-      </div>
-
-      <div class="field supplied-only">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="osm" style="margin:0">Water / building carve<span class="info r" tabindex="0" role="button" aria-label="About water and building carve">i<span class="tip">Clears vegetation where it should not grow: open water, river channels and building footprints, plus a margin around roads. Off = terrain and vegetation only, with no OSM lookups. This is faster and fully offline. On = BB reads the water and building layers you chose under Data sources and carves them out.</span></span></label>
+        <div id="whereFiles" class="hidden">
+          <label class="lbl" style="margin-top:8px">Terrain files<span class="info" tabindex="0" role="button" aria-label="About terrain files">i<span class="tip">Height maps as GeoTIFF files, for example USGS lidar. Several land files are joined into one. Sea-floor files go under the waterline. After a drop, say for each file if it is land or sea floor; click the pill to change it.</span></span></label>
+          <div class="drop" id="dropTiles" tabindex="0" role="button">
+            <div class="big">Drop GeoTIFF files here, or click to choose</div>
+            <div class="sub">land and sea floor</div>
           </div>
-          <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span>
-        </div>
-      </div>
-
-      <!-- Export building objects (footprints -> World Editor import CSV). Both modes. -->
-      <div class="field">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="objects" style="margin:0">Export objects<span class="info" tabindex="0" role="button" aria-label="About export objects">i<span class="tip">Also writes buildings (one game model per footprint, turned to its longest wall), fences, walls, power poles and sites as CSV files under objects/. Build in Workbench places them for you; no Object Import Tool needed. Buildings come from Overture (OSM + Google + Microsoft + Esri, de-duplicated), with an OSM fallback. Models come from the game; to change them edit objects/prefab_mapping.json and run biome-brain objects &lt;bundle&gt;.</span></span></label>
-          </div>
-          <span class="switch"><input type="checkbox" id="objects"><span class="slider"></span></span>
-        </div>
-        <select id="objectsSource" class="hidden" style="margin-top:8px">
-          <option value="auto">Auto: Overture if available, else OSM</option>
-          <option value="overture">Overture (OSM + Google + Microsoft)</option>
-          <option value="osm">OpenStreetMap only</option>
-        </select>
-      </div>
-
-      <!-- Export water / rivers / named locations / lone trees. Both modes. -->
-      <div class="field">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="features" style="margin:0">Export features<span class="info r" tabindex="0" role="button" aria-label="About export features">i<span class="tip">Also writes, under objects/: water.geojson (lakes), rivers.geojson, locations.geojson/.csv (named places), trees.csv (lone trees, at most a tenth of the map's tree total, 6,000 without lidar, unless the profile sets output.scattered_trees; with a lidar canopy they stand on the crowns the lidar shows outside the forests, else OSM trees are kept first and satellite trees thinned evenly; the forests are thinned to pay for them), scrub.csv (single bushes, at most 40,000; dunes and grass get at most a tenth) and rocks.csv (boulders in and beside channels). It also writes rivers.layer (water splines), carves the river channels into the heightmap and paints the riverbeds as pebbles (handoff/surface_riverbed.png). Every creek gets water, steep gullies too. Workbench places the trees, bushes and boulders only when Export objects is on too (it writes objects/prefab_mapping.json).</span></span></label>
-          </div>
-          <span class="switch"><input type="checkbox" id="features"><span class="slider"></span></span>
-        </div>
-      </div>
-
-      <!-- Export roads + trails as an Enfusion World Editor layer. -->
-      <div class="field">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="roads" style="margin:0">Export roads + trails<span class="info r" tabindex="0" role="button" aria-label="About export roads">i<span class="tip">Writes roads.layer: one terrain-following spline per road and trail, each naming its Arma Reforger road prefab. Build in Workbench adds the roads for you; nothing to drag by hand. Uses the roads source (pick Geofabrik for full OSM trail coverage; TIGER has almost no trails). Per-road detail is in objects/roads_reference.csv.</span></span></label>
-          </div>
-          <span class="switch"><input type="checkbox" id="roads"><span class="slider"></span></span>
-        </div>
-      </div>
-
-      <!-- Vegetation: optional satellite (NAIP NDVI) upstream refine. -->
-      <div class="field">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="imagery" style="margin:0">Satellite refine (vegetation)<span class="info" tabindex="0" role="button" aria-label="About satellite refine">i<span class="tip">Pulls NAIP aerial imagery (NDVI), US only. It sharpens canopy density, carves clearings the land cover missed, and finds lone trees in open fields for trees.csv. Rock ground paint then goes only on steep ground where the imagery shows no plants. Profiles with open_scrub_to (big-sur, point-sur-20k) also turn open summer-dry grass inside mapped scrub into grassland. Off = terrain and land cover alone, and slope alone decides rock paint.</span></span></label>
-          </div>
-          <span class="switch"><input type="checkbox" id="imagery"><span class="slider"></span></span>
-        </div>
-        <input class="txt hidden" id="imageryYear" type="number" min="2003" step="1" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:8px">
-        <input class="txt hidden" id="imagerySatmap" type="text" placeholder="Satellite map GeoTIFF (optional path)" title="Used for satellite_map.png, the ground seen from a distance, in place of NAIP. Any CRS; it is resampled to the map. NAIP still drives the vegetation refine and the lone trees." style="margin-top:8px">
-      </div>
-
-      <!-- Real sea floor on the exported heightmap (run --no-seabed when off). -->
-      <div class="field">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="seabed" style="margin:0">Sea floor<span class="info r" tabindex="0" role="button" aria-label="About sea floor">i<span class="tip">Gives the ocean on the finished heightmap a real sea floor: NOAA CUDEM near surveyed US coasts, GEBCO elsewhere. Runs only when the map has ocean, and needs internet. Off = the ocean keeps a flat fill. This is separate from "Auto sea floor" under Terrain tiles, which fills a missing ocean-floor tile.</span></span></label>
-          </div>
-          <span class="switch"><input type="checkbox" id="seabed" checked><span class="slider"></span></span>
-        </div>
-      </div>
-
-      <!-- One drop box for every heightmap tile; land vs sea floor is set per chip -->
-      <div class="field supplied-only span2">
-        <label class="lbl">Terrain tiles: drag land and sea-floor GeoTIFFs here<span class="info" tabindex="0" role="button" aria-label="About terrain tiles">i<span class="tip">Your elevation data: GeoTIFF heightmap tiles. Terrain (land) tiles mosaic into one DEM; ocean-floor (bathymetry) tiles merge underneath to shape the coast. Each dropped tile asks which it is. Click its pill to flip. US lidar (USGS 3DEP, 1 m) is best. Leave empty to use the profile’s own DEM.</span></span></label>
-        <div class="drop" id="dropTiles" tabindex="0" role="button">
-          <div class="big">Drop GeoTIFF tiles</div>
-        </div>
-        <div class="chips" id="chipsTiles"></div>
-        <div class="hint" id="demHint"></div>
-        <input type="file" id="fileTiles" accept=".tif,.tiff,.vrt" multiple hidden>
-        <label class="lbl" for="autoBathy" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px">
-          <input type="checkbox" id="autoBathy" checked style="width:auto;margin:0">
-          Auto sea floor when no bathy tile<span class="info" tabindex="0" role="button" aria-label="About auto sea floor">i<span class="tip">If your land DEM reaches the coast but you drop no ocean-floor tile, pull a real sea floor (NOAA CUDEM on surveyed US coasts, coarse GEBCO elsewhere) and drop it under the waterline, so the shore has a real seabed instead of a flat near-zero shelf. Needs network. Does nothing, and stays offline, when the DEM is fully inland. Ignored if you drop a bathy tile.</span></span>
-        </label>
-      </div>
-
-      <!-- Build area: whole DEM, or a square snapped to a valid Enfusion size -->
-      <div class="field supplied-only span2">
-        <label class="lbl" for="aoiMode">Build area<span class="info" tabindex="0" role="button" aria-label="About build area">i<span class="tip">Whole DEM builds the entire elevation file you supplied. Use it to process everything at once, and set Output cell size to coarsen it. Pick a square places a Reforger-sized tile (faces × cell) on a map, so the output matches a legal Enfusion terrain size. Use it for a game-ready map.</span></span></label>
-        <select id="aoiMode">
-          <option value="full">Whole DEM</option>
-          <option value="pick">Pick a square (Enfusion size)</option>
-        </select>
-
-        <div id="fullCellBox" style="margin-top:9px">
-          <label class="lbl" for="fullCell">Output cell size<span class="info" tabindex="0" role="button" aria-label="About output cell size">i<span class="tip">Metres between heightmap vertices in the exported map. Native keeps the source DEM’s own resolution. Pick a coarser value (for example 2 m from a 1 m lidar DEM) to resample the whole DEM down. Bohemia recommends 2 m: it is a quarter of the data of 1 m and plenty for most terrain. Finer than the source only interpolates.</span></span></label>
-          <select id="fullCell">
-            <option value="">Native: keep the DEM’s own resolution</option>
-            <option value="1">1 m</option>
-            <option value="1.5">1.5 m</option>
-            <option value="2">2 m (recommended)</option>
-            <option value="2.5">2.5 m</option>
-            <option value="3">3 m</option>
-          </select>
-          <div class="hint" id="fullCellHint"></div>
-        </div>
-
-        <div style="margin-top:9px">
-          <label class="lbl" for="preserveFeat" style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" id="preserveFeat" checked style="width:auto;margin:0">
-            Keep cliffs and ridges sharp when downsampling<span class="info" tabindex="0" role="button" aria-label="About keeping features sharp">i<span class="tip">On: when the DEM is resampled to a coarser cell (for example 1 m lidar to 2 m), keep cliffs, ridges, river channels and road cuts sharp. Flat ground is unchanged, so the file size is the same as plain 2 m. This suits multiplayer: a 2 m map is lighter for a server to simulate, but the terrain that matters for play stays crisp. Off: plain averaging, which rounds sharp breaks off. Only affects downsampling, not a native-resolution build.</span></span>
-          </label>
-        </div>
-
-        <div id="aoiPanel" class="hidden">
-          <div style="margin-top:9px">
-            <label class="lbl" for="aoiSize">Terrain size<span class="info" tabindex="0" role="button" aria-label="About terrain size">i<span class="tip">A Reforger terrain is grid size (faces, best a power of two) × grid cell size (metres between vertices). The menu lists common real sizes from about 2 km to ~51 km (Everon scale). Sizes larger than your DEM are padded past its edge. The build resamples your DEM to the faces and cell you pick.</span></span></label>
-            <select id="aoiSize"></select>
-          </div>
-
-          <div id="aoiMap" class="hidden"></div>
-          <div class="map-off hidden" id="aoiMapOff">The map could not load (no internet, or unpkg.com is blocked). Type the square's position in the boxes below, in the DEM's own coordinates.</div>
-          <div class="aoi-info" id="aoiInfo">click the map to place the square, or type a center below</div>
-
-          <div style="margin-top:9px">
-            <label class="lbl" for="aoiAnchor">Position by<span class="info" tabindex="0" role="button" aria-label="About position by">i<span class="tip">How the easting / northing boxes below place the square: by its Center coordinate, or by its SW (south-west) corner. The map and the boxes stay in sync. Click the map, or type exact coordinates in the DEM's own CRS.</span></span></label>
-            <select id="aoiAnchor">
-              <option value="center">Center coordinate</option>
-              <option value="sw">SW corner coordinate</option>
+          <div class="chips" id="chipsTiles"></div>
+          <div class="hint" id="demHint"></div>
+          <input type="file" id="fileTiles" accept=".tif,.tiff,.vrt" multiple hidden>
+          <div class="sub">
+            <label class="lbl" for="aoiMode">How much of it<span class="info" tabindex="0" role="button" aria-label="About how much of it">i<span class="tip">A square is cut to a size the game accepts, so it can go on to Workbench. All of it builds everything in your files as it is.</span></span></label>
+            <select id="aoiMode">
+              <option value="pick">A square of it (a size the game accepts)</option>
+              <option value="full">All of it</option>
             </select>
-            <div class="coords">
-              <input class="txt" id="aoiX" inputmode="decimal" placeholder="easting (X)">
-              <input class="txt" id="aoiY" inputmode="decimal" placeholder="northing (Y)">
+          </div>
+          <div id="aoiPanel">
+            <div class="sub hidden" id="aoiSizeRow">
+              <label class="lbl" for="aoiSize">Map size</label>
+              <select id="aoiSize"></select>
             </div>
-            <div class="hint" id="aoiCrsHint"></div>
+            <div id="aoiMap" class="hidden"></div>
+            <div class="map-off hidden" id="aoiMapOff">The map could not load (no internet, or unpkg.com is blocked). Type the square's position in the boxes below, in the coordinates of your files.</div>
+            <div class="aoi-info" id="aoiInfo">Drop your files first. Then click the map to place the square.</div>
+            <details class="fold hidden" id="aoiExact">
+              <summary>Type the exact position</summary>
+              <select id="aoiAnchor" aria-label="Position by">
+                <option value="center">Middle of the square</option>
+                <option value="sw">South-west corner</option>
+              </select>
+              <div class="coords">
+                <input class="txt" id="aoiX" inputmode="decimal" placeholder="easting (X)">
+                <input class="txt" id="aoiY" inputmode="decimal" placeholder="northing (Y)">
+              </div>
+              <div class="hint" id="aoiCrsHint"></div>
+            </details>
           </div>
         </div>
       </div>
 
-      <!-- Data sources: where everything comes from, pre-filled from the profile -->
-      <details class="sources supplied-only span2" open>
-        <summary>Data sources</summary>
-        <div class="form-grid">
-
-          <div class="field">
-            <label class="lbl">Vegetation: species polygons (CALVEG)<span class="info" tabindex="0" role="button" aria-label="About CALVEG vegetation">i<span class="tip">Species-level vegetation polygons from the US Forest Service (CALVEG / Existing Vegetation). This is the best “what grows here” source for California: it names the actual species, so forests come out as redwood, oak or chaparral instead of one generic green. Drop the .gdb folder or a .shp set. Optional. Without it, the profile falls back to terrain bands plus land cover.</span></span></label>
-            <div class="drop mini" id="dropCalveg" tabindex="0" role="button">
-              <div class="big">Drop CALVEG data</div>
-            </div>
-            <button class="src-folder" id="folderCalveg" type="button">or choose a .gdb folder…</button>
-            <div class="chips" id="chipsCalveg"></div>
-            <div class="hint" id="hintCalveg"></div>
-            <input type="file" id="fileCalveg" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
-            <input type="file" id="folderCalvegInput" webkitdirectory directory multiple hidden>
-          </div>
-
-          <div class="field">
-            <label class="lbl" for="lcSrc">Global land cover (outside California)<span class="info r" tabindex="0" role="button" aria-label="About global land cover">i<span class="tip">ESA WorldCover is a free global land-cover raster at 10 m: forest, grassland, cropland, water, built-up and so on. Use it outside California, where CALVEG does not reach, to tell broad cover types apart. It labels cover, not species, so it is lower detail than CALVEG. Drop the GeoTIFF.</span></span></label>
-            <select id="lcSrc">
-              <option value="none">None: use CALVEG + terrain only</option>
-              <option value="worldcover">ESA WorldCover (10 m, global)</option>
-            </select>
-            <div id="lcFile" style="margin-top:9px" hidden>
-              <div class="drop mini" id="dropLc" tabindex="0" role="button">
-                <div class="big">Drop WorldCover GeoTIFF</div>
-              </div>
-              <div class="chips" id="chipsLc"></div>
-              <div class="hint" id="hintLc"></div>
-              <input type="file" id="fileLc" accept=".tif,.tiff,.vrt" multiple hidden>
-            </div>
-          </div>
-
-          <div class="field">
-            <label class="lbl" for="roadsSrc">Roads<span class="info" tabindex="0" role="button" aria-label="About roads">i<span class="tip">Where road centre-lines come from. TIGER/Line pulls free US Census road data per county. Enter the county FIPS code (for example 06053 = Monterey). Geofabrik auto-downloads the OSM region extract for your area (no manual download). File reads a local shapefile or GeoJSON you drop. Overpass queries live OpenStreetMap. Roads flatten the terrain under them and can drive surface changes.</span></span></label>
-            <select id="roadsSrc">
-              <option value="tiger">TIGER / Line: US Census (per county)</option>
-              <option value="geofabrik">Geofabrik: auto-download the region (OSM)</option>
-              <option value="file">File: drop a shapefile / GeoJSON</option>
-              <option value="overpass">Overpass: live OpenStreetMap</option>
-            </select>
-            <div id="roadsTiger" class="row2" style="margin-top:9px">
-              <input class="txt" id="roadsCounties" placeholder="county FIPS, e.g. 06053">
-              <input class="txt" id="roadsYear" inputmode="numeric" maxlength="4" placeholder="year">
-            </div>
-            <div id="roadsFileBox" style="margin-top:9px">
-              <div class="drop mini" id="dropRoads" tabindex="0" role="button">
-                <div class="big">Drop roads data</div>
-              </div>
-              <div class="chips" id="chipsRoads"></div>
-              <div class="hint" id="hintRoads"></div>
-              <input type="file" id="fileRoads" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
-            </div>
-          </div>
-
-          <div class="field">
-            <label class="lbl" for="osmSrc">Water + buildings<span class="info r" tabindex="0" role="button" aria-label="About water and buildings">i<span class="tip">Lakes, rivers and building footprints. Geofabrik auto-downloads the OpenStreetMap region extract for your area, caches it, then reads it offline, with no manual download. File reads a Geofabrik extract (.gpkg / .shp) you already have. Overpass queries live OpenStreetMap instead (best for small areas). Water carves shorelines and riverbanks; buildings feed the object export (World Editor CSVs).</span></span></label>
-            <select id="osmSrc">
-              <option value="geofabrik">Geofabrik: auto-download the region (OSM)</option>
-              <option value="file">File: drop a Geofabrik extract (.gpkg / .shp)</option>
-              <option value="overpass">Overpass: live OpenStreetMap</option>
-            </select>
-            <div id="osmFile" style="margin-top:9px">
-              <label class="lbl" style="font-size:.78rem">Water layer</label>
-              <div class="drop mini" id="dropWater" tabindex="0" role="button">
-                <div class="big">Drop water layer</div>
-              </div>
-              <div class="chips" id="chipsWater"></div>
-              <div class="hint" id="hintWater"></div>
-              <input type="file" id="fileWater" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
-              <label class="lbl" style="font-size:.78rem; margin-top:11px">Buildings layer</label>
-              <div class="drop mini" id="dropBuild" tabindex="0" role="button">
-                <div class="big">Drop buildings layer</div>
-              </div>
-              <div class="chips" id="chipsBuild"></div>
-              <div class="hint" id="hintBuild"></div>
-              <input type="file" id="fileBuild" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
-            </div>
-          </div>
-
+      <!-- 2. Look -->
+      <div class="step" id="stepLook">
+        <h3><span class="num">2</span>What should grow there?</h3>
+        <div id="lookPick">
+          <select id="profile" aria-label="Look"></select>
+          <div class="hint" id="profileInfo"></div>
         </div>
-      </details>
+        <div class="hint hidden" id="lookArea">This area has its own look.</div>
+      </div>
 
-      <button class="run span2" id="run" type="button">Build map</button>
-    </div>
+      <!-- 3. Build -->
+      <div class="step" id="stepBuild">
+        <h3><span class="num">3</span>Build it</h3>
+        <div class="plan" id="planBox" aria-live="polite">
+          <div class="plan-name hidden" id="planName"><b id="planNameTxt"></b><span id="planSize"></span>
+            <button type="button" class="link" id="planRename">change name</button></div>
+          <ol class="plan-steps" id="planSteps"></ol>
+          <div class="plan-total hidden" id="planTotal"></div>
+          <div class="plan-note" id="planNote">Finish steps 1 and 2 to see what will happen.</div>
+        </div>
+        <label class="check" id="stopRow"><input type="checkbox" id="stopAfter"> Stop after the map files (do not go on to Workbench)</label>
+        <button class="run" id="run" type="button">Build my map</button>
+      </div>
     </fieldset>
 
-    <!-- Big map: run-full (tiles) then bundle-full (the Enfusion bundle) -->
-    <fieldset class="pane lockable hidden" id="paneBig">
-    <div class="form-grid">
-      <div class="field span2">
-        <label class="lbl" for="bigProfile">Profile<span class="info" tabindex="0" role="button" aria-label="About big map profile">i<span class="tip">A big map needs a profile with an area (aoi) and a tiling block, like point-sur-20k. Biome Brain builds that whole area at full detail, one tile at a time, so memory stays low. Not sure? Use Check profile under Bundle tools.</span></span></label>
-        <select id="bigProfile"></select>
-        <div class="hint" id="bigProfileInfo"></div>
-      </div>
-      <div class="field">
-        <label class="lbl" for="bigOsmSrc">Water + buildings source<span class="info" tabindex="0" role="button" aria-label="About big map OSM source">i<span class="tip">Where lakes, rivers, buildings and railways come from. Geofabrik downloads the OSM region extract once, caches it, then reads it offline: best for big maps. Overpass asks live OpenStreetMap and is slow and throttled on big areas. File uses the extract set in the profile.</span></span></label>
-        <select id="bigOsmSrc">
-          <option value="">Profile setting</option>
-          <option value="geofabrik">Geofabrik: download region, then offline</option>
-          <option value="overpass">Overpass: live OpenStreetMap</option>
-          <option value="file">File: the extract named in the profile</option>
-        </select>
-      </div>
-      <div class="field">
-        <label class="lbl" for="bigLimit">Test run: first tiles only<span class="info r" tabindex="0" role="button" aria-label="About test run">i<span class="tip">Build only the first few tiles to check the settings quickly. Leave it empty to build every tile.</span></span></label>
-        <input class="txt" id="bigLimit" inputmode="numeric" placeholder="all tiles">
-      </div>
-      <div class="field span2">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="bigNoOsm" style="margin:0">Skip OpenStreetMap</label>
-            <div class="pdesc">Terrain and vegetation only: no water, building or road carving, and no OSM downloads.</div>
-          </div>
-          <span class="switch"><input type="checkbox" id="bigNoOsm"><span class="slider"></span></span>
-        </div>
-      </div>
-      <div class="field span2">
-        <div class="toggle">
-          <div>
-            <label class="lbl" for="bigBundle" style="margin:0">Make the Enfusion bundle right after</label>
-            <div class="pdesc">When the tiles are done, write the bundle Workbench needs (heightmap, ground paint, satellite map, objects, rivers, roads) into the out folder. About 10 to 15 minutes at 20 km.</div>
-          </div>
-          <span class="switch"><input type="checkbox" id="bigBundle" checked><span class="slider"></span></span>
-        </div>
-      </div>
-      <div class="field">
-        <label class="check"><input type="checkbox" id="bigObjects" checked> Objects (buildings, fences, power)</label>
-        <label class="check"><input type="checkbox" id="bigFeatures" checked> Features (water, rivers, trees, bushes, rocks; Workbench places trees, bushes and rocks only with Objects on)</label>
-        <label class="check"><input type="checkbox" id="bigRoads" checked> Roads + trails</label>
-        <label class="check"><input type="checkbox" id="bigSeabed" checked> Sea floor</label>
-      </div>
-      <div class="field">
-        <label class="lbl" for="bigObjectsSource">Buildings from</label>
-        <select id="bigObjectsSource">
-          <option value="auto">Auto: Overture if available, else OSM</option>
-          <option value="overture">Overture (OSM + Google + Microsoft)</option>
-          <option value="osm">OpenStreetMap only</option>
-        </select>
-        <div class="hint">These bundle options apply to both buttons below.</div>
-      </div>
-      <button class="run span2" id="bigRun" type="button">Build big map</button>
-      <button class="run ghost small span2" id="bigBundleOnly" type="button">Make bundle only (tiles already built)</button>
-      <div class="hint span2">The tiles go to the out folder as &lt;profile&gt;_full and the bundle as &lt;profile&gt;. A big map can take hours. You can close this page: the build keeps going, and the page picks it up again when you come back. A queued bundle step (bundle options changed) starts only while this page is open, so if you close it, the bundle step waits until you come back.</div>
-    </div>
-    </fieldset>
+    <button class="run stop hidden" id="stop" type="button">Stop</button>
+    <div class="busy-note hidden" id="busyNote"></div>
 
-    <!-- Bundle tools: enfusion --write, trees, doctor -->
-    <div class="pane hidden" id="paneTools">
+    <!-- Options -->
+    <details class="sources" id="optBox">
+      <summary>Options<span class="sum-note" id="optNote"></span></summary>
+      <fieldset class="lockable" id="fsOpt">
+
+        <div class="opt-group">
+          <h4>What goes in the map</h4>
+          <div class="toggle"><div><label class="lbl" for="objects">Buildings, fences and power lines</label>
+            <div class="desc">Also needed for single trees, bushes and rocks to show up in Workbench.</div></div>
+            <span class="switch"><input type="checkbox" id="objects" checked><span class="slider"></span></span></div>
+          <div class="sub" id="objectsSourceRow">
+            <label class="lbl" for="objectsSource">Buildings from</label>
+            <select id="objectsSource">
+              <option value="auto">Choose for me (recommended)</option>
+              <option value="overture">Overture (OpenStreetMap + Google + Microsoft)</option>
+              <option value="osm">OpenStreetMap only</option>
+            </select>
+          </div>
+          <div class="toggle"><div><label class="lbl" for="features">Rivers, lakes, single trees, bushes and rocks</label></div>
+            <span class="switch"><input type="checkbox" id="features" checked><span class="slider"></span></span></div>
+          <div class="toggle"><div><label class="lbl" for="roads">Roads and trails</label></div>
+            <span class="switch"><input type="checkbox" id="roads" checked><span class="slider"></span></span></div>
+          <div class="toggle"><div><label class="lbl" for="seabed">Real sea floor</label>
+            <div class="desc">Off: the sea gets a flat floor.</div></div>
+            <span class="switch"><input type="checkbox" id="seabed" checked><span class="slider"></span></span></div>
+          <div class="toggle"><div><label class="lbl" for="imagery">Use aerial photos (US only)</label>
+            <div class="desc">Thins and clears the plants where the photos show open ground, and colours the ground seen from far away. Skipped by itself where there are no photos.</div></div>
+            <span class="switch"><input type="checkbox" id="imagery" checked><span class="slider"></span></span></div>
+          <div class="sub" id="imageryMore">
+            <label class="lbl" for="imageryYear">Photo year</label>
+            <input class="txt" id="imageryYear" inputmode="numeric" maxlength="4" placeholder="newest">
+            <label class="lbl" for="imagerySatmap" style="margin-top:9px">Your own satellite image for the ground colour</label>
+            <input class="txt" id="imagerySatmap" type="text" placeholder="full path of a GeoTIFF (optional)">
+          </div>
+          <div class="toggle"><div><label class="lbl" for="osm">Keep plants off roads, water and houses</label>
+            <div class="desc">Off: terrain and plants only, with nothing read from OpenStreetMap.</div></div>
+            <span class="switch"><input type="checkbox" id="osm" checked><span class="slider"></span></span></div>
+        </div>
+
+        <div class="opt-group" id="optData">
+          <h4>Where the data comes from</h4>
+          <!-- place -->
+          <div data-for="place">
+            <label class="lbl" for="fetchRes">Ground height</label>
+            <select id="fetchRes">
+              <option value="auto">Choose for me: 1 m lidar in the US, else 30 m (recommended)</option>
+              <option value="1">1 m lidar (US only)</option>
+              <option value="10">10 m (US only)</option>
+              <option value="30">30 m, anywhere (fastest)</option>
+            </select>
+            <label class="check top"><input type="checkbox" id="fetchPreserve" checked> Keep cliffs and ridges sharp</label>
+            <label class="lbl" for="fetchRoadsSrc">Roads</label>
+            <select id="fetchRoadsSrc">
+              <option value="auto">Choose for me (recommended)</option>
+              <option value="overpass">OpenStreetMap, live (good for small maps)</option>
+              <option value="geofabrik">OpenStreetMap, whole region downloaded once (good for big maps)</option>
+              <option value="tiger">US Census roads (TIGER, per county)</option>
+            </select>
+            <div id="fetchRoadsTiger" class="row2 hidden" style="margin-top:9px">
+              <input class="txt" id="fetchRoadsCounties" placeholder="county number (FIPS), e.g. 06053">
+              <input class="txt" id="fetchRoadsYear" inputmode="numeric" maxlength="4" placeholder="year">
+            </div>
+            <label class="lbl top" for="fetchOsmSrc">Water and buildings</label>
+            <select id="fetchOsmSrc">
+              <option value="auto">Choose for me (recommended)</option>
+              <option value="overpass">OpenStreetMap, live (good for small maps)</option>
+              <option value="geofabrik">OpenStreetMap, whole region downloaded once (good for big maps)</option>
+            </select>
+          </div>
+          <!-- ready-made area -->
+          <div data-for="area" class="hidden">
+            <label class="lbl" for="areaOsmSrc">Water and buildings</label>
+            <select id="areaOsmSrc">
+              <option value="auto">As set for this area (recommended)</option>
+              <option value="geofabrik">OpenStreetMap, whole region downloaded once</option>
+              <option value="overpass">OpenStreetMap, live (slow for big maps)</option>
+              <option value="file">The file named in the area's profile</option>
+            </select>
+          </div>
+          <!-- own files -->
+          <div data-for="files" class="hidden">
+            <div id="fullCellBox" class="hidden">
+              <label class="lbl" for="fullCell">Distance between height points</label>
+              <select id="fullCell">
+                <option value="">As in your files</option>
+                <option value="1">1 m</option>
+                <option value="1.5">1.5 m</option>
+                <option value="2">2 m (recommended)</option>
+                <option value="2.5">2.5 m</option>
+                <option value="3">3 m</option>
+              </select>
+              <div class="hint" id="fullCellHint"></div>
+            </div>
+            <label class="check top"><input type="checkbox" id="preserveFeat" checked> Keep cliffs and ridges sharp</label>
+            <label class="check"><input type="checkbox" id="autoBathy" checked> Fetch a sea floor when you dropped none</label>
+
+            <div class="form-grid">
+              <div class="field">
+                <label class="lbl">Plant map (CALVEG)<span class="info" tabindex="0" role="button" aria-label="About CALVEG">i<span class="tip">The US Forest Service's map of what grows where, for California. With it, forests come out as redwood, oak or chaparral. Without it, the look's own rules decide. Drop the .gdb folder or a .shp set.</span></span></label>
+                <div class="drop mini" id="dropCalveg" tabindex="0" role="button"><div class="big">Drop CALVEG data</div></div>
+                <button class="src-folder" id="folderCalveg" type="button">or choose a .gdb folder…</button>
+                <div class="chips" id="chipsCalveg"></div>
+                <div class="hint" id="hintCalveg"></div>
+                <input type="file" id="fileCalveg" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+                <input type="file" id="folderCalvegInput" webkitdirectory directory multiple hidden>
+              </div>
+              <div class="field">
+                <label class="lbl" for="lcSrc">Land cover outside California</label>
+                <select id="lcSrc">
+                  <option value="none">None</option>
+                  <option value="worldcover">ESA WorldCover file (10 m, whole world)</option>
+                </select>
+                <div id="lcFile" style="margin-top:9px" hidden>
+                  <div class="drop mini" id="dropLc" tabindex="0" role="button"><div class="big">Drop WorldCover GeoTIFF</div></div>
+                  <div class="chips" id="chipsLc"></div>
+                  <div class="hint" id="hintLc"></div>
+                  <input type="file" id="fileLc" accept=".tif,.tiff,.vrt" multiple hidden>
+                </div>
+              </div>
+              <div class="field">
+                <label class="lbl" for="roadsSrc">Roads</label>
+                <select id="roadsSrc">
+                  <option value="geofabrik">OpenStreetMap, whole region downloaded once</option>
+                  <option value="overpass">OpenStreetMap, live</option>
+                  <option value="tiger">US Census roads (TIGER, per county; no trails)</option>
+                  <option value="file">A file I drop</option>
+                </select>
+                <div id="roadsTiger" class="row2" style="margin-top:9px">
+                  <input class="txt" id="roadsCounties" placeholder="county number (FIPS), e.g. 06053">
+                  <input class="txt" id="roadsYear" inputmode="numeric" maxlength="4" placeholder="year">
+                </div>
+                <div id="roadsFileBox" style="margin-top:9px">
+                  <div class="drop mini" id="dropRoads" tabindex="0" role="button"><div class="big">Drop roads data</div></div>
+                  <div class="chips" id="chipsRoads"></div>
+                  <div class="hint" id="hintRoads"></div>
+                  <input type="file" id="fileRoads" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+                </div>
+              </div>
+              <div class="field">
+                <label class="lbl" for="osmSrc">Water and buildings</label>
+                <select id="osmSrc">
+                  <option value="geofabrik">OpenStreetMap, whole region downloaded once</option>
+                  <option value="overpass">OpenStreetMap, live</option>
+                  <option value="file">Files I drop (Geofabrik .gpkg or .shp)</option>
+                </select>
+                <div id="osmFile" style="margin-top:9px">
+                  <div class="drop mini" id="dropWater" tabindex="0" role="button"><div class="big">Drop water layer</div></div>
+                  <div class="chips" id="chipsWater"></div>
+                  <div class="hint" id="hintWater"></div>
+                  <input type="file" id="fileWater" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+                  <div class="drop mini" id="dropBuild" tabindex="0" role="button" style="margin-top:9px"><div class="big">Drop buildings layer</div></div>
+                  <div class="chips" id="chipsBuild"></div>
+                  <div class="hint" id="hintBuild"></div>
+                  <input type="file" id="fileBuild" accept=".shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json" multiple hidden>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="opt-group">
+          <h4>Name and quick test</h4>
+          <label class="lbl" for="mapName">Map name</label>
+          <input class="txt" id="mapName" maxlength="60" placeholder="chosen for you" autocomplete="off">
+          <div class="hint">The map files go into a folder with this name.</div>
+          <div id="limitRow">
+            <label class="lbl top" for="limitTiles">Quick test: only the first pieces</label>
+            <input class="txt" id="limitTiles" inputmode="numeric" placeholder="empty = the whole map">
+            <div class="hint">Big maps only. Type 1 or 2 to check your choices quickly. It stops after the map files.</div>
+          </div>
+          <label class="check top"><input type="checkbox" id="remake"> Make the map files again, even when they are ready</label>
+        </div>
+
+        <div class="opt-group" id="optWb">
+          <h4>Workbench</h4>
+          <div class="hint hidden" id="wbReason"></div>
+          <div class="notice info hidden" id="wbRunningNote"><b>Workbench is open right now.</b> Save your work there. Close it if it shows another project.</div>
+          <div class="form-grid">
+            <div class="field">
+              <label class="lbl" for="wbAddon">Project<span class="info" tabindex="0" role="button" aria-label="About project">i<span class="tip">The Workbench project (addon) the world goes into. Choose for me: the project this map went to before, else a new one with the map's name.</span></span></label>
+              <select id="wbAddon"></select>
+              <input class="txt hidden" id="wbAddonNew" placeholder="new project name" maxlength="80" style="margin-top:8px">
+              <div class="hint" id="wbAddonInfo"></div>
+            </div>
+            <div class="field">
+              <label class="lbl" for="wbWorld">World name</label>
+              <input class="txt" id="wbWorld" list="wbWorlds" maxlength="64" placeholder="chosen for you" autocomplete="off">
+              <datalist id="wbWorlds"></datalist>
+            </div>
+            <div class="field">
+              <label class="lbl" for="wbTitle">Title shown in the game</label>
+              <input class="txt" id="wbTitle" maxlength="80" placeholder="the project's name">
+            </div>
+            <div class="field">
+              <label class="lbl" for="wbHow">New, update or carry on</label>
+              <select id="wbHow">
+                <option value="auto">Choose for me (recommended)</option>
+                <option value="new">New world</option>
+                <option value="update">Update: replace the map in the world</option>
+                <option value="resume">Carry on with a stopped build</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="wbTile">Piece size in Workbench (m)<span class="info" tabindex="0" role="button" aria-label="About piece size">i<span class="tip">Big maps go into Workbench in square pieces this wide, so memory stays low. Empty: 1024 for maps over 4 km, else one piece. 0: one piece. Allowed: 0, or 256 to 8192.</span></span></label>
+              <input class="txt" id="wbTile" inputmode="numeric" placeholder="chosen for you">
+            </div>
+            <div class="field">
+              <label class="lbl">Leave out of the world</label>
+              <label class="check"><input type="checkbox" id="wbNoRoads"> Roads</label>
+              <label class="check"><input type="checkbox" id="wbNoObjects"> Buildings and other objects</label>
+              <label class="check"><input type="checkbox" id="wbNoVeg"> Forests</label>
+            </div>
+            <label class="check span2"><input type="checkbox" id="wbNoAuto"> I answer Workbench's "Script Authorization" question myself</label>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="mini-btn" id="wbOpenAddon">Open project folder</button>
+            <button type="button" class="mini-btn" id="wbRefresh">Refresh lists</button>
+          </div>
+        </div>
+        <button type="button" class="link" id="optReset">Set all options back to normal</button>
+      </fieldset>
+    </details>
+
+    <!-- Fix or redo a step -->
+    <details class="sources" id="fixBox">
+      <summary>Fix or redo a step</summary>
       <div class="field">
-        <label class="lbl" for="toolBundle">Bundle<span class="info" tabindex="0" role="button" aria-label="About bundles">i<span class="tip">A bundle is a finished build in the out folder: the folder holding heightmap.asc and manifest.json. Small maps and big maps both make one.</span></span></label>
+        <label class="lbl" for="toolBundle">Finished map files</label>
         <select id="toolBundle"></select>
         <div class="hint" id="toolBundleInfo"></div>
         <div class="btn-row">
@@ -818,88 +821,48 @@
       </div>
       <fieldset class="lockable" id="fsTools">
         <div class="field tool">
-          <div class="tool-title">Rewrite forest outlines</div>
-          <div class="pdesc">Writes handoff/vegetation_outlines.txt and ENFUSION_IMPORT.md again from the files in this bundle (roads.layer, handoff/enfusion_mapping.json). Use it if the outlines are missing, after you edit those files, or after updating Biome Brain. Profile changes need a new bundle.</div>
-          <button class="run ghost small" id="toolOutlines" type="button">Rewrite forest outlines</button>
+          <div class="tool-title">Build these in Workbench</div>
+          <div class="pdesc">Puts the map files picked above into a Workbench world. It uses the Workbench choices under Options.</div>
+          <div class="hint" id="wbPlan"></div>
+          <button class="run ghost small" id="wbRun" type="button">Build in Workbench</button>
         </div>
         <div class="field tool">
-          <div class="tool-title">Re-place lone trees</div>
-          <div class="pdesc">Places the lone trees again and rewrites objects/trees.csv and the forest outlines, so the map's tree total stays the same. A bundle built with a lidar canopy takes them from the lidar; any other finds them in NAIP satellite imagery (US only). Trees stay off roads. OSM-mapped trees all stay; the limit is the profile's scattered_trees (a tenth of the map's tree total if it sets none: 6,000 without lidar). A bundle built without Export features has no lone trees.</div>
-          <input class="txt" id="toolTreesYear" inputmode="numeric" maxlength="4" placeholder="NAIP year (optional, e.g. 2022)" style="margin-top:9px">
-          <button class="run ghost small" id="toolTrees" type="button">Re-place trees</button>
+          <div class="tool-title">Write the forest outlines again</div>
+          <div class="pdesc">Use this if the outlines are missing, or after updating Biome Brain. A changed look needs a new map.</div>
+          <button class="run ghost small" id="toolOutlines" type="button">Write forest outlines</button>
+        </div>
+        <div class="field tool">
+          <div class="tool-title">Place the single trees again</div>
+          <div class="pdesc">The trees that stand outside the forests. Found in your lidar, or in aerial photos (US only).</div>
+          <input class="txt" id="toolTreesYear" inputmode="numeric" maxlength="4" placeholder="photo year (optional, e.g. 2022)" style="margin-top:9px">
+          <button class="run ghost small" id="toolTrees" type="button">Place trees again</button>
+        </div>
+        <div class="field tool">
+          <div class="tool-title">Make the map files of a big map again</div>
+          <div class="pdesc">For a big map whose pieces are all made. Uses what is ticked under "What goes in the map". Much quicker than building it all again.</div>
+          <select id="tilesSel" style="margin-top:9px"></select>
+          <button class="run ghost small" id="bundleOnly" type="button">Make map files from the pieces</button>
         </div>
       </fieldset>
-      <fieldset id="fsDoctor" style="border-top:1px solid var(--line); padding-top:13px">
-        <div class="tool-title">Check a profile</div>
-        <div class="pdesc">Lists what a profile has, what it still needs, and what to run next. Works while a build is running.</div>
+      <div class="field tool" id="fsDoctor">
+        <div class="tool-title">Check a look</div>
+        <div class="pdesc">Lists the data a look has and what it still needs. Works while a build is running.</div>
         <select id="docProfile" style="margin-top:9px"></select>
         <div class="hint" id="docProfileInfo"></div>
-        <button class="run ghost small" id="docRun" type="button">Check profile</button>
-      </fieldset>
-    </div>
-
-    <!-- Workbench: enfusion/tools/Build-EnfusionMap.ps1 -->
-    <div class="pane hidden" id="paneWb">
-      <div class="warn-banner" id="wbWarn" style="margin-bottom:14px">
-        <strong>Close Workbench if it is open on another project.</strong>
-        Only the first Workbench gets the connection the build uses. The build starts
-        Workbench on your addon if it is not running. Stop ends the build script only: it never
-        closes Workbench, and you can finish the world later with Resume.
-        <div id="wbRunningNote" class="hidden" style="margin-top:6px"><strong>Workbench is open right now.</strong> Make sure it is not open on another project.</div>
+        <button class="run ghost small" id="docRun" type="button">Check this look</button>
       </div>
-      <fieldset class="lockable" id="fsWb">
-      <div class="form-grid">
-        <div class="field span2">
-          <label class="lbl" for="wbBundle">Bundle<span class="info" tabindex="0" role="button" aria-label="About Workbench bundle">i<span class="tip">The finished build to turn into a world: terrain, ground paint, forests, roads, rivers and objects. Big maps: run Big map with "Make the Enfusion bundle" first.</span></span></label>
-          <select id="wbBundle"></select>
-          <div class="hint" id="wbBundleInfo"></div>
-        </div>
-        <div class="field">
-          <label class="lbl" for="wbAddon">Addon<span class="info" tabindex="0" role="button" aria-label="About addon">i<span class="tip">The Workbench project (addon) the world goes into. Pick one, or choose "New addon" and type a name to create it. Addons live outside OneDrive so syncing does not fight Workbench.</span></span></label>
-          <select id="wbAddon"></select>
-          <input class="txt hidden" id="wbAddonNew" placeholder="new addon name, e.g. PointSur" maxlength="80" style="margin-top:8px">
-          <div class="hint" id="wbAddonInfo"></div>
-        </div>
-        <div class="field">
-          <label class="lbl" for="wbWorld">World name<span class="info r" tabindex="0" role="button" aria-label="About world name">i<span class="tip">The world file in the addon (letters, digits and _ only). Pick an existing world from the list, or type a new name.</span></span></label>
-          <input class="txt" id="wbWorld" list="wbWorlds" maxlength="64" placeholder="e.g. PointSur" autocomplete="off">
-          <datalist id="wbWorlds"></datalist>
-        </div>
-        <div class="field">
-          <label class="lbl" for="wbTitle">Title (optional)</label>
-          <input class="txt" id="wbTitle" maxlength="80" placeholder="shown in the game">
-        </div>
-        <div class="field">
-          <label class="lbl" for="wbTile">Tile size (m)<span class="info r" tabindex="0" role="button" aria-label="About tile size">i<span class="tip">Big maps are built in square pieces this many metres wide, saving between pieces so Workbench memory stays low. 1024 is right for maps over 4 km (a 20 km map peaks near 12 GB in Workbench; empty sea tiles are passed over, and the build pauses by itself if memory gets too high). 0 builds it in one piece, fine for small maps. Allowed: 0, or 256 to 8192.</span></span></label>
-          <input class="txt" id="wbTile" inputmode="numeric" placeholder="0">
-          <div class="hint" id="wbTileHint"></div>
-        </div>
-        <div class="field span2">
-          <div class="wb-state" id="wbState">Pick an addon and a world.</div>
-          <label class="check"><input type="checkbox" id="wbUpdate"> Update: replace the Biome Brain import already in this world</label>
-          <label class="check"><input type="checkbox" id="wbResume"> Resume: finish a stopped build of this world</label>
-        </div>
-        <div class="field span2">
-          <label class="lbl">Leave out<span class="info" tabindex="0" role="button" aria-label="About leave out">i<span class="tip">Skip parts of the import. Auto-approve answers Workbench's "Script Authorization Required" box with Yes to All, and only for Biome Brain's own scripts. Turn it off to answer it yourself.</span></span></label>
-          <label class="check"><input type="checkbox" id="wbNoRoads"> No roads</label>
-          <label class="check"><input type="checkbox" id="wbNoObjects"> No objects</label>
-          <label class="check"><input type="checkbox" id="wbNoVeg"> No vegetation (forest areas)</label>
-          <label class="check"><input type="checkbox" id="wbNoAuto"> No auto-approve (answer the script box yourself)</label>
-        </div>
-        <button class="run span2" id="wbRun" type="button">Build in Workbench</button>
-        <div class="hint span2" id="wbReason"></div>
-      </div>
-      </fieldset>
-      <div class="btn-row">
-        <button type="button" class="mini-btn" id="wbOpenBundle">Open bundle folder</button>
-        <button type="button" class="mini-btn" id="wbOpenAddon">Open addon folder</button>
-        <button type="button" class="mini-btn" id="wbRefresh">Refresh lists</button>
-      </div>
-    </div>
-
-    <button class="run stop hidden" id="stop" type="button">Stop</button>
-    <div class="busy-note hidden" id="busyNote"></div>
+    </details>
   </section>
+
+  <!-- A question before a build that replaces something -->
+  <dialog id="askBox" aria-labelledby="askTitle">
+    <h3 id="askTitle">Before you start</h3>
+    <div id="askList"></div>
+    <div class="ask-nav">
+      <button type="button" class="run ghost small" id="askNo">Cancel</button>
+      <button type="button" class="run small" id="askYes">Yes, start</button>
+    </div>
+  </dialog>
 
   <!-- Output: one status box that shows what matters for what is running now -->
   <div class="out">
@@ -917,12 +880,12 @@
       </div>
       <h2 class="st-title" id="runLabel"></h2>
       <div class="kv st-sub hidden" id="runFrom" style="margin:-2px 0 6px"></div>
-      <div class="pdesc" id="stIdle">Nothing is running. Choose what to make on the left and press its build button. Progress and results show up here.</div>
+      <div class="pdesc" id="stIdle">Nothing is running. Pick a place and a look, then press Build my map. Progress and the finished map show up here.</div>
 
       <!-- progress, filled from the log: only the lines that matter for this build -->
       <div class="st-prog hidden" id="stProg">
         <div class="kv st-sub hidden" id="stSub"></div>
-        <div class="kv"><span class="k">Step: </span><span id="stStep">Starting…</span></div>
+        <div class="kv"><span class="k">Now: </span><span id="stStep">Starting…</span></div>
         <div class="pbar"><i id="stBar"></i></div>
         <div class="kv hidden" id="stDetail"></div>
         <div class="kv hidden" id="stTime"></div>
@@ -941,7 +904,7 @@
         </div>
       </div>
       <div class="hidden" id="docCard">
-        <div class="st-outcome" id="docTitle">Profile check</div>
+        <div class="st-outcome" id="docTitle">Look check</div>
         <div id="docBody"></div>
       </div>
       <div class="result" id="result">
@@ -960,7 +923,7 @@
         <div class="notice err hidden" id="resultMsg"></div>
         <div class="preview-head">
           <div class="seg" id="previewSeg" role="tablist">
-            <button type="button" data-img="preview" class="on">Biome</button>
+            <button type="button" data-img="preview" class="on">What grows where</button>
             <button type="button" data-img="satellite" id="segSat" hidden>Satellite</button>
           </div>
         </div>
@@ -1095,11 +1058,12 @@
 
   function notify(msg, kind = "err") {
     clearTimeout(notify.t);
+    delete el.notice.dataset.run;
     el.notice.textContent = msg;
     el.notice.className = "notice " + kind;
     if (kind === "ok") notify.t = setTimeout(clearNotice, 8000);
   }
-  function clearNotice() { el.notice.className = "notice hidden"; el.notice.textContent = ""; }
+  function clearNotice() { el.notice.className = "notice hidden"; el.notice.textContent = ""; delete el.notice.dataset.run; }
 
   function copyText(text, btn, label) {
     if (!navigator.clipboard) {
@@ -1128,12 +1092,12 @@
   window.addEventListener("dragover", e => e.preventDefault());
   window.addEventListener("drop", e => e.preventDefault());
 
-  let tiles = [], curProfileName = "";
-  let origin = "supplied";
-  // Fetch state: a square centred on (lat, lon), built at cell = size/2048.
-  const fetchSel = { lat: null, lon: null, size_m: 8192, cell_m: 2, map: null, rect: null, waiting: false };
-  // AOI state: world bounds + current square (metres, DEM CRS)
-  const aoi = { bounds: null, crs: "", cell_m: 1, sizeM: 0, cx: 0, cy: 0, ready: false,
+  let tiles = [];
+  // A place: a square centred on (lat, lon), with a height point every cell_m.
+  const fetchSel = { lat: null, lon: null, place: "", found: null, size_m: 4096, cell_m: 2,
+                     map: null, rect: null, waiting: false };
+  // Own files: the terrain's bounds and the square on it (metres, the files' CRS)
+  const aoi = { bounds: null, crs: "", cell_m: 1, sizeM: 0, cx: 0, cy: 0, ready: false, error: "",
                 center: null, demRes: null, map: null, rect: null, overlay: null, waiting: false };
 
   const biomeColor = key => {
@@ -1149,64 +1113,85 @@
     setTimeout(() => leafletReady(ok, fail), 150);
   }
 
-  // ---- What to make: small map / big map / bundle tools / Workbench ------
-  const PANES = { small: "paneSmall", big: "paneBig", tools: "paneTools", wb: "paneWb" };
-  const KIND_MODE = { run: "small", run_full: "big", bundle_full: "big", enfusion_write: "tools",
-                      trees: "tools", doctor: "tools", workbench_build: "wb" };
-  const KIND_NAME = { run: "Small map", run_full: "Big map", bundle_full: "Bundle",
-                      enfusion_write: "Forest outlines", trees: "Satellite trees",
-                      doctor: "Profile check", workbench_build: "Workbench",
+  // ---- Where: a place, a ready-made area, or the person's own files -------
+  const KIND_NAME = { run: "Map files", run_full: "Big map pieces", bundle_full: "Map files",
+                      enfusion_write: "Forest outlines", trees: "Single trees",
+                      doctor: "Look check", workbench_build: "Workbench",
                       fetch: "Fetch data", build_dem: "Build DEM", lidar_canopy: "Lidar canopy",
                       remove_import: "Remove import" };
-  let mode = "small";
-  function switchMode(m) {
-    if (!PANES[m]) m = "small";
-    mode = m; LS.set("bbMode", m);
-    el.modeSeg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
-    Object.entries(PANES).forEach(([k, id]) => el[id].classList.toggle("hidden", k !== m));
-    if (m === "wb") { refreshBundles(); refreshAddons(); refreshWorkbench(); }
-    if (m === "tools") refreshBundles();
-    if (m === "small") {
-      if (origin === "fetch" && fetchSel.map) setTimeout(() => fetchSel.map.invalidateSize(), 60);
-      if (aoi.map) setTimeout(() => aoi.map.invalidateSize(), 60);
-    }
-    window.updateWizard && window.updateWizard();
+  const WHERE = { place: "wherePlace", area: "whereArea", files: "whereFiles" };
+  let where = "place";
+  function setWhere(w) {
+    if (!WHERE[w]) w = "place";
+    where = w;
+    el.whereSeg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.where === w));
+    Object.entries(WHERE).forEach(([k, id]) => el[id].classList.toggle("hidden", k !== w));
+    document.querySelectorAll("#optData [data-for]").forEach(n => n.classList.toggle("hidden", n.dataset.for !== w));
+    el.lookPick.classList.toggle("hidden", w === "area");
+    el.lookArea.classList.toggle("hidden", w !== "area");
+    if (w === "place") initFetchMap();
+    fillLooks();
+    if (w === "files") loadDefaults();
+    showMap();
+    planSoon(); window.updateWizard && window.updateWizard();
   }
-  el.modeSeg.querySelectorAll("button").forEach(b => b.onclick = () => switchMode(b.dataset.mode));
+  // A Leaflet map drawn while its box was hidden needs to measure it again.
+  function showMap() {
+    const m = where === "place" ? fetchSel.map : where === "files" ? aoi.map : null;
+    if (m) setTimeout(() => m.invalidateSize(), 60);
+  }
+  el.whereSeg.querySelectorAll("button").forEach(b => b.onclick = () => setWhere(b.dataset.where));
 
-  // ---- Profiles + defaults -----------------------------------------
-  let profiles = [], profilesReady = Promise.resolve();
-  function profileMeta(p) {
-    const bits = [];
-    if (p.title) bits.push(p.title);
-    if (p.biomes != null) bits.push(`${p.biomes} biomes`);
-    if (p.species != null) bits.push(`${p.species} species`);
-    if (p.needs_calveg === true) bits.push("needs CALVEG vegetation data");
-    else if (p.fetch_ready === true) bits.push("needs no local vegetation data (terrain + land cover)");
-    return bits.join(" · ");
+  // ---- Looks (profiles) ---------------------------------------------------
+  let profiles = [];
+  // "ca-central-coast" -> "California: central coast"
+  function lookName(p) {
+    if (p.name === "worldwide") return "General (works anywhere)";
+    const t = p.name.replace(/[-_]+/g, " ");
+    return p.name.startsWith("ca-") ? "California: " + t.slice(3) : t.replace(/\b[a-z]/g, c => c.toUpperCase());
   }
-  function fillProfileSelect(sel, infoEl) {
-    const prev = sel.value || LS.get("bbProfile:" + sel.id, "");
+  function lookText(p, area) {
+    const bits = [];
+    if (p.name === "worldwide") bits.push("Goes by world maps of forest, grass, fields and towns. Fits any place, with less detail.");
+    else if (p.title) bits.push(p.title.replace(/[\s.,]+$/, "").replace("flagship profile for Biome Brain", "the most detailed look") + ".");
+    if (p.biomes != null && p.species != null) bits.push(`${p.biomes} kinds of land, ${p.species} plants.`);
+    if (p.needs_calveg === true && !area) bits.push("Best with the CALVEG plant map (Options).");
+    return bits.join(" ");
+  }
+  // For a place, only looks that need no files of their own.
+  const looksFor = w => profiles.filter(p => w !== "place" || (!p.area && p.needs_calveg !== true))
+    .sort((a, b) => (b.name === "worldwide") - (a.name === "worldwide") || lookName(a).localeCompare(lookName(b)));
+  function fillSelect(sel, items, key, label) {
+    const prev = sel.value || LS.get(key, "");
     sel.innerHTML = "";
-    for (const p of profiles) {
+    for (const p of items) {
       const o = document.createElement("option");
-      // The engine names the output folder (the bundle) after the profile's
-      // `profile:` key, which can differ from the file name shown here.
-      o.value = p.path; o.textContent = p.name; o.dataset.name = p.profile_name || p.name;
+      o.value = p.path; o.textContent = label(p); o.dataset.name = p.profile_name || p.name;
       sel.appendChild(o);
     }
-    if (profiles.some(p => p.path === prev)) sel.value = prev;
-    showProfileInfo(sel, infoEl);
+    if (items.some(p => p.path === prev)) sel.value = prev;
   }
-  function showProfileInfo(sel, infoEl) {
-    const p = profiles.find(x => x.path === sel.value);
-    infoEl.textContent = p ? (profileMeta(p) || catalogNote) : "";
+  const lookOf = sel => profiles.find(x => x.path === sel.value);
+  function fillLooks() {
+    el.profile.value = "";                       // each kind of map keeps its own last look
+    fillSelect(el.profile, looksFor(where), "bbLook:" + where, lookName);
+    fillSelect(el.docProfile, looksFor("files"), "bbLook:doc", lookName);
+    fillSelect(el.areaSel, profiles.filter(p => p.area).sort((a, b) =>
+      b.area.ready - a.area.ready || a.area.size_m - b.area.size_m), "bbArea", p =>
+      `${lookName(p)} · ${fmtKm(p.area.size_m)} wide · a point every ${p.area.cell_m} m`);
+    if (!el.areaSel.options.length && profiles.length) {
+      el.areaSel.innerHTML = '<option value="">No ready-made areas on this PC</option>';
+    }
+    showLooks();
   }
-  const showAllProfileInfo = () => {
-    showProfileInfo(el.profile, el.profileInfo);
-    showProfileInfo(el.bigProfile, el.bigProfileInfo);
-    showProfileInfo(el.docProfile, el.docProfileInfo);
-  };
+  function showLooks() {
+    const p = lookOf(el.profile), d = lookOf(el.docProfile), a = lookOf(el.areaSel);
+    el.profileInfo.textContent = p ? lookText(p) || catalogNote : "";
+    el.docProfileInfo.textContent = d ? lookText(d) || catalogNote : "";
+    el.areaInfo.textContent = !a ? "" : a.area.ready ? "Its terrain files are on this PC."
+      : `Its terrain files are not on this PC (${a.area.terrain}).`;
+    el.lookArea.textContent = a ? "Comes with the area. " + lookText(a, true) : "This area has its own look.";
+  }
   // Title, biome and species counts, CALVEG need: from `profiles --json`
   // (GET /api/catalog). It starts the engine, so it can take a while; the
   // picker fills first and the details follow.
@@ -1214,10 +1199,10 @@
   async function loadCatalog() {
     let res;
     try { res = await api("/api/catalog"); }
-    catch (e) { catalogNote = "Profile details unavailable: " + e.message; showAllProfileInfo(); return; }
+    catch (e) { catalogNote = "Details unavailable: " + e.message; showLooks(); return; }
     if (!res.ok || res.data.error) {
-      catalogNote = "Profile details unavailable: " + (res.data.error || res.status);
-      showAllProfileInfo(); return;
+      catalogNote = "Details unavailable: " + (res.data.error || res.status);
+      showLooks(); return;
     }
     const items = Array.isArray(res.data.profiles) ? res.data.profiles : [];
     const norm = s => String(s || "").replace(/\\/g, "/").toLowerCase();
@@ -1228,7 +1213,9 @@
                                 needs_calveg: c.needs_calveg, fetch_ready: c.fetch_ready });
     }
     catalogNote = "";
-    showAllProfileInfo();
+    const before = el.profile.value;
+    fillLooks();
+    if (el.profile.value !== before) planSoon();
   }
   async function loadProfiles() {
     let res;
@@ -1236,77 +1223,80 @@
     catch (e) { profileError(e.message); return; }
     if (!res.ok) { profileError(res.data.error); return; }
     profiles = Array.isArray(res.data.profiles) ? res.data.profiles : [];
-    if (!profiles.length) profileError("No profiles found. Start the GUI from the project folder, or pass --profiles.");
-    fillProfileSelect(el.profile, el.profileInfo);
-    fillProfileSelect(el.bigProfile, el.bigProfileInfo);
-    fillProfileSelect(el.docProfile, el.docProfileInfo);
-    if (profiles.length) { loadDefaults(); loadCatalog(); }
-    window.updateWizard && window.updateWizard();
+    if (!profiles.length) profileError("No looks found. Start the GUI from the project folder, or pass --profiles.");
+    fillLooks();
+    if (profiles.length) {
+      if (where === "files") loadDefaults();
+      loadCatalog();
+    }
+    planSoon(); window.updateWizard && window.updateWizard();
   }
   function profileError(msg) {
-    const m = "Could not load the profile list: " + (msg || "unknown error");
-    el.profileInfo.textContent = m; el.bigProfileInfo.textContent = m; el.docProfileInfo.textContent = m;
+    const m = "Could not load the list of looks: " + (msg || "unknown error");
+    el.profileInfo.textContent = m; el.docProfileInfo.textContent = m;
     notify(m);
   }
   el.profile.addEventListener("change", () => {
-    LS.set("bbProfile:profile", el.profile.value); showProfileInfo(el.profile, el.profileInfo); loadDefaults();
+    LS.set("bbLook:" + where, el.profile.value); showLooks();
+    if (where === "files") loadDefaults();
   });
-  el.bigProfile.addEventListener("change", () => {
-    LS.set("bbProfile:bigProfile", el.bigProfile.value); showProfileInfo(el.bigProfile, el.bigProfileInfo);
-  });
-  el.docProfile.addEventListener("change", () => {
-    LS.set("bbProfile:docProfile", el.docProfile.value); showProfileInfo(el.docProfile, el.docProfileInfo);
-  });
+  el.areaSel.addEventListener("change", () => { LS.set("bbArea", el.areaSel.value); showLooks(); });
+  el.docProfile.addEventListener("change", () => { LS.set("bbLook:doc", el.docProfile.value); showLooks(); });
 
+  // The look's own data sources, to pre-fill the "own files" options.
+  let defaultsFor = "";
   async function loadDefaults() {
     const path = el.profile.value;
-    curProfileName = el.profile.selectedOptions[0]?.dataset.name || "";
-    if (!path) return;
-    el.demHint.textContent = "reading the profile…";
+    if (!path || defaultsFor === path) return;
+    defaultsFor = path;
+    el.demHint.textContent = "Reading the look…";
     let res;
     try { res = await api("/api/profile?path=" + encodeURIComponent(path)); }
-    catch (e) { el.demHint.textContent = e.message; notify(e.message); return; }
+    catch (e) { defaultsFor = ""; el.demHint.textContent = e.message; notify(e.message); return; }
+    if (el.profile.value !== path) return;
     const d = res.data;
     if (!res.ok || d.error) {
-      const m = "Could not read this profile's defaults: " + (d.error || res.status);
+      defaultsFor = "";
+      const m = "Could not read this look's data sources: " + (d.error || res.status);
       el.demHint.textContent = m; notify(m); return;
     }
-    el.demHint.textContent = d.dem ? "default DEM: " + d.dem : "";
-    // Profile-supplied paths are the fallback when the user drops nothing.
+    el.demHint.textContent = d.dem ? "Nothing dropped: the look's own terrain file is used (" + d.dem + ")." : "";
+    lookDem = d.dem || "";
+    // Paths in the profile are the fallback when the person drops nothing.
     srcDefault.calveg = d.calveg || "";
     srcDefault.roads = d.roads?.file_path || "";
     srcDefault.osmWater = d.osm?.water_path || "";
     srcDefault.osmBuild = d.osm?.building_path || "";
     srcDefault.lc = d.landcover?.path || "";
-    for (const k of Object.keys(SRC)) { srcState[k] = []; renderSrc(k); }
-    el.roadsSrc.value = d.roads?.source || "tiger";
-    el.roadsCounties.value = d.roads?.tiger_counties || "";
-    el.roadsYear.value = d.roads?.tiger_year || "";
-    el.osmSrc.value = d.osm?.source || "file";
-    el.lcSrc.value = d.landcover?.source || "none";
+    for (const k of Object.keys(SRC)) renderSrc(k);
+    if (!keepSources) {
+      el.roadsSrc.value = d.roads?.source || "tiger";
+      el.roadsCounties.value = d.roads?.tiger_counties || "";
+      el.roadsYear.value = d.roads?.tiger_year || "";
+      el.osmSrc.value = d.osm?.source || "file";
+      el.lcSrc.value = d.landcover?.source || "none";
+    }
+    keepSources = false;
     syncConditionals();
-    aoi.ready = false; if (aoi.rect) { aoi.rect.remove(); aoi.rect = null; }
-    if (el.aoiMode.value === "pick") loadPreview();
+    if (!tilePaths("topo").length) terrainChanged();
+    planSoon();
   }
+  let lookDem = "", keepSources = false;      // keepSources: the form came back from last time
 
-  // ---- Conditional source fields -----------------------------------
+  // ---- Fields that show only with another choice ---------------------------
   function syncConditionals() {
     el.roadsTiger.classList.toggle("hidden", el.roadsSrc.value !== "tiger");
     el.roadsFileBox.classList.toggle("hidden", el.roadsSrc.value !== "file");
     el.osmFile.classList.toggle("hidden", el.osmSrc.value !== "file");
     el.lcFile.hidden = el.lcSrc.value !== "worldcover";
     el.fetchRoadsTiger.classList.toggle("hidden", el.fetchRoadsSrc.value !== "tiger");
+    el.objectsSourceRow.classList.toggle("hidden", !el.objects.checked);
+    el.imageryMore.classList.toggle("hidden", !el.imagery.checked);
+    el.aoiPanel.classList.toggle("hidden", el.aoiMode.value !== "pick");
+    el.fullCellBox.classList.toggle("hidden", el.aoiMode.value === "pick");
   }
-  el.roadsSrc.addEventListener("change", syncConditionals);
-  el.osmSrc.addEventListener("change", syncConditionals);
-  el.fetchRoadsSrc.addEventListener("change", syncConditionals);
-  el.objects.addEventListener("change", () =>
-    el.objectsSource.classList.toggle("hidden", !el.objects.checked));
-  el.imagery.addEventListener("change", () => {
-    el.imageryYear.classList.toggle("hidden", !el.imagery.checked);
-    el.imagerySatmap.classList.toggle("hidden", !el.imagery.checked);
-  });
-  el.lcSrc.addEventListener("change", syncConditionals);
+  ["roadsSrc", "osmSrc", "fetchRoadsSrc", "lcSrc", "objects", "imagery"].forEach(id =>
+    el[id].addEventListener("change", syncConditionals));
 
   // ---- Uploads -------------------------------------------------------
   // Returns {path, bytes} or throws an Error with a plain message.
@@ -1407,10 +1397,11 @@
       else srcState[key].splice(+b.dataset.i, 1);
       renderSrc(key);
     });
+    planSoon();
     const def = (srcDefault[key] || "").trim();
     el[cfg.hint].textContent = st.some(f => f.err)
       ? "A file failed to upload. Remove it (✕) and drop it again before you build."
-      : (st.length ? "" : (def ? "profile default: " + def : ""));
+      : (st.length ? "" : (def ? "From the look: " + def : ""));
   }
 
   async function uploadSrc(key, file, rel, batch) {
@@ -1457,7 +1448,7 @@
     el.folderCalvegInput.value = "";
   });
 
-  // ---- One drop box for every tile; the user says what each tile is ----
+  // ---- One drop box for every tile; the person says what each tile is ----
   // A new tile waits for a choice: terrain (topo) or ocean floor (bathy).
   // After the choice, a land/sea pill flips it if the user picks wrong.
   (function wireDrop() {
@@ -1486,7 +1477,11 @@
       renderChips();
     }
   }
+  let topoKey = "";
   function renderChips() {
+    const key = tilePaths("topo").join("|");       // other land files: read the terrain again
+    if (key !== topoKey) { topoKey = key; if (formReady) terrainChanged(); }
+    planSoon();
     el.dropTiles.classList.toggle("has", tiles.length > 0);
     el.chipsTiles.innerHTML = tiles.map((t, i) => {
       const sz = t.bytes ? " · " + (t.bytes / 1e6).toFixed(1) + " MB" : "";
@@ -1497,8 +1492,8 @@
       if (t.kind == null) {           // not classified yet, ask
         const icon = t.up ? "⏳" : "📄";
         return `<span class="chip ask">${icon} ${esc(t.name)}${esc(sz)}` +
-          `<button class="pick" data-t="${i}" title="use as terrain">⛰️ terrain</button>` +
-          `<button class="pick sea" data-b="${i}" title="use as ocean floor">🌊 ocean floor</button>` +
+          `<button class="pick" data-t="${i}" title="use as land">⛰️ land</button>` +
+          `<button class="pick sea" data-b="${i}" title="use as sea floor">🌊 sea floor</button>` +
           rm + `</span>`;
       }
       const sea = t.kind === "bathy";
@@ -1520,18 +1515,6 @@
       tiles.splice(+b.dataset.i, 1); renderChips();
     });
   }
-
-  // ---- Data origin: supplied data vs NASA+OSM fetch ----------------
-  el.originSeg.querySelectorAll("button").forEach(b => b.onclick = () => {
-    origin = b.dataset.origin;
-    el.originSeg.querySelectorAll("button").forEach(x =>
-      x.classList.toggle("on", x === b));
-    const fetch_ = origin === "fetch";
-    el.fetchWarn.classList.toggle("hidden", !fetch_);
-    document.querySelectorAll(".supplied-only").forEach(e => e.classList.toggle("hidden", fetch_));
-    document.querySelectorAll(".fetch-only").forEach(e => e.classList.toggle("hidden", !fetch_));
-    if (fetch_) initFetchMap();
-  });
 
   // ---- Reforger terrain sizes -------------------------------------
   // A Reforger terrain = Terrain Grid Size (faces, power-of-two best practice)
@@ -1558,7 +1541,7 @@
   ].map(p => ({ ...p, m: p.cells * p.cell }));
   function fmtKm(m) { return (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km"; }
   function presetLabel(p, suffix = "") {
-    return `${fmtKm(p.m)} · ${p.cells}² faces @ ${p.cell} m${suffix}`;
+    return `${fmtKm(p.m)} · a height point every ${p.cell} m${suffix}`;
   }
 
   const presetIndex = (m, cell) =>
@@ -1584,10 +1567,8 @@
       else fetchSel.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
         fillColor: "#5bbd8c", fillOpacity: 0.15 }).addTo(fetchSel.map);
     }
-    const cells = Math.round(fetchSel.size_m / fetchSel.cell_m);
-    el.fetchInfo.textContent =
-      `${fmtKm(fetchSel.size_m)} · ${cells}² faces @ ${fetchSel.cell_m} m · `
-      + `${fetchSel.lat.toFixed(5)}, ${fetchSel.lon.toFixed(5)}`;
+    el.fetchInfo.textContent = (fetchSel.place ? fetchSel.place + " · " : "")
+      + `${fmtKm(fetchSel.size_m)} wide · middle ${fetchSel.lat.toFixed(5)}, ${fetchSel.lon.toFixed(5)}`;
   }
   // Latitude -90..90, longitude -180..180. Returns a message, or "" when fine.
   function latLonProblem(lat, lon) {
@@ -1596,10 +1577,14 @@
     if (lon < -180 || lon > 180) return "Longitude must be between -180 and 180.";
     return "";
   }
-  function setFetchCenter(lat, lon, zoom) {
+  function setFetchCenter(lat, lon, zoom, place) {
     const bad = latLonProblem(lat, lon);
     if (bad) { el.fetchInfo.textContent = bad; return; }
+    // A searched name stays while the square is moved about near that place.
+    if (place !== undefined) { fetchSel.place = place; fetchSel.found = place ? [lat, lon] : null; }
+    else if (fetchSel.found && Math.hypot(lat - fetchSel.found[0], lon - fetchSel.found[1]) > 0.3) fetchSel.place = "";
     fetchSel.lat = lat; fetchSel.lon = lon;
+    planSoon();
     window.updateWizard && window.updateWizard();
     if (zoom && fetchSel.map) fetchSel.map.setView([lat, lon], zoom);
     drawFetchRect();
@@ -1612,7 +1597,8 @@
     leafletReady(() => {
       fetchSel.waiting = false;
       if (fetchSel.map) return;
-      const m = L.map(el.fetchMap, { zoomControl: true }).setView([36.25, -121.8], 11);
+      const m = L.map(el.fetchMap, { zoomControl: true })
+        .setView(fetchSel.lat == null ? [36.25, -121.8] : [fetchSel.lat, fetchSel.lon], 11);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
       m.on("click", e => { if (!isLocked()) setFetchCenter(e.latlng.lat, e.latlng.lng); });
@@ -1634,14 +1620,14 @@
     const q = el.fetchSearch.value.trim();
     if (!q) return;
     const ll = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-    if (ll) { setFetchCenter(parseFloat(ll[1]), parseFloat(ll[2]), 12); return; }
+    if (ll) { setFetchCenter(parseFloat(ll[1]), parseFloat(ll[2]), 12, ""); return; }
     el.fetchInfo.textContent = "searching…";
     try {
       const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q="
                             + encodeURIComponent(q));
       if (!r.ok) { el.fetchInfo.textContent = `place search failed (${r.status}); type 'lat, lon' instead`; return; }
       const j = await r.json();
-      if (j[0]) setFetchCenter(parseFloat(j[0].lat), parseFloat(j[0].lon), 12);
+      if (j[0]) setFetchCenter(parseFloat(j[0].lat), parseFloat(j[0].lon), 12, q);
       else el.fetchInfo.textContent = "no match for “" + q + "”";
     } catch (e) { el.fetchInfo.textContent = "place search failed (no internet?); type 'lat, lon' instead"; }
   }
@@ -1678,7 +1664,7 @@
   function fillSizes() {
     const dmax = demMaxM();
     el.aoiSize.innerHTML = PRESETS.map((p, i) =>
-      `<option value="${i}">${esc(presetLabel(p, p.m > dmax + 1e-6 ? " · beyond DEM" : ""))}</option>`).join("");
+      `<option value="${i}">${esc(presetLabel(p, p.m > dmax + 1e-6 ? " · bigger than your files" : ""))}</option>`).join("");
     // Default to the largest preset that still fits the supplied DEM.
     let best = 0;
     PRESETS.forEach((p, i) => { if (p.m <= dmax + 1e-6) best = i; });
@@ -1703,12 +1689,11 @@
       else aoi.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
         fillColor: "#5bbd8c", fillOpacity: 0.12 }).addTo(aoi.map);
     }
-    const cells = Math.round(aoi.sizeM / aoi.cell_m);
-    const over = aoi.sizeM > demMaxM() + 1e-6 ? " · exceeds DEM (padded)" : "";
+    const over = aoi.sizeM > demMaxM() + 1e-6 ? " · reaches past your files (the edge is filled in)" : "";
     el.aoiInfo.textContent =
-      `${fmtKm(aoi.sizeM)} · ${cells}² faces @ ${aoi.cell_m} m · center ` +
+      `${fmtKm(aoi.sizeM)} wide · middle ` +
       `${Math.round(aoi.cx)}, ${Math.round(aoi.cy)}${over}`;
-    syncCoordInputs();
+    syncCoordInputs(); planSoon();
   }
   function syncCoordInputs() {
     if (document.activeElement === el.aoiX || document.activeElement === el.aoiY) return;
@@ -1721,7 +1706,7 @@
   }
   function coordsToCenter() {
     const x = parseFloat(el.aoiX.value), y = parseFloat(el.aoiY.value);
-    if (!aoi.bounds) { el.aoiInfo.textContent = "Wait for the DEM preview, then type the position."; return; }
+    if (!aoi.bounds) { el.aoiInfo.textContent = "Wait until your terrain is read, then type the position."; return; }
     if (!isFinite(x) || !isFinite(y)) {
       el.aoiInfo.textContent = "Type a number in both boxes: easting and northing, in metres.";
       return;
@@ -1731,7 +1716,7 @@
     const [e0, n0, e1, n1] = aoi.bounds;
     const outside = aoi.cx < e0 || aoi.cx > e1 || aoi.cy < n0 || aoi.cy > n1;
     aoi.ready = true; drawBox();
-    if (outside) el.aoiInfo.textContent += " · that position was outside the DEM, so the square was moved inside it";
+    if (outside) el.aoiInfo.textContent += " · that position was outside your terrain, so the square was moved inside";
   }
 
   // Put the DEM onto the slippy map: an OSM basemap for context, the hillshade
@@ -1759,58 +1744,73 @@
     setTimeout(() => aoi.map.invalidateSize(), 60);
   }
 
+  // Other terrain (files dropped or removed, another look): read it again.
+  let terrainTimer = null, previewSeq = 0;
+  function terrainChanged() {
+    clearTimeout(terrainTimer); previewSeq++;
+    Object.assign(aoi, { ready: false, bounds: null, demRes: null, error: "" });
+    if (aoi.rect) { aoi.rect.remove(); aoi.rect = null; }
+    showSquareFields();
+    if (!tilePaths("topo").length && !lookDem) {
+      el.aoiInfo.textContent = "Drop your files first. Then click the map to place the square.";
+      el.aoiMap.classList.add("hidden");
+      planSoon(); return;
+    }
+    el.aoiInfo.textContent = "Reading your terrain files…";
+    terrainTimer = setTimeout(loadPreview, 400);
+    planSoon();
+  }
+  const showSquareFields = () => [el.aoiSizeRow, el.aoiExact].forEach(n => n.classList.toggle("hidden", !aoi.bounds));
+  function previewFailed(msg) {
+    aoi.error = "Could not read the terrain: " + msg;
+    el.aoiInfo.textContent = aoi.error; planSoon();
+  }
   async function loadPreview() {
-    el.aoiInfo.textContent = "rendering DEM…";
+    if (where !== "files" || !el.profile.value) return;
+    const seq = ++previewSeq;
     const body = { profile_path: el.profile.value, topo: tilePaths("topo") };
     let res;
     try { res = await api("/api/dempreview", { body }); }
-    catch (e) { el.aoiInfo.textContent = "DEM preview failed: " + e.message; return; }
+    catch (e) { if (seq === previewSeq) previewFailed(e.message); return; }
+    if (seq !== previewSeq) return;
     const d = res.data;
-    if (!res.ok || d.error || !d.png_b64) {
-      el.aoiInfo.textContent = "DEM preview failed: " + (d.error || "no image came back"); return;
-    }
-    if (!d.center_lonlat) { el.aoiInfo.textContent = "could not locate the DEM on Earth"; return; }
+    if (!res.ok || d.error || !d.png_b64) { previewFailed(d.error || "no image came back"); return; }
+    if (!d.center_lonlat) { previewFailed("it does not say where on Earth it is"); return; }
     aoi.bounds = d.bounds; aoi.crs = d.crs; aoi.demRes = d.cell_m; aoi.center = d.center_lonlat;
-    el.aoiCrsHint.textContent = "coordinates in " + d.crs
-      + " · DEM source ≈ " + (d.cell_m || "?") + " m";
-    fillSizes();
+    el.aoiCrsHint.textContent = "In metres, " + d.crs + ". Your files have a height point about every "
+      + (d.cell_m || "?") + " m.";
+    fillSizes(); fullCellNote(); showSquareFields();
     aoi.cx = (aoi.bounds[0] + aoi.bounds[2]) / 2;
     aoi.cy = (aoi.bounds[1] + aoi.bounds[3]) / 2;
-    aoi.ready = true;
-    if (aoi.waiting) return;
-    aoi.waiting = true;
+    if (savedSquare) {                       // where it stood before the page was closed
+      const i = PRESETS.findIndex(p => p.m === savedSquare.size && p.cell === savedSquare.cell);
+      if (i >= 0) { el.aoiSize.value = String(i); aoi.sizeM = PRESETS[i].m; aoi.cell_m = PRESETS[i].cell; }
+      aoi.cx = savedSquare.cx; aoi.cy = savedSquare.cy; savedSquare = null;
+    }
+    aoi.ready = true; drawBox();
+    window.updateWizard && window.updateWizard();
     leafletReady(() => {
-      aoi.waiting = false;
+      if (seq !== previewSeq) return;
       el.aoiMapOff.classList.add("hidden");
       initAoiMap(d.png_b64); drawBox();
     }, () => {
-      aoi.waiting = false;
       el.aoiMap.classList.add("hidden");
       el.aoiMapOff.classList.remove("hidden");
-      drawBox();
     });
-    drawBox();
-    window.updateWizard && window.updateWizard();
   }
 
-  el.aoiMode.addEventListener("change", () => {
-    const pick = el.aoiMode.value === "pick";
-    el.aoiPanel.classList.toggle("hidden", !pick);
-    el.fullCellBox.classList.toggle("hidden", pick);   // output cell: whole-DEM only
-    if (pick && !aoi.ready) loadPreview();
-    else if (pick && aoi.map) setTimeout(() => aoi.map.invalidateSize(), 60);
-  });
+  el.aoiMode.addEventListener("change", () => { syncConditionals(); showMap(); });
   // Whole-DEM output cell size: note when it coarsens (or over-samples) the source.
   function fullCellNote() {
     const c = parseFloat(el.fullCell.value);
     const src = aoi.demRes;
     if (!c) { el.fullCellHint.textContent =
-      src ? "native ≈ " + src + " m (source resolution)" : ""; return; }
+      src ? `Your files have one about every ${src} m.` : ""; return; }
     if (src && c < src - 1e-6)
-      el.fullCellHint.textContent = `finer than the ~${src} m source, detail interpolated`;
+      el.fullCellHint.textContent = `Finer than your files (about ${src} m): this adds no real detail.`;
     else if (src && c > src + 1e-6)
-      el.fullCellHint.textContent = `resampling ${src} m → ${c} m (coarser, lighter)`;
-    else el.fullCellHint.textContent = `${c} m cell`;
+      el.fullCellHint.textContent = `From ${src} m to ${c} m: a lighter map.`;
+    else el.fullCellHint.textContent = "";
   }
   el.fullCell.addEventListener("change", fullCellNote);
   el.aoiSize.addEventListener("change", () => {
@@ -1820,7 +1820,6 @@
   el.aoiAnchor.addEventListener("change", syncCoordInputs);
   el.aoiX.addEventListener("change", coordsToCenter);
   el.aoiY.addEventListener("change", coordsToCenter);
-
   // ---- Console -----------------------------------------------------
   const MAX_DOM_LINES = 5000;     // the full log stays in view.lines for copy/download
   // Lines wait here and go on the page together, a few times a second. A long
@@ -1883,6 +1882,9 @@
   const startedWhere = r => !r || !r.external ? ""
     : r.started_by === "gui" ? "from the GUI" : "from the command line";
   const clockTime = s => new Date(s * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  // A run's name in the box and in History.
+  const labelOf = r => r.kind === "workbench_build" && r.world ? `World in Workbench: ${r.world}`
+    : r.label || KIND_NAME[r.kind] || r.kind || "";
   function renderFrom(r) {
     const w = startedWhere(r);
     el.runFrom.classList.toggle("hidden", !w);
@@ -1905,20 +1907,24 @@
   function setBusy(id) {
     busyId = id || null;
     document.querySelectorAll("fieldset.lockable").forEach(f => {
-      f.disabled = !!busyId && f.id !== "fsDoctor";
+      f.disabled = !!busyId;
     });
     const r = busyId && runsById[busyId];
+    document.querySelector("main").classList.toggle("busy", !!busyId);
     el.stop.classList.toggle("hidden", !busyId);
     el.busyNote.classList.toggle("hidden", !busyId);
     if (busyId) {
       if (!el.stop.dataset.stopping) { el.stop.disabled = false; el.stop.textContent = "Stop"; }
       const w = startedWhere(r);
-      el.busyNote.textContent = `Running: ${r ? (r.label || KIND_NAME[r.kind] || r.kind) : "a build"}`
-        + (w ? `, started ${w}` : "") + ". The forms are locked until it ends.";
+      el.busyNote.textContent = `Running: ${r ? labelOf(r) : "a build"}`
+        + (w ? `, started ${w}` : "") + ". You can change things here again when it ends.";
     } else {
       delete el.stop.dataset.stopping;
+      if (el.notice.dataset.run) clearNotice();
     }
     syncWbButton();
+    // terrain is not read while a build runs: do it now
+    if (!busyId && where === "files" && aoi.error) terrainChanged();
   }
 
   // Meta we keep per run in the browser: what the page needs to show the
@@ -1931,13 +1937,6 @@
     LS.set("bbRunMeta", all);
   }
   const getMeta = id => (LS.get("bbRunMeta", {})[id] || {});
-  // Bundle steps waiting for a big-map build to finish (run id -> task body).
-  function saveChain(id, body) { const c = LS.get("bbChain", {}); c[id] = body; LS.set("bbChain", c); }
-  function takeChain(id) {
-    const c = LS.get("bbChain", {}); const body = c[id];
-    if (body) { delete c[id]; LS.set("bbChain", c); }
-    return body || null;
-  }
 
   // Start any job. 409 = something else is running: show that instead.
   async function startTask(url, body, meta) {
@@ -1983,7 +1982,7 @@
                           started: run.started || (runsById[run.id] || {}).started || Date.now() / 1000,
                           ended: run.ended || (runsById[run.id] || {}).ended || null });
     el.console.innerHTML = "";
-    el.runLabel.textContent = view.label || KIND_NAME[view.kind] || "";
+    el.runLabel.textContent = labelOf({ ...run, ...runsById[run.id] });
     el.runLabel.title = el.runLabel.textContent;
     renderFrom(run);
     if (run.id === busyId) autoShown = run.id;
@@ -2100,16 +2099,15 @@
     }
     else showTaskResult(id, kind, ok, cancelled, unknown, lostRace);
     if (kind === "workbench_build") { refreshAddons(); refreshWorkbench(); }
-    if (kind === "run_full") runChain(id, ok);
+    if ((runsById[id] || {}).next !== "waiting") planSoon();
     // Show the build that won. refreshRuns does it (it puts any build that
     // started elsewhere in the box) and, because of lostRaceId, says that
     // ours did not start; the lines after it cover a History menu left open.
     if (lostRace && !view.external) lostRaceId = id;
     refreshRuns().then(data => {
-      if (data) processChains();
+      if (data) followNext(id);
       const r = lostRaceId === id && view.id === id && busyId && busyId !== id && runsById[busyId];
       if (r) {
-        if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
         attach(r);
         notify(LOST_RACE_NOTE, "info");
       }
@@ -2160,30 +2158,37 @@
              && !el.histMenu.open) {
       const r = runsById[busyId];
       const lost = !!lostRaceId && view.id === lostRaceId;
-      if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
+      const second = (runsById[view.id] || {}).next_run_id === r.id;   // step 2 of "Build my map"
       attach(r);
       const w = startedWhere(r);
-      notify(lost ? LOST_RACE_NOTE : `A build was started${w ? " " + w : ""}. Showing its log.`, "info");
+      notify(lost ? LOST_RACE_NOTE : second ? "The map files are ready. Now the world is built in Workbench."
+        : `A build was started${w ? " " + w : ""}. Showing its log.`, "info");
     }
     renderRuns();
-    // A queued bundle step must start even if the page was showing another
-    // run (a profile check, an old run) when the tiles finished.
-    if (!busyId && Object.keys(LS.get("bbChain", {})).length) processChains();
     return res.data;
+  }
+  // "Build my map" in two steps: the server starts the second one by itself a
+  // moment after the first has ended. Look for it (refreshRuns shows it), or
+  // say why it did not start.
+  function followNext(id) {
+    const r = runsById[id];
+    if (!r || view.id !== id) return;
+    if (r.next === "waiting") setTimeout(() => refreshRuns().then(() => followNext(id)), 800);
+    else if (r.next === "failed") notify("The map files are ready, but the Workbench step did not start. " + r.next_error);
+    else if (r.next === "started" && r.next_run_id === busyId && autoShown !== busyId) attach(runsById[busyId]);
   }
   function renderRuns() {
     if (!lastRuns.length) { el.runsList.innerHTML = '<div class="hint">No runs yet.</div>'; return; }
     el.runsList.innerHTML = lastRuns.slice(0, 15).map(r => {
       const [dot, txt] = runState(r);
       return `<button type="button" class="run-item${r.id === view.id ? " on" : ""}" data-id="${esc(r.id)}">` +
-        `<span class="dot ${dot}"></span><span class="ri-l">${esc(r.label || KIND_NAME[r.kind] || r.kind)}</span>` +
+        `<span class="dot ${dot}"></span><span class="ri-l">${esc(labelOf(r))}</span>` +
         `<span class="ri-m">${esc(KIND_NAME[r.kind] || r.kind)} · ${esc(fmtWhen(r.started))} · ${esc(txt)}` +
         `${r.external && r.started_by !== "gui" ? " · command line" : ""}</span></button>`;
     }).join("");
     el.runsList.querySelectorAll(".run-item").forEach(b => b.onclick = () => {
       const r = runsById[b.dataset.id];
       if (!r) return;
-      if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
       el.histMenu.open = false;
       attach(r);
     });
@@ -2217,7 +2222,7 @@
     }
     const w = startedWhere(r);
     const q = r.kind === "workbench_build"
-      ? "Stop the Workbench build script?\n\nWorkbench stays open. Tick Resume later to finish this world."
+      ? "Stop the Workbench build script?\n\nWorkbench stays open. Press Build my map later to carry on where it stopped."
       : "Stop this build?" + (w ? ` It was started ${w}.` : "");
     if (!confirm(q)) return;
     el.stop.disabled = true; el.stop.textContent = "Stopping…"; el.stop.dataset.stopping = "1";
@@ -2231,68 +2236,50 @@
     }
   }
 
-  // ---- Small map (POST /api/run) ----------------------------------------
-  el.run.addEventListener("click", startSmall);
+  // ---- What the button will do ---------------------------------------------
+  // The page only collects the choices. The server decides (POST /api/plan:
+  // in one piece or in pieces, which project, new / update / carry on) and the
+  // box above the button says so in words. POST /api/build does exactly that.
   const tilePaths = k => tiles.filter(t => t.kind === k && t.path && !t.err).map(t => t.path);
   function aoiWindow() {
     if (el.aoiMode.value !== "pick" || !aoi.ready) return null;
     const h = aoi.sizeM / 2;
     return [aoi.cx - h, aoi.cy - h, aoi.cx + h, aoi.cy + h];
   }
-  async function startSmall() {
-    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
-    const yImg = el.imagery.checked ? yearProblem(el.imageryYear.value, "NAIP year", 2003) : "";
-    if (yImg) { notify(yImg); return; }
-    let job, label;
-    if (origin === "fetch") {
-      if (fetchSel.lat == null) { notify("Click the map (or type 'lat, lon') to choose a centre first."); return; }
-      const bad = latLonProblem(fetchSel.lat, fetchSel.lon);
-      if (bad) { notify(bad); return; }
-      if (!(fetchSel.size_m > 0) || !(fetchSel.cell_m > 0)) { notify("Pick a terrain size."); return; }
-      if (el.fetchRoadsSrc.value === "tiger") {
-        const y = yearProblem(el.fetchRoadsYear.value, "TIGER year", 2000);
-        if (y) { notify(y); return; }
-      }
-      job = { origin: "fetch", profile_name: "worldwide", use_osm: true,
-              fetch: { lat: fetchSel.lat, lon: fetchSel.lon,
-                       size_m: fetchSel.size_m, cell_m: fetchSel.cell_m,
-                       dem_res: el.fetchRes.value || "auto",
-                       preserve_features: el.fetchPreserve.checked,
-                       roads: { source: el.fetchRoadsSrc.value,
-                                tiger_counties: el.fetchRoadsCounties.value.trim(),
-                                tiger_year: el.fetchRoadsYear.value.trim() },
-                       osm: { source: el.fetchOsmSrc.value } } };
-      label = `Small map: fetch ${fetchSel.lat.toFixed(3)}, ${fetchSel.lon.toFixed(3)}`;
+  function workbenchChoices() {
+    return { addon: addonName(), world: el.wbWorld.value.trim(), title: el.wbTitle.value.trim(),
+             tile_size: el.wbTile.value.trim(), how: el.wbHow.value,
+             no_roads: el.wbNoRoads.checked, no_objects: el.wbNoObjects.checked,
+             no_vegetation: el.wbNoVeg.checked, no_auto_approve: el.wbNoAuto.checked };
+  }
+  function request() {
+    const req = {
+      where, name: el.mapName.value.trim(),
+      profile_path: where === "area" ? el.areaSel.value : el.profile.value,
+      objects: el.objects.checked, objects_source: el.objectsSource.value,
+      features: el.features.checked, roads: el.roads.checked, seabed: el.seabed.checked,
+      use_osm: el.osm.checked, imagery: el.imagery.checked,
+      imagery_year: el.imageryYear.value.trim(), imagery_satmap: el.imagerySatmap.value.trim(),
+      limit_tiles: el.limitTiles.value.trim(), remake: el.remake.checked,
+      stop_after_files: el.stopAfter.checked, workbench: workbenchChoices(),
+    };
+    if (where === "place") {
+      req.fetch = { lat: fetchSel.lat, lon: fetchSel.lon, place: fetchSel.place,
+                    size_m: fetchSel.size_m, cell_m: fetchSel.cell_m, dem_res: el.fetchRes.value,
+                    preserve_features: el.fetchPreserve.checked,
+                    roads: { source: el.fetchRoadsSrc.value,
+                             tiger_counties: el.fetchRoadsCounties.value.trim(),
+                             tiger_year: el.fetchRoadsYear.value.trim() },
+                    osm: { source: el.fetchOsmSrc.value } };
+    } else if (where === "area") {
+      req.osm_source = el.areaOsmSrc.value;
     } else {
-      if (!el.profile.value) { notify("Pick a profile first."); return; }
-      const up = uploadProblems();
-      if (up.bad.length) {
-        notify("These files failed to upload: " + up.bad.slice(0, 4).join(", ")
-               + (up.bad.length > 4 ? " …" : "") + ". Remove them (✕) or drop them again, then build.");
-        return;
-      }
-      if (up.pending.length) { notify("Files are still uploading. Try again in a moment.", "info"); return; }
-      if (tiles.some(t => t.kind == null)) { notify("Say terrain or ocean floor for each dropped tile first."); return; }
-      if (el.aoiMode.value === "pick") {
-        if (!aoi.ready || !aoi.bounds) { notify("Place the square on the map (or type its position) first."); return; }
-        if (!(aoi.sizeM > 0) || !isFinite(aoi.cx) || !isFinite(aoi.cy)) {
-          notify("The square's size or position is not valid. Pick a size and place it again."); return;
-        }
-      }
-      if (el.roadsSrc.value === "tiger") {
-        const y = yearProblem(el.roadsYear.value, "TIGER year", 2000);
-        if (y) { notify(y); return; }
-      }
-      job = {
-        profile_path: el.profile.value, profile_name: curProfileName,
-        origin: "supplied", use_osm: el.osm.checked, window: aoiWindow(),
-        cell_m: (el.aoiMode.value === "pick" && aoi.ready) ? aoi.cell_m
-                : (el.aoiMode.value === "full" && el.fullCell.value
-                   ? parseFloat(el.fullCell.value) : null),
-        preserve_features: el.preserveFeat.checked,
-        auto_bathy: el.autoBathy.checked,
-        topo: tilePaths("topo"), bathy: tilePaths("bathy"),
-        merge: { blend: 0, min_depth: null, smooth_below: null },
+      const pick = el.aoiMode.value === "pick";
+      Object.assign(req, {
+        topo: tilePaths("topo"), bathy: tilePaths("bathy"), window: aoiWindow(),
+        cell_m: pick ? (aoi.ready ? aoi.cell_m : null) : parseFloat(el.fullCell.value) || null,
+        native_cell_m: aoi.demRes, size_m: aoi.bounds ? [worldW(), worldH()] : null,
+        preserve_features: el.preserveFeat.checked, auto_bathy: el.autoBathy.checked,
         sources: {
           calveg_path: mainPath("calveg"),
           roads: { source: el.roadsSrc.value, tiger_year: el.roadsYear.value.trim(),
@@ -2301,20 +2288,193 @@
                  building_path: mainPath("osmBuild") },
           landcover: { source: el.lcSrc.value, path: mainPath("lc") },
         },
-      };
-      label = `Small map: ${curProfileName || "profile"}`;
+      });
     }
-    job.objects = el.objects.checked;
-    job.objects_source = el.objectsSource.value;
-    job.features = el.features.checked;
-    job.roads = el.roads.checked;
-    job.imagery = el.imagery.checked;
-    job.imagery_year = el.imagery.checked ? (el.imageryYear.value.trim() || null) : null;
-    job.imagery_satmap = el.imagery.checked ? (el.imagerySatmap.value.trim() || null) : null;
-    job.seabed = el.seabed.checked;
-    await startTask("/api/run", job, { kind: "run", label,
-      store: { imagery: job.imagery, objects: job.objects, features: job.features,
-               roads: job.roads } });
+    return req;
+  }
+  // What the page itself can see is missing, in words. "" when all is there.
+  function missing() {
+    if (where === "place") {
+      if (fetchSel.lat == null) return "Click the map in step 1, or search a place.";
+    } else if (where === "area") {
+      if (!el.areaSel.value) return "There is no ready-made area on this PC. Pick a place instead.";
+    } else {
+      const up = uploadProblems();
+      if (up.bad.length) return "These files failed to upload: " + up.bad.slice(0, 4).join(", ")
+        + (up.bad.length > 4 ? " …" : "") + ". Remove them (✕) or drop them again.";
+      if (up.pending.length) return "Your files are still uploading.";
+      if (tiles.some(t => t.kind == null)) return "Say for each file if it is land or sea floor (step 1).";
+      if (el.aoiMode.value === "pick" && !aoi.ready && (tilePaths("topo").length || lookDem))
+        return aoi.error || "Reading your terrain files…";
+    }
+    if (where !== "area" && !el.profile.value) return "Pick a look in step 2.";
+    const years = [[el.imagery.checked && el.imageryYear.value, "Photo year", 2003],
+      [where === "place" && el.fetchRoadsSrc.value === "tiger" && el.fetchRoadsYear.value, "Roads year", 2000],
+      [where === "files" && el.roadsSrc.value === "tiger" && el.roadsYear.value, "Roads year", 2000]];
+    for (const [v, what, min] of years) { const bad = yearProblem(v || "", what, min); if (bad) return bad; }
+    return "";
+  }
+
+  let plan = null, planSeq = 0, planTimer = null;
+  function planSoon() { clearTimeout(planTimer); planTimer = setTimeout(refreshPlan, 250); }
+  async function refreshPlan() {
+    saveForm();
+    if (busyId && plan) return;            // it says what the running build was started for
+    const seq = ++planSeq, gap = missing();
+    if (gap) { plan = null; renderPlan(gap); return; }
+    let res;
+    try { res = await api("/api/plan", { body: request() }); }
+    catch (e) { if (seq === planSeq) { plan = null; renderPlan(e.message); } return; }
+    if (seq !== planSeq) return;
+    plan = res.ok ? res.data : null;
+    renderPlan(res.ok ? "" : res.data.error);
+  }
+  const MODE_TEXT = {
+    new: w => w.new_project ? `A new project called "${w.addon}".` : `World "${w.world}" in your project "${w.addon}".`,
+    update: w => `Replaces the map in world "${w.world}" (project "${w.addon}"). You are asked first.`,
+    resume: w => `Carries on with the build that stopped, in world "${w.world}" (project "${w.addon}").`,
+  };
+  function renderPlan(gap) {
+    const p = plan, steps = [];
+    const n = v => v.toLocaleString();
+    if (p && p.files) {
+      const g = p.grid, f = p.files;
+      let how = "The size is read when the build starts.";
+      if (f.reuse) how = `They are ready (made ${f.made}) and are used again.`;
+      else if (f.test) how = "Only the first pieces, to check your choices.";
+      else if (p.pieces && where === "area") how = "Big map: made piece by piece.";
+      else if (p.pieces) how = `Big map: made piece by piece, because it is over 8,192 height points wide (${n(Math.max(g.cols, g.rows))}).`;
+      else if (g) how = `Made in one go (${n(g.cols)} x ${n(g.rows)} height points; up to 8,192 wide fits).`;
+      steps.push(["Make the map files", f.reuse ? "ready" : f.test ? "" : f.about, how]);
+    }
+    if (p && p.workbench) {
+      const w = p.workbench;
+      steps.push([w.mode === "update" ? "Update the world in Workbench" : "Build the world in Workbench",
+                  w.about, MODE_TEXT[w.mode](w)]);
+    }
+    el.planSteps.innerHTML = steps.map(([t, time, d]) =>
+      `<li><div class="ps-t"><b>${esc(t)}</b><span>${esc(time || "")}</span></div><div class="ps-d">${esc(d)}</div></li>`).join("");
+    el.planName.classList.toggle("hidden", !(p && p.name));
+    if (p && p.name) {
+      el.planNameTxt.textContent = p.name;
+      el.planSize.textContent = p.grid ? ` · ${fmtKm(p.grid.size_m)} wide` : "";
+      el.mapName.placeholder = el.mapName.value ? "chosen for you" : p.name;
+    }
+    const total = p && steps.length > 1 && p.about && !p.files.reuse ? `Together ${p.about}. This is a rough guess.` : "";
+    el.planTotal.textContent = total; el.planTotal.classList.toggle("hidden", !total);
+    const notes = [...(gap ? [gap] : []), ...(p ? p.problems : []), ...(p ? p.notes : [])];
+    el.planNote.textContent = notes.join(" ");
+    el.planNote.classList.toggle("hidden", !notes.length);
+    el.planNote.classList.toggle("bad", !!(p && p.problems.length));
+    el.limitRow.classList.toggle("hidden", !!(p && p.pieces === false) && !el.limitTiles.value);
+    renderOptNote();
+  }
+  // How many options differ from normal, beside the closed "Options".
+  const OPT_IDS = () => [...el.fsOpt.querySelectorAll("input[id],select[id]")].filter(n => n.type !== "file");
+  const OPT_NORMAL = {};
+  // the look fills these in "own files", so they are not the person's change
+  const FROM_LOOK = new Set(["roadsSrc", "roadsCounties", "roadsYear", "osmSrc", "lcSrc"]);
+  const optValue = node => node.type === "checkbox" ? node.checked : node.value;
+  function renderOptNote() {
+    const c = OPT_IDS().filter(x => !FROM_LOOK.has(x.id) && optValue(x) !== OPT_NORMAL[x.id]
+      && !(x.closest("[data-for]") && x.closest("[data-for]").dataset.for !== where)).length;
+    el.optNote.textContent = c ? `${c} changed` : "";
+    el.optReset.classList.toggle("hidden", !c);
+  }
+  el.optReset.addEventListener("click", () => {
+    for (const x of OPT_IDS()) {
+      if (FROM_LOOK.has(x.id)) continue;
+      if (x.type === "checkbox") x.checked = OPT_NORMAL[x.id]; else x.value = OPT_NORMAL[x.id];
+    }
+    syncConditionals(); onWbAddon(); planSoon(); wbPlanSoon();
+  });
+  el.planRename.addEventListener("click", () => {
+    el.optBox.open = true;
+    el.mapName.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.mapName.focus({ preventScroll: true });
+  });
+
+  // ---- The page as it was left ----------------------------------------------
+  // The choices are kept in this browser, so closing the page (or the whole
+  // GUI) by accident loses nothing. Dropped files are kept by the server for
+  // 14 days; one that is gone has to be dropped again (the server says so).
+  const FORM_KEY = "bbForm";
+  const FORM_IDS = () => [...OPT_IDS(), el.aoiMode, el.aoiAnchor, el.stopAfter];
+  let formReady = false;
+  function saveForm() {
+    if (!formReady) return;
+    const v = {};
+    for (const x of FORM_IDS()) v[x.id] = optValue(x);
+    if (wantAddon) v.wbAddon = wantAddon;        // the project list is still loading
+    const files = {};
+    for (const k of Object.keys(SRC)) files[k] = (srcState[k] || []).filter(f => f.path && !f.err);
+    LS.set(FORM_KEY, { v, where, files, tiles: tiles.filter(t => t.path && !t.err),
+      fetch: { lat: fetchSel.lat, lon: fetchSel.lon, place: fetchSel.place,
+               size_m: fetchSel.size_m, cell_m: fetchSel.cell_m },
+      square: aoi.ready && el.aoiMode.value === "pick" ? { cx: aoi.cx, cy: aoi.cy, size: aoi.sizeM, cell: aoi.cell_m } : null });
+  }
+  let savedSquare = null;
+  function restoreForm() {
+    const s = LS.get(FORM_KEY, null);
+    if (s && typeof s === "object") {
+      try {
+        for (const x of FORM_IDS()) {
+          const v = (s.v || {})[x.id];
+          if (x.id === "wbAddon" || v == null) continue;      // its list is not filled yet
+          if (x.type === "checkbox") x.checked = !!v;
+          else x.value = v;
+          if (x.tagName === "SELECT" && x.selectedIndex < 0) x.value = OPT_NORMAL[x.id] ?? x.options[0].value;
+        }
+        wantAddon = (s.v || {}).wbAddon || "";
+        Object.assign(fetchSel, s.fetch || {});
+        tiles = Array.isArray(s.tiles) ? s.tiles : [];
+        for (const k of Object.keys(SRC)) srcState[k] = (s.files || {})[k] || [];
+        savedSquare = s.square || null;
+        keepSources = s.where === "files";
+        renderChips();
+      } catch (e) { console.warn("could not bring the form back", e); }
+    }
+    formReady = true;
+    setWhere(s && s.where || "place");
+    if (tilePaths("topo").length) terrainChanged();
+  }
+
+  // ---- Build my map -------------------------------------------------------
+  el.run.addEventListener("click", () => {
+    const gap = missing();
+    if (gap) { notify(gap); return; }
+    const req = request();
+    build(req, { imagery: req.imagery, objects: req.objects, features: req.features, roads: req.roads });
+  });
+  // Ask first when something would be replaced, then start. The server checks
+  // again: without a yes it answers 428 and says what it wants to ask.
+  async function build(req, store) {
+    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
+    let res;
+    try { res = await api("/api/plan", { body: req }); }
+    catch (e) { notify(e.message); return; }
+    if (!res.ok) { notify(res.data.error); return; }
+    const p = res.data;
+    if (p.problems.length) { notify(p.problems.join(" ")); return; }
+    await refreshWorkbench();
+    const ask = [...p.confirm];
+    if (p.workbench && wbEnv && wbEnv.running)
+      ask.push("Workbench is open right now. Save your work there first, and close it if it shows another project.");
+    if (ask.length && !await askFirst(ask)) return;
+    const w = p.workbench || {};
+    await startTask("/api/build", { ...req, confirmed: p.confirm.length > 0 },
+      { kind: p.files && !p.files.reuse ? "run" : "workbench_build", label: "Map: " + p.name,
+        store: { ...store, bundle: p.name, addon: w.addon || "", world: w.world || "" } });
+  }
+  function askFirst(list) {
+    el.askList.innerHTML = list.map(t => `<p>${esc(t)}</p>`).join("");
+    return new Promise(done => {
+      const end = v => { el.askBox.close(); done(v); };
+      el.askYes.onclick = () => end(true);
+      el.askNo.onclick = () => end(false);
+      el.askBox.oncancel = () => done(false);
+      el.askBox.showModal(); el.askNo.focus();
+    });
   }
 
   async function showResult(rid, hasReport) {
@@ -2336,9 +2496,11 @@
       el.outPathCopy.onclick = () => copyText(out, el.outPathCopy, "Copy path");
       el.outOpen.onclick = () => openFolder(out);
       const name = out.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-      el.outToWb.onclick = () => { switchMode("wb"); selectBundle(name); };
+      el.outToWb.onclick = () => buildBundle(name);
       // a folder outside this window's output folder is shown, not opened
-      el.outOpen.hidden = el.outToWb.hidden = !meta.here;
+      el.outOpen.hidden = !meta.here;
+      // step 2 starts by itself when it was asked for
+      el.outToWb.hidden = !meta.here || !["", "failed", undefined].includes((runsById[rid] || {}).next);
       el.outPath.hidden = false;
     } else { el.outPath.hidden = true; }
     const t = Date.now(), q = `run=${encodeURIComponent(rid)}&t=${t}`;
@@ -2376,21 +2538,22 @@
       }
     }
     el.result.classList.add("show");
-    el.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const of = (runsById[rid] || {}).step || [];       // the next step takes the box in a moment
+    if (!(of[0] < of[1])) el.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   const stat = (k, v) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
   function renderReport(rep) {
     const land = rep.land_cells || 0, biomes = Object.entries(rep.biomes || {});
     const splines = biomes.reduce((a, [, b]) => a + (b.splines || 0), 0);
-    el.stats.innerHTML = stat("Profile", rep.profile || "n/a") +
-      stat("Land cells", land.toLocaleString()) + stat("Biomes", biomes.length) +
-      stat("Splines", splines.toLocaleString());
+    el.stats.innerHTML = stat("Map", rep.profile || "n/a") +
+      stat("Height points on land", land.toLocaleString()) + stat("Kinds of land", biomes.length) +
+      stat("Plant areas", splines.toLocaleString());
     biomes.sort((a, b) => (b[1].area_pct_land || 0) - (a[1].area_pct_land || 0));
     el.biomes.innerHTML = biomes.map(([key, b]) => {
       const pct = +b.area_pct_land || 0, col = biomeColor(key);
       return `<div class="biome"><span class="sw" style="background:${col}"></span>
         <div><span class="nm">${esc(key)}</span>
-          <span class="meta"> · code ${esc(b.code)} · ${esc(b.splines || 0)} splines</span>
+          <span class="meta"> · code ${esc(b.code)} · ${esc(b.splines || 0)} areas</span>
           <div class="bar"><i style="background:${col}"></i></div></div>
         <span class="pct">${pct.toFixed(1)}%</span></div>`;
     }).join("");
@@ -2400,82 +2563,10 @@
     });
   }
 
-  // ---- Big map: run-full, then bundle-full ---------------------------
-  const profName = sel => sel.selectedOptions[0]?.dataset.name || "";
-  function bundleBody(profile_path) {
-    return { kind: "bundle_full", profile_path,
-             no_objects: !el.bigObjects.checked, no_features: !el.bigFeatures.checked,
-             no_roads: !el.bigRoads.checked, objects_source: el.bigObjectsSource.value,
-             no_seabed: !el.bigSeabed.checked, no_osm: el.bigNoOsm.checked,
-             osm_source: el.bigOsmSrc.value || undefined };
-  }
-  // run-full --bundle always uses the default bundle options; anything else
-  // runs bundle-full as a second job once the tiles finish.
-  const bundleDefaults = () => el.bigObjects.checked && el.bigFeatures.checked &&
-    el.bigRoads.checked && el.bigSeabed.checked && el.bigObjectsSource.value === "auto";
-  el.bigRun.addEventListener("click", async () => {
-    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
-    const p = el.bigProfile.value, name = profName(el.bigProfile);
-    if (!p) { notify("Pick a profile first."); return; }
-    const lim = el.bigLimit.value.trim();
-    if (lim && (!/^\d+$/.test(lim) || +lim < 1)) {
-      notify("Test run: type a whole number of tiles (1 or more), or leave it empty for all tiles."); return;
-    }
-    const body = { kind: "run_full", profile_path: p, no_osm: el.bigNoOsm.checked };
-    if (el.bigOsmSrc.value) body.osm_source = el.bigOsmSrc.value;
-    if (lim) body.limit_tiles = +lim;
-    let chain = null;
-    if (el.bigBundle.checked) {
-      if (bundleDefaults()) body.bundle = true;
-      else chain = bundleBody(p);
-    }
-    const run = await startTask("/api/task", body,
-      { kind: "run_full", label: `Big map: ${name}${lim ? ` (first ${lim} tiles)` : ""}`,
-        store: { profile: name, bundle: body.bundle ? name : "" } });
-    if (run && chain) {
-      saveChain(run.id, chain);
-      noteLine("The bundle step starts when the tiles finish, as long as this page is open (or when you open it again in this browser) and 'biome-brain gui' keeps running.");
-    }
-  });
-  el.bigBundleOnly.addEventListener("click", () => {
-    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
-    const p = el.bigProfile.value, name = profName(el.bigProfile);
-    if (!p) { notify("Pick a profile first."); return; }
-    startTask("/api/task", bundleBody(p),
-      { kind: "bundle_full", label: `Bundle: ${name}`, store: { profile: name, bundle: name } });
-  });
-  // Start a queued bundle step once its big-map build has ended well.
-  async function runChain(id, ok) {
-    const body = takeChain(id);
-    if (!body) return;
-    if (!ok) { noteLine("The bundle step was skipped because the tile build did not finish."); return; }
-    await profilesReady;
-    const p = profiles.find(x => x.path === body.profile_path);
-    const name = p ? (p.profile_name || p.name) : "";
-    const run = await startTask("/api/task", body,
-      { kind: "bundle_full", label: `Bundle: ${name}`, store: { profile: name, bundle: name } });
-    if (run) notify("Tiles finished. The bundle step has started.", "ok");
-  }
-  // Start bundle steps whose tile build has ended: after a reload, and from
-  // the 4 s poll. takeChain removes each one first, so none starts twice.
-  let chaining = false;
-  async function processChains() {
-    if (chaining) return;
-    chaining = true;
-    try {
-      const c = LS.get("bbChain", {});
-      for (const id of Object.keys(c)) {
-        const r = runsById[id];
-        if (!r) { takeChain(id); continue; }       // server restarted: forget it
-        if (r.done && !busyId) await runChain(id, r.rc === 0 && !r.cancelled);
-      }
-    } finally { chaining = false; }
-  }
-
-  // Outcome of a big map / bundle / outlines / trees / Workbench build, shown
+  // Outcome of a build without a map picture (Workbench, trees, outlines), shown
   // in the status box: what was made, the numbers that matter, one next step.
   const FAIL_HINT = {
-    workbench_build: "When the problem is fixed, tick Resume and build again to carry on from the last saved step (same bundle and options; if you rebuilt the bundle or changed options, tick Update instead).",
+    workbench_build: "Press Build my map again: it carries on from the last saved step.",
   };
   function setStats(pairs) {
     const good = pairs.filter(([, v]) => v != null && v !== "" && v !== 0);
@@ -2492,7 +2583,7 @@
       const bushes = (f.scrub_bushes || 0) + (f.dune_bushes || 0) + (f.grassland_bushes || 0);
       const km = m => m ? (m / 1000).toFixed(1) + " km" : "";
       return [["forest areas", (h.vegetation_outlines || 0).toLocaleString()],
-              ["lone trees", (f.trees || 0).toLocaleString()], ["bushes", bushes.toLocaleString()],
+              ["single trees", (f.trees || 0).toLocaleString()], ["bushes", bushes.toLocaleString()],
               ["roads and trails", (rd.splines || 0).toLocaleString()],
               ["buildings", (o.buildings || 0).toLocaleString()],
               ["of wet creek", km(f.river_wet_stream_m)]];
@@ -2528,23 +2619,23 @@
     if (kind === "workbench_build") {
       const a = addons.find(x => x.name === meta.addon);
       el.taskMsg.textContent = `The world ${meta.world || ""} is built and saved. Open it in Workbench (World Editor). `
-        + "To change the map later, make a new bundle and build again with Update ticked. " + tookText();
+        + "To change the map later, change your choices here and press Build my map again. " + tookText();
       if (a) {
         el.taskPath.textContent = a.path; el.taskPathBox.classList.remove("hidden");
-        el.taskOpen.textContent = "Open addon folder"; el.taskOpen.classList.remove("hidden");
+        el.taskOpen.textContent = "Open project folder"; el.taskOpen.classList.remove("hidden");
         el.taskOpen.onclick = () => openFolder(a.path);
       }
       return;
     }
-    await refreshBundles();
+    await refreshBundles(); await refreshTiles();
     const bname = meta.bundle || "";
     const b = meta.here && bname && bundles.find(x => x.name === bname);
     const TXT = {
-      run_full: bname ? "The tiles and the Enfusion bundle are ready."
-                      : "The tiles are built (the out folder, <profile>_full). Next: make the bundle.",
-      bundle_full: "The Enfusion bundle is ready. Next: build it in Workbench.",
-      enfusion_write: "Forest outlines and ENFUSION_IMPORT.md were rewritten.",
-      trees: "The lone trees were placed again (objects/trees.csv) and the forest outlines rewritten.",
+      run_full: bname ? "The map files are ready."
+                      : "The pieces of the big map are made. Next: make the map files from them.",
+      bundle_full: "The map files are ready. Next: build them in Workbench.",
+      enfusion_write: "The forest outlines were written again.",
+      trees: "The single trees were placed again and the forest outlines written again.",
       run: "The map is built.",
       fetch: "The data was downloaded.",
       build_dem: "The DEM was built.",
@@ -2560,19 +2651,17 @@
       el.taskOpen.onclick = () => openFolder(b.path);
       el.taskNext.textContent = "Build in Workbench";
       el.taskNext.classList.remove("hidden");
-      el.taskNext.onclick = () => { switchMode("wb"); selectBundle(b.name); };
+      el.taskNext.onclick = () => buildBundle(b.name);
     } else if (!meta.here) {
       // built outside this window's output folder: show where, offer nothing
       if (meta.out_text) { el.taskPath.textContent = meta.out_text; el.taskPathBox.classList.remove("hidden"); }
     } else if (kind === "run_full") {
-      el.taskNext.textContent = "Make the bundle now";
+      el.taskNext.textContent = "Make the map files now";
       el.taskNext.classList.remove("hidden");
       el.taskNext.onclick = () => {
-        switchMode("big");
-        const p = profiles.find(x => (x.profile_name || x.name) === meta.profile);
-        if (p) el.bigProfile.value = p.path;
-        showProfileInfo(el.bigProfile, el.bigProfileInfo);
-        el.bigBundleOnly.click();
+        const t = bigTiles.find(x => x.name.replace(/_full$/, "") === meta.profile);
+        if (t) startBundleOnly(t.name);
+        else notify("Open \"Fix or redo a step\" and pick the big map there.", "info");
       };
     }
   }
@@ -2584,7 +2673,7 @@
     const sz = bundleSize(b);
     const bits = [b.name];
     if (sz) bits.push(fmtKm(sz));
-    if (b.cell_m) bits.push(`${b.cell_m} m cell`);
+    if (b.cell_m) bits.push(`${b.cell_m} m`);
     if (b.modified) bits.push(fmtWhen(b.modified));
     return bits.join(" · ");
   }
@@ -2594,19 +2683,19 @@
     catch (e) { bundleListError(e.message); return; }
     if (!res.ok) { bundleListError(res.data.error); return; }
     bundles = Array.isArray(res.data.bundles) ? res.data.bundles : [];
-    fillBundleSelect(el.toolBundle); fillBundleSelect(el.wbBundle);
-    showToolBundle(); onWbBundle();
+    fillBundleSelect(el.toolBundle);
+    showToolBundle();
   }
   function bundleListError(msg) {
-    const m = "Could not list the bundles: " + (msg || "unknown error");
-    el.toolBundleInfo.textContent = m; el.wbBundleInfo.textContent = m;
+    const m = "Could not list the finished map files: " + (msg || "unknown error");
+    el.toolBundleInfo.textContent = m;
   }
   function fillBundleSelect(sel) {
     const prev = sel.value || LS.get("bbBundle:" + sel.id, "");
     sel.innerHTML = "";
     if (!bundles.length) {
       const o = document.createElement("option");
-      o.value = ""; o.textContent = "No bundles yet: build a map first";
+      o.value = ""; o.textContent = "None yet: build a map first";
       sel.appendChild(o); return;
     }
     for (const b of bundles) {
@@ -2615,12 +2704,6 @@
       sel.appendChild(o);
     }
     if (bundles.some(b => b.name === prev)) sel.value = prev;
-  }
-  function selectBundle(name) {
-    LS.set("bbBundle:wbBundle", name); LS.set("bbBundle:toolBundle", name);
-    if (bundles.some(b => b.name === name)) {
-      el.wbBundle.value = name; el.toolBundle.value = name; showToolBundle(); onWbBundle();
-    } else refreshBundles();
   }
   const curBundle = sel => bundles.find(b => b.name === sel.value) || null;
   function bundleHas(b) {
@@ -2636,6 +2719,7 @@
     const b = curBundle(el.toolBundle);
     el.toolBundleInfo.textContent = b ? `${b.path} · ${bundleHas(b)}` : "";
     el.toolOpen.disabled = !b;
+    wbPlanSoon();
   }
   el.toolBundle.addEventListener("change", () => {
     LS.set("bbBundle:toolBundle", el.toolBundle.value); showToolBundle();
@@ -2645,34 +2729,34 @@
 
   el.toolOutlines.addEventListener("click", () => {
     const b = curBundle(el.toolBundle);
-    if (!b) { notify("Pick a bundle first. Build a map if the list is empty."); return; }
+    if (!b) { notify("Pick finished map files first. Build a map if the list is empty."); return; }
     startTask("/api/task", { kind: "enfusion_write", bundle: b.name },
       { kind: "enfusion_write", label: `Forest outlines: ${b.name}`, store: { bundle: b.name } });
   });
   el.toolTrees.addEventListener("click", () => {
     const b = curBundle(el.toolBundle);
-    if (!b) { notify("Pick a bundle first. Build a map if the list is empty."); return; }
+    if (!b) { notify("Pick finished map files first. Build a map if the list is empty."); return; }
     const y = el.toolTreesYear.value.trim();
-    const bad = yearProblem(y, "NAIP year", 2003);
+    const bad = yearProblem(y, "Photo year", 2003);
     if (bad) { notify(bad); return; }
     const body = { kind: "trees", bundle: b.name };
     if (y) body.year = +y;
     startTask("/api/task", body,
-      { kind: "trees", label: `Satellite trees: ${b.name}`, store: { bundle: b.name } });
+      { kind: "trees", label: `Single trees: ${b.name}`, store: { bundle: b.name } });
   });
 
   // ---- Profile check (doctor --json) -----------------------------------
   el.docRun.addEventListener("click", () => {
-    const p = el.docProfile.value, name = profName(el.docProfile);
-    if (!p) { notify("Pick a profile first."); return; }
+    const p = el.docProfile.value, name = lookOf(el.docProfile) ? lookName(lookOf(el.docProfile)) : "";
+    if (!p) { notify("Pick a look first."); return; }
     el.docCard.classList.add("hidden");
     startTask("/api/task", { kind: "doctor", profile_path: p },
       { kind: "doctor", label: `Check: ${name}` });
   });
-  const CHECK_NAMES = { dem_window: "Elevation (DEM) for a small map", dem_tiles: "Lidar tiles for a big map",
-                        aoi: "Map area (aoi)",
-                        calveg: "CALVEG vegetation", osm: "OpenStreetMap", imagery: "Satellite refine",
-                        output_window: "Small-map output", output_full: "Big-map tiles" };
+  const CHECK_NAMES = { dem_window: "Terrain file", dem_tiles: "Terrain files for the whole area",
+                        aoi: "Ready-made area",
+                        calveg: "Plant map (CALVEG)", osm: "OpenStreetMap", imagery: "Aerial photos",
+                        output_window: "Map files made", output_full: "Pieces of a big map made" };
   function parseDoctor(lines) {
     // The JSON report is printed with indent=2: a line "{" ... a line "}".
     const a = lines.findIndex(l => l.trim() === "{");
@@ -2700,12 +2784,12 @@
     };
     const rep = parseDoctor(lines);
     if (!rep) {
-      el.docTitle.textContent = "Profile check";
+      el.docTitle.textContent = "Look check";
       el.docBody.appendChild(add("div", "notice err",
         ok ? "Could not read the check result. See the log above." : "The check failed. See the log above."));
       return;
     }
-    el.docTitle.textContent = "Profile check: " + (rep.profile || "");
+    el.docTitle.textContent = "Look check: " + (rep.profile || "");
     for (const [key, c] of Object.entries(rep.checks || {})) {
       if (!c || typeof c !== "object") continue;
       const yes = !!(c.present || c.enabled || c.configured);
@@ -2727,30 +2811,24 @@
     el.docCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  // ---- Workbench (Build-EnfusionMap.ps1) ---------------------------------
-  let addonsRoot = "", addons = [], wbEnv = null, wbEnvError = "";
+  // ---- Workbench: the choices under Options ------------------------------
+  let addonsRoot = "", addons = [], wbEnv = null, wbEnvError = "", wantAddon = "";
   async function refreshAddons() {
     let res;
     try { res = await api("/api/addons"); }
-    catch (e) { el.wbAddonInfo.textContent = "Could not list addons: " + e.message; return; }
-    if (!res.ok) { el.wbAddonInfo.textContent = "Could not list addons: " + res.data.error; return; }
+    catch (e) { el.wbAddonInfo.textContent = "Could not list the projects: " + e.message; return; }
+    if (!res.ok) { el.wbAddonInfo.textContent = "Could not list the projects: " + res.data.error; return; }
     addonsRoot = res.data.root || addonsRoot;
     addons = Array.isArray(res.data.addons) ? res.data.addons : [];
-    // A new addon the user typed stays chosen: it is listed once the build
-    // has written its addon.gproj, and until then "New addon…" keeps the name.
-    const wasNew = el.wbAddon.value === "__new", typed = el.wbAddonNew.value.trim();
-    const prev = wasNew ? typed : (el.wbAddon.value || LS.get("bbAddon", ""));
-    el.wbAddon.innerHTML = "";
-    for (const a of addons) {
-      const o = document.createElement("option");
-      o.value = a.name; o.textContent = a.name; el.wbAddon.appendChild(o);
-    }
-    const o = document.createElement("option");
-    o.value = "__new"; o.textContent = "New addon…"; el.wbAddon.appendChild(o);
-    if (addons.some(a => a.name === prev)) {
-      el.wbAddon.value = prev;
-      if (wasNew) el.wbAddonNew.value = "";
-    } else el.wbAddon.value = wasNew ? "__new" : (addons[0] ? addons[0].name : "__new");
+    const typed = el.wbAddonNew.value.trim();
+    let prev = el.wbAddon.value || wantAddon || "";
+    if (prev === "__new" && addons.some(a => a.name === typed)) prev = typed;   // it exists now
+    el.wbAddon.innerHTML = '<option value="">Choose for me (recommended)</option>'
+      + addons.map(a => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join("")
+      + '<option value="__new">New project…</option>';
+    el.wbAddon.value = prev;
+    if (el.wbAddon.selectedIndex < 0) el.wbAddon.value = "";
+    wantAddon = "";
     onWbAddon();
   }
   async function refreshWorkbench() {
@@ -2765,146 +2843,81 @@
   function syncWbButton() {
     let reason = "";
     if (wbEnvError) reason = wbEnvError;
-    else if (!wbEnv) reason = "Checking Workbench…";
-    else if (!wbEnv.windows) reason = "Workbench builds need Windows with Arma Reforger Tools installed. Copy the bundle to that PC.";
-    else if (!wbEnv.powershell) reason = "PowerShell was not found, so the build script cannot run.";
-    el.wbRun.disabled = !!reason;
-    el.wbReason.textContent = reason;
+    else if (wbEnv && !wbEnv.windows) reason = "Workbench needs Windows with Arma Reforger Tools. Copy the map files to that PC.";
+    else if (wbEnv && !wbEnv.powershell) reason = "PowerShell was not found, so Workbench cannot be started.";
+    else if (wbEnv && !wbEnv.tools) reason = "Arma Reforger Tools were not found on this PC. Install them from Steam (free).";
+    el.wbRun.disabled = !!reason || !wbEnv;
+    el.wbReason.textContent = reason; el.wbReason.classList.toggle("hidden", !reason);
     const ours = busyId && runsById[busyId] && runsById[busyId].kind === "workbench_build";
     el.wbRunningNote.classList.toggle("hidden", !(wbEnv && wbEnv.running) || !!ours);
   }
   const addonName = () => el.wbAddon.value === "__new" ? el.wbAddonNew.value.trim() : el.wbAddon.value;
-  const curAddon = () => addons.find(a => a.name === addonName()) || null;
-  const curWorld = () => {
-    const a = curAddon(), w = el.wbWorld.value.trim();
-    return a && (a.worlds || []).find(x => x.name === w) || null;
-  };
-  const worldFromName = s => (s || "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
   function onWbAddon() {
-    const isNew = el.wbAddon.value === "__new";
-    if (!isNew) LS.set("bbAddon", el.wbAddon.value);
-    el.wbAddonNew.classList.toggle("hidden", !isNew);
-    const a = curAddon();
-    el.wbAddonInfo.textContent = a ? a.path
-      : (addonsRoot ? "New addon, made in " + addonsRoot : "New addon");
+    el.wbAddonNew.classList.toggle("hidden", el.wbAddon.value !== "__new");
+    const a = addons.find(x => x.name === addonName());
+    el.wbAddonInfo.textContent = a ? a.path : addonsRoot ? "Projects are in " + addonsRoot : "";
     el.wbOpenAddon.disabled = !(a ? a.path : addonsRoot);
-    const worlds = a ? (a.worlds || []) : [];
-    el.wbWorlds.innerHTML = worlds.map(w => `<option value="${esc(w.name)}"></option>`).join("");
-    // Fill the world name unless the user typed one.
-    if (!el.wbWorld.value.trim() || el.wbWorld.dataset.auto) {
-      const b = curBundle(el.wbBundle);
-      el.wbWorld.value = worlds[0] ? worlds[0].name : worldFromName(b ? b.name : "");
-      el.wbWorld.dataset.auto = "1";
-    }
-    syncWorld();
+    el.wbWorlds.innerHTML = (a ? a.worlds || [] : []).map(w => `<option value="${esc(w.name)}"></option>`).join("");
   }
-  let lastWorldKey = "";
-  function syncWorld() {
-    const a = curAddon(), wname = el.wbWorld.value.trim(), w = curWorld();
-    // The key includes the world's state, so a finished or stopped build
-    // re-suggests Update / Resume once the addon list is refreshed.
-    const key = [a ? a.name : "new:" + addonName(), wname,
-                 w ? +!!w.has_import : "-", w ? +!!w.resumable : "-"].join("|");
-    const changed = key !== lastWorldKey;
-    lastWorldKey = key;
-    let msg;
-    if (!wname) msg = "Type a world name.";
-    else if (!/^[A-Za-z0-9_]{1,64}$/.test(wname)) msg = "World names use letters, digits and _ only (up to 64).";
-    else if (w && w.has_import && w.resumable) {
-      msg = "This world has a build that stopped part way. Resume finishes it (same bundle and options). Tick Update instead to start over from this bundle.";
-      if (changed) { el.wbResume.checked = true; el.wbUpdate.checked = false; }
-    } else if (w && w.has_import) {
-      msg = "This world already holds a Biome Brain import, so it needs Update: that takes the old import out (your own entities stay) and builds again. Hand-sculpted terrain and hand-painted ground are replaced from the bundle.";
-      if (changed) { el.wbUpdate.checked = true; el.wbResume.checked = false; }
-    } else if (w && w.resumable) {
-      msg = "A build of this world stopped part way. Resume finishes it.";
-      if (changed) { el.wbResume.checked = true; el.wbUpdate.checked = false; }
-    } else if (w) {
-      msg = "Existing world with no Biome Brain import yet. The build adds one.";
-      if (changed) { el.wbResume.checked = false; el.wbUpdate.checked = false; }
-    } else {
-      msg = a ? "New world: it will be created in this addon." : "New addon and world: both will be created.";
-      if (changed) { el.wbResume.checked = false; el.wbUpdate.checked = false; }
-    }
-    el.wbState.textContent = msg;
-  }
-  // Update and Resume are never both ticked.
-  el.wbUpdate.addEventListener("change", () => { if (el.wbUpdate.checked) el.wbResume.checked = false; });
-  el.wbResume.addEventListener("change", () => { if (el.wbResume.checked) el.wbUpdate.checked = false; });
   el.wbAddon.addEventListener("change", onWbAddon);
-  el.wbAddonNew.addEventListener("input", () => { onWbAddonNewInput(); });
-  function onWbAddonNewInput() {
-    el.wbOpenAddon.disabled = !(curAddon() || addonsRoot);
-    syncWorld();
-  }
-  el.wbWorld.addEventListener("input", () => { delete el.wbWorld.dataset.auto; syncWorld(); });
-  el.wbWorld.addEventListener("change", syncWorld);
-
-  const autoTile = b => (b && bundleSize(b) > 4000) ? 1024 : 0;
-  function onWbBundle() {
-    const b = curBundle(el.wbBundle);
-    if (b) LS.set("bbBundle:wbBundle", b.name);
-    el.wbBundleInfo.textContent = b ? `${b.path} · ${bundleHas(b)}` +
-      (b.has_outlines ? "" : " Rewrite the forest outlines under Bundle tools before building.") : "";
-    el.wbOpenBundle.disabled = !b;
-    if (!el.wbTile.dataset.user) el.wbTile.value = String(autoTile(b));
-    el.wbTileHint.textContent = b
-      ? (autoTile(b) ? `${fmtKm(bundleSize(b))} map: 1024 m pieces keep Workbench memory low.`
-                     : `${fmtKm(bundleSize(b))} map: one piece (0) is fine.`)
-      : "";
-    if (el.wbWorld.dataset.auto && b && !(curAddon() && (curAddon().worlds || []).length)) {
-      el.wbWorld.value = worldFromName(b.name); syncWorld();
-    }
-  }
-  el.wbBundle.addEventListener("change", onWbBundle);
-  el.wbTile.addEventListener("input", () => { el.wbTile.dataset.user = "1"; });
-  el.wbOpenBundle.addEventListener("click", () => { const b = curBundle(el.wbBundle); if (b) openFolder(b.path); });
+  el.wbAddonNew.addEventListener("input", onWbAddon);
   el.wbOpenAddon.addEventListener("click", () => {
-    const a = curAddon();
+    const a = addons.find(x => x.name === addonName());
     openFolder(a ? a.path : addonsRoot);
   });
-  el.wbRefresh.addEventListener("click", () => { refreshBundles(); refreshAddons(); refreshWorkbench(); });
+  el.wbRefresh.addEventListener("click", () => { refreshBundles(); refreshAddons(); refreshWorkbench(); planSoon(); });
 
-  el.wbRun.addEventListener("click", async () => {
-    if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
-    const b = curBundle(el.wbBundle);
-    if (!b) { notify("Pick a bundle first. Build a map if the list is empty."); return; }
-    const addon = addonName();
-    if (!addon) { notify("Type a name for the new addon."); return; }
-    if (!/^[A-Za-z0-9 _.\-]{1,80}$/.test(addon) || addon.includes("..")) {
-      notify("Addon name: 1 to 80 letters, digits, spaces, _ - or . (no slashes, no '..')."); return;
-    }
-    const world = el.wbWorld.value.trim();
-    if (!/^[A-Za-z0-9_]{1,64}$/.test(world)) {
-      notify("World name: letters, digits and _ only, up to 64 (for example PointSur)."); return;
-    }
-    const ts = el.wbTile.value.trim() || "0";
-    if (!/^\d+$/.test(ts) || (+ts !== 0 && (+ts < 256 || +ts > 8192))) {
-      notify("Tile size must be 0, or a whole number from 256 to 8192 metres."); return;
-    }
-    const update = el.wbUpdate.checked, resume = el.wbResume.checked;
-    if (update && resume) { notify("Tick Update or Resume, not both."); return; }
-    const w = curWorld();
-    if (w && w.has_import && !update && !resume) {
-      notify("This world already holds a Biome Brain import. Tick Update to replace it, or Resume to finish a stopped build.");
-      return;
-    }
-    if (wbEnv && wbEnv.running && !confirm(
-        "Workbench is open right now.\n\nIf it is open on another project, close it first. Start the build?")) return;
-    const body = { kind: "workbench_build", bundle: b.name, addon, world, tile_size: +ts,
-                   update, resume, no_roads: el.wbNoRoads.checked, no_objects: el.wbNoObjects.checked,
-                   no_vegetation: el.wbNoVeg.checked, no_auto_approve: el.wbNoAuto.checked };
-    const title = el.wbTitle.value.trim();
-    if (title.length > 80 || title.includes('"') || title.startsWith("-")) {
-      notify("Title: up to 80 characters, no quotes, not starting with '-'."); return;
-    }
-    if (title) body.title = title;
-    const run = await startTask("/api/task", body,
-      { kind: "workbench_build",
-        label: `Workbench: ${world}${resume ? " (resume)" : update ? " (update)" : ""}`,
-        store: { bundle: b.name, addon, world } });
-    if (run) { LS.set("bbAddon", addon); refreshAddons(); }
+  // "Build these in Workbench" for finished map files: the same plan and the
+  // same button logic, without the first step.
+  const bundleRequest = name => ({ where: "bundle", bundle: name, workbench: workbenchChoices() });
+  let wbPlanSeq = 0, wbPlanTimer = null;
+  function wbPlanSoon() { clearTimeout(wbPlanTimer); wbPlanTimer = setTimeout(refreshWbPlan, 300); }
+  async function refreshWbPlan() {
+    const b = curBundle(el.toolBundle), seq = ++wbPlanSeq;
+    if (!el.fixBox.open) return;
+    if (!b) { el.wbPlan.textContent = ""; return; }
+    let res;
+    try { res = await api("/api/plan", { body: bundleRequest(b.name) }); } catch (e) { return; }
+    if (seq !== wbPlanSeq || !res.ok) return;
+    const p = res.data, w = p.workbench;
+    el.wbPlan.textContent = p.problems.length ? p.problems.join(" ")
+      : w ? MODE_TEXT[w.mode](w) + (w.about ? ` Takes ${w.about}.` : "") : "";
+  }
+  function buildBundle(name) { build(bundleRequest(name), {}); }
+  el.wbRun.addEventListener("click", () => {
+    const b = curBundle(el.toolBundle);
+    if (!b) { notify("Pick finished map files first. Build a map if the list is empty."); return; }
+    buildBundle(b.name);
   });
+  el.fixBox.addEventListener("toggle", () => {
+    if (el.fixBox.open) { refreshBundles(); refreshTiles(); refreshAddons(); refreshWorkbench(); }
+  });
+  el.optBox.addEventListener("toggle", () => { if (el.optBox.open) { refreshAddons(); refreshWorkbench(); } });
+
+  // Big maps whose pieces are made: their map files can be made again.
+  let bigTiles = [];
+  async function refreshTiles() {
+    let res;
+    try { res = await api("/api/tiles"); } catch (e) { return; }
+    bigTiles = res.ok && Array.isArray(res.data.tiles) ? res.data.tiles : [];
+    const prev = el.tilesSel.value;
+    el.tilesSel.innerHTML = bigTiles.length
+      ? bigTiles.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · ${esc(fmtWhen(t.modified))}</option>`).join("")
+      : '<option value="">No big map with finished pieces yet</option>';
+    if (bigTiles.some(t => t.name === prev)) el.tilesSel.value = prev;
+    el.bundleOnly.disabled = !bigTiles.length;
+  }
+  el.bundleOnly.addEventListener("click", () => startBundleOnly(el.tilesSel.value));
+  function startBundleOnly(name) {
+    const t = bigTiles.find(x => x.name === name);
+    if (!t) { notify("There is no big map with finished pieces yet."); return; }
+    const src = el.objectsSource.value;
+    startTask("/api/task", { kind: "bundle_full", profile_path: t.profile_path,
+        no_objects: !el.objects.checked, no_features: !el.features.checked,
+        no_roads: !el.roads.checked, no_seabed: !el.seabed.checked, no_osm: !el.osm.checked,
+        objects_source: src === "auto" ? "" : src },
+      { kind: "bundle_full", label: "Map files: " + name, store: { profile: name, bundle: name } });
+  }
 
   // ---- Progress: one status box for every kind of build ---------------
   // Read from each tool's own log lines and shown only as far as it helps:
@@ -2916,22 +2929,22 @@
   //   CLI (pipeline.py, bundle_full.py, tiling.py): "  <step> : ..." lines, and
   //     for run-full "  tiles  : N (...)" plus "    tile i/N done  (S s elapsed)".
   const STAGES = {
-    run: [["grid", "Setting up the map grid"], ["terrain", "Terrain and slopes"], ["seabed", "Sea floor"],
+    run: [["fetch", "Downloading the map data"], ["grid", "Setting up the map grid"], ["terrain", "Terrain and slopes"], ["seabed", "Sea floor"],
           ["exclude", "Clearings around roads and water"], ["objects", "Buildings, fences and power lines"],
           ["features", "Water, rivers, trees and bushes"], ["roads", "Roads and trails"],
           ["biomes", "Biomes"], ["timings", "Writing files"], ["out", "Writing files"]],
-    bundle: [["bundle", "Reading the big-map tiles"], ["terrain", "Terrain"], ["imagery", "Satellite imagery"],
+    bundle: [["bundle", "Putting the pieces together"], ["terrain", "Terrain"], ["imagery", "Satellite imagery"],
              ["seabed", "Sea floor"], ["handoff", "Ground paint"], ["objects", "Buildings, fences and power lines"],
              ["features", "Water, rivers, trees and bushes"], ["forests", "Forest outlines"],
              ["timings", "Finishing"], ["out", "Finishing"]],
     full: [["scaffold", "Coarse layout of the whole map"], ["vectors", "Map data (water, roads, buildings)"],
-           ["tiles", "Building tiles"], ["stitch", "Stitching the tiles together"]],
+           ["tiles", "Building the pieces"], ["stitch", "Joining the pieces"]],
   };
   const PROG_KINDS = { run: 1, run_full: 1, bundle_full: 1, workbench_build: 1, enfusion_write: 1, trees: 1 };
   // Build-EnfusionMap.ps1 "== <step>" lines in plain words
-  const WB_STEPS = [[/^creating addon/i, "Creating the addon"], [/^copying bundle/i, "Copying the bundle into the addon"],
+  const WB_STEPS = [[/^creating addon/i, "Creating the project"], [/^copying bundle/i, "Copying the map files into the project"],
     [/^starting workbench/i, "Starting Workbench"], [/^reloading/i, "Reloading Biome Brain scripts"],
-    [/^taking the old import out/i, "Taking the old import out (Update)"],
+    [/^taking the old import out/i, "Taking the old map out"],
     [/terrain heights/i, "Writing terrain heights"], [/^opening/i, "Opening the world"],
     [/^importing/i, "Importing heights, sky, sea and weather"],
     [/^tile\s+t\d+_\d+/i, "Importing roads, rivers, forests and objects, piece by piece"],
@@ -2944,7 +2957,7 @@
   function resetProg(kind) {
     Object.assign(pg, { kind, on: !!PROG_KINDS[kind], done: false, ok: false, raf: 0,
       part: kind === "run_full" ? "full" : kind === "bundle_full" ? "bundle" : "run",
-      idx: -1, n: 0, k: 0, tileSecs: null,                     // CLI builds
+      pieces: kind === "run_full", idx: -1, n: 0, k: 0, tileSecs: null,                     // CLI builds
       wbTotal: 0, wbSeen: new Set(), wbStep: "", wbSecs: [], wbMemGB: 0, onePiece: false });
     el.stProg.classList.toggle("hidden", !pg.on);
     clearInterval(pgTick); pgTick = null;
@@ -2972,13 +2985,16 @@
       else if ((m = s.match(/^==\s*done\b/i))) { pg.wbStep = "done"; }
       else if ((m = s.match(/^==\s*(.+)$/))) pg.wbStep = m[1];
       else return;
+    } else if (pg.kind === "run" && /^biome-brain fetch:/.test(line)) {
+      pg.idx = 0;
     } else if (pg.part === "full" && (m = line.match(/^\s*tile\s+(\d+)\/(\d+)(\s+done.*?\((\d+)s elapsed\)|:\s*all ocean)/))) {
       pg.n = +m[2]; pg.k = Math.max(pg.k, +m[1]);
       if (m[4]) pg.tileSecs = { k: +m[1], s: +m[4] };
       pg.idx = Math.max(pg.idx, 2);
     } else if ((m = line.match(/^ {2}([a-z]+)\s*:/))) {
-      // run-full --bundle carries on into the bundle step in the same log
-      if (pg.kind === "run_full" && m[1] === "bundle") { pg.part = "bundle"; pg.idx = -1; }
+      // a map made piece by piece: the pieces, then the map files from them
+      if (m[1] === "split" && /piece by piece/.test(line)) { pg.part = "full"; pg.pieces = true; pg.idx = -1; }
+      if (pg.part === "full" && m[1] === "bundle") { pg.part = "bundle"; pg.idx = -1; }
       if (pg.part === "full" && m[1] === "tiles") { const t = line.match(/tiles\s*:\s*(\d+)/); if (t) pg.n = +t[1]; }
       const st = STAGES[pg.part] || [];
       const i = st.findIndex(x => x[0] === m[1]);
@@ -2987,10 +3003,11 @@
     } else return;
     if (!pg.raf) pg.raf = requestAnimationFrame(() => { pg.raf = 0; renderProg(); });
   }
-  const willBundle = () => !!(runMeta(view.id).bundle || LS.get("bbChain", {})[view.id]);
   function renderProg() {
     if (!pg.on) return;
-    let step = "Starting…", pct = 0, detail = "", sub = "", left = null;
+    let step = "Starting…", pct = 0, detail = "", left = null;
+    const of = (runsById[view.id] || {}).step || [];      // "Build my map": map files, then Workbench
+    const sub = of.length ? `Step ${of[0]} of ${of[1]}: ${of[0] === 1 ? "map files" : "the world in Workbench"}` : "";
     if (pg.kind === "workbench_build") {
       const n = pg.wbTotal, k = Math.min(pg.wbSeen.size, n || Infinity);
       const hit = WB_STEPS.find(([re]) => re.test(pg.wbStep));
@@ -3011,20 +3028,19 @@
         pct = pg.wbStep === "done" ? 100 : i < 0 ? 3 : Math.round(100 * (i + 1) / (order.length + 1));
       }
     } else if (pg.kind === "enfusion_write" || pg.kind === "trees") {
-      step = pg.kind === "trees" ? "Placing lone trees" : "Rewriting forest outlines";
+      step = pg.kind === "trees" ? "Placing single trees" : "Writing forest outlines";
       pct = 50;
     } else {
       const stages = STAGES[pg.part];
       if (pg.idx >= 0) step = stages[pg.idx][1];
-      if (pg.kind === "run_full") sub = pg.part === "bundle" ? "Step 2 of 2: Enfusion bundle"
-                                       : willBundle() ? "Step 1 of 2: tiles" : "";
       if (pg.part === "full") {
         pct = pg.idx < 2 ? (pg.idx + 1) * 4 : pg.idx === 2 ? 10 + 78 * (pg.n ? pg.k / pg.n : 0) : 92;
-        if (pg.n && pg.k) detail = `Tile ${pg.k} of ${pg.n}`;
+        if (pg.n && pg.k) detail = `Piece ${pg.k} of ${pg.n}`;
         if (pg.tileSecs && pg.n && pg.k < pg.n) left = pg.tileSecs.s / pg.tileSecs.k * (pg.n - pg.k);
       } else {
         pct = pg.idx < 0 ? 0 : Math.round(100 * (pg.idx + 1) / stages.length);
       }
+      if (pg.pieces) pct = pg.part === "full" ? pct * 0.8 : 80 + pct * 0.2;
     }
     if (pg.done && pg.ok) { pct = 100; step = "Done"; } else pct = Math.min(pct, 97);
     el.stStep.textContent = step;
@@ -3037,7 +3053,7 @@
     const high = pg.kind === "workbench_build" && !pg.done && pg.wbMemGB >= MEM_WARN_GB;
     el.stMem.classList.toggle("hidden", !(paused || high));
     el.stMem.textContent = paused
-      ? "Memory got high, so the build saved and reopened the world to free it, and waits until it is safe (up to 15 minutes). Closing other programs helps. If it stays high the build stops with everything saved; then tick Resume."
+      ? "Memory got high, so the build saved and reopened the world to free it, and waits until it is safe (up to 15 minutes). Closing other programs helps. If it stays high the build stops with everything saved; press Build my map later to carry on."
       : high ? `Workbench is using ${pg.wbMemGB} GB. The build pauses by itself if memory gets too high; closing other programs helps.` : "";
   }
   function finishProg(ok) {
@@ -3069,62 +3085,53 @@
   }
   const tookText = () => { const e = elapsedS(); return e != null && e >= 30 ? `Took ${fmtDur(e)}.` : ""; };
 
-  // ---- Get-started checklist --------------------------------------
+  // ---- Walkthrough ----------------------------------------------------
   // Each step points at a control (sel = element id) that the ring highlights.
-  const MORE_STEP = {t:"Big maps and Workbench", sel:"modeSeg", opt:true, done:()=>false,
-    d:"For a 16 to 20 km map, use Big map: it builds the tiles, then the Enfusion bundle. Bundle tools rewrite forest outlines, re-place lone trees or check a profile. Workbench turns any bundle into a world: roads, rivers, forests and objects are imported for you (lone trees, bushes and boulders need Export objects on)."};
+  const STEP_BUILD = [
+    {t:"Build it", sel:"stepBuild", action:true, done:()=>false,
+     d:"This box says what will happen and roughly how long it takes. Press Build my map. It makes the map files, then builds the world in Workbench by itself. You can close this page: the build goes on, and the page finds it again."},
+    {t:"Options", sel:"optBox", opt:true, done:()=>false,
+     d:"You do not need these. Here you can leave things out, change where the data comes from, name the map, or try a quick test."},
+    {t:"Fix or redo a step", sel:"fixBox", opt:true, done:()=>false,
+     d:"For later: build finished map files in Workbench again, place the trees again, or check what a look needs."},
+  ];
+  const STEP_WHERE = {t:"Where is your map?", sel:"whereSeg", done:()=>true,
+    d:"Pick a place: any spot on Earth, nothing to download yourself. Ready-made area: areas that come with Biome Brain. My own terrain files: height maps you have."};
+  const STEP_LOOK = {t:"What should grow there?", sel:"stepLook", done:()=>!!el.profile.value,
+    d:"The look decides which plants grow where. General works anywhere. The California looks know that state's plants."};
   const WIZARD = {
-    supplied: [
-      {t:"Choose a profile", sel:"profile", done:()=>!!el.profile.value,
-       d:"The profile is the map's recipe: which species and biomes exist, and the rules that place them. Big Sur is the flagship, with California coastal species. The ca-* presets cover the state's ecoregions."},
-      {t:"Get an elevation DEM", sel:"dropTiles", done:()=>tiles.some(t=>t.kind==="topo"),
-       d:"Drop a GeoTIFF heightmap of your area into the tile box and mark it 'terrain'. US lidar is best. Leave it empty to use the profile's own DEM.",
-       links:[["USGS 3DEP (National Map)","https://apps.nationalmap.gov/downloader/"],
-              ["OpenTopography","https://portal.opentopography.org/"]]},
-      {t:"Add bathymetry", sel:"dropTiles", opt:true, done:()=>tiles.some(t=>t.kind==="bathy"),
-       d:"For a coastline, drop a sea-floor GeoTIFF into the same box and mark it 'ocean floor'. It merges under the land DEM. Skip this for an inland map.",
-       links:[["NOAA bathymetry","https://www.ncei.noaa.gov/maps/bathymetry/"]]},
-      {t:"Pick the build area and size", sel:"aoiMode",
-       done:()=>el.aoiMode.value==="full" || (el.aoiMode.value==="pick" && aoi.ready),
-       d:"Build the whole DEM (and optionally coarsen it with Output cell size, for example 2 m from a 1 m source), or pick a square at a legal Reforger size (faces × cell) for a game-ready map."},
-      {t:"Set the data sources", sel:"dropCalveg", done:()=>true,
-       d:"In California, drop CALVEG species polygons here. Elsewhere, keep the WorldCover / OSM defaults. Water, buildings and roads can auto-download from Geofabrik, or come from Overpass or files you drop.",
-       links:[["CALVEG (USFS)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
-              ["ESA WorldCover","https://viewer.esa-worldcover.org/worldcover/"]]},
-      {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
-       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density, carve clearings, find lone trees in open ground and keep rock paint off slopes that have plants."},
-      {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
-       d:"Optional: also write buildings plus fences, walls and power lines. Build in Workbench places them for you."},
-      {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
-       d:"Optional: also write water, rivers and named places, lone trees (OSM, and lidar or satellite; a tenth of the map's tree total, 6,000 without lidar, unless the profile says otherwise), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
-      {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
-       d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
-      {t:"Build the map", sel:"run", action:true, done:()=>false,
-       d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
-      MORE_STEP,
-    ],
-    fetch: [
+    place: [
+      STEP_WHERE,
       {t:"Find your place", sel:"fetchSearch", done:()=>fetchSel.lat!=null,
-       d:"Search a place name or type 'lat, lon', then click the map to drop the centre. Elevation, land cover and roads are fetched for that exact spot, anywhere on Earth."},
-      {t:"Set the terrain size", sel:"fetchSize", done:()=>!!el.fetchSize.value,
-       d:"Pick faces × cell, the map size, from about 2 km up to ~51 km. This also sets how much ground is downloaded and the resolution it is built at."},
-      {t:"Refine vegetation", sel:"imagery", opt:true, done:()=>el.imagery.checked,
-       d:"Optional, US only: turn on Satellite refine (NAIP NDVI) to sharpen canopy density, find lone trees in open ground and keep rock paint off slopes that have plants."},
-      {t:"Export objects", sel:"objects", opt:true, done:()=>el.objects.checked,
-       d:"Optional: also write buildings plus fences, walls and power lines. Build in Workbench places them for you."},
-      {t:"Export features", sel:"features", opt:true, done:()=>el.features.checked,
-       d:"Optional: also write water, rivers and named places, lone trees (OSM, and lidar or satellite; a tenth of the map's tree total, 6,000 without lidar, unless the profile says otherwise), bushes (up to 40,000) and boulders, plus river splines with the channels carved into the terrain. Workbench places the trees, bushes and boulders only when Export objects is on too."},
-      {t:"Export roads + trails", sel:"roads", opt:true, done:()=>el.roads.checked,
-       d:"Optional: also write roads.layer, one terrain-following spline per road and trail, with the matching Arma Reforger road prefab named on each. Set the roads source to Geofabrik for full OSM trail coverage."},
-      {t:"Build the map", sel:"run", action:true, done:()=>false,
-       d:"Press Build map and watch the log on the right. The biome preview and stats appear when it finishes."},
-      MORE_STEP,
+       d:"Type a place and press Go, then click the map. The green square is your map."},
+      {t:"How big?", sel:"fetchSize", done:()=>!!el.fetchSize.value,
+       d:"For a first try, take 4 km. Big maps take hours."},
+      STEP_LOOK, ...STEP_BUILD,
+    ],
+    area: [
+      STEP_WHERE,
+      {t:"Pick the area", sel:"areaSel", done:()=>!!el.areaSel.value,
+       d:"Each one has its own size and look, so there is nothing else to choose."},
+      ...STEP_BUILD,
+    ],
+    files: [
+      STEP_WHERE,
+      {t:"Drop your terrain files", sel:"dropTiles", done:()=>tiles.some(t=>t.kind==="topo"),
+       d:"Height maps as GeoTIFF files. Say for each one if it is land or sea floor. US lidar is best.",
+       links:[["USGS lidar (National Map)","https://apps.nationalmap.gov/downloader/"],
+              ["OpenTopography","https://portal.opentopography.org/"],
+              ["NOAA sea floor","https://www.ncei.noaa.gov/maps/bathymetry/"]]},
+      {t:"Place the square", sel:"aoiMode", done:()=>el.aoiMode.value==="full" || aoi.ready,
+       d:"Pick a size, then click the map to move the square."},
+      {...STEP_LOOK, links:[["CALVEG plant map (Options)","https://data.fs.usda.gov/geodata/edw/datasets.php"],
+                            ["ESA WorldCover (Options)","https://viewer.esa-worldcover.org/worldcover/"]]},
+      ...STEP_BUILD,
     ],
   };
 
   // ---- Guided walkthrough: centered pop-up card + a spotlight ring --------
   const tour = { open:false, i:0 };
-  const tourSteps = () => WIZARD[origin==="fetch" ? "fetch" : "supplied"];
+  const tourSteps = () => WIZARD[where];
 
   function tourTarget(step){
     if(!step || !step.sel) return null;
@@ -3177,7 +3184,6 @@
     else positionRing(null);
   }
   function openTour(){ tour.open = true; tour.i = 0;
-    if (mode !== "small") switchMode("small");
     el.tourCard.hidden = false; renderTour();
     LS.set("bbTourSeen", 1); }
   function closeTour(){ tour.open = false;
@@ -3213,27 +3219,30 @@
   window.updateWizard = updateWizard;
 
   // ---- Start-up ----------------------------------------------------------
-  // Re-attach to a build that is still running (after a reload or a closed
-  // tab), then keep the runs list and the lock in step with the server.
+  // Bring the choices back, re-attach to a build that is still running (after
+  // a reload, a closed tab or a restarted GUI), then keep the runs list and
+  // the lock in step with the server.
+  el.controls.addEventListener("change", () => { planSoon(); wbPlanSoon(); });
+  el.controls.addEventListener("input", () => { planSoon(); wbPlanSoon(); });
   async function boot() {
-    switchMode(LS.get("bbMode", "small"));
+    for (const x of OPT_IDS()) OPT_NORMAL[x.id] = optValue(x);
+    restoreForm(); syncConditionals();
     api("/api/status").catch(() => {});     // shows the engine warning, if any
-    profilesReady = loadProfiles();
-    refreshBundles(); refreshAddons(); refreshWorkbench();
+    loadProfiles();
+    refreshBundles(); refreshTiles(); refreshAddons().then(() => planSoon()); refreshWorkbench();
     const data = await refreshRuns();
     if (data && data.active_run_id) {
       const r = runsById[data.active_run_id] || { id: data.active_run_id };
-      if (KIND_MODE[r.kind]) switchMode(KIND_MODE[r.kind]);
-      attach(r);
+      if (view.id !== r.id) attach(r);
       const w = startedWhere(r);
       notify(w ? `A build is running, started ${w}. Showing its log.`
                : "A build is already running. Showing its log.", "info");
+      el.notice.dataset.run = "1";     // goes when that build ends
     } else if (!LS.get("bbTourSeen", 0)) {
       setTimeout(openTour, 500);       // first visit: open the walkthrough
     }
-    if (data) await processChains();
     setInterval(refreshRuns, 4000);
-    setInterval(() => { if (mode === "wb") refreshWorkbench(); }, 15000);
+    setInterval(() => { if (el.optBox.open || el.fixBox.open) refreshWorkbench(); }, 15000);
   }
   boot();
 })();

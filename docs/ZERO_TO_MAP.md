@@ -190,7 +190,7 @@ terrain, satellite map, ground paint, roads, rivers, forests and objects.
     -AddonDir "$env:USERPROFILE/BiomeBrain/addons/mymap" -World mymap
 ```
 
-The web GUI's **Build in Workbench** panel runs the same thing. Add
+The web GUI's **Build my map** button does this too, by itself. By hand, add
 `-TileSize 1024` for a big map, `-Update` to rebuild a world that already
 holds an import (your own entities stay), `-Resume` to finish a build that
 stopped. Details: [PC_ENFUSION_HANDOFF.md](PC_ENFUSION_HANDOFF.md#one-command-bundle-to-finished-world).

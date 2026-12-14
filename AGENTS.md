@@ -431,20 +431,50 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 ## Web GUI
 
 `biome-brain gui [--out out] [--profiles DIR] [--addons-root PATH] [--port 8713]`
-serves a localhost control panel for humans. It runs the same commands:
-`run`, `run-full`, `bundle-full`, `enfusion --write`, `trees`, `doctor`, and
-`Build-EnfusionMap.ps1` (addons under `--addons-root`, default
-`~/BiomeBrain/addons`). One build at a time (`doctor` excepted), and it is
-the same rule as step 7: the GUI shows whatever build runs on the PC, also one
-started in a terminal (what it is, where it was started, its log as it runs,
-how it ended, History), and answers a start with HTTP 409 and that build's id.
-One GUI per PC: a second `biome-brain gui` prints the first one's address and
-exits 0. Logs: `<state>/logs/<run_id>.log` for every build, and a copy in
-`<out>/_gui_logs/<run_id>.log` for builds the GUI started. Stop in the GUI
-ends a `biome-brain` build wherever it was started (its exit code is 1), and a
-build script started with `powershell -File` (Workbench stays open). A build
-script typed into an open PowerShell window is stopped there, with Ctrl+C.
-Agents should call the CLI directly.
+serves a localhost control panel for humans. Agents should call the CLI
+directly. The page is one flow: where (a place, a ready-made area, own terrain
+files), the look (profile), and one button, "Build my map". "Options" (what
+goes in, data sources, name and quick test, Workbench) and "Fix or redo a
+step" (build finished map files in Workbench, `enfusion --write`, `trees`,
+`bundle-full`, `doctor`) are closed until opened. In the page "map files"
+means the bundle.
+
+The button (`POST /api/build`, logic in `webgui/choices.py` and
+`webgui/buildplan.py`) decides by itself; `POST /api/plan` takes the same
+request, changes nothing and says what it would do:
+- **One piece or tiled.** Over 8,192 height points on the longer side
+  (`choices.ONE_PIECE_MAX`), and every ready-made area (a profile with `aoi`
+  and `tiling`): tile by tile into `<out>/<name>_full`, then the bundle
+  `<out>/<name>` (the code of `run-full` and `bundle-full`). Else in one piece
+  (`run`). A tiled map from a place or own files gets its own
+  `<name>_full/profile.yaml`, so `bundle-full` can be run on it again.
+- **Then Workbench** (`Build-EnfusionMap.ps1`, addons under `--addons-root`,
+  default `~/BiomeBrain/addons`), unless "Stop after the map files" or a quick
+  test is on, or Arma Reforger Tools are missing. Target: the addon this map
+  went to before, else a new one named after the map. `-Resume` when that
+  world has a stopped build of the same bundle and options, `-Update` when it
+  holds an import, else a new world. `-TileSize 1024` over 4 km. The server
+  starts this second step, so the page may be closed; if the server was closed
+  between the steps, press the button again.
+- **Bundle used again** when the same request made it and its Workbench build
+  stopped, or never ran and the program has not changed since
+  (`gui_build.json` in the bundle).
+- **A yes first** (HTTP 428 until `confirmed: true`): updating a world, and
+  replacing another map's files of the same name.
+
+One build at a time (`doctor` excepted), and it is the same rule as step 7:
+the GUI shows whatever build runs on the PC, also one started in a terminal
+(what it is, where it was started, its log as it runs, how it ended, History),
+and answers a start with HTTP 409 and that build's id. One GUI per PC: a
+second `biome-brain gui` opens the first one's page, prints its address and
+exits 0. Closing the page or the GUI's own window does not stop a build;
+opened again, the GUI shows it, and the page brings the last choices back
+(kept in the browser). Logs: `<state>/logs/<run_id>.log` for every build, and
+a copy in `<out>/_gui_logs/<run_id>.log` for builds the GUI started. Stop in
+the GUI ends a `biome-brain` build wherever it was started (its exit code is
+1), and a build script started with `powershell -File` (Workbench stays open).
+A build script typed into an open PowerShell window is stopped there, with
+Ctrl+C.
 
 ## Profile schema (what you may edit)
 

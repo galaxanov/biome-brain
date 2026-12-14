@@ -32,7 +32,7 @@ mid-slopes, chaparral shoulders over the sea, cypress bluffs).
 
 ## Quick start: the web GUI
 
-![The Biome Brain web GUI, with the guided walkthrough open on step 1](docs/img/gui-wizard.png)
+![The Biome Brain web GUI: where, look, and one Build my map button](docs/img/gui-build.png)
 
 *The control panel runs in your browser. A guided walkthrough explains each step.*
 
@@ -65,51 +65,59 @@ pip install -e .            # needs GDAL/PROJ for rasterio + geopandas (brew ins
 biome-brain gui
 ```
 
-The GUI drives the whole build from your browser. Two ways to get the data:
+Three choices and one button:
 
-- **My data**. Drop your own GeoTIFF tiles into one box. Land tiles mosaic into
-  the DEM. Sea-floor (bathymetry) tiles merge under it. Each dropped tile asks
-  what it is: click **terrain** or **ocean floor**. Picked wrong? Click the
-  tile's land/sea pill to flip it. Fill in the data sources (CALVEG, roads,
-  water) or take the profile defaults.
-- **Fetch (NASA + OSM)**. Build anywhere on Earth with no local data, GRM-style:
-  SRTM elevation (keyless AWS terrain tiles) + ESA WorldCover land cover + live
-  OpenStreetMap vectors. On a surveyed US coast, NOAA CUDEM (~3 m) sharpens the
-  shoreline and near-shore sea floor. Detail is lower than your own lidar. The
-  GUI warns you.
+1. **Where.** One of:
+   - **Pick a place**: anywhere on Earth, nothing to download yourself. Ground
+     height comes from US lidar (1 m) or, elsewhere, SRTM (~30 m); land cover
+     from ESA WorldCover; roads, water and buildings from OpenStreetMap. On a
+     surveyed US coast, NOAA CUDEM (~3 m) sharpens the shoreline and
+     near-shore sea floor.
+   - **Ready-made area**: areas that come with Biome Brain (a profile with an
+     area and a tiling block, e.g. `point-sur-20k`). Their terrain files must
+     be on the PC.
+   - **My own terrain files**: drop your GeoTIFFs into one box and say for each
+     if it is **land** or **sea floor** (click its pill to change it). Land
+     files are joined; sea-floor files go under them.
+2. **What should grow there.** The look (a profile). "General" works anywhere;
+   the California looks know that state's plants.
+3. **Build my map.** The box above the button says what will happen and roughly
+   how long it takes. The button makes the map files (the bundle), then builds
+   the world in Workbench, by itself. Tick **Stop after the map files** to end
+   there. Everything else sits under **Options**, closed, with sensible
+   choices already made.
 
-The same 2 km area, built both ways. Fetch uses coarse global data. My data uses
+The same 2 km area, built both ways. The left one uses coarse global data, the right one
 1 m lidar and CALVEG species polygons, so the terrain and vegetation are sharper.
 
 <table>
 <tr>
-<td align="center"><b>Fetch (SRTM + WorldCover)</b></td>
-<td align="center"><b>My data (1 m lidar + CALVEG)</b></td>
+<td align="center"><b>Pick a place (SRTM + WorldCover)</b></td>
+<td align="center"><b>My own files (1 m lidar + CALVEG)</b></td>
 </tr>
 <tr>
-<td><img src="docs/img/compare-auto-fetch.png" width="380" alt="Fetch mode preview"></td>
-<td><img src="docs/img/compare-manual-mydata.png" width="380" alt="My data mode preview"></td>
+<td><img src="docs/img/compare-auto-fetch.png" width="380" alt="Preview of a map from a picked place"></td>
+<td><img src="docs/img/compare-manual-mydata.png" width="380" alt="Preview of a map from own files"></td>
 </tr>
 </table>
 
-**Picking the area.** A slippy OpenStreetMap map runs in both modes. In *My data*
-mode the GUI overlays your DEM's hillshade at its real place on Earth. Click to
-drop a terrain square, or type a centre coordinate.
+**Picking the area.** Click the map to place the square, or type a position. With your
+own files the map shows your terrain at its real place on Earth.
 
 **Terrain size.** A Reforger terrain is *grid size (faces) × grid cell size (m)*.
-The size menu offers that matrix, from 2 km up to ~51 km (Everon scale), e.g.
-`8192² faces @ 1.5 m = 12.3 km`. The engine resamples the DEM to the faces/cell
-you choose before the build. In *Whole DEM* mode an **Output cell size** control
-coarsens the whole map. For example, export a 2 m map from a 1 m lidar DEM (Bohemia
+The size menu offers that matrix, from 2 km up to ~51 km, e.g. `12.3 km · a height
+point every 1.5 m`. The engine resamples the DEM to that before the build. With
+*All of it* (own files), **Options > Distance between height points** coarsens the
+whole map. For example, export a 2 m map from a 1 m lidar DEM (Bohemia
 recommends 2 m: a quarter of the data, plenty for most terrain).
 
-**Where water, buildings and roads come from.** Each has a source dropdown.
+**Where water, buildings and roads come from.** Each has a source dropdown (Options).
 *Overpass* is live OSM, bounded to the area, best for a small map. *File* uses a
 Geofabrik `.gpkg`/`.shp` you already have. **Geofabrik** auto-downloads the
 smallest Geofabrik region extract covering your area, caches it, then reads it
 offline. Roads add *TIGER/Line* (US Census, per county).
 
-**Object export (optional).** Turn on *Export objects* to also write per-class
+**Object export (optional).** *Buildings, fences and power lines* (on in the GUI; `--objects`) writes per-class
 CSVs under `objects/`. `Build-EnfusionMap.ps1` (see *Building the world in
 Workbench* below) places them for you. They also work with the Arma Reforger
 **Object Import Tool** (or *Import Objects Extended*) if you import by hand:
@@ -372,36 +380,38 @@ rainy winter) ship with the addon and are switched on per profile with
 `output.weather`. The new ground and air have not been checked in Workbench
 yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
 
-### Big maps, bundle tools and Workbench in the GUI
+### What the GUI decides, and fixing a step
 
-The GUI drives more than the one-window build:
-
-- **Big maps.** For a profile with an area and tiling block (e.g.
-  `point-sur-20k`), the GUI runs `run-full` (the map tile by tile, into
-  `out/<profile>_full`; choose the OSM source, skip OSM, or try the first few
-  tiles only), then `bundle-full` (the Enfusion bundle in `out/<profile>`:
-  ground paint, satellite map, objects, features, roads and sea floor; the
-  last four can be skipped). The bundle step takes 10-15 minutes at 20 km.
-- **Bundle tools.** Every bundle in `out/` is listed, newest first, with its
-  size and cell. For one bundle you can rewrite the forest outlines
-  (`enfusion --write`) or place its lone trees again (`trees`, optional NAIP
-  year) without rebuilding.
-- **Check a profile.** Runs `doctor` and shows what the profile has and needs.
-  This also works while a build is running.
-- **Build in Workbench** (Windows, with Arma Reforger Tools installed). Pick a
-  bundle, an addon folder (new or existing) and a world name, then build. This
-  runs `Build-EnfusionMap.ps1` for you (see below). Use a tile size of 1024 for
-  big maps. A world that already holds a Biome Brain import needs **Update**
-  ticked. **Resume** finishes a build that stopped. The panel shows whether
-  Workbench is running. Stopping a build stops the script only, never
-  Workbench. Run it again with Resume to finish the world.
+- **Small or big map.** A map of up to 8,192 height points a side is made in
+  one go. A bigger one, and every ready-made area, is made piece by piece (the
+  pieces in `out/<name>_full`), then put together, so memory stays low. The box
+  above the button says which, and why.
+- **New, update or carry on.** The world goes into the Workbench project this
+  map went to before, else into a new one with the map's name. A build that
+  stopped is carried on. A world that already holds a map is updated: the old
+  map is taken out, your own entities stay, and you are asked first, because
+  updating a built world has crashed Workbench before. **Options > Workbench**
+  lets you choose the project, world name, title, piece size, what to leave
+  out, and new / update / carry on yourself. Needs Windows with Arma Reforger
+  Tools; without them the build stops after the map files.
+- **Map files are used again** when nothing changed and only the Workbench part
+  is left. **Options > Make the map files again** turns that off.
+- **Quick test** (Options, big maps): only the first pieces, then stop.
+- **Fix or redo a step** (closed at the bottom): build finished map files in
+  Workbench, write the forest outlines again, place the single trees again,
+  make a big map's files again from its pieces, or check what a look has and
+  needs. The check also works while a build is running.
+- **Closing is safe.** Close the page, or the GUI's own window, and the build
+  goes on. Open Biome Brain again: it shows the running build, and your last
+  choices are still filled in. If the window was closed between the map files
+  and the Workbench part, press **Build my map** again: it goes on from there.
 - **One build at a time, on the whole PC.** It does not matter where a build
   was started: in the GUI, with `biome-brain run` in a terminal, or with the
   Workbench build script. While one runs, a second one is refused, so two
   builds never write the same files. In a terminal the second one says what
   is running and exits with code 75. Checks still run. `biome-brain status`
-  says what is running. Only one GUI runs too: a second `biome-brain gui`
-  tells you the address of the first one and exits.
+  says what is running. Only one GUI runs too: opening it a
+  second time takes you back to the one that is open.
 - **The GUI shows whatever is running.** A build you started in a terminal
   appears in the GUI by itself: what it is, that it came from the command
   line, when it started, and its log as it runs. This also works when you
@@ -409,8 +419,8 @@ The GUI drives more than the one-window build:
   it too. One exception: a build script you typed into an open PowerShell
   window is stopped in that window, with Ctrl+C.
 - **One status box.** It shows only what matters for the build running now:
-  the step and a bar for a small map; tile k of N and time left for a big map
-  or a tiled Workbench build; Workbench memory only when it passes 10 GB. When
+  the step and a bar; piece k of N and time left for a big map or a Workbench
+  build in pieces; Workbench memory only when it passes 10 GB. When
   the build ends, the same box shows the result (the key numbers and one next
   step), or why it stopped and what to do. The log is folded under **Show
   log**, with the latest line as a preview; it opens by itself when a build
@@ -512,7 +522,7 @@ A dozen **California ecoregion presets** (`profiles/ca-*.yaml`) are also
 available: redwood coast, Sierra conifer and subalpine, Central Valley, oak-woodland
 foothills, Central and South coast chaparral, Transverse ranges, and Mojave,
 Sonoran and Great Basin deserts. All are terrain-driven (ESA WorldCover + terrain
-bands + OSM). They run in Fetch mode or with just a DEM. No CALVEG is needed.
+bands + OSM). They run from the GUI (Pick a place) or with just a DEM. No CALVEG is needed.
 
 ## How it decides (precedence)
 
