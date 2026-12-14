@@ -422,6 +422,10 @@ output:
                 [599024, 4018568], [598864, 4018608], [598784, 4018538]]
       relief_m: 0
       max_elev_m: 8
+  # Headlands (headland.py): rock paint from 32 degrees with no NDVI gate on
+  # the Point Sur rock (a dark volcanic knob under a low scrub mat).
+  headlands:
+    - {name: point_sur, center: [598604, 4018515], radius_m: 420}
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos

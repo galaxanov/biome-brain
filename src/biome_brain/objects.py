@@ -2677,9 +2677,18 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
         for cls in unknown:
             src[cls] = None
         from .handplaced import sync_snapshot
+        roads = bundle_roads(bundle, area)
         report = place_objects(src, area, {"dem": dem}, mapping, odir, debug=debug,
-                               roads=bundle_roads(bundle, area),
-                               handplaced=sync_snapshot(bundle))
+                               roads=roads, handplaced=sync_snapshot(bundle))
+        # granite outcrops on the headlands and the shore (off unless the
+        # profile turns them on: objects/outcrops.json)
+        from .outcrops import write_bundle_outcrops
+        orep = write_bundle_outcrops(bundle, area, dem, roads=_Roads(roads))
+        if orep is not None:
+            report["outcrops"] = orep
+            print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
+                  f"(headland {orep['pieces_by_place']['headland']}, shore "
+                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
@@ -2715,7 +2724,7 @@ def refresh_bundle_objects(bundle: str) -> dict:
 
 # manifest.json layer rows the object export and the guard rails write
 _OBJECT_LAYERS = ("buildings", "fences", "roadside_fences", "walls", "powerlines",
-                  "powertowers", "sites", "handplaced", "guardrails")
+                  "powertowers", "sites", "handplaced", "guardrails", "outcrops")
 
 
 def _update_bundle_report(bundle, report):
@@ -2736,6 +2745,8 @@ def _update_bundle_report(bundle, report):
             obj[key] = old[key]
     new = dict(full)
     new["objects"] = {**old, **obj}
+    if "outcrops" not in obj:       # outcrops off, outcrops.csv removed: no stale row
+        new["objects"].pop("outcrops", None)
     if "guardrails" in report:
         new["roads"] = {**(full.get("roads") or {}), "guardrails": report["guardrails"]}
     if new != full:

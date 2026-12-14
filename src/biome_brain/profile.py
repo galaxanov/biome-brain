@@ -269,6 +269,15 @@ def _validate(prof: Profile) -> None:
                     f"[{prof.name}] CALVEG claim {code!r} is in two biomes: "
                     f"{seen[code]!r} and {b.key!r} (a claim must be unique)")
             seen[code] = b.key
+    # output.headlands and output.objects.outcrops: a bad zone or cap stops the
+    # load, not the object step at the end of a long build
+    from .headland import headland_zones
+    from .outcrops import check_outcrop_setting
+    try:
+        headland_zones(prof.output if isinstance(prof.output, dict) else None)
+        check_outcrop_setting(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
     # output.environment / output.weather: a wrong name should stop the load,
     # not the end of a long build
     from .manifest import air_block

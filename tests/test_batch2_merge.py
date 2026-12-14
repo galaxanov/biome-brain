@@ -60,3 +60,26 @@ def test_edge_paint_takes_the_split_grass_and_leaves_the_dune_fields():
         assert is_grass(s), s
     for s in ("sand", "dune", "water_edge", "rock", "sage_scrub", "oak_floor", "road_bed"):
         assert not is_grass(s), s
+
+
+def test_headland_rock_wins_over_the_grass_split_and_the_dune_field():
+    n = 100
+    area = _area(n=n)
+    bid = np.full((n, n), 3, np.uint8)                # annual grass
+    slope = np.zeros((n, n), "float32"); slope[30:70, 30:70] = 40.0
+    reg = {"land": np.ones((n, n), bool), "slope_deg": slope,
+           "elev": np.full((n, n), 20.0), "dem": np.full((n, n), 20.0)}
+    zone = [{"name": "t", "center": [100.0, 100.0], "radius_m": 150.0}]
+    field = {"name": "f", "polygon": [(-10, -10), (210, -10), (210, 210), (-10, 210)],
+             "relief_m": 0.0, "max_elev_m": 50.0}
+    for ndvi, fields, ground in ((0.3, None, "dry_grass_green"), (0.15, [field], "dune")):
+        nd = np.full((n, n), ndvi, "float32")
+        m = E.build_surface_masks(bid, reg, area, _BIOMES, ndvi=nd, headlands=zone,
+                                  dune_fields=fields)
+        rock = m["rock"] > 0
+        assert rock[35:65, 35:65].all()               # 40 degrees, green: rock on a headland
+        assert (m[ground] > 0)[5:20, 5:20].all()      # the flat ground keeps its paint
+        for s in ("dry_grass", "dry_grass_green", "dry_grass_bare", "dune", "sand",
+                  "water_edge", "rocky_grass"):
+            if s in m:
+                assert not (m[s][rock] > 0).any(), s

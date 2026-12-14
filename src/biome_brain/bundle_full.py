@@ -312,6 +312,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         # cut) and the final road lines: the same step as `biome-brain objects`
         t0 = time.time()
         from .objects import place_bundle_objects
+        if run_objects:
+            from .outcrops import write_outcrop_settings
+            write_outcrop_settings(odir, profile)       # output.objects.outcrops
         orep = place_bundle_objects(out_dir, area, objects=run_objects, mapping=obj_mapping,
                                     unknown=obj_unknown, debug=debug)
         rails = orep.pop("guardrails", None)

@@ -94,6 +94,9 @@ $defaults = @{
     oak_floor     = '{9704643F689FB8A1}Terrains/BiomeBrain/BB_OakFloor_01.emat'
     redwood_floor = '{2BFC1CA69740A225}Terrains/BiomeBrain/BB_RedwoodFloor_01.emat'
     sage_scrub    = '{8D3E940C889C935E}Terrains/BiomeBrain/BB_SageScrub_01.emat'
+    # rocky_grass: the golden grass on steep bare slopes with loose stones and
+    # rock debris in its clutter and a stony middle texture (headland.py)
+    rocky_grass   = '{43236F0D0C8412D1}Terrains/BiomeBrain/BB_RockyGrass_01.emat'
     dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
     dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
     road_bed     = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
@@ -169,7 +172,7 @@ public static class BBSurfaceWriter
     // ground to the golden grass beside them.
     static readonly string[] DropFirst = { "creek_fringe", "verge" };
     static readonly string[][] Families = {
-        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe" },
+        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "dune" },
