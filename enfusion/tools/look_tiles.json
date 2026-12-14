@@ -18,7 +18,7 @@
   "scratch": "C:/Users/baile/BiomeBrain/bench/fastloop/tiles",
   "margin_m": 256,
   "context": true,
-  "map_bundle": "C:/Users/baile/OneDrive/Desktop/biome-brain/out/test/point-sur-20k",
+  "map_bundle": "C:/Users/baile/BiomeBrain/bench/fastloop/tiles/map5k/out/point-sur-20k",
   "memory": {"base_gb": 2.3, "per_km2_gb": 0.06, "safety": 1.25, "note": "peak private bytes of one bundle build: 1 km tile 2.35 GB, 5 km map 3.80 GB (measured 2026-12-14)"}
  },
  "tiles": [

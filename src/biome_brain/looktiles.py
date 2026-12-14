@@ -137,6 +137,46 @@ def context_overrides(dem_path: str, context, area, params) -> dict:
     return {"ocean_override": ocean_w, "dist_coast_override": dist_w, "area": carea}
 
 
+def context_seabed(dem_path: str, context, area, params, dem, *, cache_dir: str, log=print):
+    """build_dem.seabed_from_dem of the bigger map `context`, cut to the window
+    `area` (which must lie inside it): the shelf's depth and slope come from
+    the whole map's sea. `dem` is the window's filled terrain. Returns
+    (heights, filled mask) like seabed_from_dem."""
+    import numpy as np
+    from . import rio
+    from .build_dem import seabed_from_dem
+    from .terrain import fill_nodata, ocean_land_masks
+    carea, cdem, nodata = rio.read_dem(dem_path, tuple(context))
+    cell = area.cell_m
+    c0 = int(round((area.bounds[0] - carea.bounds[0]) / cell))
+    r0 = int(round((carea.bounds[3] - area.bounds[3]) / cell))
+    if min(c0, r0) < 0 or c0 + area.cols > carea.cols or r0 + area.rows > carea.rows:
+        raise ValueError("the window must lie inside --context")
+    ocean, _land, _nod = ocean_land_masks(cdem, nodata, cell, params.min_ocean_area_m2,
+                                          params.sea_level_m, params.flat_water_max_m)
+    hole = ~np.isfinite(cdem) | (cdem == nodata)
+    out, filled = seabed_from_dem(carea, fill_nodata(cdem, hole), nodata, ocean=ocean,
+                                  cache_dir=cache_dir, log=log)
+    cut = (slice(r0, r0 + area.rows), slice(c0, c0 + area.cols))
+    f = filled[cut]
+    sb = np.asarray(dem, "float32").copy()
+    sb[f] = out[cut][f]
+    return sb, f
+
+
+def seed_seabed_cache(dem: str, dst: str) -> str:
+    """A job's own sea floor cache, started with copies of the downloaded tiles
+    beside the DEM. Without it every job rewrites the same gebco_autofill.tif
+    there, in a folder other builds read."""
+    src = os.path.join(os.path.dirname(os.path.abspath(dem)), "seabed_cache")
+    os.makedirs(dst, exist_ok=True)
+    if os.path.isdir(src):
+        for fn in os.listdir(src):
+            if fn != "gebco_autofill.tif" and not os.path.exists(os.path.join(dst, fn)):
+                shutil.copy2(os.path.join(src, fn), os.path.join(dst, fn))
+    return dst
+
+
 # ---------------------------------------------------------------------------
 # memory
 # ---------------------------------------------------------------------------
@@ -266,7 +306,10 @@ class Job:
         self.log.write("# " + subprocess.list2cmdline(cmd) + "\n")
         self.log.flush()
         self.t0 = time.time()
-        self.proc = subprocess.Popen(cmd, cwd=cfg["build"]["cwd"], env=_job_env(str(self.p["state"])),
+        env = _job_env(str(self.p["state"]))
+        env["BIOME_BRAIN_SEABED_CACHE"] = seed_seabed_cache(
+            os.path.join(cfg["build"]["cwd"], cfg["build"]["dem"]), str(self.p["state"] / "seabed_cache"))
+        self.proc = subprocess.Popen(cmd, cwd=cfg["build"]["cwd"], env=env,
                                      stdout=self.log, stderr=subprocess.STDOUT)
 
     def poll(self):
@@ -399,16 +442,18 @@ def _crop_tif(src: str, dst: str, x0: float, z0: float, size: float) -> None:
                 out.write_colormap(1, cmap)
 
 
-def _crop_png(src: str, dst: str, x0: float, z0: float, size: float, map_m: float) -> bool:
+def _crop_png(src: str, dst: str, x0: float, z0: float, size: float, map_m: float, map_h: float) -> bool:
+    """map_m x map_h: the bundle's width and height (a build window cut off at
+    the map's edge is not square)."""
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
     im = Image.open(src)
     w, h = im.size
-    if w != h:
-        return False
     px = w / map_m
-    box = (int(round(x0 * px)), int(round((map_m - z0 - size) * px)),
-           int(round((x0 + size) * px)), int(round((map_m - z0) * px)))
+    if abs(h - map_h * px) > 1.5:
+        return False                       # not a picture of the map
+    box = (int(round(x0 * px)), int(round((map_h - z0 - size) * px)),
+           int(round((x0 + size) * px)), int(round((map_h - z0) * px)))
     im.crop(box).save(dst)
     return True
 
@@ -568,7 +613,7 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
     os.makedirs(os.path.join(dst, "objects"))
     man = json.load(open(os.path.join(src, "manifest.json")))
     g = man["grid"]
-    map_m = g["cols"] * g["cell_m"]
+    map_m, map_h = g["cols"] * g["cell_m"], g["rows"] * g["cell_m"]
     rep = {"src": src, "x0": x0, "z0": z0, "size": size}
     _crop_asc(os.path.join(src, "heightmap.asc"), os.path.join(dst, "heightmap.asc"), x0, z0, size)
     for tif in ("heightmap.tif", "biome_id.tif", "zone.tif", "density.tif", "density_class.tif"):
@@ -578,8 +623,9 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
         for fn in os.listdir(os.path.join(src, d) if d else src):
             p = os.path.join(src, d, fn)
             if fn.endswith(".png"):
-                if not _crop_png(p, os.path.join(dst, d, fn), x0, z0, size, map_m):
-                    pass
+                if not _crop_png(p, os.path.join(dst, d, fn), x0, z0, size, map_m, map_h):
+                    if fn == "satellite_map.png" or fn.startswith("surface_"):
+                        raise ValueError(f"{p}: its shape does not fit the bundle's grid")
             elif d == "handoff" and fn.endswith(".json"):
                 shutil.copy2(p, os.path.join(dst, d, fn))
     for lay in ("roads.layer", "rivers.layer"):
@@ -746,6 +792,8 @@ def fidelity(tile_bundle: str, map_bundle: str, x0: float, z0: float,
         if os.path.exists(a) and os.path.exists(b):
             res["rasters"][tif] = _raster_cmp(_read_tif(a), _read_tif(b), cell, tol=1e-4)
     a, b = os.path.join(tile_bundle, "satellite_map.png"), os.path.join(ref, "satellite_map.png")
+    if os.path.exists(b) and not os.path.exists(a):
+        res["rasters"]["satellite_map.png"] = {"error": "missing in the tile bundle"}
     if os.path.exists(a) and os.path.exists(b):
         A, B = _read_png(a).astype("int16"), _read_png(b).astype("int16")
         if A.shape == B.shape:
@@ -755,11 +803,17 @@ def fidelity(tile_bundle: str, map_bundle: str, x0: float, z0: float,
             r["mean_abs_diff"] = round(float(np.abs(A - B).mean()), 3)
             r["over_8_pct"] = round(100 * float((d > 8).mean()), 3)
             res["rasters"]["satellite_map.png"] = r
-    for fn in sorted(os.listdir(os.path.join(tile_bundle, "handoff"))):
+    for fn in sorted(set(os.listdir(os.path.join(tile_bundle, "handoff"))) |
+                     set(os.listdir(os.path.join(ref, "handoff")))):
         if fn.startswith("surface_") and fn.endswith(".png") and fn != "surface_preview.png":
             b = os.path.join(ref, "handoff", fn)
             if not os.path.exists(b):
                 res["masks"][fn] = {"error": "not in the map bundle"}
+                continue
+            if not os.path.exists(os.path.join(tile_bundle, "handoff", fn)):
+                used = round(100 * float((_read_png(b) > 127).mean()), 2)
+                if used:                   # an empty layer left out is no difference
+                    res["masks"][fn] = {"error": f"missing in the tile bundle (map {used}%)"}
                 continue
             A, B = _read_png(os.path.join(tile_bundle, "handoff", fn)), _read_png(b)
             r = _raster_cmp(A > 127, B > 127, size / A.shape[0])

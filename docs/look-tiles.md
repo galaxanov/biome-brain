@@ -1,7 +1,7 @@
 # Look tiles: one 1 km square instead of the whole test map
 
-A look round today rebuilds the 5 km Point Sur test bundle (about 3 min), its
-Workbench world (25 tiles of 1,024 m, about 25 min) and the shots. Most changes
+A look round today rebuilds the 5 km Point Sur test bundle (206 s measured), its
+Workbench world (25 tiles of 1,024 m, 596-610 s in four builds) and the shots. Most changes
 are seen in one place. A **look tile** is a named 1,024 m square of the test map
 with its own small bundle and its own small Workbench world (one Workbench
 tile), built from the same code and data and cut so that it matches the same
@@ -44,5 +44,46 @@ Run from the main checkout (it holds `data/` and `out/point-sur-20k_full`) with
 
 ## Fidelity
 
-See the measurements in the report of the fastloop TILES builder (numbers are
-filled in below once measured).
+`build.margin_m` is **256**: the pipeline runs on the tile plus 256 m on each
+side (clamped to the map), then the result is cut back to the tile. Two more
+things come from the 5 km map, or a tile does not match it:
+
+- `run --context <map window>`: the map's sea, distance to the coast, sea floor
+  and cached OSM downloads. Without it a new window also asks Overpass live: one
+  terrace build took 1,425 s that way.
+- `run --budget-from <map bundle>`: the factors the map thinned its bushes,
+  boulders and forests by (`report.json` `budget`, written by every `run`). A
+  bundle built before this has none; the build then prints `NONE RECORDED` and
+  the tile comes out denser (terrace: 2,733 bushes instead of 611).
+  `build.map_bundle` names the bundle: rebuild it after a change to the density
+  rules, or the tile replays old factors.
+
+Measured against the same squares of a 5 km bundle from the same code
+(2026-12-14, margin 256):
+
+| | terrace | dunes | rock | highway | gully |
+|---|---|---|---|---|---|
+| heights, identical cells % | 100 | 99.954 | 100 | 100 | 99.799 |
+| ground masks, lowest % | 100 | 99.997 | 100 | 100 | 99.932 |
+| satellite % | 99.99 | 100 | 100 | 99.986 | 99.998 |
+| buildings, sites, walls | same | same | same | same | none |
+| fences, same place | 400/400 | 129/135 | 139/139 | 525/525 | none |
+| trees, same place | 34/34 | 4/4 | 2/2 | 47/47 (+1) | 250/252 |
+| road-side fences, tile/map | 311/315 | 29/30 | none | 300/300 | none |
+| bushes, tile/map | 598/611 | 664/657 | 529/498 | 720/699 | 2806/2766 |
+| boulders, tile/map | 8/10 | 53/62 | none | 219/236 | 131/153 |
+
+**Judge on a tile**: ground paint, colours, heights, houses, fences, roads, lone
+trees, and the density of bushes and forests. **Do not judge on a tile** where
+exactly a bush, a boulder, a guard rail or a road-side fence piece stands: their
+counts are close, their places are not the map's. Bushes and boulders are drawn
+from one random sequence per build, and pieces along a line start where the line
+enters the window. The gully's creek bed differs by up to 2.64 m in 0.2% of the
+cells: the channel is cut along the whole creek, which is longer than the margin.
+
+For a tile that is exactly the map, cut it out of a built 5 km bundle (about 2 s):
+`python -m biome_brain.looktiles crop-all <5 km bundle>`.
+
+Every `batch`/`bundle` job has its own state folder and its own copy of the sea
+floor cache (`BIOME_BRAIN_SEABED_CACHE`): a build rewrites `gebco_autofill.tif`
+in that cache, so builds side by side must not share it.

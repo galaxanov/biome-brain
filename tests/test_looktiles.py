@@ -142,6 +142,26 @@ def test_fidelity_of_a_crop_with_itself(tmp_path):
     assert "heightmap.asc" in lt.fidelity_table(res)
 
 
+def test_crop_png_of_a_window_cut_off_at_the_map_edge(tmp_path):
+    from PIL import Image
+    # 40 m wide, 48 m high, 1 px per m; the pixel value is the row from the north
+    a = np.repeat(np.arange(48, dtype="uint8")[:, None], 40, axis=1)
+    src, dst = str(tmp_path / "a.png"), str(tmp_path / "b.png")
+    Image.fromarray(a).save(src)
+    assert lt._crop_png(src, dst, 0, 8, 32, 40, 48)
+    b = np.asarray(Image.open(dst))
+    assert b.shape == (32, 32) and b[0, 0] == 48 - 8 - 32 and b[-1, 0] == 48 - 8 - 1
+    assert not lt._crop_png(src, dst, 0, 8, 32, 40, 40)
+
+
+def test_jobs_get_their_own_seabed_cache(tmp_path):
+    (tmp_path / "seabed_cache").mkdir()
+    (tmp_path / "seabed_cache" / "terr_13_1_2.tif").write_bytes(b"tile")
+    (tmp_path / "seabed_cache" / "gebco_autofill.tif").write_bytes(b"another build's")
+    d = lt.seed_seabed_cache(str(tmp_path / "heightmap.tif"), str(tmp_path / "job"))
+    assert os.listdir(d) == ["terr_13_1_2.tif"]
+
+
 def test_budget_replay_scrub_and_rocks():
     """A window replays the map's thinning factors instead of its own."""
     from biome_brain import budget, features

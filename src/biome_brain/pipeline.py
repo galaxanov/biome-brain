@@ -301,12 +301,21 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         try:
             from .build_dem import seabed_from_dem
             from .terrain import fill_nodata
-            sb_cache = os.path.join(
+            # (builds side by side each need their own: gebco_autofill.tif in it
+            # is rewritten by every build)
+            sb_cache = os.environ.get("BIOME_BRAIN_SEABED_CACHE") or os.path.join(
                 os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data",
                 "seabed_cache")
-            sb, filled = seabed_from_dem(
-                area, reg["dem"], area.nodata, ocean=reg["ocean"],
-                cache_dir=sb_cache, log=(print if debug else (lambda *a: None)))
+            sb_log = print if debug else (lambda *a: None)
+            if context is not None and window is not None:
+                # the shelf depends on the whole map's sea: build it there, cut it
+                from .looktiles import context_seabed
+                sb, filled = context_seabed(dem_path, context, area, params, reg["dem"],
+                                            cache_dir=sb_cache, log=sb_log)
+            else:
+                sb, filled = seabed_from_dem(
+                    area, reg["dem"], area.nodata, ocean=reg["ocean"],
+                    cache_dir=sb_cache, log=sb_log)
             if filled.any():
                 hole = ~np.isfinite(sb) | (sb == area.nodata)
                 if hole.any():

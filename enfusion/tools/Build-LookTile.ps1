@@ -96,7 +96,17 @@ $bmArgs = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $tools 'Build-Enfu
 $rc = $LASTEXITCODE
 $wall = ((Get-Date) - $t0).TotalSeconds
 if (-not $KeepWorkbench) {
-    foreach ($n in 1..4) { $p = Get-Process ArmaReforgerWorkbench* -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $p) { break }; [void]$p.CloseMainWindow(); [void]$p.WaitForExit(20000) }
+    # only the Workbench of this tile's addon, started by this build: never another one
+    $gproj = Join-Path $addon 'addon.gproj'
+    $mine = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'ArmaReforgerWorkbench%'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains("`"$gproj`"") -and $_.CreationDate -ge $t0 })
+    foreach ($m in $mine) {
+        foreach ($n in 1..4) {
+            $p = Get-Process -Id $m.ProcessId -ErrorAction SilentlyContinue
+            if (-not $p) { break }
+            [void]$p.CloseMainWindow(); [void]$p.WaitForExit(20000)
+        }
+    }
 }
 # step timings from the stamped log: each "== step" until the next
 $steps = @(); $prev = $null
