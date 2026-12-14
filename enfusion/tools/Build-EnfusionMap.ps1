@@ -108,6 +108,8 @@ param(
     [switch] $NoObjects,
     [switch] $NoVegetation,
     [switch] $NoAutoApprove,
+    # leave out the shore map: no breakers at the beach, the rest is the same
+    [switch] $NoShoreMap,
     # Store the satellite tiles the game loads uncompressed (BGRA8, 8x the
     # size) instead of BC1. BC1 is what a packed addon should ship.
     [switch] $SatelliteUncompressed,
@@ -242,6 +244,21 @@ $scriptsChanged = [bool](Compare-Object @($before) @($after))
 # .meta so their GUIDs hold
 $ownRes = Join-Path $repo 'enfusion/addon'
 Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
+
+# The swell runs where this map's coast needs it: the bundle's manifest.json has
+# the angle (biome_brain/ocean.py), the simulation file holds it. A bundle from
+# before that, or without a sea, keeps the file as shipped.
+function Set-OceanWindAngle([string] $Emat, [string] $Manifest) {
+    if (-not (Test-Path $Emat) -or -not (Test-Path $Manifest)) { return }
+    $ocean = (Get-Content $Manifest -Raw | ConvertFrom-Json).ocean
+    if (-not $ocean -or $null -eq $ocean.wind_angle) { return }
+    $angle = ([double]$ocean.wind_angle).ToString([Globalization.CultureInfo]::InvariantCulture)
+    $old = [IO.File]::ReadAllText($Emat)
+    $new = [regex]::Replace($old, '(?m)^([ \t]*OceanWindAngle[ \t]+)[^\s]+', ('${1}' + $angle))
+    if ($new -ne $old) { [IO.File]::WriteAllText($Emat, $new) }
+    "ocean: swell from $($ocean.swell_from_deg) degrees ($($ocean.swell_source)), OceanWindAngle $angle"
+}
+Set-OceanWindAngle (Join-Path $AddonDir 'Terrains/BiomeBrain/BB_OceanSimSwell_01.emat') (Join-Path $src 'manifest.json') | Write-Host
 
 # 3. Workbench
 # A Workbench that crashed (say on "GPU error!") leaves Bohemia's Crash Reporter
@@ -488,6 +505,30 @@ else {
 Step 're-seating objects after the reload'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
+
+# The shore map (distance to the shore) that the breakers run along. Workbench
+# makes it from the saved world, beside the .ent. A build without it is still a
+# whole map, so a failure here is a warning.
+function Test-ShoreMap([string] $Dir, [string] $Name, [datetime] $Since) {
+    $smd = Get-Item -LiteralPath (Join-Path $Dir "$Name.smd") -ErrorAction SilentlyContinue
+    [bool]($smd -and $smd.LastWriteTime -ge $Since)
+}
+$manifestFile = Join-Path $src 'manifest.json'
+$hasSea = $true
+if (Test-Path $manifestFile) {
+    $elevation = (Get-Content $manifestFile -Raw | ConvertFrom-Json).elevation
+    if ($elevation -and $null -ne $elevation.ocean_cells) { $hasSea = $elevation.ocean_cells -gt 0 }
+}
+if ($hasSea -and -not $NoShoreMap) {
+    Step 'building the shore map (breakers at the beach)'
+    $t0 = (Get-Date).AddSeconds(-2)
+    try {
+        Call BB_BuildShoreMap -TimeoutMs 1800000 | Write-Host
+        Call BB_Save | Out-Null
+        if (Test-ShoreMap $AddonDir $World $t0) { Write-Host "shore map: $World.smd written" }
+        else { Write-Host "WARNING: Workbench wrote no $World.smd, so the beach has no breakers. In the World Editor run Build shore map, then save." }
+    } catch { Write-Host "WARNING: no shore map ($($_.Exception.Message)), so the beach has no breakers" }
+}
 
 # A forest generator sits on its outline's origin. A non-zero coords inside one
 # is an offset from the outline, and its trees grow that far off the ground

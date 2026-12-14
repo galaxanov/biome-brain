@@ -497,7 +497,7 @@ keeps them raw).
   reboot). Progress is kept in `<AddonDir>/<World>.build_progress.json`; a
   changed bundle or options stop it rather than mix two builds. `-Update` and
   `-Resume` cannot go together.
-- Also: `-Title`, `-NoRoads`, `-NoObjects`, `-NoVegetation`, `-NoAutoApprove`
+- Also: `-Title`, `-NoRoads`, `-NoObjects`, `-NoVegetation`, `-NoShoreMap`, `-NoAutoApprove`
   (answer Workbench's script prompt yourself).
 - One build at a time: if another Biome Brain build is running on the PC (a
   `biome-brain run`, a build from the GUI, another copy of this script), the

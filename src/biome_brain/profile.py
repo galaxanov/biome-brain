@@ -269,10 +269,12 @@ def _validate(prof: Profile) -> None:
                     f"[{prof.name}] CALVEG claim {code!r} is in two biomes: "
                     f"{seen[code]!r} and {b.key!r} (a claim must be unique)")
             seen[code] = b.key
-    # output.environment / output.weather: a wrong name should stop the load,
-    # not the end of a long build
+    # output.environment / output.weather / output.swell_from_deg: a wrong value
+    # should stop the load, not the end of a long build
     from .manifest import air_block
+    from .ocean import swell_setting
     try:
         air_block(prof.output if isinstance(prof.output, dict) else None)
+        swell_setting(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
