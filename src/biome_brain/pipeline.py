@@ -236,18 +236,21 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     img = profile.sources.get("imagery") or {}
     if img.get("enabled"):
         t0 = time.time()
-        from .imagery import ndvi_grid, open_scrub_to_grass
+        from .imagery import ndvi_grid, open_scrub_lidar_kwargs, open_scrub_to_grass
         icache = img.get("cache_dir") or os.path.join(
             os.path.dirname(os.path.abspath(dem_path)) if dem_path else "data", "naip_cache")
         ndvi = ndvi_grid(area, cache_dir=icache, year=img.get("year"))
         if img.get("open_scrub_to"):
             # dry-grass openings inside mapped scrub become grassland
+            # where the lidar canopy covers it, only scrub it shows as shrubless
+            gate = open_scrub_lidar_kwargs(profile, area) if ndvi is not None else {}
             biome_id, opened = open_scrub_to_grass(
                 biome_id, ndvi, profile.biomes, img["open_scrub_to"],
-                ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=area.cell_m)
+                ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=area.cell_m, **gate)
             if debug and ndvi is not None:
                 print(f"    naip: {opened.mean() * 100:.1f}% of the map opened from scrub "
-                      f"to {img['open_scrub_to']}")
+                      f"to {img['open_scrub_to']}"
+                      f"{' (lidar gate)' if gate else ''}")
         t["imagery"] = time.time() - t0
         if debug:
             print(f"    naip ndvi: {'none' if ndvi is None else 'ok'}")

@@ -427,16 +427,109 @@ def carve_gaps(density: np.ndarray, ndvi: np.ndarray | None, biome_id,
     return out, gap
 
 
+# Lidar gate on the scrub openings. Summer-dormant coastal sage (black sage,
+# sagebrush, coyote brush) reads as low an NDVI as the dry grass between it, so
+# NDVI alone opened real sage stands to grass. Where the lidar canopy raster
+# (sources.canopy) covers a cell, it opens only when the lidar shows no shrubs
+# there: over the same 5 m as the NDVI mean, the canopy is under OPEN_CHM_MAX_M
+# on average and under OPEN_SHRUB_MAX of it stands SHRUB_MIN_M or taller.
+# Cells the lidar did not survey keep the NDVI rule.
+SHRUB_MIN_M = 0.5         # canopy this tall or taller counts as shrub
+OPEN_CHM_MAX_M = 0.4      # 5 m mean canopy height under which a cell may open
+OPEN_SHRUB_MAX = 0.2      # 5 m share of shrub canopy under which a cell may open
+
+
+def lidar_shrub_grid(chm_path: str, area: TerrainArea, *,
+                     shrub_min_m: float = SHRUB_MIN_M):
+    """Mean canopy height (m) and shrub share (canopy of shrub_min_m or more)
+    of a lidar canopy-height raster (lidar.canopy_height: uint8 half metres,
+    255 = unsurveyed) on the grid of `area`, both cell averages of the source.
+    Only the window around the grid is read (run-full calls it per tile).
+    NaN where the lidar has no surveyed cell. Returns (height_m, shrub_share)."""
+    import rasterio
+    from rasterio.warp import Resampling, reproject, transform_bounds
+    from rasterio.windows import Window, from_bounds
+    from .lidar import CHM_NODATA, CHM_STEP_M
+    height = np.full(area.shape, np.nan, "float32")
+    shrub = np.full(area.shape, np.nan, "float32")
+    with rasterio.open(chm_path) as src:
+        b = area.bounds
+        if src.crs and area.crs and src.crs != area.crs:
+            b = transform_bounds(area.crs, src.crs, *b)
+        pad = 2.0 * max(abs(src.transform.a), abs(src.transform.e), area.cell_m)
+        win = from_bounds(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad,
+                          transform=src.transform)
+        win = win.round_offsets().round_lengths()
+        if not (win.col_off < src.width and win.row_off < src.height
+                and win.col_off + win.width > 0 and win.row_off + win.height > 0):
+            return height, shrub                   # the lidar misses the grid
+        win = win.intersection(Window(0, 0, src.width, src.height))
+        raw = src.read(1, window=win)
+        tf = src.window_transform(win)
+        nod = src.nodata if src.nodata is not None else CHM_NODATA
+        surveyed = raw != nod
+        h = np.where(surveyed, raw.astype("float32") * CHM_STEP_M, np.nan)
+        s = np.where(surveyed, (h >= shrub_min_m).astype("float32"), np.nan)
+        for arr, out in ((h, height), (s, shrub)):
+            reproject(source=arr.astype("float32"), destination=out,
+                      src_transform=tf, src_crs=src.crs,
+                      dst_transform=area.transform, dst_crs=area.crs,
+                      resampling=Resampling.average, src_nodata=np.nan,
+                      dst_nodata=np.nan)
+    return height, shrub
+
+
+def open_scrub_lidar_kwargs(profile, area: TerrainArea) -> dict:
+    """open_scrub_to_grass keyword arguments for the lidar gate: the profile's
+    canopy raster (sources.canopy.path) on the grid of `area`, and the limits
+    (sources.imagery.open_chm_max_m / open_shrub_max / open_shrub_min_m).
+    Empty (the NDVI rule alone) without a canopy raster on disk or with
+    open_lidar: false."""
+    from .enfusion import canopy_path
+    img = (getattr(profile, "sources", None) or {}).get("imagery") or {}
+    path = canopy_path(profile)
+    if not path or img.get("open_lidar", True) is False:
+        return {}
+    try:
+        chm, shrub = lidar_shrub_grid(
+            path, area, shrub_min_m=float(img.get("open_shrub_min_m", SHRUB_MIN_M)))
+    except Exception as e:                       # a broken raster: NDVI rule alone
+        print(f"  WARNING: lidar canopy unreadable for the scrub openings "
+              f"({type(e).__name__}: {e}); NDVI alone decides.")
+        return {}
+    return {"chm": chm, "shrub": shrub,
+            "chm_max_m": float(img.get("open_chm_max_m", OPEN_CHM_MAX_M)),
+            "shrub_max": float(img.get("open_shrub_max", OPEN_SHRUB_MAX))}
+
+
+def _nan_mean(a: np.ndarray, k: int) -> np.ndarray:
+    """k-cell moving mean of the finite cells of `a` (NaN where none)."""
+    from scipy import ndimage
+    ok = np.isfinite(a)
+    num = ndimage.uniform_filter(np.where(ok, a, 0.0).astype("float32"), size=k)
+    den = ndimage.uniform_filter(ok.astype("float32"), size=k)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(den > 1e-6, num / np.maximum(den, 1e-6), np.nan).astype("float32")
+
+
 def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
                         grass_key: str, *, ndvi_max: float = 0.15,
-                        min_m2: float = 200.0, cell_m: float = 1.0):
+                        min_m2: float = 200.0, cell_m: float = 1.0,
+                        chm: np.ndarray | None = None,
+                        shrub: np.ndarray | None = None,
+                        chm_max_m: float = OPEN_CHM_MAX_M,
+                        shrub_max: float = OPEN_SHRUB_MAX):
     """CALVEG maps scrub as whole hillside polygons, but on the Big Sur coast a
     good fifth of a mapped chaparral or coastal scrub slope is open dry grass
     (NAIP is flown in summer, when that grass is brown: NDVI under ~0.15, where
     evergreen shrub reads 0.3+). Those cells become the `grass_key` biome, in
     patches of min_m2 or more (smoothed, so single bare pixels between shrubs
     stay scrub). Forests are left alone: their openings are clearings already.
-    Returns (biome_id, opened mask)."""
+    With the lidar (`chm`, mean canopy height in m, and `shrub`, the share of
+    canopy SHRUB_MIN_M or taller, as lidar_shrub_grid gives them) a cell opens
+    only where its 5 m means are under chm_max_m and shrub_max: dormant sage
+    is as brown as the grass, but the lidar sees it. Cells with no lidar keep
+    the NDVI rule. Returns (biome_id, opened mask)."""
     from scipy import ndimage
     none = np.zeros(biome_id.shape, bool)
     if ndvi is None or not grass_key:
@@ -454,6 +547,10 @@ def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
     k = max(1, int(round(5.0 / cell_m)))
     smooth = ndimage.uniform_filter(np.where(valid, ndvi, 1.0).astype("float32"), size=k)
     open_ = in_scrub & valid & (smooth < ndvi_max)
+    for arr, top in ((chm, chm_max_m), (shrub, shrub_max)):
+        if arr is not None and top is not None:
+            m = _nan_mean(arr, k)
+            open_ &= ~(np.isfinite(m) & (m >= top))     # the lidar sees shrubs
     open_ = ndimage.binary_opening(open_, iterations=1)
     lab, n = ndimage.label(open_)
     if n:
