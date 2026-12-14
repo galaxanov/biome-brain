@@ -8,6 +8,7 @@ clear, marine-layer, cloudy and rainy time the climate research asks for."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -153,13 +154,11 @@ def test_manifest_carries_the_air_keys_only_when_the_profile_names_them(tmp_path
     assert "environment" not in open(tmp_path / "b" / "manifest.json").read()
 
 
-def test_big_sur_profiles_take_the_coast_air_and_leave_the_untested_weather_off():
+def test_big_sur_profiles_take_the_coast_air_and_the_summer_weather():
     for name in ("point-sur-20k", "big-sur"):
         out = load_profile(os.path.join(ROOT, "profiles", name + ".yaml")).output
         assert out["environment"] == "ca-coast"
-        # the weather machine has not been loaded in Workbench yet
-        # (docs/workbench-tests/ground-and-air.md, E5): no shipped profile turns it on
-        assert "weather" not in out
+        assert out["weather"] == "ca-coast-summer"
     for path in os.listdir(os.path.join(ROOT, "profiles")):
         if path.startswith("ca-") or path == "worldwide.yaml":
             out = load_profile(os.path.join(ROOT, "profiles", path)).output or {}
@@ -229,19 +228,78 @@ def test_summer_has_no_rain_and_its_fog_keeps_to_the_night_and_morning():
             assert by_hour[int(start_hour)] > 0.75                                       # fog as it opens
 
 
-def test_marine_layer_variant_is_the_stock_overcast_with_fog_and_light_wind():
+def _make_weather():
+    spec = importlib.util.spec_from_file_location(
+        "make_weather", os.path.join(ROOT, "enfusion", "tools", "make_weather.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _items(text):
+    """{list: {(id, component): [(x, value), ...]}} of the sky lists in a text."""
+    out = {}
+    for name, body in re.findall(r"^ +(\w+Params) \{\n([^{}]*?)\n? +\}", text, re.M):
+        v = [float(x) for x in body.split()]
+        assert len(v) % 5 == 0, name
+        keys = out.setdefault(name, {})
+        for i in range(0, len(v), 5):
+            item, comp, n, x, value = v[i:i + 5]
+            at = keys.setdefault((int(item), int(comp)), [])
+            assert len(at) == n, f"{name}: item {item} key {n} out of order"
+            at.append((x, value))
+    return out
+
+
+def test_the_shipped_weather_is_what_make_weather_writes():
+    made = _make_weather().build(lambda name: _read(WEATHER, name))
+    assert len(made) == 5
+    for name, text in made.items():
+        assert text == _read(WEATHER, name), f"{name}: run enfusion/tools/make_weather.py"
+
+
+def test_marine_layer_is_a_low_deck_with_fog_that_opens_toward_noon():
     v = _read(WEATHER, "BB_Variant_MarineLayer.conf")
     assert v.startswith('WeatherVariant {\n VariantName "Stratus"\n')
     assert v.count("{") == v.count("}")
     num = lambda key: float(re.search(r"^\s+%s (\S+)$" % key, v, re.M).group(1))
-    assert (num("FogMinAmount"), num("FogMaxAmount")) == (0.3, 0.6)   # the fog seen working in the Rainy preview
+    # inside the fog seen working in the stock Rainy preview (0.3 to 0.6), or lighter
+    assert 0.15 <= num("FogMinAmount") < num("FogMaxAmount") <= 0.6
     assert (num("WindSpeedMin"), num("WindSpeedMax")) == (1, 4)
     assert "RainIntensity" not in v                                     # no rain in the marine layer
-    assert "Variant_Overcast_Stratus_items.conf" in v                   # the stock overcast sky, unchanged
-    # the cloud-deck experiment (E7) ships beside it and nothing points at it yet
-    assert "BB_MarineLayer_items.conf" not in v
-    items = _read(WEATHER, "BB_MarineLayer_items.conf")
-    assert items.startswith('WeatherItems : "{22BB8FE416F87D7B}Terrains/Common/WeatherPresets/StateMachine/Items/Variant_Clear_items.conf" {')
+    assert '"{6B7E21C4D5A90312}Terrains/BiomeBrain/WeatherPresets/BB_MarineLayer_items.conf"' in v
+    text = _read(WEATHER, "BB_MarineLayer_items.conf")
+    assert text.startswith('WeatherItems : "{22BB8FE416F87D7B}Terrains/Common/WeatherPresets/StateMachine/Items/Variant_Clear_items.conf" {')
+    clouds = _items(text)["CloudsParams"]
+    base, top = clouds[44, 0][0][1], clouds[44, 1][0][1]
+    assert 500 <= base < top <= 900                     # 500 m: the lowest base the editor takes
+    cover = clouds[55, 0]
+    at = lambda sun: np.interp(0.5 + sun / 180, [x for x, _ in cover], [y for _, y in cover])
+    assert at(10) >= 2 and at(50) >= 1.8 and at(73) <= 1.1               # closed, closed, broken
+    # clear weather holds the deck's heights, so the deck thins where it is
+    for season in ("Summer", "Shoulder"):
+        clear = _items(_machine(season)[3].split('StateName "Cloudy"')[0])["CloudsParams"]
+        assert (clear[44, 0], clear[44, 1]) == (clouds[44, 0], clouds[44, 1])
+
+
+@pytest.mark.parametrize("season", list(TARGETS))
+def test_the_coast_wind(season):
+    text = _machine(season)[3]
+    def variant(state):
+        return re.search(r'StateName "%s"\n.*?(WeatherVariant0 .*?)^   WeatherVariant1' % state, text, re.S | re.M).group(1)
+    def wind(state):
+        f = dict(re.findall(r"^\s+Wind(\w+) (\S+)$", variant(state), re.M))
+        return float(f["SpeedMin"]), float(f["SpeedMax"]), (90 - 360 * (float(f["AngleMin"]) + float(f["AngleMax"])) / 2) % 360
+    assert wind("Clear")[2] == pytest.approx(135, abs=2)      # north-west: blows toward the south-east
+    assert wind("Rainy")[2] == pytest.approx(350, abs=2)      # storms blow up the coast from the south
+    assert 3 <= wind("Clear")[0] < wind("Clear")[1] <= 8
+    if season == "Winter":
+        assert wind("Rainy")[:2] == (10, 15) and wind("Overcast")[2] == pytest.approx(350, abs=2)
+        assert "RainIntensityMax 1\n" in variant("Rainy")
+    # every override names the part it changes by the id it has in the stock variant
+    for state, guid in (("Clear", "5588C3235D66E504"), ("Cloudy", "5588AC8D6DA8EB85"),
+                        ("Overcast", "5588AC8D6DAADDD5"), ("Rainy", "55888E8D20E30B1B")):
+        assert 'WeatherWindPattern "{%s}"' % guid in variant(state)
 
 
 # --------------------------------------------------------------------------- #

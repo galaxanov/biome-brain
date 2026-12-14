@@ -402,9 +402,9 @@ output:
   swell_from_deg: 315
   # The world's own weather: ca-coast-summer (June-September: marine layer
   # most nights and mornings, no rain), ca-coast-shoulder (April, May,
-  # October) or ca-coast-winter (November-March: rain). Not yet loaded in
-  # Workbench (docs/workbench-tests/ground-and-air.md, E5): left off.
-  # weather: ca-coast-summer
+  # October) or ca-coast-winter (November-March: rain). A built world changes
+  # with enfusion/tools/Update-Atmosphere.ps1; left out, the game's weather.
+  weather: ca-coast-summer
   # Dune fields mapped as grassland (enfusion.dune_field_masks). CALVEG calls
   # Point Sur's old dune field west of Highway 1 annual grass (about 34 ha of
   # NW-SE dune ridges, hummocks and blowouts, bare sand and wet swales between
