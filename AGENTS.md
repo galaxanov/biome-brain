@@ -432,8 +432,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 
 `biome-brain gui [--out out] [--profiles DIR] [--addons-root PATH] [--port 8713]`
 serves a localhost control panel for humans. Agents should call the CLI
-directly. The page is one flow: where (a place, a ready-made area, own terrain
-files), the look (profile), and one button, "Build my map". "Options" (what
+directly. The page is one card: "Where" (the map square and its size; the Size
+list also holds the ready-made areas; a button swaps the map for own terrain
+files), "Look" (the profile) and one button, "Build my map". "Options" (what
 goes in, data sources, name and quick test, Workbench) and "Fix or redo a
 step" (build finished map files in Workbench, `enfusion --write`, `trees`,
 `bundle-full`, `doctor`) are closed until opened. In the page "map files"
@@ -441,7 +442,8 @@ means the bundle.
 
 The button (`POST /api/build`, logic in `webgui/choices.py` and
 `webgui/buildplan.py`) decides by itself; `POST /api/plan` takes the same
-request, changes nothing and says what it would do:
+request, changes nothing and says what it would do (`says` is the one line
+under the button):
 - **One piece or tiled.** Over 8,192 height points on the longer side
   (`choices.ONE_PIECE_MAX`), and every ready-made area (a profile with `aoi`
   and `tiling`): tile by tile into `<out>/<name>_full`, then the bundle
@@ -449,7 +451,7 @@ request, changes nothing and says what it would do:
   (`run`). A tiled map from a place or own files gets its own
   `<name>_full/profile.yaml`, so `bundle-full` can be run on it again.
 - **Then Workbench** (`Build-EnfusionMap.ps1`, addons under `--addons-root`,
-  default `~/BiomeBrain/addons`), unless "Stop after the map files" or a quick
+  default `~/BiomeBrain/addons`), unless "Stop before Workbench" or a quick
   test is on, or Arma Reforger Tools are missing. Target: the addon this map
   went to before, else a new one named after the map. `-Resume` when that
   world has a stopped build of the same bundle and options, `-Update` when it
@@ -461,6 +463,16 @@ request, changes nothing and says what it would do:
   (`gui_build.json` in the bundle).
 - **A yes first** (HTTP 428 until `confirmed: true`): updating a world, and
   replacing another map's files of the same name.
+
+The status card shows every map build in four stages, read from its log
+(`STAGES` in `static/index.html`; a word renamed in a log line must be renamed
+there, `test_page_stages_know_the_log_words` checks it). A step prints its line
+when it is done, so a stage starts at the line before its first step:
+- "Terrain and plants": up to `satmap` (one piece, else the first line of the
+  next stage); tiled: all of `run-full`, then up to `handoff` of the bundle step.
+- "Roads and objects": up to the `objects: N buildings` line.
+- "Bundle": trees, forest outlines, report, up to `out`.
+- "Workbench world": `Build-EnfusionMap.ps1`.
 
 One build at a time (`doctor` excepted), and it is the same rule as step 7:
 the GUI shows whatever build runs on the PC, also one started in a terminal

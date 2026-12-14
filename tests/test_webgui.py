@@ -1362,7 +1362,7 @@ def test_page_shows_a_long_log_in_batches_and_says_what_happened(gui):
     assert "logLine(ln)" in on_line and "logQueue.push(text)" in log_line
     assert "setTimeout(flushLog" in log_line
     assert "createDocumentFragment" in flush and flush.count("el.console.scrollHeight") == 2
-    assert "MAX_DOM_LINES" in flush and "el.logSum.textContent" in flush
+    assert "MAX_DOM_LINES" in flush and "el.logShow.title" in flush
     # the whole log is on the page before a result is shown; a new run starts clean
     assert _page_fn(page, "onDone").lstrip().split("\n")[1].strip().startswith("flushLog();")
     assert "dropLogQueue();" in _page_fn(page, "attach")

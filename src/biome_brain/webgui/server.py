@@ -384,6 +384,7 @@ class Run:
         self.app: App | None = None
         # "Build my map" in two steps: which one this is, and what became of
         # the next one ("", waiting, started, failed or dropped).
+        self.title = ""               # the map in words: "Big Sur, 4.1 km"
         self.step: list[int] = []
         self.next_step: dict | None = None
         self.next_state = self.next_run_id = self.next_error = ""
@@ -438,7 +439,7 @@ class Run:
                 "stop_hint": self.stop_hint(), "out_here": True,
                 "profile": self.profile_name, "bundle": self.bundle,
                 "addon": self.addon, "world": self.world, "cmd": self.cmd,
-                "step": self.step, "next": self.next_state,
+                "title": self.title, "step": self.step, "next": self.next_state,
                 "next_run_id": self.next_run_id, "next_error": self.next_error}
 
     def pid(self) -> int | None:
@@ -1410,7 +1411,8 @@ class App:
                       out_dir: str | None = None, profile_name: str = "",
                       exclusive: bool = True, encoding: str = "utf-8",
                       job: dict | None = None, run_id: str | None = None,
-                      bundle: str = "", next_step: dict | None = None) -> Run:
+                      bundle: str = "", next_step: dict | None = None,
+                      title: str = "") -> Run:
         """Register a run and spawn `cmd` (an argv list, never a shell string),
         streaming its output into the run's lines and log file."""
         run_id = run_id or self._new_id()
@@ -1425,7 +1427,7 @@ class App:
             run = Run(run_id, out_dir, profile_name, kind=kind, label=label,
                       log_path=log_path, cmd=cmd)
             run.app = self
-            run.bundle = bundle
+            run.bundle, run.title = bundle, title
             if next_step:
                 run.next_step, run.next_state, run.step = next_step, "waiting", [1, 2]
             self.runs[run_id] = run
@@ -1601,12 +1603,13 @@ class App:
         out_dir = os.path.join(self.out_root, prof_name)
         return self._start_job(run_id, label, job, out_dir, prof_name)
 
-    def start_files(self, name: str, job: dict, next_step: dict | None) -> Run:
+    def start_files(self, name: str, job: dict, next_step: dict | None,
+                    title: str = "") -> Run:
         """Step 1 of "Build my map": make the map files in <out>/<name>. With
         `next_step` the Workbench build follows by itself (buildplan.go_on)."""
         return self._start_job(self._new_id(), f"Map files: {name}", job,
                                os.path.join(self.out_root, name), name,
-                               bundle=name, next_step=next_step)
+                               bundle=name, next_step=next_step, title=title)
 
     def _start_job(self, run_id: str, label: str, job: dict, out_dir: str,
                    prof_name: str, **kw) -> Run:

@@ -109,7 +109,10 @@ def area_of(path: str, project_root: str) -> dict | None:
     except (TypeError, ValueError):
         return None
     tiles = os.path.join(project_root, os.path.expanduser(t[1].strip())) if t else ""
-    return {"size_m": max(e1 - e0, n1 - n0), "cell_m": cell,
+    crs = re.search(r"""^[ \t]+crs:[ \t]*["']?(EPSG:\d+)""", m[1], re.M | re.I)
+    at = choices.utm_to_latlon(crs[1], (e0 + e1) / 2, (n0 + n1) / 2) if crs else None
+    return {"lat": at[0] if at else None, "lon": at[1] if at else None,
+            "size_m": max(e1 - e0, n1 - n0), "cell_m": cell,
             "cols": round((e1 - e0) / cell), "rows": round((n1 - n0) / cell),
             "terrain": t[1].strip() if t else "", "ready": bool(tiles and glob.glob(tiles))}
 
@@ -496,7 +499,7 @@ def plan(app, req: dict) -> dict:
 
 def _empty() -> dict:
     return {"name": "", "grid": None, "pieces": None, "files": None, "workbench": None,
-            "minutes": None, "about": "", "problems": [], "confirm": [], "notes": []}
+            "minutes": None, "about": "", "says": "", "title": "", "problems": [], "confirm": [], "notes": []}
 
 
 def _plan(app, req: dict, r: dict) -> dict:
@@ -564,6 +567,9 @@ def _plan(app, req: dict, r: dict) -> dict:
                                                  "tile_size")}
         out["workbench"]["about"] = about(step["minutes"])
     out["minutes"], out["about"] = total, about(total)
+    size = grid["size_m"] if grid else None
+    out["title"] = name.replace("_", " ") + (f", {km(size)}" if size else "")
+    out["says"] = choices.says(size, out["pieces"], out["files"], out["workbench"], out["about"])
     out.update(_step=step, _ready=ready, _job=job, _wb=wb)
     return out
 
@@ -578,13 +584,15 @@ def build(app, req: dict):
         raise NeedsYes(_public(p))
     step, wb, name = p["_step"], p["_wb"], p["name"]
     if p["_ready"]:
-        return app.start_task(workbench_request(name, step, wb))
+        run = app.start_task(workbench_request(name, step, wb))
+        run.title = p["title"]
+        return run
     nxt = None
     if step:
         # The project and world the page showed are the ones built.
         pin = {"addon": step["addon"], "world": step["world"]} if p["grid"] else {}
         nxt = {"wb": {**wb, **pin}, "update_ok": step["mode"] == "update"}
-    return app.start_files(name, p["_job"], nxt)
+    return app.start_files(name, p["_job"], nxt, p["title"])
 
 
 def go_on(app, run) -> None:
@@ -601,7 +609,7 @@ def go_on(app, run) -> None:
             raise BadRequest(f"World \"{step['world']}\" holds a map now, so it would be "
                              "updated, and that needs your yes first." + again)
         new = app.start_task(workbench_request(name, step, nxt["wb"]))
-        new.step = [2, 2]
+        new.step, new.title = [2, 2], run.title
         run.next_run_id, run.next_state = new.id, "started"
         return
     except Busy:

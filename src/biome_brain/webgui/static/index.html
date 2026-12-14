@@ -35,21 +35,16 @@
       radial-gradient(1000px 700px at 110% 10%, var(--bg2), transparent 55%), var(--bg);
     -webkit-font-smoothing: antialiased;
   }
-  header {
-    position: sticky; top: 0; z-index: 10; padding: 18px 28px 14px;
-    background: var(--surface); backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%); border-bottom: 1px solid var(--line);
-  }
-  header h1 { margin: 0; font-size: clamp(1.4rem, 2.4vw, 1.9rem); line-height: 1.04;
+  .head-row h1 { margin: 0; font-size: clamp(1.3rem, 2.2vw, 1.7rem); line-height: 1.04;
               letter-spacing: -0.021em; font-weight: 640; }
-  header p { margin: 3px 0 0; color: var(--ink-dim); font-size: .92rem; letter-spacing: 0; }
   .logo-dot { display:inline-block; width:1.15em; height:1.15em; object-fit:contain;
               margin-right:.42em; vertical-align:-.18em; }
 
-  main { max-width: 1400px; margin: 0 auto; padding: 26px 28px 64px;
-         display: grid; grid-template-columns: minmax(420px, 620px) 1fr;
-         gap: 22px; align-items: start; }
-  @media (max-width: 900px)  { main { grid-template-columns: 1fr; } }
+  main { max-width: 1180px; margin: 0 auto; padding: 26px 28px 64px; display: grid; gap: 20px; }
+  .head-row { margin-bottom: 20px; }
+  /* Where on the left; Look and Build on the right */
+  #fsMain { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 0 34px; align-items: start; }
+  @media (max-width: 820px) { #fsMain { grid-template-columns: 1fr; } }
 
   /* Header "Walkthrough" launcher */
   .head-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -321,7 +316,7 @@
   .coords { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:9px; }
 
   @media (prefers-reduced-transparency: reduce) {
-    header, .card { background: var(--surface-solid); backdrop-filter:none; -webkit-backdrop-filter:none; }
+    .card { background: var(--surface-solid); backdrop-filter:none; -webkit-backdrop-filter:none; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before { transition-duration:.001ms !important; animation-duration:.001ms !important; }
@@ -398,6 +393,9 @@
               border-radius:12px; box-shadow: var(--shadow); padding:10px; text-transform:none; letter-spacing:0; }
   .result { display:none; }
   .result.show { display:block; }
+  /* the picture beside the numbers */
+  .res-cols { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:0 26px; align-items:start; }
+  @media (max-width: 820px) { .res-cols { grid-template-columns:1fr; } }
   .runs-list { display:flex; flex-direction:column; gap:6px; }
   .run-item { all:unset; cursor:pointer; display:grid; grid-template-columns:10px 1fr; column-gap:10px;
               padding:8px 11px; border-radius:10px; border:1px solid var(--line); background:var(--surface-solid); }
@@ -423,26 +421,54 @@
   .step .num { width:25px; height:25px; border-radius:50%; display:grid; place-items:center; flex:0 0 auto;
                font-size:.82rem; font-weight:700; background:var(--accent); color:var(--accent-ink); }
   .sub { margin-top:12px; }
-  .seg.three { grid-template-columns:repeat(3,1fr); }
   .fold { margin-top:8px; }
   .fold > summary { cursor:pointer; font-size:.78rem; color:var(--accent); margin-bottom:8px; }
   .link { all:unset; cursor:pointer; color:var(--accent); font-size:.78rem; }
   .link:hover, .link:focus-visible { text-decoration:underline; }
-  .plan { border:1px solid var(--line); border-radius:13px; padding:13px 15px; margin-bottom:12px;
-          background:color-mix(in srgb, var(--accent) 6%, var(--surface-solid)); }
-  .plan-name { font-size:.88rem; margin-bottom:8px; overflow-wrap:anywhere; }
-  .plan-name .link { margin-left:8px; }
-  .plan-steps { margin:0; padding:0 0 0 20px; }
-  .plan-steps:empty { display:none; }
-  .plan-steps li { margin-bottom:8px; font-size:.9rem; }
-  .ps-t { display:flex; justify-content:space-between; gap:10px; }
-  .ps-t span { color:var(--ink-dim); font-size:.82rem; white-space:nowrap; }
-  .ps-d, .plan-total, .plan-note { font-size:.8rem; color:var(--ink-dim); line-height:1.45; overflow-wrap:anywhere; }
-  .plan-note.bad { color:#8a2a1a; font-weight:560; }
-  #optBox, #fixBox { margin-top:18px; padding-top:14px; }
-  #optBox > summary, #fixBox > summary { font-size:.95rem; text-transform:none; letter-spacing:0; color:var(--ink); }
+  .plan-line { font-size:.88rem; line-height:1.5; margin:11px 0 0; overflow-wrap:anywhere; }
+  .plan-line.bad { color:#8a2a1a; font-weight:560; }
+  .plan-note { font-size:.8rem; color:var(--ink-dim); line-height:1.45; margin-top:5px; overflow-wrap:anywhere; }
+  #stopRow { margin-top:12px; }
+  .where-alt { margin-top:14px; }
+  #optBox, #fixBox { margin-top:0; padding:14px 0; }
+  #fixBox { padding-bottom:0; }
+  #optBox > summary, #fixBox > summary { font-size:.95rem; text-transform:none; letter-spacing:0; color:var(--ink);
+              font-weight:640; }
   #optBox:not([open]) > summary, #fixBox:not([open]) > summary { margin-bottom:0; }
-  .sum-note { text-transform:none; letter-spacing:0; font-weight:560; color:var(--accent); }
+  .sum-hint { font-size:.82rem; font-weight:400; color:var(--ink-dim); }
+  .sum-note { margin-left:auto; font-size:.82rem; font-weight:400; color:var(--ink-dim); white-space:nowrap; }
+  .sum-note.on { font-weight:600; color:var(--accent); }
+  /* opened: groups side by side where there is room */
+  .opt-cols { columns:2; column-gap:34px; }
+  .opt-cols > .opt-group { break-inside:avoid; }
+  .opt-cols > .opt-group:last-child { border-bottom:0; margin-bottom:0; }
+  @media (max-width: 820px) { .opt-cols { columns:1; } .sum-hint { display:none; } }
+  /* Status: what is being built, its four stages, one line */
+  .st-head { display:flex; align-items:center; gap:10px; }
+  .st-head .spacer { flex:1; }
+  .st-head .st-title { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;
+              color:var(--ink); }
+  .st-head #statusTxt { font-size:.8rem; color:var(--ink-dim); white-space:nowrap; }
+  .mini-btn.stop { color:#b23b24; border-color:color-mix(in srgb, #c0442f 45%, var(--line)); }
+  .stages { list-style:none; margin:14px 0 0; padding:0; display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .stages li { border:1px solid var(--line); border-radius:12px; padding:10px 13px 11px; min-width:0;
+               background:var(--surface-solid); }
+  .stages b { display:block; font-size:.88rem; font-weight:620; }
+  .stages span { font-size:.78rem; color:var(--ink-dim); }
+  .stages .done span { color:var(--accent); }
+  .stages .done span::before { content:"✓ "; }
+  .stages .running { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 9%, var(--surface-solid)); }
+  .stages .running span { color:var(--accent); font-weight:600; }
+  .stages .waiting b, .stages .skip b { color:var(--ink-dim); font-weight:560; }
+  .stages .skip { border-style:dashed; }
+  .stages .halt { border-color:#c0442f; } .stages .halt span { color:#b23b24; font-weight:600; }
+  .stages .pbar { height:5px; margin:7px 0 0; }
+  .st-line { margin-top:12px; font-size:.88rem; display:flex; flex-wrap:wrap; gap:0 .45em; }
+  .st-line .link { font-size:inherit; }
+  .st-line > * + .link::before { content:"· "; color:var(--ink-dim); }
+  #stStep:empty + .link::before { content:none; }
+  #logFold > summary { display:none; }
+  @media (max-width: 620px) { .stages { grid-template-columns:1fr 1fr; } }
   .opt-group { padding-bottom:18px; margin-bottom:16px; border-bottom:1px solid var(--line); }
   .opt-group h4 { margin:0 0 12px; font-size:.95rem; font-weight:640; }
   .opt-group .toggle { margin-bottom:13px; }
@@ -454,48 +480,31 @@
            color:var(--ink); background:var(--surface-solid); box-shadow:var(--shadow); }
   dialog::backdrop { background:rgba(10,13,18,.5); }
   dialog h3 { margin:0 0 8px; } dialog p { font-size:.9rem; margin:0 0 10px; }
-  main.busy .out { position:sticky; top:88px; }
   .ask-nav { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   #busyNote { margin-bottom:4px; }
   @media (max-width: 900px) {
     main { padding:16px 14px 48px; gap:16px; }
-    main.busy .out { order:-1; position:static; }        /* a running build comes first on a narrow page */
-    header { padding:14px 16px 12px; }
   }
   @media (max-width: 480px) {
     .card { padding:15px; }
-    .seg.three { grid-template-columns:1fr; }
-    .ps-t { flex-direction:column; gap:0; }
-    .console-head .run-lbl { display:none; }
   }
 </style>
 </head>
 <body>
-<header>
-  <div class="head-row">
-    <div>
-      <h1><img class="logo-dot" src="icon.png" alt="">Biome Brain</h1>
-    </div>
-    <button class="guide-btn" id="guideBtn" type="button">Walk me through it</button>
-  </div>
-</header>
-
 <main>
   <!-- Controls: where, look, one button; everything else folded away -->
   <section class="card" aria-label="Build controls" id="controls">
+    <div class="head-row">
+      <h1><img class="logo-dot" src="icon.png" alt="">Biome Brain</h1>
+      <button class="guide-btn" id="guideBtn" type="button">Walk me through it</button>
+    </div>
     <div class="warn-banner hidden" id="serverWarn" style="margin-bottom:12px"></div>
     <div class="notice hidden" id="notice" role="status"></div>
 
     <fieldset class="lockable" id="fsMain">
       <!-- 1. Where -->
       <div class="step" id="stepWhere">
-        <h3><span class="num">1</span>Where is your map?</h3>
-        <div class="seg three" id="whereSeg">
-          <button type="button" data-where="place" class="on">Pick a place</button>
-          <button type="button" data-where="area">Ready-made area</button>
-          <button type="button" data-where="files">My own terrain files</button>
-        </div>
-
+        <h3><span class="num">1</span>Where</h3>
         <div id="wherePlace">
           <div class="search-row">
             <input class="txt" id="fetchSearch" placeholder="Search a place, or type: lat, lon" aria-label="Search a place">
@@ -505,15 +514,10 @@
           <div class="map-off hidden" id="fetchMapOff">The map could not load (no internet, or unpkg.com is blocked). Type "lat, lon" in the box above and press Go to place the square.</div>
           <div class="aoi-info" id="fetchInfo">Click the map to put the middle of your map there.</div>
           <div class="sub">
-            <label class="lbl" for="fetchSize">Map size<span class="info" tabindex="0" role="button" aria-label="About map size">i<span class="tip">How wide the square is, and how far apart its height points are. Points closer together show finer ground, but the map is heavier for a server. 2 m suits most maps. Everon, the game's own island, is about 12 km across.</span></span></label>
+            <label class="lbl" for="fetchSize">Size<span class="info" tabindex="0" role="button" aria-label="About map size">i<span class="tip">How wide the square is, and how far apart its height points are. Points closer together show finer ground, but the map is heavier for a server. 2 m suits most maps. Everon, the game's own island, is about 12 km across.</span></span></label>
             <select id="fetchSize"></select>
           </div>
-        </div>
-
-        <div id="whereArea" class="hidden">
-          <label class="lbl" for="areaSel" style="margin-top:8px">Area</label>
-          <select id="areaSel"></select>
-          <div class="hint" id="areaInfo"></div>
+          <div class="hint hidden" id="areaInfo"></div>
         </div>
 
         <div id="whereFiles" class="hidden">
@@ -554,40 +558,34 @@
             </details>
           </div>
         </div>
+        <button class="run ghost small where-alt" id="whereAlt" type="button">Use my own terrain files</button>
       </div>
 
+      <div>
       <!-- 2. Look -->
       <div class="step" id="stepLook">
-        <h3><span class="num">2</span>What should grow there?</h3>
-        <div id="lookPick">
-          <select id="profile" aria-label="Look"></select>
-          <div class="hint" id="profileInfo"></div>
-        </div>
-        <div class="hint hidden" id="lookArea">This area has its own look.</div>
+        <h3><span class="num">2</span>Look</h3>
+        <select id="profile" aria-label="Look"></select>
+        <div class="hint" id="profileInfo"></div>
       </div>
 
       <!-- 3. Build -->
       <div class="step" id="stepBuild">
-        <h3><span class="num">3</span>Build it</h3>
-        <div class="plan" id="planBox" aria-live="polite">
-          <div class="plan-name hidden" id="planName"><b id="planNameTxt"></b><span id="planSize"></span>
-            <button type="button" class="link" id="planRename">change name</button></div>
-          <ol class="plan-steps" id="planSteps"></ol>
-          <div class="plan-total hidden" id="planTotal"></div>
-          <div class="plan-note" id="planNote">Finish steps 1 and 2 to see what will happen.</div>
-        </div>
-        <label class="check" id="stopRow"><input type="checkbox" id="stopAfter"> Stop after the map files (do not go on to Workbench)</label>
+        <h3><span class="num">3</span>Build</h3>
         <button class="run" id="run" type="button">Build my map</button>
+        <div class="plan-line" id="planLine" aria-live="polite">Click the map to place your square.</div>
+        <div class="plan-note hidden" id="planNote"></div>
+        <label class="check" id="stopRow"><input type="checkbox" id="stopAfter"> Stop before Workbench</label>
+        <div class="busy-note hidden" id="busyNote"></div>
+      </div>
       </div>
     </fieldset>
 
-    <button class="run stop hidden" id="stop" type="button">Stop</button>
-    <div class="busy-note hidden" id="busyNote"></div>
-
     <!-- Options -->
     <details class="sources" id="optBox">
-      <summary>Options<span class="sum-note" id="optNote"></span></summary>
+      <summary>Options<span class="sum-hint">What to include, data sources, test run, Workbench details</span><span class="sum-note" id="optNote">All defaults</span></summary>
       <fieldset class="lockable" id="fsOpt">
+        <div class="opt-cols">
 
         <div class="opt-group">
           <h4>What goes in the map</h4>
@@ -750,7 +748,7 @@
           <input class="txt" id="mapName" maxlength="60" placeholder="chosen for you" autocomplete="off">
           <div class="hint">The map files go into a folder with this name.</div>
           <div id="limitRow">
-            <label class="lbl top" for="limitTiles">Quick test: only the first pieces</label>
+            <label class="lbl top" for="limitTiles">Quick test: only the first tiles</label>
             <input class="txt" id="limitTiles" inputmode="numeric" placeholder="empty = the whole map">
             <div class="hint">Big maps only. Type 1 or 2 to check your choices quickly. It stops after the map files.</div>
           </div>
@@ -787,7 +785,7 @@
               </select>
             </div>
             <div class="field">
-              <label class="lbl" for="wbTile">Piece size in Workbench (m)<span class="info" tabindex="0" role="button" aria-label="About piece size">i<span class="tip">Big maps go into Workbench in square pieces this wide, so memory stays low. Empty: 1024 for maps over 4 km, else one piece. 0: one piece. Allowed: 0, or 256 to 8192.</span></span></label>
+              <label class="lbl" for="wbTile">Tile size in Workbench (m)<span class="info" tabindex="0" role="button" aria-label="About tile size">i<span class="tip">Big maps go into Workbench in square tiles this wide, so memory stays low. Empty: 1024 for maps over 4 km, else one piece. 0: one piece. Allowed: 0, or 256 to 8192.</span></span></label>
               <input class="txt" id="wbTile" inputmode="numeric" placeholder="chosen for you">
             </div>
             <div class="field">
@@ -803,13 +801,14 @@
             <button type="button" class="mini-btn" id="wbRefresh">Refresh lists</button>
           </div>
         </div>
+        </div>
         <button type="button" class="link" id="optReset">Set all options back to normal</button>
       </fieldset>
     </details>
 
     <!-- Fix or redo a step -->
     <details class="sources" id="fixBox">
-      <summary>Fix or redo a step</summary>
+      <summary>Fix or redo a step<span class="sum-hint">Trees, forest outlines, Workbench only, profile check</span></summary>
       <div class="field">
         <label class="lbl" for="toolBundle">Finished map files</label>
         <select id="toolBundle"></select>
@@ -839,9 +838,9 @@
         </div>
         <div class="field tool">
           <div class="tool-title">Make the map files of a big map again</div>
-          <div class="pdesc">For a big map whose pieces are all made. Uses what is ticked under "What goes in the map". Much quicker than building it all again.</div>
+          <div class="pdesc">For a big map whose tiles are all made. Uses what is ticked under "What goes in the map". Much quicker than building it all again.</div>
           <select id="tilesSel" style="margin-top:9px"></select>
-          <button class="run ghost small" id="bundleOnly" type="button">Make map files from the pieces</button>
+          <button class="run ghost small" id="bundleOnly" type="button">Make map files from the tiles</button>
         </div>
       </fieldset>
       <div class="field tool" id="fsDoctor">
@@ -867,8 +866,10 @@
   <!-- Output: one status box that shows what matters for what is running now -->
   <div class="out">
     <section class="card status-card" id="statusCard" aria-label="Status">
-      <div class="console-head">
-        <span class="dot" id="statusDot"></span><span id="statusTxt">Idle</span>
+      <div class="st-head">
+        <span class="dot" id="statusDot"></span>
+        <h2 class="st-title" id="runLabel">Nothing is being built</h2>
+        <span id="statusTxt" class="hidden"></span>
         <span class="spacer"></span>
         <details class="hist" id="histMenu">
           <summary class="mini-btn">History</summary>
@@ -877,20 +878,21 @@
             <div class="hint" id="runsInfo"></div>
           </div>
         </details>
+        <button class="mini-btn stop hidden" id="stop" type="button">Stop</button>
       </div>
-      <h2 class="st-title" id="runLabel"></h2>
-      <div class="kv st-sub hidden" id="runFrom" style="margin:-2px 0 6px"></div>
-      <div class="pdesc" id="stIdle">Nothing is running. Pick a place and a look, then press Build my map. Progress and the finished map show up here.</div>
+      <div class="kv st-sub hidden" id="runFrom"></div>
+      <div class="pdesc" id="stIdle">Pick a place and a look, then press Build my map. Progress and the finished map show up here.</div>
 
-      <!-- progress, filled from the log: only the lines that matter for this build -->
-      <div class="st-prog hidden" id="stProg">
-        <div class="kv st-sub hidden" id="stSub"></div>
-        <div class="kv"><span class="k">Now: </span><span id="stStep">Starting…</span></div>
-        <div class="pbar"><i id="stBar"></i></div>
-        <div class="kv hidden" id="stDetail"></div>
-        <div class="kv hidden" id="stTime"></div>
-        <div class="notice err hidden" id="stMem" style="margin:8px 0 0"></div>
-      </div>
+      <!-- the four stages every map goes through, filled from the log -->
+      <ol class="stages hidden" id="stages">
+        <li><b>Terrain and plants</b><span></span><div class="pbar hidden"><i></i></div></li>
+        <li><b>Roads and objects</b><span></span><div class="pbar hidden"><i></i></div></li>
+        <li><b>Bundle</b><span></span><div class="pbar hidden"><i></i></div></li>
+        <li><b>Workbench world</b><span></span><div class="pbar hidden"><i></i></div></li>
+      </ol>
+      <div class="st-line hidden" id="stLine"><span id="stStep"></span>
+        <button type="button" class="link" id="logShow">Show log</button></div>
+      <div class="notice err hidden" id="stMem" style="margin:10px 0 0"></div>
 
       <!-- outcome: what was made, the numbers that matter, one next step -->
       <div class="hidden" id="taskCard">
@@ -921,6 +923,8 @@
           </div>
         </div>
         <div class="notice err hidden" id="resultMsg"></div>
+        <div class="res-cols">
+        <div>
         <div class="preview-head">
           <div class="seg" id="previewSeg" role="tablist">
             <button type="button" data-img="preview" class="on">What grows where</button>
@@ -928,12 +932,15 @@
           </div>
         </div>
         <div class="preview-wrap"><img id="preview" alt="Map preview"></div>
+        </div>
+        <div>
         <div class="stats" id="stats"></div>
         <div class="biomes" id="biomes"></div>
+        </div>
+        </div>
       </div>
 
-      <!-- the log, folded: a one-line preview shows the build is alive -->
-      <div class="st-last hidden" id="stLast" title="Latest log line (click to show the whole log)"></div>
+      <!-- the log, opened with "Show log" -->
       <details class="log-fold hidden" id="logFold">
         <summary id="logSum">Show log</summary>
         <div class="btn-row" style="margin:8px 0">
@@ -1058,12 +1065,11 @@
 
   function notify(msg, kind = "err") {
     clearTimeout(notify.t);
-    delete el.notice.dataset.run;
     el.notice.textContent = msg;
     el.notice.className = "notice " + kind;
     if (kind === "ok") notify.t = setTimeout(clearNotice, 8000);
   }
-  function clearNotice() { el.notice.className = "notice hidden"; el.notice.textContent = ""; delete el.notice.dataset.run; }
+  function clearNotice() { el.notice.className = "notice hidden"; el.notice.textContent = ""; }
 
   function copyText(text, btn, label) {
     if (!navigator.clipboard) {
@@ -1114,36 +1120,42 @@
   }
 
   // ---- Where: a place, a ready-made area, or the person's own files -------
-  const KIND_NAME = { run: "Map files", run_full: "Big map pieces", bundle_full: "Map files",
+  const KIND_NAME = { run: "Map files", run_full: "Big map tiles", bundle_full: "Map files",
                       enfusion_write: "Forest outlines", trees: "Single trees",
                       doctor: "Look check", workbench_build: "Workbench",
                       fetch: "Fetch data", build_dem: "Build DEM", lidar_canopy: "Lidar canopy",
                       remove_import: "Remove import" };
-  const WHERE = { place: "wherePlace", area: "whereArea", files: "whereFiles" };
   let where = "place";
   function setWhere(w) {
-    if (!WHERE[w]) w = "place";
+    if (!["place", "area", "files"].includes(w)) w = "place";
     where = w;
-    el.whereSeg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.where === w));
-    Object.entries(WHERE).forEach(([k, id]) => el[id].classList.toggle("hidden", k !== w));
+    // A place and a ready-made area share the map; own files replace it.
+    el.wherePlace.classList.toggle("hidden", w === "files");
+    el.whereFiles.classList.toggle("hidden", w !== "files");
+    el.areaInfo.classList.toggle("hidden", w !== "area");
+    el.whereAlt.textContent = w === "files" ? "Pick a place on the map instead" : "Use my own terrain files";
     document.querySelectorAll("#optData [data-for]").forEach(n => n.classList.toggle("hidden", n.dataset.for !== w));
-    el.lookPick.classList.toggle("hidden", w === "area");
-    el.lookArea.classList.toggle("hidden", w !== "area");
-    if (w === "place") initFetchMap();
+    el.profile.disabled = w === "area";          // an area comes with its own look
     fillLooks();
+    if (w !== "files") initFetchMap();
     if (w === "files") loadDefaults();
     showMap();
     planSoon(); window.updateWizard && window.updateWizard();
   }
   // A Leaflet map drawn while its box was hidden needs to measure it again.
   function showMap() {
-    const m = where === "place" ? fetchSel.map : where === "files" ? aoi.map : null;
+    const m = where === "files" ? aoi.map : fetchSel.map;
     if (m) setTimeout(() => m.invalidateSize(), 60);
   }
-  el.whereSeg.querySelectorAll("button").forEach(b => b.onclick = () => setWhere(b.dataset.where));
+  el.whereAlt.addEventListener("click", () => setWhere(where === "files" ? "place" : "files"));
 
   // ---- Looks (profiles) ---------------------------------------------------
   let profiles = [];
+  // Ready-made areas (a look with a place of its own) stand in the Size list.
+  let areaPath = LS.get("bbArea", "");
+  const areas = () => profiles.filter(p => p.area).sort((a, b) =>
+    b.area.ready - a.area.ready || a.area.size_m - b.area.size_m);
+  const areaNow = () => areas().find(p => p.path === areaPath) || null;
   // "ca-central-coast" -> "California: central coast"
   function lookName(p) {
     if (p.name === "worldwide") return "General (works anywhere)";
@@ -1159,7 +1171,8 @@
     return bits.join(" ");
   }
   // For a place, only looks that need no files of their own.
-  const looksFor = w => profiles.filter(p => w !== "place" || (!p.area && p.needs_calveg !== true))
+  const looksFor = w => profiles.filter(p => w === "area" ? p.path === areaPath
+      : w !== "place" || (!p.area && p.needs_calveg !== true))
     .sort((a, b) => (b.name === "worldwide") - (a.name === "worldwide") || lookName(a).localeCompare(lookName(b)));
   function fillSelect(sel, items, key, label) {
     const prev = sel.value || LS.get(key, "");
@@ -1176,21 +1189,15 @@
     el.profile.value = "";                       // each kind of map keeps its own last look
     fillSelect(el.profile, looksFor(where), "bbLook:" + where, lookName);
     fillSelect(el.docProfile, looksFor("files"), "bbLook:doc", lookName);
-    fillSelect(el.areaSel, profiles.filter(p => p.area).sort((a, b) =>
-      b.area.ready - a.area.ready || a.area.size_m - b.area.size_m), "bbArea", p =>
-      `${lookName(p)} · ${fmtKm(p.area.size_m)} wide · a point every ${p.area.cell_m} m`);
-    if (!el.areaSel.options.length && profiles.length) {
-      el.areaSel.innerHTML = '<option value="">No ready-made areas on this PC</option>';
-    }
+    fillFetchSizes();
     showLooks();
   }
   function showLooks() {
-    const p = lookOf(el.profile), d = lookOf(el.docProfile), a = lookOf(el.areaSel);
-    el.profileInfo.textContent = p ? lookText(p) || catalogNote : "";
+    const p = lookOf(el.profile), d = lookOf(el.docProfile), a = areaNow();
+    el.profileInfo.textContent = p ? lookText(p, where === "area") || catalogNote : "";
     el.docProfileInfo.textContent = d ? lookText(d) || catalogNote : "";
-    el.areaInfo.textContent = !a ? "" : a.area.ready ? "Its terrain files are on this PC."
-      : `Its terrain files are not on this PC (${a.area.terrain}).`;
-    el.lookArea.textContent = a ? "Comes with the area. " + lookText(a, true) : "This area has its own look.";
+    // files that are missing are said in the line under the button
+    el.areaInfo.textContent = a && a.area.ready ? "Its terrain files are on this PC." : "";
   }
   // Title, biome and species counts, CALVEG need: from `profiles --json`
   // (GET /api/catalog). It starts the engine, so it can take a while; the
@@ -1237,10 +1244,10 @@
     notify(m);
   }
   el.profile.addEventListener("change", () => {
-    LS.set("bbLook:" + where, el.profile.value); showLooks();
+    if (where !== "area") LS.set("bbLook:" + where, el.profile.value);
+    showLooks();
     if (where === "files") loadDefaults();
   });
-  el.areaSel.addEventListener("change", () => { LS.set("bbArea", el.areaSel.value); showLooks(); });
   el.docProfile.addEventListener("change", () => { LS.set("bbLook:doc", el.docProfile.value); showLooks(); });
 
   // The look's own data sources, to pre-fill the "own files" options.
@@ -1548,27 +1555,43 @@
     Math.max(0, PRESETS.findIndex(p => p.m === m && p.cell === cell));
 
   // ---- Fetch: slippy OSM map (pan/zoom, click to place the square) --
+  const COMMON = [[20480, 2.5], [10240, 2.5], [4096, 2], [2048, 1]];
   function fillFetchSizes() {
-    el.fetchSize.innerHTML = PRESETS.map((p, i) =>
-      `<option value="${i}">${esc(presetLabel(p))}</option>`).join("");
-    el.fetchSize.value = String(presetIndex(fetchSel.size_m, fetchSel.cell_m));
-    const p = PRESETS[+el.fetchSize.value];
-    fetchSel.size_m = p.m; fetchSel.cell_m = p.cell;
+    const opt = p => `<option value="${PRESETS.indexOf(p)}">${esc(presetLabel(p))}</option>`;
+    const common = COMMON.map(([m, c]) => PRESETS[presetIndex(m, c)]);
+    el.fetchSize.innerHTML = common.map(opt).join("")
+      + (areas().length ? `<optgroup label="Ready-made areas">${areas().map(p =>
+          `<option value="${esc("area:" + p.path)}">${esc(`${lookName(p)} · ${fmtKm(p.area.size_m)}`)}</option>`).join("")}</optgroup>` : "")
+      + `<optgroup label="More sizes">${PRESETS.filter(p => !common.includes(p)).reverse().map(opt).join("")}</optgroup>`;
+    const i = presetIndex(fetchSel.size_m, fetchSel.cell_m);
+    fetchSel.size_m = PRESETS[i].m; fetchSel.cell_m = PRESETS[i].cell;
+    el.fetchSize.value = where === "area" && areaNow() ? "area:" + areaPath : String(i);
+    drawFetchRect();
+  }
+  // The square on the map: the place, or the ready-made area.
+  function mapSquare() {
+    const a = where === "area" && areaNow();
+    return a ? { lat: a.area.lat, lon: a.area.lon, size_m: a.area.size_m, place: lookName(a) } : fetchSel;
   }
   function drawFetchRect() {
-    if (fetchSel.lat == null) return;
+    const s = mapSquare();
+    if (s.lat == null) {
+      if (s !== fetchSel) el.fetchInfo.textContent = `${s.place} · ${fmtKm(s.size_m)} wide`;
+      return;
+    }
     if (fetchSel.map && window.L) {
-      const h = fetchSel.size_m / 2;
+      const h = s.size_m / 2;
       const dLat = h / 111320;
-      const dLon = h / (111320 * Math.cos(fetchSel.lat * Math.PI / 180));
-      const b = [[fetchSel.lat - dLat, fetchSel.lon - dLon],
-                 [fetchSel.lat + dLat, fetchSel.lon + dLon]];
+      const dLon = h / (111320 * Math.cos(s.lat * Math.PI / 180));
+      const b = [[s.lat - dLat, s.lon - dLon], [s.lat + dLat, s.lon + dLon]];
       if (fetchSel.rect) fetchSel.rect.setBounds(b);
       else fetchSel.rect = L.rectangle(b, { color: "#5bbd8c", weight: 2,
         fillColor: "#5bbd8c", fillOpacity: 0.15 }).addTo(fetchSel.map);
+      // a square that does not fit the view (a big size, another place): show all of it
+      if (!fetchSel.map.getBounds().contains(b)) fetchSel.map.fitBounds(b, { padding: [12, 12], animate: false });
     }
-    el.fetchInfo.textContent = (fetchSel.place ? fetchSel.place + " · " : "")
-      + `${fmtKm(fetchSel.size_m)} wide · middle ${fetchSel.lat.toFixed(5)}, ${fetchSel.lon.toFixed(5)}`;
+    el.fetchInfo.textContent = (s.place ? s.place + " · " : "")
+      + `${fmtKm(s.size_m)} wide · middle ${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;
   }
   // Latitude -90..90, longitude -180..180. Returns a message, or "" when fine.
   function latLonProblem(lat, lon) {
@@ -1584,13 +1607,13 @@
     if (place !== undefined) { fetchSel.place = place; fetchSel.found = place ? [lat, lon] : null; }
     else if (fetchSel.found && Math.hypot(lat - fetchSel.found[0], lon - fetchSel.found[1]) > 0.3) fetchSel.place = "";
     fetchSel.lat = lat; fetchSel.lon = lon;
+    if (where === "area") setWhere("place");      // another place than the ready-made one
     planSoon();
     window.updateWizard && window.updateWizard();
     if (zoom && fetchSel.map) fetchSel.map.setView([lat, lon], zoom);
     drawFetchRect();
   }
   function initFetchMap() {
-    fillFetchSizes();
     if (fetchSel.map) { setTimeout(() => fetchSel.map.invalidateSize(), 60); return; }
     if (fetchSel.waiting) return;
     fetchSel.waiting = true;
@@ -1612,9 +1635,11 @@
     });
   }
   el.fetchSize.addEventListener("change", () => {
-    const p = PRESETS[+el.fetchSize.value];
+    const v = el.fetchSize.value;
+    if (v.startsWith("area:")) { areaPath = v.slice(5); LS.set("bbArea", areaPath); setWhere("area"); return; }
+    const p = PRESETS[+v];
     fetchSel.size_m = p.m; fetchSel.cell_m = p.cell;
-    drawFetchRect();
+    if (where === "area") setWhere("place"); else drawFetchRect();
   });
   async function fetchSearchGo() {
     const q = el.fetchSearch.value.trim();
@@ -1853,14 +1878,34 @@
     while (el.console.childElementCount > MAX_DOM_LINES) el.console.firstElementChild.remove();
     if (stick) el.console.scrollTop = el.console.scrollHeight;
     // the folded log's one-line preview and its line count, once per batch
-    if (view.lastText && !view.done) { el.stLast.textContent = view.lastText; el.stLast.classList.remove("hidden"); }
-    if (view.lines.length) el.logSum.textContent = `Show log (${view.lines.length.toLocaleString()} lines)`;
+    el.logShow.title = view.done ? "" : view.lastText;      // the latest line, without opening the log
   }
   // A note from this page (not from the build) in the log.
   const noteLine = text => logLine("» " + text);
   const setStatus = (kind, txt) => {
-    el.statusDot.className = "dot" + (kind ? " " + kind : ""); el.statusTxt.textContent = txt;
+    el.statusDot.className = "dot" + (kind ? " " + kind : "");
+    // the title says the usual states; only the odd ones get words of their own
+    const said = ["Running", "Connecting…", "Done", "Stopped", "Ended"].includes(txt);
+    el.statusTxt.textContent = txt; el.statusTxt.classList.toggle("hidden", said);
+    renderTitle(kind, txt);
   };
+  // "Building Big Sur, 4.1 km". Other jobs keep their own name.
+  const MAP_KINDS = ["run", "run_full", "bundle_full", "workbench_build"];
+  function mapTitle(r) {
+    if (r.title) return r.title;
+    const n = r.world && r.kind === "workbench_build" ? r.bundle || r.world : r.profile || r.bundle || "";
+    return n.replace(/[-_]+/g, " ").replace(/\b[a-z]/g, c => c.toUpperCase());
+  }
+  // The map files are made and the Workbench half follows by itself.
+  const worldNext = r => (r.step || [])[0] < (r.step || [])[1] && !["failed", "dropped"].includes(r.next);
+  function renderTitle(kind, txt) {
+    const r = { kind: view.kind, label: view.label, ...runsById[view.id] }, m = getMeta(view.id);
+    const name = MAP_KINDS.includes(r.kind) && mapTitle({ ...r, title: r.title || m.title });
+    const first = kind === "live" || kind === "ok" && worldNext(r) ? "Building " : kind === "ok" ? "Built " : kind === "err" ? "Failed: "
+      : txt + ": ";
+    el.runLabel.textContent = name ? first + name : labelOf(r);
+    el.runLabel.title = el.runLabel.textContent;
+  }
 
   // ---- Run registry: one active build at a time, re-attach after reload ---
   // view = the run whose log is on screen. busyId = the server's active run
@@ -1916,11 +1961,9 @@
     if (busyId) {
       if (!el.stop.dataset.stopping) { el.stop.disabled = false; el.stop.textContent = "Stop"; }
       const w = startedWhere(r);
-      el.busyNote.textContent = `Running: ${r ? labelOf(r) : "a build"}`
-        + (w ? `, started ${w}` : "") + ". You can change things here again when it ends.";
+      el.busyNote.textContent = `A build is running${w ? `, started ${w}` : ""}. You can change things here again when it ends.`;
     } else {
       delete el.stop.dataset.stopping;
-      if (el.notice.dataset.run) clearNotice();
     }
     syncWbButton();
     // terrain is not read while a build runs: do it now
@@ -1961,9 +2004,11 @@
                   label: res.data.label || meta.label, started: Date.now() / 1000,
                   done: false, rc: null, cancelled: false, log_path: res.data.log_path || "" };
     runsById[run.id] = run;
+    run.title = res.data.title || (meta.store || {}).title || "";
     saveMeta(run.id, { ...(meta.store || {}), out_dir: res.data.out_dir || (meta.store || {}).out_dir || "" });
     if (run.kind !== "doctor") setBusy(run.id);
     attach(run);
+    el.statusCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
     refreshRuns();
     return run;
   }
@@ -1982,8 +2027,6 @@
                           started: run.started || (runsById[run.id] || {}).started || Date.now() / 1000,
                           ended: run.ended || (runsById[run.id] || {}).ended || null });
     el.console.innerHTML = "";
-    el.runLabel.textContent = labelOf({ ...run, ...runsById[run.id] });
-    el.runLabel.title = el.runLabel.textContent;
     renderFrom(run);
     if (run.id === busyId) autoShown = run.id;
     el.logCopy.disabled = el.logDownload.disabled = true;
@@ -1993,9 +2036,7 @@
     el.result.classList.remove("show");
     el.taskCard.classList.add("hidden");
     el.docCard.classList.add("hidden");
-    el.stLast.classList.add("hidden"); el.stLast.textContent = "";
     el.logFold.classList.remove("hidden"); el.logFold.open = false;
-    el.logSum.textContent = "Show log";
     el.histMenu.open = false;
     resetProg(view.kind);
     setStatus("live", "Connecting…");
@@ -2088,7 +2129,6 @@
     if (busyId === view.id) setBusy(null);
     const ok = rc === 0 && !cancelled, id = view.id, kind = view.kind;
     if (PROG_KINDS[kind]) finishProg(ok);
-    el.stLast.classList.add("hidden");
     // a failure opens the log: that is where the reason is
     if (!ok && !cancelled) el.logFold.open = true;
     if (kind === "run" && ok) showResult(id, d.report);
@@ -2159,10 +2199,11 @@
       const r = runsById[busyId];
       const lost = !!lostRaceId && view.id === lostRaceId;
       const second = (runsById[view.id] || {}).next_run_id === r.id;   // step 2 of "Build my map"
+      const first = !view.id;                  // the page just opened: the status card says it all
       attach(r);
       const w = startedWhere(r);
-      notify(lost ? LOST_RACE_NOTE : second ? "The map files are ready. Now the world is built in Workbench."
-        : `A build was started${w ? " " + w : ""}. Showing its log.`, "info");
+      if (lost) notify(LOST_RACE_NOTE, "info");
+      else if (!second && !first) notify(`A build was started${w ? " " + w : ""}. It is shown below.`, "info");
     }
     renderRuns();
     return res.data;
@@ -2198,7 +2239,10 @@
     el.logPath.textContent = view.log_path ? "Log file: " + view.log_path : "";
   }
 
-  el.stLast.addEventListener("click", () => { el.logFold.open = true; });
+  el.logShow.addEventListener("click", () => { el.logFold.open = !el.logFold.open; });
+  el.logFold.addEventListener("toggle", () => {
+    el.logShow.textContent = el.logFold.open ? "Hide log" : "Show log";
+  });
   el.logCopy.addEventListener("click", () => copyText(view.lines.join("\n"), el.logCopy, "Copy log"));
   el.logDownload.addEventListener("click", () => {
     const blob = new Blob([view.lines.join("\n") + "\n"], { type: "text/plain" });
@@ -2238,8 +2282,8 @@
 
   // ---- What the button will do ---------------------------------------------
   // The page only collects the choices. The server decides (POST /api/plan:
-  // in one piece or in pieces, which project, new / update / carry on) and the
-  // box above the button says so in words. POST /api/build does exactly that.
+  // in one go or in tiles, which project, new / update / carry on) and the
+  // line under the button says so in words. POST /api/build does exactly that.
   const tilePaths = k => tiles.filter(t => t.kind === k && t.path && !t.err).map(t => t.path);
   function aoiWindow() {
     if (el.aoiMode.value !== "pick" || !aoi.ready) return null;
@@ -2255,7 +2299,7 @@
   function request() {
     const req = {
       where, name: el.mapName.value.trim(),
-      profile_path: where === "area" ? el.areaSel.value : el.profile.value,
+      profile_path: where === "area" ? areaPath : el.profile.value,
       objects: el.objects.checked, objects_source: el.objectsSource.value,
       features: el.features.checked, roads: el.roads.checked, seabed: el.seabed.checked,
       use_osm: el.osm.checked, imagery: el.imagery.checked,
@@ -2295,9 +2339,9 @@
   // What the page itself can see is missing, in words. "" when all is there.
   function missing() {
     if (where === "place") {
-      if (fetchSel.lat == null) return "Click the map in step 1, or search a place.";
+      if (fetchSel.lat == null) return "Click the map to place your square, or search a place.";
     } else if (where === "area") {
-      if (!el.areaSel.value) return "There is no ready-made area on this PC. Pick a place instead.";
+      if (!areaNow()) return "That ready-made area is not on this PC. Pick another size.";
     } else {
       const up = uploadProblems();
       if (up.bad.length) return "These files failed to upload: " + up.bad.slice(0, 4).join(", ")
@@ -2329,43 +2373,14 @@
     plan = res.ok ? res.data : null;
     renderPlan(res.ok ? "" : res.data.error);
   }
-  const MODE_TEXT = {
-    new: w => w.new_project ? `A new project called "${w.addon}".` : `World "${w.world}" in your project "${w.addon}".`,
-    update: w => `Replaces the map in world "${w.world}" (project "${w.addon}"). You are asked first.`,
-    resume: w => `Carries on with the build that stopped, in world "${w.world}" (project "${w.addon}").`,
-  };
   function renderPlan(gap) {
-    const p = plan, steps = [];
-    const n = v => v.toLocaleString();
-    if (p && p.files) {
-      const g = p.grid, f = p.files;
-      let how = "The size is read when the build starts.";
-      if (f.reuse) how = `They are ready (made ${f.made}) and are used again.`;
-      else if (f.test) how = "Only the first pieces, to check your choices.";
-      else if (p.pieces && where === "area") how = "Big map: made piece by piece.";
-      else if (p.pieces) how = `Big map: made piece by piece, because it is over 8,192 height points wide (${n(Math.max(g.cols, g.rows))}).`;
-      else if (g) how = `Made in one go (${n(g.cols)} x ${n(g.rows)} height points; up to 8,192 wide fits).`;
-      steps.push(["Make the map files", f.reuse ? "ready" : f.test ? "" : f.about, how]);
-    }
-    if (p && p.workbench) {
-      const w = p.workbench;
-      steps.push([w.mode === "update" ? "Update the world in Workbench" : "Build the world in Workbench",
-                  w.about, MODE_TEXT[w.mode](w)]);
-    }
-    el.planSteps.innerHTML = steps.map(([t, time, d]) =>
-      `<li><div class="ps-t"><b>${esc(t)}</b><span>${esc(time || "")}</span></div><div class="ps-d">${esc(d)}</div></li>`).join("");
-    el.planName.classList.toggle("hidden", !(p && p.name));
-    if (p && p.name) {
-      el.planNameTxt.textContent = p.name;
-      el.planSize.textContent = p.grid ? ` · ${fmtKm(p.grid.size_m)} wide` : "";
-      el.mapName.placeholder = el.mapName.value ? "chosen for you" : p.name;
-    }
-    const total = p && steps.length > 1 && p.about && !p.files.reuse ? `Together ${p.about}. This is a rough guess.` : "";
-    el.planTotal.textContent = total; el.planTotal.classList.toggle("hidden", !total);
-    const notes = [...(gap ? [gap] : []), ...(p ? p.problems : []), ...(p ? p.notes : [])];
-    el.planNote.textContent = notes.join(" ");
-    el.planNote.classList.toggle("hidden", !notes.length);
-    el.planNote.classList.toggle("bad", !!(p && p.problems.length));
+    const p = plan, bad = !!(p && p.problems.length);
+    if (p && p.name) el.mapName.placeholder = el.mapName.value ? "chosen for you" : p.name;
+    el.planLine.textContent = gap || (bad ? p.problems.join(" ") : p ? p.says : "");
+    el.planLine.classList.toggle("bad", bad);
+    const notes = p && !gap ? p.notes.join(" ") : "";
+    el.planNote.textContent = notes;
+    el.planNote.classList.toggle("hidden", !notes);
     el.limitRow.classList.toggle("hidden", !!(p && p.pieces === false) && !el.limitTiles.value);
     renderOptNote();
   }
@@ -2378,7 +2393,8 @@
   function renderOptNote() {
     const c = OPT_IDS().filter(x => !FROM_LOOK.has(x.id) && optValue(x) !== OPT_NORMAL[x.id]
       && !(x.closest("[data-for]") && x.closest("[data-for]").dataset.for !== where)).length;
-    el.optNote.textContent = c ? `${c} changed` : "";
+    el.optNote.textContent = c ? `${c} changed` : "All defaults";
+    el.optNote.classList.toggle("on", !!c);
     el.optReset.classList.toggle("hidden", !c);
   }
   el.optReset.addEventListener("click", () => {
@@ -2388,12 +2404,6 @@
     }
     syncConditionals(); onWbAddon(); planSoon(); wbPlanSoon();
   });
-  el.planRename.addEventListener("click", () => {
-    el.optBox.open = true;
-    el.mapName.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.mapName.focus({ preventScroll: true });
-  });
-
   // ---- The page as it was left ----------------------------------------------
   // The choices are kept in this browser, so closing the page (or the whole
   // GUI) by accident loses nothing. Dropped files are kept by the server for
@@ -2464,7 +2474,7 @@
     const w = p.workbench || {};
     await startTask("/api/build", { ...req, confirmed: p.confirm.length > 0 },
       { kind: p.files && !p.files.reuse ? "run" : "workbench_build", label: "Map: " + p.name,
-        store: { ...store, bundle: p.name, addon: w.addon || "", world: w.world || "" } });
+        store: { ...store, title: p.title, bundle: p.name, addon: w.addon || "", world: w.world || "" } });
   }
   function askFirst(list) {
     el.askList.innerHTML = list.map(t => `<p>${esc(t)}</p>`).join("");
@@ -2539,7 +2549,7 @@
     }
     el.result.classList.add("show");
     const of = (runsById[rid] || {}).step || [];       // the next step takes the box in a moment
-    if (!(of[0] < of[1])) el.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (!(of[0] < of[1])) el.statusCard.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   const stat = (k, v) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
   function renderReport(rep) {
@@ -2632,7 +2642,7 @@
     const b = meta.here && bname && bundles.find(x => x.name === bname);
     const TXT = {
       run_full: bname ? "The map files are ready."
-                      : "The pieces of the big map are made. Next: make the map files from them.",
+                      : "The tiles of the big map are made. Next: make the map files from them.",
       bundle_full: "The map files are ready. Next: build them in Workbench.",
       enfusion_write: "The forest outlines were written again.",
       trees: "The single trees were placed again and the forest outlines written again.",
@@ -2756,7 +2766,7 @@
   const CHECK_NAMES = { dem_window: "Terrain file", dem_tiles: "Terrain files for the whole area",
                         aoi: "Ready-made area",
                         calveg: "Plant map (CALVEG)", osm: "OpenStreetMap", imagery: "Aerial photos",
-                        output_window: "Map files made", output_full: "Pieces of a big map made" };
+                        output_window: "Map files made", output_full: "Tiles of a big map made" };
   function parseDoctor(lines) {
     // The JSON report is printed with indent=2: a line "{" ... a line "}".
     const a = lines.findIndex(l => l.trim() === "{");
@@ -2894,7 +2904,7 @@
   });
   el.optBox.addEventListener("toggle", () => { if (el.optBox.open) { refreshAddons(); refreshWorkbench(); } });
 
-  // Big maps whose pieces are made: their map files can be made again.
+  // Big maps whose tiles are made: their map files can be made again.
   let bigTiles = [];
   async function refreshTiles() {
     let res;
@@ -2903,14 +2913,14 @@
     const prev = el.tilesSel.value;
     el.tilesSel.innerHTML = bigTiles.length
       ? bigTiles.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · ${esc(fmtWhen(t.modified))}</option>`).join("")
-      : '<option value="">No big map with finished pieces yet</option>';
+      : '<option value="">No big map with finished tiles yet</option>';
     if (bigTiles.some(t => t.name === prev)) el.tilesSel.value = prev;
     el.bundleOnly.disabled = !bigTiles.length;
   }
   el.bundleOnly.addEventListener("click", () => startBundleOnly(el.tilesSel.value));
   function startBundleOnly(name) {
     const t = bigTiles.find(x => x.name === name);
-    if (!t) { notify("There is no big map with finished pieces yet."); return; }
+    if (!t) { notify("There is no big map with finished tiles yet."); return; }
     const src = el.objectsSource.value;
     startTask("/api/task", { kind: "bundle_full", profile_path: t.profile_path,
         no_objects: !el.objects.checked, no_features: !el.features.checked,
@@ -2919,26 +2929,33 @@
       { kind: "bundle_full", label: "Map files: " + name, store: { profile: name, bundle: name } });
   }
 
-  // ---- Progress: one status box for every kind of build ---------------
-  // Read from each tool's own log lines and shown only as far as it helps:
-  // a small map gets its step and a bar; tile counts, time left and memory
-  // appear only for builds big or long enough for them to mean something.
+  // ---- Progress: four stages for every kind of build ------------------
+  // Read from each tool's own log lines. Every map goes through the same four
+  // stages, whoever started it and however big it is:
+  //   0 Terrain and plants   heights, sea floor, what grows where, aerial photo
+  //   1 Roads and objects    water, roads, buildings, fences, bushes
+  //   2 Bundle               forests and single trees, then the last files
+  //   3 Workbench world      Build-EnfusionMap.ps1
+  // A step prints its line when it is DONE, so each entry holds what runs
+  // after that line: [word in the log, what runs now, its stage].
   //   Build-EnfusionMap.ps1: "tiles: N x N of S m", "== tile tI_J (...)",
   //     "tile tI_J already saved (resume)", "memory: X GB ... (tile S s)",
-  //     "== <step>", "== done: ..."; no -TileSize on the "$ ..." line = one piece.
+  //     "== <step>", "== done: ...".
   //   CLI (pipeline.py, bundle_full.py, tiling.py): "  <step> : ..." lines, and
   //     for run-full "  tiles  : N (...)" plus "    tile i/N done  (S s elapsed)".
+  const ROADS = "Roads, water and buildings", THINGS = "Buildings, fences and power lines",
+        TREES = "Forests and single trees", LAST = "Writing the last files";
   const STAGES = {
-    run: [["fetch", "Downloading the map data"], ["grid", "Setting up the map grid"], ["terrain", "Terrain and slopes"], ["seabed", "Sea floor"],
-          ["exclude", "Clearings around roads and water"], ["objects", "Buildings, fences and power lines"],
-          ["features", "Water, rivers, trees and bushes"], ["roads", "Roads and trails"],
-          ["biomes", "Biomes"], ["timings", "Writing files"], ["out", "Writing files"]],
-    bundle: [["bundle", "Putting the pieces together"], ["terrain", "Terrain"], ["imagery", "Satellite imagery"],
-             ["seabed", "Sea floor"], ["handoff", "Ground paint"], ["objects", "Buildings, fences and power lines"],
-             ["features", "Water, rivers, trees and bushes"], ["forests", "Forest outlines"],
-             ["timings", "Finishing"], ["out", "Finishing"]],
-    full: [["scaffold", "Coarse layout of the whole map"], ["vectors", "Map data (water, roads, buildings)"],
-           ["tiles", "Building the pieces"], ["stitch", "Joining the pieces"]],
+    run: [["fetch", "Downloading the map data", 0], ["grid", "Shaping the terrain", 0],
+          ["terrain", "Deciding what grows where", 0], ["seabed", "Aerial photo and ground paint", 0],
+          ["satmap", ROADS, 1], ["features", THINGS, 1], ["objects", THINGS, 1], ["trees", TREES, 2],
+          ["biomes", LAST, 2], ["timings", LAST, 2], ["out", LAST, 2]],
+    bundle: [["bundle", "Joining the tiles", 0], ["terrain", "Aerial photo", 0], ["imagery", "Sea floor", 0],
+             ["seabed", "Ground paint", 0], ["satmap", "Ground paint", 0], ["handoff", ROADS, 1],
+             ["features", THINGS, 1], ["objects", THINGS, 1], ["trees", TREES, 2], ["forests", LAST, 2],
+             ["timings", LAST, 2], ["out", LAST, 2]],
+    full: [["scaffold", "Downloading the map data", 0], ["vectors", "Getting the tiles ready", 0],
+           ["tiles", "Building the tiles", 0], ["stitch", "Joining the tiles", 0]],
   };
   const PROG_KINDS = { run: 1, run_full: 1, bundle_full: 1, workbench_build: 1, enfusion_write: 1, trees: 1 };
   // Build-EnfusionMap.ps1 "== <step>" lines in plain words
@@ -2947,7 +2964,7 @@
     [/^taking the old import out/i, "Taking the old map out"],
     [/terrain heights/i, "Writing terrain heights"], [/^opening/i, "Opening the world"],
     [/^importing/i, "Importing heights, sky, sea and weather"],
-    [/^tile\s+t\d+_\d+/i, "Importing roads, rivers, forests and objects, piece by piece"],
+    [/^tile\s+t\d+_\d+/i, "Importing roads, rivers, forests and objects"],
     [/^re-seating/i, "Settling objects on the ground"],
     [/^pausing/i, "Paused to free memory"],
     [/satellite|normal maps|ground materials/i, "Writing satellite image, normals and ground paint"]];
@@ -2957,9 +2974,12 @@
   function resetProg(kind) {
     Object.assign(pg, { kind, on: !!PROG_KINDS[kind], done: false, ok: false, raf: 0,
       part: kind === "run_full" ? "full" : kind === "bundle_full" ? "bundle" : "run",
-      pieces: kind === "run_full", idx: -1, n: 0, k: 0, tileSecs: null,                     // CLI builds
-      wbTotal: 0, wbSeen: new Set(), wbStep: "", wbSecs: [], wbMemGB: 0, onePiece: false });
-    el.stProg.classList.toggle("hidden", !pg.on);
+      idx: -1, n: 0, k: 0, tileSecs: null,                                                  // CLI builds
+      stage: kind === "workbench_build" ? 3 : 0, step: "", halt: false,
+      wbTotal: 0, wbSeen: new Set(), wbStep: "", wbSecs: [], wbMemGB: 0 });
+    el.stages.classList.toggle("hidden", !MAP_KINDS.includes(kind));
+    el.stLine.classList.remove("hidden");
+    el.stStep.textContent = ""; el.stMem.classList.add("hidden");
     clearInterval(pgTick); pgTick = null;
     if (pg.on) pgTick = setInterval(() => { if (!pg.done) renderProg(); }, 15000);
     renderProg();
@@ -2969,11 +2989,7 @@
     let m;
     if (pg.kind === "workbench_build") {
       const s = line.trim();
-      if (s.startsWith("$ ") && /Build-EnfusionMap\.ps1/i.test(s)) {
-        const t = s.match(/\s-TileSize\s+"?(\d+)/i);
-        pg.onePiece = !t || +t[1] === 0;
-      }
-      else if ((m = s.match(/^tiles:\s*(\d+)\s*x\s*(\d+)/i))) pg.wbTotal = (+m[1]) * (+m[2]);
+      if ((m = s.match(/^tiles:\s*(\d+)\s*x\s*(\d+)/i))) pg.wbTotal = (+m[1]) * (+m[2]);
       else if ((m = s.match(/^tile\s+t(\d+)_(\d+)\s+already saved/i))) pg.wbSeen.add(m[1] + "_" + m[2]);
       else if ((m = s.match(/^==\s*tile\s+t(\d+)_(\d+)/i))) { pg.wbSeen.add(m[1] + "_" + m[2]); pg.wbStep = "tile t" + m[1] + "_" + m[2]; }
       else if ((m = s.match(/^memory:\s*(.+)$/i))) {
@@ -2986,68 +3002,81 @@
       else if ((m = s.match(/^==\s*(.+)$/))) pg.wbStep = m[1];
       else return;
     } else if (pg.kind === "run" && /^biome-brain fetch:/.test(line)) {
-      pg.idx = 0;
+      toStep("run", 0);
     } else if (pg.part === "full" && (m = line.match(/^\s*tile\s+(\d+)\/(\d+)(\s+done.*?\((\d+)s elapsed\)|:\s*all ocean)/))) {
       pg.n = +m[2]; pg.k = Math.max(pg.k, +m[1]);
       if (m[4]) pg.tileSecs = { k: +m[1], s: +m[4] };
-      pg.idx = Math.max(pg.idx, 2);
+      toStep("full", 2);
     } else if ((m = line.match(/^ {2}([a-z]+)\s*:/))) {
-      // a map made piece by piece: the pieces, then the map files from them
-      if (m[1] === "split" && /piece by piece/.test(line)) { pg.part = "full"; pg.pieces = true; pg.idx = -1; }
+      // a map made in tiles: the tiles, then the map files from them
+      if (m[1] === "split" && /piece by piece/.test(line)) { pg.part = "full"; pg.idx = -1; }
       if (pg.part === "full" && m[1] === "bundle") { pg.part = "bundle"; pg.idx = -1; }
       if (pg.part === "full" && m[1] === "tiles") { const t = line.match(/tiles\s*:\s*(\d+)/); if (t) pg.n = +t[1]; }
-      const st = STAGES[pg.part] || [];
-      const i = st.findIndex(x => x[0] === m[1]);
+      let i = STAGES[pg.part].findIndex(x => x[0] === m[1]);
       if (i < 0) return;
-      pg.idx = Math.max(pg.idx, i);
+      // "objects: 60 buildings ..." is the last word of that step: trees follow
+      if (m[1] === "objects" && /objects:\s*[\d,]+ buildings/.test(line)) i++;
+      toStep(pg.part, i);
     } else return;
     if (!pg.raf) pg.raf = requestAnimationFrame(() => { pg.raf = 0; renderProg(); });
   }
+  function toStep(part, i) {
+    if (i < pg.idx) return;
+    const [, text, stage] = STAGES[part][i];
+    pg.idx = i; pg.step = text; pg.stage = Math.max(pg.stage, stage);
+  }
+  // How far each stage is: done, running, waiting, skip (not part of this
+  // build) or halt (it stopped there).
+  const STAGE_TEXT = { done: "Done", running: "Running", waiting: "Waiting", skip: "Left out", halt: "Stopped here" };
+  function stageStates() {
+    const r = runsById[view.id] || {}, m = getMeta(view.id), of = r.step || [];
+    const bare = v => v.objects === false && v.features === false && v.roads === false;
+    const noThings = bare(m) || (pg.kind === "run" && r.external && r.started_by !== "gui" && bare(runMeta(view.id)));
+    const world = pg.kind === "workbench_build" || of[0] < of[1];
+    return [0, 1, 2, 3].map(i => {
+      if (i === 1 && noThings && pg.kind !== "workbench_build") return "skip";
+      if (i === 3 && !world) return "skip";
+      if (i < pg.stage) return "done";
+      if (pg.done && pg.ok) return i === pg.stage ? "done" : i === 3 ? "waiting" : "skip";
+      if (i > pg.stage) return "waiting";
+      return pg.halt ? "halt" : "running";
+    });
+  }
+  function renderStages(frac) {
+    stageStates().forEach((st, i) => {
+      const li = el.stages.children[i], bar = li.querySelector(".pbar");
+      li.className = st;
+      li.querySelector("span").textContent = STAGE_TEXT[st];
+      bar.classList.toggle("hidden", !(st === "running" && frac > 0));
+      bar.firstElementChild.style.width = Math.round(100 * Math.min(frac, 1)) + "%";
+    });
+  }
   function renderProg() {
     if (!pg.on) return;
-    let step = "Starting…", pct = 0, detail = "", left = null;
-    const of = (runsById[view.id] || {}).step || [];      // "Build my map": map files, then Workbench
-    const sub = of.length ? `Step ${of[0]} of ${of[1]}: ${of[0] === 1 ? "map files" : "the world in Workbench"}` : "";
+    let step = pg.step || "Starting…", frac = 0, left = null;
     if (pg.kind === "workbench_build") {
       const n = pg.wbTotal, k = Math.min(pg.wbSeen.size, n || Infinity);
       const hit = WB_STEPS.find(([re]) => re.test(pg.wbStep));
       step = pg.wbStep === "done" ? "Done" : hit ? hit[1] : (pg.wbStep || "Starting…");
-      if (n) {
-        // the tiles are most of a tiled build; textures and settling the rest
-        pct = pg.wbStep === "done" ? 100 : 5 + 85 * Math.max(0, k - 1) / n;
-        if (/satellite|normal|ground|re-seating/i.test(pg.wbStep)) pct = 93;
-        detail = k ? `Piece ${k} of ${n}` : "";
+      if (n && k) {
+        if (/^tile/i.test(pg.wbStep)) step = `Tile ${k} of ${n}`;
+        frac = (k - 1) / n * .9 + (/satellite|normal|ground|re-seating/i.test(pg.wbStep) ? .1 : 0);
         if (pg.wbSecs.length) {
           const recent = pg.wbSecs.slice(-20);
           const per = recent.reduce((a, b) => a + b, 0) / recent.length;
           left = per * Math.max(0, n - k + 1) + 600;     // + about 10 min of textures
         }
-      } else {
-        const order = ["creat", "copy", "start", "taking", "height", "open", "import", "re-seat", "satellite"];
-        const i = order.findIndex(w => pg.wbStep.toLowerCase().includes(w));
-        pct = pg.wbStep === "done" ? 100 : i < 0 ? 3 : Math.round(100 * (i + 1) / (order.length + 1));
       }
     } else if (pg.kind === "enfusion_write" || pg.kind === "trees") {
       step = pg.kind === "trees" ? "Placing single trees" : "Writing forest outlines";
-      pct = 50;
-    } else {
-      const stages = STAGES[pg.part];
-      if (pg.idx >= 0) step = stages[pg.idx][1];
-      if (pg.part === "full") {
-        pct = pg.idx < 2 ? (pg.idx + 1) * 4 : pg.idx === 2 ? 10 + 78 * (pg.n ? pg.k / pg.n : 0) : 92;
-        if (pg.n && pg.k) detail = `Piece ${pg.k} of ${pg.n}`;
-        if (pg.tileSecs && pg.n && pg.k < pg.n) left = pg.tileSecs.s / pg.tileSecs.k * (pg.n - pg.k);
-      } else {
-        pct = pg.idx < 0 ? 0 : Math.round(100 * (pg.idx + 1) / stages.length);
-      }
-      if (pg.pieces) pct = pg.part === "full" ? pct * 0.8 : 80 + pct * 0.2;
+    } else if (pg.part === "full" && pg.n) {
+      if (pg.k) step = pg.k < pg.n ? `Tile ${pg.k + 1} of ${pg.n}` : "Joining the tiles";
+      frac = pg.k / pg.n;
+      if (pg.tileSecs && pg.k < pg.n) left = pg.tileSecs.s / pg.tileSecs.k * (pg.n - pg.k);
     }
-    if (pg.done && pg.ok) { pct = 100; step = "Done"; } else pct = Math.min(pct, 97);
-    el.stStep.textContent = step;
-    el.stBar.style.width = Math.round(pct) + "%";
-    el.stSub.classList.toggle("hidden", !sub); el.stSub.textContent = sub;
-    el.stDetail.classList.toggle("hidden", !detail); el.stDetail.textContent = detail;
-    setTimeLine(el.stTime, pg.done, left);
+    renderStages(frac);
+    el.stStep.textContent = pg.done && pg.ok ? (worldNext(runsById[view.id] || {}) ? "The map files are ready. Workbench is next." : tookText())
+      : [pg.halt ? "Stopped at: " + step : step, ...timeBits(pg.done, left)].join(" · ");
     // memory only when it matters: a pause by the build's memory guard, or high use
     const paused = pg.kind === "workbench_build" && !pg.done && /^pausing/i.test(pg.wbStep);
     const high = pg.kind === "workbench_build" && !pg.done && pg.wbMemGB >= MEM_WARN_GB;
@@ -3059,11 +3088,8 @@
   function finishProg(ok) {
     pg.done = true; pg.ok = ok;
     clearInterval(pgTick); pgTick = null;
+    pg.halt = !ok;                 // the strip shows how far it got
     renderProg();
-    if (!ok) el.stStep.textContent = "Stopped at: " + el.stStep.textContent;
-    // a good build hands the box over to its result; a stopped one keeps
-    // its progress so you can see how far it got
-    if (ok) el.stProg.classList.add("hidden");
   }
   // "Elapsed 1 h 05 min · about 40 min left": only for builds long enough to care
   const fmtDur = s => {
@@ -3072,50 +3098,48 @@
     const h = Math.floor(s / 3600), mn = Math.round((s % 3600) / 60);
     return h ? `${h} h ${String(mn).padStart(2, "0")} min` : `${mn} min`;
   };
+  // The Workbench half counts from the start of the map files half.
   const elapsedS = () => {
     const end = view.done && view.ended ? view.ended : Date.now() / 1000;
-    return view.started ? end - view.started : null;
+    const first = lastRuns.find(r => r.next_run_id && r.next_run_id === view.id);
+    const from = first ? first.started : view.started;
+    return from ? end - from : null;
   };
-  function setTimeLine(node, done, left) {
+  function timeBits(done, left) {
     const e = elapsedS(), parts = [];
-    if (e != null && e >= 120 && !done) parts.push("Elapsed " + fmtDur(e));
-    if (!done && left != null && isFinite(left) && left >= 120) parts.push("about " + fmtDur(left) + " left");
-    node.classList.toggle("hidden", !parts.length);
-    node.textContent = parts.join(" · ");
+    if (e != null && e >= 60 && !done) parts.push(fmtDur(e) + " so far");
+    if (!done && left != null && isFinite(left) && left >= 120) parts.push("about " + fmtDur(left) + (pg.stage < 3 ? " left in this stage" : " left"));
+    return parts;
   }
   const tookText = () => { const e = elapsedS(); return e != null && e >= 30 ? `Took ${fmtDur(e)}.` : ""; };
 
   // ---- Walkthrough ----------------------------------------------------
   // Each step points at a control (sel = element id) that the ring highlights.
   const STEP_BUILD = [
-    {t:"Build it", sel:"stepBuild", action:true, done:()=>false,
-     d:"This box says what will happen and roughly how long it takes. Press Build my map. It makes the map files, then builds the world in Workbench by itself. You can close this page: the build goes on, and the page finds it again."},
+    {t:"Build", sel:"stepBuild", action:true, done:()=>false,
+     d:"Press Build my map. The line under the button says what will happen and roughly how long it takes. The map files are made first, then the world is built in Workbench by itself. You can close this page: the build goes on, and the page finds it again."},
+    {t:"Follow the build", sel:"statusCard", done:()=>false,
+     d:"Here you see which of the four stages is running. History shows older builds, Stop ends the running one."},
     {t:"Options", sel:"optBox", opt:true, done:()=>false,
      d:"You do not need these. Here you can leave things out, change where the data comes from, name the map, or try a quick test."},
     {t:"Fix or redo a step", sel:"fixBox", opt:true, done:()=>false,
      d:"For later: build finished map files in Workbench again, place the trees again, or check what a look needs."},
   ];
-  const STEP_WHERE = {t:"Where is your map?", sel:"whereSeg", done:()=>true,
-    d:"Pick a place: any spot on Earth, nothing to download yourself. Ready-made area: areas that come with Biome Brain. My own terrain files: height maps you have."};
-  const STEP_LOOK = {t:"What should grow there?", sel:"stepLook", done:()=>!!el.profile.value,
+  const STEP_LOOK = {t:"Look", sel:"stepLook", done:()=>!!el.profile.value,
     d:"The look decides which plants grow where. General works anywhere. The California looks know that state's plants."};
+  const STEP_ALT = {t:"Your own terrain files", sel:"whereAlt", opt:true, done:()=>false,
+    d:"Do you have height maps (GeoTIFF files)? This button puts a box for them in place of the map."};
+  const STEP_PLACE = [
+    {t:"Find your place", sel:"fetchSearch", done:()=>fetchSel.lat!=null || where==="area",
+     d:"Type a place and press Go, then click the map. The green square is your map. Nothing to download yourself."},
+    {t:"Size", sel:"fetchSize", done:()=>!!el.fetchSize.value,
+     d:"For a first try, take 4 km. Big maps take hours. The ready-made areas in this list come with their own place and look."},
+    STEP_ALT, STEP_LOOK, ...STEP_BUILD,
+  ];
   const WIZARD = {
-    place: [
-      STEP_WHERE,
-      {t:"Find your place", sel:"fetchSearch", done:()=>fetchSel.lat!=null,
-       d:"Type a place and press Go, then click the map. The green square is your map."},
-      {t:"How big?", sel:"fetchSize", done:()=>!!el.fetchSize.value,
-       d:"For a first try, take 4 km. Big maps take hours."},
-      STEP_LOOK, ...STEP_BUILD,
-    ],
-    area: [
-      STEP_WHERE,
-      {t:"Pick the area", sel:"areaSel", done:()=>!!el.areaSel.value,
-       d:"Each one has its own size and look, so there is nothing else to choose."},
-      ...STEP_BUILD,
-    ],
+    place: STEP_PLACE,
+    area: STEP_PLACE,
     files: [
-      STEP_WHERE,
       {t:"Drop your terrain files", sel:"dropTiles", done:()=>tiles.some(t=>t.kind==="topo"),
        d:"Height maps as GeoTIFF files. Say for each one if it is land or sea floor. US lidar is best.",
        links:[["USGS lidar (National Map)","https://apps.nationalmap.gov/downloader/"],
@@ -3234,10 +3258,7 @@
     if (data && data.active_run_id) {
       const r = runsById[data.active_run_id] || { id: data.active_run_id };
       if (view.id !== r.id) attach(r);
-      const w = startedWhere(r);
-      notify(w ? `A build is running, started ${w}. Showing its log.`
-               : "A build is already running. Showing its log.", "info");
-      el.notice.dataset.run = "1";     // goes when that build ends
+      el.statusCard.scrollIntoView({ block: "nearest" });
     } else if (!LS.get("bbTourSeen", 0)) {
       setTimeout(openTour, 500);       // first visit: open the walkthrough
     }

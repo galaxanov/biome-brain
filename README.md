@@ -68,22 +68,22 @@ biome-brain gui
 Three choices and one button:
 
 1. **Where.** One of:
-   - **Pick a place**: anywhere on Earth, nothing to download yourself. Ground
+   - **A place**: click the map (or search) and choose a size. Anywhere on Earth, nothing to download yourself. Ground
      height comes from US lidar (1 m) or, elsewhere, SRTM (~30 m); land cover
      from ESA WorldCover; roads, water and buildings from OpenStreetMap. On a
      surveyed US coast, NOAA CUDEM (~3 m) sharpens the shoreline and
      near-shore sea floor.
-   - **Ready-made area**: areas that come with Biome Brain (a profile with an
-     area and a tiling block, e.g. `point-sur-20k`). Their terrain files must
+   - **A ready-made area**, in the Size list: areas that come with Biome Brain
+     (a profile with an area and a tiling block, e.g. `point-sur-20k`). Their terrain files must
      be on the PC.
-   - **My own terrain files**: drop your GeoTIFFs into one box and say for each
+   - **Use my own terrain files**: drop your GeoTIFFs into one box and say for each
      if it is **land** or **sea floor** (click its pill to change it). Land
      files are joined; sea-floor files go under them.
-2. **What should grow there.** The look (a profile). "General" works anywhere;
+2. **Look.** What grows there (a profile). "General" works anywhere;
    the California looks know that state's plants.
-3. **Build my map.** The box above the button says what will happen and roughly
+3. **Build my map.** One line under the button says what will happen and roughly
    how long it takes. The button makes the map files (the bundle), then builds
-   the world in Workbench, by itself. Tick **Stop after the map files** to end
+   the world in Workbench, by itself. Tick **Stop before Workbench** to end
    there. Everything else sits under **Options**, closed, with sensible
    choices already made.
 
@@ -92,7 +92,7 @@ The same 2 km area, built both ways. The left one uses coarse global data, the r
 
 <table>
 <tr>
-<td align="center"><b>Pick a place (SRTM + WorldCover)</b></td>
+<td align="center"><b>A place on the map (SRTM + WorldCover)</b></td>
 <td align="center"><b>My own files (1 m lidar + CALVEG)</b></td>
 </tr>
 <tr>
@@ -383,23 +383,23 @@ yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
 ### What the GUI decides, and fixing a step
 
 - **Small or big map.** A map of up to 8,192 height points a side is made in
-  one go. A bigger one, and every ready-made area, is made piece by piece (the
-  pieces in `out/<name>_full`), then put together, so memory stays low. The box
-  above the button says which, and why.
+  one go. A bigger one, and every ready-made area, is made in tiles (the tiles
+  in `out/<name>_full`), then put together, so memory stays low. The line under
+  the button says which.
 - **New, update or carry on.** The world goes into the Workbench project this
   map went to before, else into a new one with the map's name. A build that
   stopped is carried on. A world that already holds a map is updated: the old
   map is taken out, your own entities stay, and you are asked first, because
   updating a built world has crashed Workbench before. **Options > Workbench**
-  lets you choose the project, world name, title, piece size, what to leave
+  lets you choose the project, world name, title, tile size, what to leave
   out, and new / update / carry on yourself. Needs Windows with Arma Reforger
   Tools; without them the build stops after the map files.
 - **Map files are used again** when nothing changed and only the Workbench part
   is left. **Options > Make the map files again** turns that off.
-- **Quick test** (Options, big maps): only the first pieces, then stop.
+- **Quick test** (Options, big maps): only the first tiles, then stop.
 - **Fix or redo a step** (closed at the bottom): build finished map files in
   Workbench, write the forest outlines again, place the single trees again,
-  make a big map's files again from its pieces, or check what a look has and
+  make a big map's files again from its tiles, or check what a look has and
   needs. The check also works while a build is running.
 - **Closing is safe.** Close the page, or the GUI's own window, and the build
   goes on. Open Biome Brain again: it shows the running build, and your last
@@ -418,13 +418,14 @@ yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
   open the GUI or reload the page in the middle of a build. **Stop** works for
   it too. One exception: a build script you typed into an open PowerShell
   window is stopped in that window, with Ctrl+C.
-- **One status box.** It shows only what matters for the build running now:
-  the step and a bar; piece k of N and time left for a big map or a Workbench
-  build in pieces; Workbench memory only when it passes 10 GB. When
-  the build ends, the same box shows the result (the key numbers and one next
-  step), or why it stopped and what to do. The log is folded under **Show
-  log**, with the latest line as a preview; it opens by itself when a build
-  fails.
+- **One status card, four stages.** Every map goes through *Terrain and
+  plants*, *Roads and objects*, *Bundle* and *Workbench world*, whatever its
+  size and wherever it was started; each is done, running, waiting or left
+  out. One line under them says the tile or step, the time so far and the time
+  left. Workbench memory shows only when it passes 10 GB. When the build ends,
+  the same card shows the result (the key numbers and one next step), or where
+  and why it stopped. **Show log** opens the log; it opens by itself when a
+  build fails.
 - **History.** Past and running builds stay listed after you reload the page
   or restart the GUI, also the ones started in a terminal (marked "command
   line"). Open one to see its log again; a running one keeps streaming. A
@@ -522,7 +523,7 @@ A dozen **California ecoregion presets** (`profiles/ca-*.yaml`) are also
 available: redwood coast, Sierra conifer and subalpine, Central Valley, oak-woodland
 foothills, Central and South coast chaparral, Transverse ranges, and Mojave,
 Sonoran and Great Basin deserts. All are terrain-driven (ESA WorldCover + terrain
-bands + OSM). They run from the GUI (Pick a place) or with just a DEM. No CALVEG is needed.
+bands + OSM). They run from the GUI (a place on the map) or with just a DEM. No CALVEG is needed.
 
 ## How it decides (precedence)
 

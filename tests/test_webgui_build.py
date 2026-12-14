@@ -524,7 +524,7 @@ def test_page_is_one_flow_with_every_old_control(gui):
     # every element the script uses is on the page
     assert set(re.findall(r"\bel\.([A-Za-z]\w*)", page)) <= set(ids)
     # the four tabs and their own build buttons are gone
-    for gone in ("modeSeg", "paneSmall", "paneBig", "paneTools", "paneWb", "bigRun"):
+    for gone in ("modeSeg", "paneSmall", "paneBig", "paneTools", "paneWb", "bigRun", "whereSeg"):
         assert gone not in page
     assert page.count('id="run"') == 1 and ">Build my map</button>" in page
     steps, rest = page.split('id="optBox"')
@@ -533,9 +533,9 @@ def test_page_is_one_flow_with_every_old_control(gui):
 
     def has(text, names):
         return [n for n in names.split() if f'id="{n}"' not in text]
-    assert has(steps, "whereSeg fetchSearch fetchGo fetchMap fetchSize fetchInfo areaSel dropTiles "
+    assert has(steps, "fetchSearch fetchGo fetchMap fetchSize fetchInfo areaInfo whereAlt dropTiles "
                       "fileTiles chipsTiles aoiMode aoiSize aoiMap aoiAnchor aoiX aoiY profile "
-                      "planBox stopAfter run stop") == []
+                      "planLine planNote stopAfter run") == []
     assert has(options, "objects objectsSource features roads seabed imagery imageryYear imagerySatmap "
                         "osm fetchRes fetchPreserve fetchRoadsSrc fetchRoadsCounties fetchRoadsYear "
                         "fetchOsmSrc areaOsmSrc fullCell preserveFeat autoBathy dropCalveg folderCalveg "
@@ -545,6 +545,8 @@ def test_page_is_one_flow_with_every_old_control(gui):
                         "wbRefresh") == []
     assert has(fix, "toolBundle toolOpen toolRefresh wbRun toolOutlines toolTrees toolTreesYear "
                     "tilesSel bundleOnly docProfile docRun") == []
+    assert has(page.split('id="statusCard"')[1], "runLabel histMenu stop stages stLine stStep logShow "
+                                                 "logCopy logDownload taskCard result") == []
     # both are closed until they are asked for
     assert not re.search(r'<details[^>]*id="(optBox|fixBox)"[^>]*\bopen\b', page)
 
@@ -566,3 +568,85 @@ def test_a_build_does_not_share_the_gui_window(gui, monkeypatch):
         assert kw["creationflags"] & subprocess.CREATE_NO_WINDOW
     else:
         assert kw["start_new_session"] is True
+
+
+def test_page_stages_know_the_log_words():
+    """The four stages are read from the words the builds print. A word that is
+    renamed there would leave a stage waiting for ever."""
+    import re
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def read(*path):
+        with open(os.path.join(here, "src", "biome_brain", *path), encoding="utf-8") as f:
+            return f.read()
+    page = read("webgui", "static", "index.html")
+    table = page.split("const STAGES = {")[1].split("};")[0]
+    parts = {m[1]: re.findall(r'\["(\w+)", [^\]]*?, (\d)\]', m[2])
+             for m in re.finditer(r"(run|bundle|full): \[(.*?)\]\](?=,|\s*$)", table.replace("]]", "]]]"), re.S)}
+    assert set(parts) == {"run", "bundle", "full"}
+    shared = read("satmap.py") if os.path.isfile(
+        os.path.join(here, "src", "biome_brain", "satmap.py")) else ""
+    shared += read("objects.py") + read("features.py") + read("imagery.py") + read("enfusion.py")
+    code = {"run": read("pipeline.py") + shared, "bundle": read("bundle_full.py") + shared,
+            "full": read("tiling.py")}
+    for part, rows in parts.items():
+        stages = [int(s) for _, s in rows]
+        assert stages == sorted(stages)               # the strip only moves forward
+        for word, _ in rows:
+            if word != "fetch":                       # "biome-brain fetch:", from webgui/jobs.py
+                assert re.search(rf'"  {word}\s*:', code[part]), (part, word)
+    assert {s for _, s in parts["run"]} == {s for _, s in parts["bundle"]} == {"0", "1", "2"}
+
+
+# -------------------------------------------------------------------------
+# The line under the button, the title, the ready-made area's square
+# -------------------------------------------------------------------------
+NEW = {"addon": "Big_Sur", "world": "w", "new_project": True, "mode": "new"}
+FILES = {"reuse": False, "test": False}
+
+
+@pytest.mark.parametrize("args, text", [
+    ((20480, True, FILES, NEW, "about 4 hours"),
+     "A 20.5 km map is built in tiles, then opened in Workbench. About 4 hours."),
+    ((4096, False, FILES, NEW, "about 15 min"),
+     "A 4.1 km map is built in one go, then opened in Workbench. About 15 min."),
+    ((4096, False, FILES, None, "about 7 min"),
+     "A 4.1 km map is built in one go. It stops before Workbench. About 7 min."),
+    ((4096, False, FILES, {**NEW, "mode": "update"}, "about 15 min"),
+     'A 4.1 km map is built in one go, then replaces the map in your world "w". About 15 min.'),
+    ((4096, False, FILES, {**NEW, "new_project": False}, ""),
+     'A 4.1 km map is built in one go, then opened in Workbench, in your project "Big_Sur".'),
+    ((4096, False, {"reuse": True, "test": False}, {**NEW, "mode": "resume"}, "about 7 min"),
+     'The map files are ready. The stopped Workbench build of your world "w" is finished. About 7 min.'),
+    ((4096, False, {"reuse": True, "test": False}, {**NEW, "mode": "update"}, ""),
+     'The map files are ready. They replace the map in your world "w".'),
+    ((4096, False, None, NEW, ""), "The map files are ready and are opened in Workbench."),
+    ((20480, True, {"reuse": False, "test": True}, None, ""),
+     "A quick test: only the first tiles of a 20.5 km map are built."),
+    ((None, None, FILES, NEW, ""), "Your map is built, then opened in Workbench."),
+])
+def test_says(args, text):
+    assert choices.says(*args) == text
+
+
+def test_plan_says_it_and_the_build_carries_the_title(gui):
+    req = place(gui)
+    code, p = call(gui.base, "POST", "/api/plan", req)
+    assert code == 200 and p["says"].startswith("A 4.1 km map is built in one go")
+    assert p["title"].endswith(", 4.1 km")
+    code, j = call(gui.base, "POST", "/api/build", {**req, "stop_after_files": True})
+    assert code == 200
+    wait_done(gui.app, j["run_id"])
+    runs = call(gui.base, "GET", "/api/runs")[1]["runs"]
+    assert next(r for r in runs if r["id"] == j["run_id"])["title"] == p["title"]
+
+
+def test_utm_to_latlon():
+    # checked against pyproj
+    for crs, e, n, lat, lon in (("EPSG:26910", 599760, 4019760, 36.3177, -121.88867),
+                                ("EPSG:32733", 700000, 6000000, -36.1241, 17.22239)):
+        assert choices.utm_to_latlon(crs, e, n) == pytest.approx((lat, lon), abs=2e-5)
+    assert choices.utm_to_latlon("EPSG:3310", 0, 0) is None
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    a = buildplan.area_of(os.path.join(root, "profiles", "point-sur-20k.yaml"), root)
+    assert (a["lat"], a["lon"]) == pytest.approx((36.3177, -121.8887), abs=1e-3)

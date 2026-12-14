@@ -7,6 +7,7 @@ so both follow one rule. Nothing here touches a file or starts anything.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 
@@ -137,3 +138,52 @@ def place_name(lat: float, lon: float) -> str:
 def km(size_m) -> str:
     v = round(size_m / 1000.0, 1)
     return f"{v:g} km"
+
+
+def says(size_m, pieces, files: dict | None, workbench: dict | None, time: str) -> str:
+    """What "Build my map" will do, as the one line under the button.
+    `files` and `workbench` as in buildplan._plan; `time` from `about`."""
+    what = f"A {km(size_m)} map" if size_m else "Your map"
+    world = f'your world "{workbench["world"]}"' if workbench else ""
+    mode = workbench["mode"] if workbench else ""
+    if files is None or files["reuse"]:
+        if mode == "resume":
+            text = f"The map files are ready. The stopped Workbench build of {world} is finished."
+        elif mode == "update":
+            text = f"The map files are ready. They replace the map in {world}."
+        else:
+            text = "The map files are ready and are opened in Workbench."
+    elif files["test"]:
+        text = f"A quick test: only the first tiles of {what[0].lower() + what[1:]} are built."
+    else:
+        how = {True: " is built in tiles", False: " is built in one go"}.get(pieces, " is built")
+        then = (". It stops before Workbench." if not workbench
+                else f", then replaces the map in {world}." if mode == "update"
+                else ", then opened in Workbench." if workbench["new_project"]
+                else f', then opened in Workbench, in your project "{workbench["addon"]}".')
+        text = what + how + then
+    return f"{text} {time[0].upper() + time[1:]}." if time else text
+
+
+def utm_to_latlon(crs: str, e: float, n: float) -> tuple[float, float] | None:
+    """Latitude and longitude of a UTM point, to a few metres: enough to show a
+    ready-made area on the map (the GUI runs without pyproj)."""
+    m = re.fullmatch(r"\s*EPSG:(326|327|269)(\d\d)\s*", str(crs), re.I)
+    if not m or not 1 <= int(m[2]) <= 60:
+        return None
+    a, f, k0 = 6378137.0, 1 / 298.257223563, 0.9996
+    e2 = f * (2 - f)
+    ep, e1 = e2 / (1 - e2), (1 - math.sqrt(1 - e2)) / (1 + math.sqrt(1 - e2))
+    mu = (n - (1e7 if m[1] == "327" else 0)) / k0 / (
+        a * (1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256))
+    p = (mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * math.sin(2 * mu)
+         + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * math.sin(4 * mu)
+         + 151 * e1 ** 3 / 96 * math.sin(6 * mu))
+    s, c, t = math.sin(p), math.cos(p), math.tan(p) ** 2
+    cc, v = ep * c * c, a / math.sqrt(1 - e2 * s * s)
+    r = a * (1 - e2) / (1 - e2 * s * s) ** 1.5
+    d = (e - 500000.0) / (v * k0)
+    lat = p - v * math.tan(p) / r * (
+        d * d / 2 - (5 + 3 * t + 10 * cc - 4 * cc * cc - 9 * ep) * d ** 4 / 24)
+    lon = (d - (1 + 2 * t + cc) * d ** 3 / 6) / c
+    return round(math.degrees(lat), 5), round(int(m[2]) * 6 - 183 + math.degrees(lon), 5)

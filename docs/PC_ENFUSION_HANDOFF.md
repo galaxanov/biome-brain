@@ -70,7 +70,7 @@ build Point Sur. Pull the big raw sources only if you build a different area.
 ```powershell
 biome-brain gui        # open http://localhost:8713
 ```
-Where: **My own terrain files**. Look: **Big Sur**. Drop the terrain in step 1 and
+Press **Use my own terrain files**. Look: **Big Sur**. Drop the terrain in step 1 and
 the other files under **Options**. Take **All of it**, or a ~2 km square centred
 E 602024, N 4017324
 (has buildings, water, roads, vegetation). A build from these four files is
