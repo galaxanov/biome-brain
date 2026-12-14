@@ -415,7 +415,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
    terrain and ground paint come from the bundle) or `-Resume` (finishes a
    stopped build; `<AddonDir>/<World>.build_progress.json`). Not both. Other
-   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
+   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoShoreMap -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
    `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
@@ -531,9 +531,25 @@ min_m2: 2000}` moves the `from` cells where `when:` holds; patches under
 Chaparral ground (`BB_RedSoil_01`) carries Biome Brain's dense shrub clutter
 (`enfusion/addon/Configs/Clutter/BiomeBrain`) and blends in the satellite colour
 past the clutter range. Road and trail beds take `BB_RedSoilBare_01`, the same
-soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell with shore breakers
+soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell
 (`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
 (set the world's `OceanMaterial` / `OceanSimulation` to change it).
+
+Waves are two systems. The shore breakers run toward the land by themselves,
+but only with the world's `ShoreSimulation` set (every import does it where it
+is empty, on old worlds too) and a shore map: `Build-EnfusionMap.ps1` makes it
+last (`BB_BuildShoreMap`: `<World>.smd`, `<World>_SMD.conf`, `.Shore/` beside
+the `.ent`; a warning when Workbench writes none; `-NoShoreMap` leaves it out).
+Build it again when the coast changes. The open-sea swell runs one way over
+the whole map: `output.swell_from_deg` (compass bearing it comes from, 0 to
+360; 315 in `big-sur` and `point-sur-20k`; left out, the side the sea is on)
+goes into the manifest as `ocean: {swell_from_deg, swell_source, wind_angle}`,
+and the build script writes `wind_angle` into the addon's copy of
+`BB_OceanSimSwell_01.emat` (one angle per addon, so two coasts need two
+addons). No sea, or sea all round with no key: the file's own 315 stays. What
+the engine's angle means is assumed (`ocean.ANGLE_CONVENTION`), not measured:
+`Measure-OceanDirection.ps1` measures it in a running Workbench, and
+`docs/workbench-tests/waves.md` holds the test order.
 
 `output.dune_fields` (set in `big-sur` and `point-sur-20k`: `el_sur_dunes`
 and `point_sur_tombolo`) marks old dunes that the land cover maps as grass:
