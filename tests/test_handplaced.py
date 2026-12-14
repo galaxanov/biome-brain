@@ -403,3 +403,10 @@ def test_the_example_site_file_is_clean_and_on_the_test_window():
     for site, text in hp.read_folder(folder).items():
         rows += hp.parse_site(text, site)[0]
     assert all(hp.is_known(r["prefab"]) for r in rows)
+
+
+def test_the_import_sheet_lists_the_hand_placed_objects(tmp_path, monkeypatch):
+    from biome_brain.enfusion_import import build_sheet
+    b, _area_, _folder, rep = _build(tmp_path, monkeypatch)
+    objects._update_bundle_report(str(b), rep)
+    assert "objects/handplaced.csv (3, from placements/<profile>/*.csv)" in build_sheet(str(b))
