@@ -131,6 +131,102 @@ def test_dry_grass_openings_in_scrub_become_grassland():
     assert same is bid and not none.any()
 
 
+def _scrub_biomes():
+    from types import SimpleNamespace
+    return [SimpleNamespace(code=1, key="redwood", kind="forest"),
+            SimpleNamespace(code=2, key="coastal_scrub", kind="scrub"),
+            SimpleNamespace(code=3, key="annual_grassland", kind="grass")]
+
+
+def test_lidar_keeps_dormant_sage_that_ndvi_would_open():
+    # summer sage is as brown as the grass in NAIP; the lidar sees its height
+    from biome_brain.imagery import open_scrub_to_grass
+    bid = np.full((100, 100), 2, "uint8")
+    ndvi = np.full((100, 100), 0.08, "float32")          # all brown in summer
+    chm = np.zeros((100, 100), "float32")
+    shrub = np.zeros((100, 100), "float32")
+    chm[:, 50:] = 1.2; shrub[:, 50:] = 0.9                # a sage stand in the east
+    chm[:, 40:50] = np.nan; shrub[:, 40:50] = np.nan      # a strip the lidar missed
+    old, _ = open_scrub_to_grass(bid, ndvi, _scrub_biomes(), "annual_grassland")
+    assert (old[2:-2, 2:-2] == 3).all()                   # NDVI alone opened everything
+    out, opened = open_scrub_to_grass(bid, ndvi, _scrub_biomes(), "annual_grassland",
+                                      chm=chm, shrub=shrub)
+    assert (out[2:-2, 2:38] == 3).all()                   # bare grass still opens
+    assert (out[2:-2, 40:48] == 3).all()                     # no lidar: the NDVI rule
+    assert (out[:, 53:] == 2).all()                       # the sage stays scrub
+    assert opened.sum() == (out == 3).sum()
+
+
+def test_lidar_gate_each_limit_holds_on_its_own():
+    from biome_brain.imagery import OPEN_CHM_MAX_M, OPEN_SHRUB_MAX, open_scrub_to_grass
+    bid = np.full((60, 90), 2, "uint8")
+    ndvi = np.full((60, 90), 0.08, "float32")
+    chm = np.zeros((60, 90), "float32"); shrub = np.zeros((60, 90), "float32")
+    # west: a few tall bushes, low mean height but a third of the ground covered
+    shrub[:, :30] = 0.35; chm[:, :30] = 0.3
+    # middle: one tall tree over thin grass, small share but a high mean height
+    shrub[:, 30:60] = 0.1; chm[:, 30:60] = 0.8
+    # east: grass with an odd bush, under both limits
+    shrub[:, 60:] = 0.1; chm[:, 60:] = 0.1
+    assert 0.3 < OPEN_CHM_MAX_M <= 0.8 and 0.1 < OPEN_SHRUB_MAX <= 0.35
+    out, _ = open_scrub_to_grass(bid, ndvi, _scrub_biomes(), "annual_grassland",
+                                 chm=chm, shrub=shrub)
+    assert (out[:, :28] == 2).all() and (out[:, 32:58] == 2).all()
+    assert (out[2:-2, 63:-2] == 3).all()   # (the opening rounds the map corners)
+    # either array alone gates by its own limit; None turns a limit off
+    only_h, _ = open_scrub_to_grass(bid, ndvi, _scrub_biomes(), "annual_grassland", chm=chm)
+    assert (only_h[2:-2, 2:28] == 3).all() and (only_h[:, 32:58] == 2).all()
+    no_h, _ = open_scrub_to_grass(bid, ndvi, _scrub_biomes(), "annual_grassland",
+                                  chm=chm, shrub=shrub, chm_max_m=None)
+    assert (no_h[2:-2, 32:58] == 3).all() and (no_h[:, :28] == 2).all()
+
+
+def test_lidar_shrub_grid_reads_half_metres_onto_the_grid(tmp_path):
+    import rasterio
+    from rasterio.transform import from_origin
+    from biome_brain.area import TerrainArea
+    from biome_brain.imagery import lidar_shrub_grid
+    # 1 m CHM in half metres, 255 unsurveyed; grid at 2 m over part of it
+    raw = np.zeros((40, 40), "uint8")
+    raw[:, 20:] = 4                                       # 2.0 m shrubs in the east
+    raw[0:10, 0:10] = 255                                 # unsurveyed corner (NW)
+    raw[20:22, 0:2] = [[2, 0], [0, 0]]                    # one 1.0 m bush in a 2 m cell
+    p = tmp_path / "chm.tif"
+    with rasterio.open(p, "w", driver="GTiff", height=40, width=40, count=1,
+                       dtype="uint8", crs="EPSG:26910", nodata=255,
+                       transform=from_origin(1000.0, 2040.0, 1.0, 1.0)) as ds:
+        ds.write(raw, 1)
+    from rasterio.crs import CRS
+    utm = CRS.from_epsg(26910)
+    area = TerrainArea(crs=utm, transform=from_origin(1000.0, 2040.0, 2.0, 2.0),
+                       cell_m=2.0, rows=20, cols=20)
+    h, s = lidar_shrub_grid(str(p), area)
+    assert h.shape == (20, 20)
+    assert np.isnan(h[0:5, 0:5]).all() and np.isnan(s[0:5, 0:5]).all()
+    assert np.allclose(h[:, 10:], 2.0) and np.allclose(s[:, 10:], 1.0)
+    assert abs(h[10, 0] - 0.25) < 1e-5 and abs(s[10, 0] - 0.25) < 1e-5
+    assert h[15, 5] == 0.0 and s[15, 5] == 0.0
+    # a grid the lidar does not reach: all NaN, no error
+    far = TerrainArea(crs=utm, transform=from_origin(9000.0, 9040.0, 2.0, 2.0),
+                      cell_m=2.0, rows=20, cols=20)
+    h2, s2 = lidar_shrub_grid(str(p), far)
+    assert np.isnan(h2).all() and np.isnan(s2).all()
+
+
+def test_scrub_lidar_gate_is_optional(tmp_path):
+    from types import SimpleNamespace
+    from biome_brain.imagery import open_scrub_lidar_kwargs
+    area = None                                           # never read without a raster
+    no_canopy = SimpleNamespace(sources={"imagery": {"enabled": True}})
+    assert open_scrub_lidar_kwargs(no_canopy, area) == {}
+    missing = SimpleNamespace(sources={"canopy": {"path": str(tmp_path / "nope.tif")}})
+    assert open_scrub_lidar_kwargs(missing, area) == {}
+    p = tmp_path / "chm.tif"; p.write_bytes(b"x")
+    off = SimpleNamespace(sources={"canopy": {"path": str(p)},
+                                   "imagery": {"open_lidar": False}})
+    assert open_scrub_lidar_kwargs(off, area) == {}
+
+
 def test_flat_lidar_water_above_sea_level_is_sea_but_beaches_stay_land():
     # Point Sur: one lidar tile writes its water as a dead-flat 1.14 m, above the
     # 1.0 m sea level; it read as land 14 cm above the water (a pale flat in game)
