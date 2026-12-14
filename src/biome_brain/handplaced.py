@@ -16,7 +16,9 @@ A site file is a CSV in the repo, ``placements/<profile name>/<site>.csv``
   * height (optional): empty or ``ground`` = on the ground; ``ground+0.5``,
     ``ground-0.3`` or a bare number = that many metres above (below) it.
   * yaw (optional, 0): compass bearing in degrees, clockwise from north. At
-    yaw 0 the model's +Z points north and its +X east.
+    yaw 0 the model's +Z points north and its +X east. A PLACEHOLDER_<KEY>
+    prefab is mapped by the plugin from prefab_mapping.json, and that key's
+    yaw_offset is added there, as for every placeholder row.
   * scale (optional, 1).
   * note (optional): free text, for people.
 A line that starts with ``#`` is a comment; the header row is required and
@@ -27,7 +29,10 @@ build and all of ``biome-brain objects <bundle>``) copies the folder into the
 bundle (``objects/handplaced_sites.json``; a bundle away from the repo keeps
 its copy)
 and writes ``objects/handplaced.csv`` in the standard row format: clipped to
-the map square, Y on the shipped heightmap (bilinear) plus the offset, at
+the map square, Y on the shipped heightmap (as the terrain holds it) plus the
+offset; a row with an offset carries it as a 9th number, which the plugin
+reads (it never derives the offset from Y, which the road generator may have
+flattened under the row), at
 most HANDPLACED_MAX rows per map (``_settings.handplaced_max`` in
 prefab_mapping.json or ``output.objects.handplaced_max``). The footprints go
 to ``objects/handplaced.geojson``.
@@ -59,8 +64,9 @@ REQUIRED = ("prefab", "easting", "northing")
 OFFSET_MAX_M = 100.0                   # a larger height offset is a mistake
 SCALE_MIN, SCALE_MAX = 0.1, 10.0
 SAME_M = 0.1                           # two rows of one prefab this close: a doubled row
-# A mapped outline that shares this much of the smaller of the two areas with
-# a hand-placed building gets no generated building.
+# A mapped outline this much of whose own area a hand-placed building covers
+# gets no generated building (a smaller overlap: its model is fitted again,
+# objects.building_instances `obstacles`).
 COVER_SHARE = 0.3
 CLEAR_M = 1.0                          # generated pieces, poles, sites, bushes, rocks keep this far off
 OVERLAP_M2 = 0.25                      # a fence piece may share this much with a footprint grown by CLEAR_M
@@ -236,6 +242,12 @@ def parse_site(text: str, site: str):
             problems.append({**where, "level": "error",
                              "msg": f"height offset {off:g} m is over {OFFSET_MAX_M:g} m"})
             continue
+        if prefab.startswith("PLACEHOLDER_") and \
+                prefab[len("PLACEHOLDER_"):].lower() not in _mapping_keys():
+            problems.append({**where, "level": "warning",
+                             "msg": f"{prefab}: '{prefab[len('PLACEHOLDER_'):].lower()}' is "
+                                    "not a key of the built-in prefab_mapping.json: the row "
+                                    "is skipped at import unless the bundle's mapping has it"})
         if not is_known(prefab) and not prefab.startswith("PLACEHOLDER_"):
             problems.append({**where, "level": "warning",
                              "msg": f"prefab not known to Biome Brain (placed all the same, "
@@ -250,6 +262,25 @@ def parse_site(text: str, site: str):
                      "scale": scale, "note": cell.get("note", ""), "line": lineno,
                      "site": site})
     return rows, problems
+
+
+_KEYS = []
+
+
+def _mapping_keys():
+    """The entry keys of the built-in prefab_mapping.json (a PLACEHOLDER_<KEY>
+    row names one)."""
+    if not _KEYS:
+        from .objects import default_mapping
+        _KEYS.extend(k for k in default_mapping() if not k.startswith("_"))
+    return _KEYS
+
+
+def local_metres(e, n, width, height) -> bool:
+    """Whether a row off a map of width x height metres would lie on it read
+    as local map metres (from its south-west corner): a mistake, not a row
+    for another map."""
+    return 0.0 <= e <= width and 0.0 <= n <= height
 
 
 def read_folder(path) -> dict:
@@ -268,21 +299,53 @@ def read_folder(path) -> dict:
 # ---------------------------------------------------------------------------
 # Where the site files are
 # ---------------------------------------------------------------------------
+def _repo_root() -> str:
+    """The checkout this package runs from."""
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 def repo_dir(profile_name: str) -> str:
     """<repo>/placements/<profile name> (the checkout this package runs from)."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(os.path.dirname(os.path.dirname(here)), REPO_DIR, profile_name)
+    return os.path.join(_repo_root(), REPO_DIR, profile_name)
+
+
+def _stored(path):
+    """How a site folder is recorded in a bundle: relative to the checkout
+    when it lies inside it (so a bundle built in one checkout reads the site
+    files of the one that re-picks it), else absolute."""
+    if not path:
+        return None
+    root = _repo_root()
+    try:
+        rel = os.path.relpath(os.path.abspath(path), root)
+    except ValueError:                       # another drive
+        return os.path.abspath(path)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+        return os.path.abspath(path)
+    return rel.replace(os.sep, "/")
+
+
+def _resolved(stored):
+    if not stored:
+        return None
+    return stored if os.path.isabs(stored) else os.path.normpath(os.path.join(_repo_root(), stored))
+
+
+def _explicit(profile) -> bool:
+    out_cfg = ((getattr(profile, "output", None) or {}).get("objects") or {})
+    return isinstance(out_cfg, dict) and "placements" in out_cfg
 
 
 def profile_dir(profile):
     """The site folder of a profile: output.objects.placements (a path; false
-    turns hand placement off: None) or <repo>/placements/<name>."""
-    out_cfg = ((getattr(profile, "output", None) or {}).get("objects") or {})
-    if isinstance(out_cfg, dict) and "placements" in out_cfg:
-        v = out_cfg["placements"]
+    turns hand placement off: None; true is the default) or
+    <repo>/placements/<name>."""
+    if _explicit(profile):
+        v = profile.output["objects"]["placements"]
         if v is False or v is None or v == "":
             return None
-        return os.path.abspath(str(v))
+        if v is not True:
+            return os.path.abspath(str(v))
     return repo_dir(profile.name)
 
 
@@ -303,21 +366,33 @@ def _write_sites_file(objects_dir, d) -> None:
 
 
 def record_source(objects_dir, profile) -> None:
-    """Note in the bundle where its site files come from (an export: the
-    profile is at hand; a re-pick reads this)."""
+    """Note in the bundle where its site files come from, and copy them (an
+    export: the profile is at hand; a re-pick reads this). The folder is read
+    as it is now: a folder that is gone means no hand-placed objects, never
+    the last build's copy. A bundle with no site files, no copy and no
+    handplaced.csv gets no file at all (every profile without placements)."""
     d = profile_dir(profile)
-    rec = _read_sites_file(objects_dir)
-    rec["source"] = {"dir": d, "enabled": d is not None}
-    rec.setdefault("sites", {})
-    _write_sites_file(objects_dir, rec)
+    explicit = _explicit(profile)
+    files = read_folder(d) if d else {}
+    if d and explicit and not os.path.isdir(d):
+        print(f"  objects: note: the placements folder {d} (output.objects.placements) "
+              "does not exist: no hand-placed objects")
+    had = (os.path.exists(os.path.join(objects_dir, SITES_FILE))
+           or os.path.exists(os.path.join(objects_dir, CSV)))
+    if files or had or (explicit and d is not None):
+        _write_sites_file(objects_dir, {"source": {"dir": _stored(d), "enabled": d is not None},
+                                        "sites": files})
 
 
-def sync_snapshot(bundle) -> dict:
+def sync_snapshot(bundle):
     """Copy the site files into the bundle (objects/handplaced_sites.json,
-    left untouched when nothing changed) and return {site: text}. The folder
+    left untouched when nothing changed) and return {site: text}, or None
+    when the bundle has nothing to do with hand placement (no site files, no
+    copy, no handplaced.csv: place_objects then writes no file). The folder
     is what the export recorded, else <repo>/placements/<manifest profile>.
     A folder that is not there (the bundle was moved off this checkout)
-    leaves the copy as it is; hand placement turned off empties it."""
+    leaves the copy as it is (with a note); hand placement turned off
+    empties it."""
     odir = os.path.join(bundle, "objects")
     rec = _read_sites_file(odir)
     src = rec.get("source")
@@ -327,16 +402,22 @@ def sync_snapshot(bundle) -> dict:
                 name = json.load(f).get("profile")
         except (OSError, ValueError):
             name = None
-        src = {"dir": repo_dir(name) if name else None, "enabled": True}
-    folder = src.get("dir")
+        src = {"dir": _stored(repo_dir(name)) if name else None, "enabled": True}
+    folder = _resolved(src.get("dir"))
     if not src.get("enabled", True):
         files = {}
     elif folder and os.path.isdir(folder):
         files = read_folder(folder)
+    elif rec.get("sites"):
+        print(f"  objects: note: the site folder {folder} is not here: the bundle's copy "
+              f"of its {len(rec['sites'])} site files is used ({SITES_FILE})")
+        return dict(rec["sites"])
     else:
-        return dict(rec.get("sites") or {})
+        files = {}
     if files or rec:
         _write_sites_file(odir, {"source": src, "sites": files})
+    if not files and not os.path.exists(os.path.join(odir, CSV)):
+        return None
     return files
 
 
@@ -344,14 +425,17 @@ def sync_snapshot(bundle) -> dict:
 # Rows
 # ---------------------------------------------------------------------------
 def ground_at(dem, area, easting, northing) -> float:
-    """The shipped ground at a point: bilinear between the four cell middles
-    around it (as the lone trees stand), 0.0 off the grid."""
+    """The shipped ground at a point as the Workbench terrain holds it:
+    Write-TerrainHeights.ps1 puts heightmap.asc sample (column c, row r from
+    the south) on the terrain vertex at local (c * cell, r * cell), so the
+    ground is bilinear between the four samples around (x / cell, z / cell),
+    not between cell middles. 0.0 off the grid."""
     if dem is None:
         return 0.0
-    left, _b, _r, top = area.bounds
-    fr = (top - northing) / area.cell_m - 0.5
-    fc = (easting - left) / area.cell_m - 0.5
+    left, bottom, _r, _t = area.bounds
     rows, cols = dem.shape
+    fr = rows - 1.0 - (northing - bottom) / area.cell_m     # array row (north first)
+    fc = (easting - left) / area.cell_m
     fr = min(max(fr, 0.0), rows - 1.0)
     fc = min(max(fc, 0.0), cols - 1.0)
     r0, c0 = min(int(fr), max(rows - 2, 0)), min(int(fc), max(cols - 2, 0))
@@ -380,7 +464,7 @@ def instances(files: dict, area, dem, *, cap=None):
     left, bottom, right, top = area.bounds
     rows, problems = [], []
     rep = {"rows": 0, "sites": {}, "outside": {}, "unknown_prefabs": {}, "errors": 0,
-           "over_cap": 0, "cap": cap}
+           "over_cap": 0, "cap": cap, "nested_entities": 0}
     for site in sorted(files):
         got, probs = parse_site(files[site], site)
         problems += probs
@@ -388,6 +472,13 @@ def instances(files: dict, area, dem, *, cap=None):
         rep["sites"][site] = 0
         for r in got:
             if not (left <= r["e"] <= right and bottom <= r["n"] <= top):
+                if local_metres(r["e"], r["n"], right - left, top - bottom):
+                    rep["errors"] += 1
+                    problems.append({"site": site, "line": r["line"], "level": "error",
+                                     "msg": f"easting/northing {r['e']:g}, {r['n']:g} look "
+                                            "like local map metres: give the profile's CRS "
+                                            "coordinates"})
+                    continue
                 rep["outside"][site] = rep["outside"].get(site, 0) + 1
                 continue
             if len(rows) >= cap:
@@ -402,12 +493,36 @@ def instances(files: dict, area, dem, *, cap=None):
                          "offset": r["offset"], "note": r["note"],
                          "poly": footprint(r["prefab"], r["e"], r["n"], r["yaw"], r["scale"]),
                          "structure": is_structure(r["prefab"])})
+            rep["nested_entities"] += nested(r["prefab"])
             rep["sites"][site] += 1
     rep["rows"] = len(rows)
     if problems:
         rep["problems"] = [f"{p['site']}.csv line {p['line']}: {p['level']}: {p['msg']}"
                            for p in problems[:50]]
     return rows, rep
+
+
+def nested(prefab) -> int:
+    """The doors, windows and furniture a stock building carries as entities
+    (0 for any other model)."""
+    kind, val = KNOWN.get(prefab, (None, None))
+    return int(val.get("nested", 0)) if kind == "building" else 0
+
+
+def write_rows(rows, path) -> None:
+    """objects/handplaced.csv: the Object Import Tool row (objects.
+    write_object_csv), plus the height offset as a 9th number on a row that
+    has one: the plugin puts the object that far over the live ground."""
+    from .objects import _write_if_changed
+    text = []
+    for it in rows:
+        line = (f'"{it["prefab"]}" {it["x"]:.3f} {it["y"]:.3f} {it["z"]:.3f} '
+                f'{it["yaw"]:.3f} 0 0 {it["scale"]:g}')
+        off = round(float(it.get("offset") or 0.0), 2)
+        if off:
+            line += f" {off:.2f}"
+        text.append(line + "\n")
+    _write_if_changed(path, "".join(text))
 
 
 def write_geojson(rows, area, path) -> None:
@@ -427,7 +542,8 @@ def write_geojson(rows, area, path) -> None:
 
 def covered_outlines(polys, rows) -> list:
     """Indexes of the mapped outlines `polys` a hand-placed building covers:
-    they share COVER_SHARE of the smaller of the two areas."""
+    COVER_SHARE of the outline's own area (a shed against a barn's wall
+    leaves the barn its outline)."""
     builds = [r["poly"] for r in rows if r["structure"]]
     if not builds or not len(polys):
         return []
@@ -439,7 +555,7 @@ def covered_outlines(polys, rows) -> list:
             continue
         for j in tree.query(poly, predicate="intersects"):
             b = builds[int(j)]
-            share = poly.intersection(b).area / max(min(poly.area, b.area), 1e-9)
+            share = poly.intersection(b).area / max(poly.area, 1e-9)
             if share >= COVER_SHARE:
                 out.append(i)
                 break
@@ -464,6 +580,19 @@ class Clearance:
         p = Point(easting, northing)
         return any(self.polys[int(j)].distance(p) <= margin
                    for j in self.tree.query(p.buffer(margin)))
+
+    def mask(self, x, z, area, margin=CLEAR_M):
+        """Boolean array: the points (local metres x, z) within `margin` of a
+        footprint."""
+        import numpy as np
+        x = np.asarray(x, "float64")
+        if self.tree is None or not len(x):
+            return np.zeros(len(x), bool)
+        import shapely
+        left, bottom, _r, _t = area.bounds
+        near = shapely.unary_union([p.buffer(margin) if margin else p for p in self.polys])
+        shapely.prepare(near)
+        return shapely.intersects_xy(near, x + left, np.asarray(z, "float64") + bottom)
 
     def keep(self, rows, area, margin=CLEAR_M, *, shape_of=None, min_m2=OVERLAP_M2):
         """(kept rows, left out) of generated CSV rows (x, z local). A row is
@@ -584,7 +713,13 @@ def check(paths, *, bounds=None) -> dict:
         if bounds is not None:
             e0, n0, e1, n1 = bounds
             for r in rows:
-                if not (e0 <= r["e"] <= e1 and n0 <= r["n"] <= n1):
+                if not (e0 <= r["e"] <= e1 and n0 <= r["n"] <= n1) and \
+                        local_metres(r["e"], r["n"], e1 - e0, n1 - n0):
+                    probs.append({"site": path, "line": r["line"], "level": "error",
+                                  "msg": f"easting/northing {r['e']:g}, {r['n']:g} look like "
+                                         "local map metres: give the profile's CRS "
+                                         "coordinates"})
+                elif not (e0 <= r["e"] <= e1 and n0 <= r["n"] <= n1):
                     probs.append({"site": path, "line": r["line"], "level": "warning",
                                   "msg": f"{r['e']:.1f}, {r['n']:.1f} is off the map "
                                          f"({e0:.0f},{n0:.0f},{e1:.0f},{n1:.0f}): left out "

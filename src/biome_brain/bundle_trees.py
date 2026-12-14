@@ -522,6 +522,18 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         drop("on or against a building", built[row, col])
     del built
 
+    # nor on an object placed by hand (handplaced.py): dropped before the cap,
+    # so the room goes to other crowns and the counts are those written
+    from .handplaced import TREE_CLEAR_M, load_clearance
+    clear = load_clearance(obj, area)
+    hand_mapped = 0
+    if clear:
+        drop("on an object placed by hand", clear.mask(x, z, area, TREE_CLEAR_M))
+        on = clear.mask(mapped_xz[:, 0], mapped_xz[:, 1], area, TREE_CLEAR_M)
+        hand_mapped = int(on.sum())
+        if hand_mapped:
+            mapped = [t for t, o in zip(mapped, on) if not o]
+            mapped_xz = mapped_xz[~on]
     xz = np.c_[x, z]
     if mapped and len(xz):
         near, _ = cKDTree(mapped_xz).query(xz)
@@ -582,6 +594,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
            "open_country": int((~at_edge[chosen]).sum()),
            "big_crowns_on_bare_or_steep": int(big_kept[chosen].sum()),
            "bushes_removed": int(bush_gone.sum()) if len(bushes) else 0, "notes": notes}
+    if hand_mapped:
+        hand["trees_osm"] = hand_mapped
     if hand:
         rep["handplaced_cleared"] = hand
     for note in notes:

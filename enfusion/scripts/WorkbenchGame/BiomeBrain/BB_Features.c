@@ -19,15 +19,15 @@
 // Arma Reforger prefab (DefaultObjectPrefab); rows with no prefab either way
 // are skipped and counted. Y is snapped to the terrain, except in
 // handplaced.csv (objects placed by hand, placements/<profile>/*.csv): a row
-// whose Y lies HAND_SNAP_M or more above or below the ground keeps that
-// height over the ground (its offset), also when the objects are settled.
+// with a 9th number keeps that height over the ground (its offset, in m; a
+// row's Y is never compared with the live ground, which the road generator
+// may have flattened), also when the objects are settled.
 //
 // Everything created is named with a "BB_" prefix; a re-run deletes those first.
 
 class BB_FeatureImporter
 {
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
-	static const float HAND_SNAP_M = 0.1;   // handplaced.csv: a smaller offset is the ground
 	static const string HAND_PREFIX = "BB_Obj_handplaced_";
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
@@ -1586,11 +1586,11 @@ class BB_FeatureImporter
 				pos[1] = pos[1] - ROCK_SINK_M;
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if (kind == "handplaced")
+			if (kind == "handplaced" && nums.Count() >= 8)
 			{
-				// the file's Y is the shipped ground plus the row's offset
-				int cm = Math.Round((nums[1] - pos[1]) * 100);
-				if (Math.AbsFloat(cm * 0.01) >= HAND_SNAP_M)
+				// the row's height over the ground: its 9th number
+				int cm = Math.Round(nums[7] * 100);
+				if (cm != 0)
 				{
 					pos[1] = pos[1] + cm * 0.01;
 					objName += "_z" + cm.ToString();
