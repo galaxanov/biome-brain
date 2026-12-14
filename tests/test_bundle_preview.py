@@ -96,6 +96,16 @@ def test_sand_high_and_green_patch_in_dry_grass_are_found(tmp_path):
     assert any(abs(p["x"] - 350) < 10 and abs(p["z"] - 350) < 10 for p in g["places"])
 
 
+def test_a_pale_photo_spot_in_dry_grass_is_found(tmp_path):
+    root = bundle(str(tmp_path / "b"), {})
+    sat = np.full((N, N, 3), (110, 95, 70), np.uint8)
+    sat[disc(200, 300, 10)] = (250, 245, 235)
+    Image.fromarray(sat).save(os.path.join(root, "satellite_map.png"))
+    _rep, c = run(tmp_path, root, options={"pale_share": 0.0})
+    (p,) = c["pale_spots"]["places"]
+    assert abs(p["x"] - 200) < 4 and abs(p["z"] - 300) < 4
+
+
 def test_against_shows_only_new_findings(tmp_path):
     same = {"dry_grass_green": disc(350, 350, 40)}
     green = disc(350, 350, 40)

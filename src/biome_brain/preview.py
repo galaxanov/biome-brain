@@ -66,6 +66,9 @@ DEFAULTS = {
     "hard_edge_contrast": 60.0,   # RGB distance across a 7 m blend that reads as a hard edge
     "hard_edge_m_per_ha": 90.0,   # hard-edge metres per hectare in a 64 m block that flag it
     "hard_edge_blocks_max": 0.005, # share of land blocks that may be flagged
+    "pale_contrast": 35.0,        # 0-255 brighter than the grass within 40 m: a pale spot
+    "pale_min_m2": 40.0,
+    "pale_share": 0.0012,         # share of the dry grass in pale spots
     "dune_max_elev_m": 40.0,      # enfusion.DUNE_MAX_ELEV_M
     "dune_max_sea_m": 600.0,      # enfusion.DUNE_MAX_COAST_M
     "rock_min_slope_deg": 15.0,
@@ -1320,24 +1323,32 @@ def check_green(c: Ctx, against: Paint | None = None) -> list:
         if ring.sum() * px_a < 40:
             continue
         hue, sat, _v = _hue_sat(p.rgb[a0:a1, b0:b1])
-        h_in, s_in = float(np.median(hue[comp])), float(np.median(sat[comp]))
         h_out = float(np.median(hue[ring]))
-        if not (lo <= h_in <= hi and s_in >= o["green_sat"]):
-            continue
-        mats_in = np.bincount(p.dom[a0:a1, b0:b1][comp], minlength=len(p.mats))
-        k = int(np.argmax(mats_in))
-        rr, cc = np.nonzero(comp)
-        x, z = _px_xz(c, rr.mean() + a0, cc.mean() + b0)
-        rgb = p.rgb[a0:a1, b0:b1][comp].mean(0)
-        pl = _place(c.b, float(x), float(z), value=round(float(comp.sum() * px_a)),
-                    what="/".join(p.surfaces_of[k]), material=p.colours[k]["name"], hue=round(h_in),
-                    saturation=round(s_in, 2), dry_grass_hue=round(h_out),
-                    colour=[int(v) for v in rgb])
-        if against is not None:
-            before = against.dom[a0:a1, b0:b1][comp]
-            same = np.array([against.mats[v] == p.mats[k] for v in range(len(against.mats))])
-            pl["new"] = bool(same[before].mean() < 0.5)
-        found.append(pl)
+        dom = p.dom[a0:a1, b0:b1]
+        # each material of the patch on its own: a green one is not hidden
+        # behind a larger, duller neighbour
+        for k in green_k:
+            part = comp & (dom == k)
+            if part.sum() * px_a < o["green_min_m2"]:
+                continue
+            h_in, s_in = float(np.median(hue[part])), float(np.median(sat[part]))
+            if not (lo <= h_in <= hi and s_in >= o["green_sat"]):
+                continue
+            # the place: the middle of its largest piece, inside it
+            pl_lab, _n = label(part)
+            big = pl_lab == int(np.argmax(np.bincount(pl_lab.ravel())[1:])) + 1
+            rr, cc = np.nonzero(big)
+            i = int(np.argmin((rr - rr.mean()) ** 2 + (cc - cc.mean()) ** 2))
+            x, z = _px_xz(c, float(rr[i] + a0), float(cc[i] + b0))
+            pl = _place(c.b, float(x), float(z), value=round(float(part.sum() * px_a)),
+                        what="/".join(p.surfaces_of[k]), material=p.colours[k]["name"],
+                        hue=round(h_in), saturation=round(s_in, 2), dry_grass_hue=round(h_out),
+                        colour=[int(v) for v in p.rgb[a0:a1, b0:b1][part].mean(0)])
+            if against is not None:
+                before = against.dom[a0:a1, b0:b1][part]
+                same = np.array([m_ == p.mats[k] for m_ in against.mats])
+                pl["new"] = bool(same[before].mean() < 0.5)
+            found.append(pl)
     found.sort(key=lambda d: -d["value"])
     flagged = [f for f in found if f.get("new", True)]
     return [_check("green_in_dry_grass", "Green grass material bordering dry grass",
@@ -1345,6 +1356,44 @@ def check_green(c: Ctx, against: Paint | None = None) -> list:
                    not flagged, found[:12],
                    green_materials=[p.colours[k]["name"] for k in green_k],
                    dry_grass_hue=round(dry_hue), all_patches=len(found))]
+
+
+def check_pale(c: Ctx) -> list:
+    """Pale spots in dry grass: the satellite's bright spots, which show
+    through the ground material as washed-out discs."""
+    from scipy.ndimage import center_of_mass, label, uniform_filter
+    p, o = c.p, c.o
+    grass = ("dry_grass", "dry_grass_bare", "dry_grass_green")
+    ks = [k for k, sf in enumerate(p.surfaces_of) if k != p.sea_mat and any(x in grass for x in sf)]
+    if p.rgb is None or not ks:
+        return []
+    f = max(1, int(round(2 / p.px_m)))                     # judged at 2 m
+    H, W = (v // f * f for v in p.dom.shape)
+    lum = p.rgb[:H, :W].astype(np.float32).mean(-1).reshape(H // f, f, W // f, f).mean((1, 3))
+    g = np.isin(p.dom[:H:f, :W:f], ks)
+    if not g.any():
+        return []
+    cell = f * p.px_m
+    win = int(round(40 / cell)) * 2 + 1
+    share = uniform_filter(g.astype(np.float32), win)
+    diff = (lum - uniform_filter(lum * g, win) / np.maximum(share, 0.05)) * g
+    lab, _n = label(diff > o["pale_contrast"])
+    area = np.bincount(lab.ravel()) * cell * cell
+    ids = np.flatnonzero(area >= o["pale_min_m2"])
+    ids = ids[ids > 0]
+    places = []
+    for i in ids[np.argsort(-area[ids])]:
+        r, q = center_of_mass(lab == i) if len(places) < 12 else (0, 0)
+        if len(places) >= 12:
+            break
+        x, z = _px_xz(c, (r + 0.5) * f, (q + 0.5) * f)
+        places.append(_place(c.b, float(x), float(z), value=round(float(area[i])), what="pale spot",
+                             contrast=round(float(diff[lab == i].max()))))
+    val = float(area[ids].sum() / (g.sum() * cell * cell))
+    return [_check("pale_spots", "Pale spots in dry grass", round(val, 4), o["pale_share"],
+                   f"share of the dry grass over {o['pale_contrast']:g} (0-255) brighter than its "
+                   f"surroundings, spots of {o['pale_min_m2']:g} m2 or more",
+                   val <= o["pale_share"], places, count=len(ids))]
 
 
 def check_hard_edges(c: Ctx) -> list:
@@ -1616,7 +1665,7 @@ def _save(img, path):
 
 CHECK_COLOURS = {"hard_edges": (255, 40, 40), "discs_rectangles": (255, 0, 255),
                  "small_patches": (255, 160, 0), "green_in_dry_grass": (0, 255, 120),
-                 "straight_edges": (0, 200, 255), "stair_edges": (0, 120, 255),
+             "straight_edges": (0, 200, 255), "pale_spots": (255, 255, 255), "stair_edges": (0, 120, 255),
                  "blocks_over_5": (255, 255, 0), "road_bed": (255, 255, 255),
                  "sand_out_of_place": (255, 220, 150), "rock_on_flat": (160, 160, 160),
                  "under_water": (0, 0, 255), "objects_on_roads_water": (255, 100, 100)}
@@ -1779,6 +1828,7 @@ def run_preview(bundle_path: str, *, against: str | None = None, zones: list[str
         checks += check_edges(c)
         checks += check_patches(c)
         checks += check_hard_edges(c)
+        checks += check_pale(c)
         checks += check_green(c, po)
         checks += check_wrong_place(c)
         checks += check_objects(b, c)
@@ -1826,7 +1876,7 @@ def run_preview(bundle_path: str, *, against: str | None = None, zones: list[str
             zrep["changed"] = {"ha": round(float(changed.sum()) * p.px_m ** 2 / 1e4, 2),
                                "share": round(float(changed.mean()), 4), "top_ha": pairs}
             co = _ctx(other, po, opts)
-            ochecks = (check_blocks(co) + check_edges(co) + check_patches(co) + check_hard_edges(co)
+            ochecks = (check_blocks(co) + check_edges(co) + check_patches(co) + check_hard_edges(co) + check_pale(co)
                        + check_green(co) + check_wrong_place(co))
             zrep["against_checks"] = {k["id"]: {"value": k["value"], "pass": k["pass"],
                                                 "places": len(k["places"])} for k in ochecks}
