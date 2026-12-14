@@ -332,7 +332,19 @@ with one exception set per profile:
 summer-dry grass openings inside mapped chaparral and coastal scrub into
 grassland. CALVEG paints whole scrub hillsides, but on the Big Sur coast about
 a fifth of that ground is open grass (NAIP NDVI under 0.15), which used to be
-filled with bushes.
+filled with bushes. Dormant summer sage is as brown as dry grass to the
+satellite, so with a lidar canopy (`sources.canopy.path`) a scrub cell opens
+only where the lidar sees no shrub there either (mean canopy under 0.4 m,
+under a fifth of it 0.5 m or taller; `open_chm_max_m`, `open_shrub_max`,
+`open_shrub_min_m`, `open_lidar: false` to turn it off).
+
+`sources.imagery.satmap_grade: {season: summer, strength: 0.7}` (on in
+`big-sur` and `point-sur-20k`) gives the satellite map's grass its
+dry-season colour: the photo is spring green, the grass clutter summer gold,
+so the far fields used to turn green. Grass pixels move toward a golden
+colour ratio at their own brightness; green fields (NDVI over 0.30), bare
+sand, bright pixels, the dune fields, and every scrub, forest, built or sea
+pixel keep the photo's colour.
 
 With imagery on, the satellite map (`satellite_map.png`, what the terrain shows
 from a distance) is NAIP at 1 m per pixel, twice as sharp as the editor's
@@ -348,13 +360,20 @@ and trail beds on the red soil); an empty one takes `Write-SurfaceLayers.ps1`'s
 default for the surface. California's summer-dry ground has surfaces of its
 own, each with a Biome Brain material built from Reforger's own textures and
 plants (ground cover, not placed objects, so it costs a server nothing):
-`dry_grass` (tall golden grass, not a lawn), `oak_floor` (the same grass with
+`dry_grass` (tall golden grass with oat tussocks, dead thistle, dock, yarrow
+and knee-high sage mounds, not a lawn; with imagery it is mottled by the
+satellite into `dry_grass_green`, green grass, and `dry_grass_bare`,
+red-brown soil with sparse short blades), `oak_floor` (the same grass with
 leaf litter under open oaks), `redwood_floor` (dark duff with ferns),
 `sage_scrub` (coastal sage) and `chaparral`; the beach is pale `sand` with
 sand footsteps. Land with no
 biome just behind the beach becomes `dune` where plants grow and `sand` where
-it is bare. Built-up land with no biome (CALVEG `URB`, OSM urban) is
-`grass`, never dune. Every road and trail bed, at its road prefab's width,
+it is bare. `output.dune_fields` marks old dunes the land cover maps as grass
+(hand-drawn polygons; Point Sur's dunes and tombolo): their rough ground is
+painted `dune`, bare `sand` and damp coastal-grass swale (`water_edge`) by
+the satellite. Built-up land with no biome (CALVEG `URB`, OSM urban) is
+`grass`, never dune (golden `dry_grass` on a map that paints it; the green
+lawn then stays only where the satellite shows green turf). Every road and trail bed, at its road prefab's width,
 is `road_bed`, painted last with `Dirt_01` so terrain grass does not grow
 through the road meshes. `Write-SurfaceLayers.ps1` paints other scrub and dune
 with Reforger's `Heather_01` and `BeachGrass_01`. Reforger holds five

@@ -79,8 +79,8 @@ $defaults = @{
     # heather, Artemisia), blended with the satellite colour (SatMapBlend 0.7)
     # so slopes past the clutter range still read as brush, not bare soil
     chaparral    = $redSoil
-    # California's summer-dry ground (enfusion.py surface_for): tall golden
-    # grass with dry thistle; the same grass with leaf litter under open
+    # California's summer-dry ground (enfusion.py surface_for): golden grass
+    # with oat tussocks, dead thistle, dock, yarrow and sage mounds; the same grass with leaf litter under open
     # oaks; dark duff with ferns under redwood; dry ground with low
     # grey-green shrubs for coastal sage. Flat copies of stock materials, a
     # few lines changed each (enfusion/addon/Terrains/BiomeBrain).
