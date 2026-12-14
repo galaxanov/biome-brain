@@ -3,8 +3,9 @@
 Build: run (one window -> bundle), run-full (big map, tile by tile),
 bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
 (import sheet; --write rewrites the vegetation outlines), trees (re-place
-satellite trees). Check: profiles, doctor, status. Data: inspect, fetch,
-build-dem, lidar-canopy. Front ends: gui (web control panel), wizard (terminal).
+satellite trees), objects (re-pick building, fence and pole models). Check:
+profiles, doctor, status. Data: inspect, fetch, build-dem, lidar-canopy.
+Front ends: gui (web control panel), wizard (terminal).
 Add --help to any command for its flags. README.md is for people,
 AGENTS.md for scripts and agents.
 
@@ -78,8 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--objects-source", choices=["auto", "overture", "osm"],
                        default="auto",
                        help="building source for --objects (auto=Overture if "
-                            "available else OSM; default: auto). Fences/walls/"
-                            "power always come from OSM.")
+                            "available else OSM; default: auto). Fences, walls, "
+                            "power and sites always come from OSM.")
     p_run.add_argument("--features", action="store_true",
                        help="also export water, rivers, named places, lone trees "
                             "(a tenth of the map's tree total unless the profile "
@@ -183,6 +184,11 @@ def main(argv: list[str] | None = None) -> int:
                          help="trees outside the mapped forests (groves plus lone trees), out "
                               "of the map's tree total; 0 for none (mapped trees stay); "
                               "default: what the bundle was built with")
+    p_obj = sub.add_parser("objects",
+                           help="Re-pick a built bundle's building, fence, wall, pole and "
+                                "guard rail models after editing objects/prefab_mapping.json "
+                                "(no download, no re-run)")
+    p_obj.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
     p_lid = sub.add_parser("lidar-canopy",
                            help="Canopy height (1 m) from USGS 3DEP lidar point clouds "
                                 "(EPT on AWS), for real tree density")
@@ -261,6 +267,10 @@ def _lock_plan(args) -> tuple[str, str, dict] | None:
         what = "Satellite trees" if c == "trees" else "Forest outlines"
         return ("trees" if c == "trees" else "enfusion_write",
                 f"{what}: {os.path.basename(b)}", {"out_dir": b, "bundle": os.path.basename(b)})
+    if c == "objects":
+        b = os.path.abspath(args.bundle)
+        return "objects", f"Object models: {os.path.basename(b)}", {
+            "out_dir": b, "bundle": os.path.basename(b)}
     if c == "fetch" and not args.dry_run:
         return "fetch", f"Fetch data: {args.dest}", {"out_dir": os.path.abspath(args.dest)}
     if c in ("build-dem", "lidar-canopy"):
@@ -322,6 +332,13 @@ def _dispatch(args, parser) -> int:
         if rep.get("areas") is not None:
             print(f"forests: {rep['areas']} areas rewritten for {rep['forest_trees']:,} trees "
                   f"(map total {rep['map_total']:,})")
+        return 0
+    if args.cmd == "objects":
+        from .objects import refresh_bundle_objects
+        rep = refresh_bundle_objects(args.bundle)
+        rails = (rep.get("guardrails") or {}).get("pieces", 0)
+        print(f"objects: {sum(rep['counts'].values())} rows + {rails} guard rail pieces "
+              f"-> {os.path.join(args.bundle, 'objects')}")
         return 0
     if args.cmd == "fetch":
         import yaml

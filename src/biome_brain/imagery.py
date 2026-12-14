@@ -289,13 +289,19 @@ def write_satmap_file(path: str, sat_area: TerrainArea, png: str) -> dict | None
 
 
 def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
-              year: int | None = None, max_tiles: int = 24):
+              year: int | None = None, max_tiles: int = 24, status: dict | None = None):
     """Per-cell NDVI (-1..1, NaN where no imagery) resampled to the grid, or None
-    if no NAIP could be read. Mosaics overlapping tiles (newest wins). Cached."""
+    if no NAIP could be read. Mosaics overlapping tiles (newest wins). Cached,
+    but only when every NAIP tile over the grid was read: a mosaic with a hole
+    left by a failed read is returned and not cached, so a later build reads
+    it again. status (a dict) gets `failed`: the NAIP tiles that could not be
+    read (0 also for a cached grid)."""
     import rasterio
     from rasterio.warp import reproject, Resampling
     from . import rio as _rio  # local import keeps module import cheap
 
+    if status is not None:
+        status["failed"] = 0
     if cache_dir:
         cpath = _ndvi_cache_path(cache_dir, area)
         if os.path.exists(cpath):
@@ -322,17 +328,18 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1")
     def read(href):
-        """Red and NIR of one NAIP tile on the part of the grid it covers."""
+        """Red and NIR of one NAIP tile on the part of the grid it covers;
+        "none" when it covers none of it, None when it could not be read."""
         signed = sign_href(href, cache_dir=cache_dir)
         if not signed:
             return None
         try:
             with rasterio.Env(**env), rasterio.open(_cog_path(signed)) as src:
                 if src.count < 4:
-                    return None
+                    return "none"
                 win = _grid_window(area, src)
                 if win is None:
-                    return None
+                    return "none"
                 (r0, r1), (c0, c1) = win
                 tr = area.transform * area.transform.translation(c0, r0)
                 tmp = np.full((2, r1 - r0, c1 - c0), np.nan, "float32")
@@ -346,10 +353,14 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
 
     # as satellite_rgb: each tile onto its own window, four at once, newest first
     read_any = False
+    failed = 0
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=4) as pool:
         for got in pool.map(read, hrefs):
             if got is None:
+                failed += 1
+                continue
+            if isinstance(got, str):
                 continue
             (r0, r1), (c0, c1), tmp = got
             for dst, src_band in ((red, tmp[0]), (nir, tmp[1])):
@@ -358,13 +369,15 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
                 sub[fill] = src_band[fill]
             read_any = True
 
+    if status is not None:
+        status["failed"] = failed
     if not read_any:
         return None
     with np.errstate(invalid="ignore", divide="ignore"):
         ndvi = (nir - red) / (nir + red)
     ndvi = ndvi.astype("float32")
 
-    if cache_dir:
+    if cache_dir and not failed:
         try:
             os.makedirs(cache_dir, exist_ok=True)
             _rio.write_gtiff(_ndvi_cache_path(cache_dir, area),

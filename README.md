@@ -113,30 +113,65 @@ offline. Roads add *TIGER/Line* (US Census, per county).
 CSVs under `objects/`. `Build-EnfusionMap.ps1` (see *Building the world in
 Workbench* below) places them for you. They also work with the Arma Reforger
 **Object Import Tool** (or *Import Objects Extended*) if you import by hand:
-- `buildings.csv`: one prefab per footprint, yaw aligned to the longest wall.
-- `fences.csv`, `walls.csv`: a segment prefab stamped along each OSM barrier.
-- `powerlines.csv`: a pole along each power line. `powertowers.csv`: one per
-  OSM tower/pole node.
+- `buildings.csv`: one building per footprint, turned to its longest wall. Each
+  gets a house, cabin, barn, shed or garage from the game that fits its
+  outline, so a village is not the same house over and over. A town with
+  more doors, windows and furniture than the entity budget gets plainer
+  houses (still houses, with walls), and the export says how many.
+- `fences.csv`, `walls.csv`: fence and wall pieces laid end to end along each
+  mapped line, open where the line crosses a road, and moved to the roadside
+  where a line mapped along a road would stand on it.
+- `roadside_fences.csv` (with the profile's `output.objects.roadside_fences`
+  on and the satellite refine): the fences beside main roads that the map
+  data leaves out, only through grassland and only where the aerial imagery
+  shows one fence line along the road at a steady distance
+  (`objects/roadside_fences.geojson`), in a lighter post fence with a piece
+  cap of its own. Not where the imagery could not be read, not under tall
+  lidar canopy, not across streams (the waterways are loaded for this even
+  without *Export features*). Open-field fences come from the map data only.
+- `powerlines.csv`: poles along each power line (no wires yet), one per spot
+  where ways meet, kept off the roads. `powertowers.csv`: mapped poles that
+  stand on no line.
+- `sites.csv`: the small things a map shows: a lighthouse, water towers, tanks,
+  radio masts, latrines and picnic tables (kept off roads, water and steep
+  ground). No campfires: the game's only one burns from server start; add a
+  `fireplace` entry to `prefab_mapping.json` if you want it.
+- `guardrails.csv` (with *Export roads*): crash barriers along main roads where
+  the ground drops away beside them.
 
-Plus `buildings.geojson` + `vectors.geojson` (durable data) and an editable
-`prefab_mapping.json`. Buildings come from **Overture Maps** (OSM + Google +
-Microsoft + Esri, merged and de-duplicated), which fills the rural gaps bare OSM
-misses, falling back to OSM; fences/walls/power come from OSM. Overture needs the
-optional `duckdb` package (`pip install -e '.[objects]'`).
+Every row names a model that ships with Arma Reforger, so the objects appear
+without any setup. To use other models, edit `prefab_mapping.json` (each entry
+takes one model or a list to choose from) and run `biome-brain objects <bundle>`
+before building: the models are written into the CSVs, so an edit alone
+changes nothing at import (the build script warns when the file was edited
+since). The build picks the models with the same step, last, on the
+finished heights and road lines, so `biome-brain objects <bundle>` with
+nothing edited changes nothing. The objects keep off the roads also when
+roads are not exported (the road lines are loaded anyway and kept in
+`objects/road_lines.geojson`). Bush, rock and tree entries take one name and are read at import. A
+mapping file with a typing mistake stops the command and is left as it is. A
+bundle built with an earlier version needs `biome-brain objects <bundle>`
+once (walls and poles were skipped at import, buildings had 4 models).
+
+Plus `buildings.geojson` + `vectors.geojson` (durable data). Buildings come from
+**Overture Maps** (OSM + Google + Microsoft + Esri, merged and de-duplicated),
+which fills the rural gaps bare OSM misses, falling back to OSM; everything else
+comes from OSM. Overture needs the optional `duckdb` package
+(`pip install -e '.[objects]'`).
 
 ![Building footprints over downtown Monterey, on the hillshade](docs/img/building-placement-monterey.png)
 
 *A 2 km tile over downtown Monterey: 2,578 Overture building footprints, placed
-on the Enfusion grid over the terrain hillshade. Each exports as one prefab, yaw
-aligned to its longest wall.*
+on the Enfusion grid over the terrain hillshade. Each exports as one building, turned
+to its longest wall.*
 
 > The Python side does not place buildings itself. It writes the CSVs, and the
 > Biome Brain Workbench plugin (run by `Build-EnfusionMap.ps1`) or the Object
 > Import Tool places them. Read the header of `src/biome_brain/objects.py` for the coordinate handoff: object
 > X/Z are Enfusion world metres from the map's south-west corner, Y is a
-> best-effort DEM sample (use the import tool's terrain snapping for exact), yaw
-> is the longest-wall bearing, and each prefab path in `prefab_mapping.json` is a
-> placeholder until you drop in a real resource name from your asset set.
+> best-effort DEM sample (use the import tool's terrain snapping for exact), and
+> yaw is the longest-wall bearing. The models in `prefab_mapping.json` are the
+> game's own; swap in your asset set's resource names if you have one.
 
 **Feature export (optional).** Turn on *Export features* to also write, into the
 same `objects/` folder:

@@ -95,6 +95,16 @@ def _present(bundle_dir: str):
     items.append(("Fences", has("objects/fences.csv"),
                   f"objects/fences.csv ({objs.get('fence', '?')})"
                   if has("objects/fences.csv") else "objects/fences.csv (--objects)"))
+    if has("objects/roadside_fences.csv"):
+        items.append(("Road-side fences", True, "objects/roadside_fences.csv "
+                      f"({objs.get('roadside_fence', '?')})"))
+    items.append(("Power poles", has("objects/powerlines.csv"),
+                  f"objects/powerlines.csv ({objs.get('powerline', '?')})"
+                  if has("objects/powerlines.csv") else "objects/powerlines.csv (--objects)"))
+    rails = ((j.get("roads") or {}).get("guardrails") or {}).get("pieces", "?")
+    items.append(("Guard rails", has("objects/guardrails.csv"),
+                  f"objects/guardrails.csv ({rails})" if has("objects/guardrails.csv")
+                  else "objects/guardrails.csv (--roads; main roads with a drop beside them)"))
     items.append(("Lone trees", has("objects/trees.csv"),
                   "objects/trees.csv" if has("objects/trees.csv")
                   else "objects/trees.csv (--features)"))
@@ -186,8 +196,11 @@ def build_sheet(bundle_dir: str) -> str:
              "as a direct child (never nest it in the file - it hangs the editor at "
              "4%). After the roads edit terrain, **Manage -> Rebuild Height Map** "
              "(or Bake Selection).")
-    L.append("6. Swap placeholders in `objects/prefab_mapping.json`, then feed the "
-             "`objects/*.csv` to the Object Import Tool.")
+    L.append("6. Feed the `objects/*.csv` to the Object Import Tool: buildings, fences, "
+             "walls, power poles, guard rails and sites already name models that "
+             "ship with the game. To use other models, edit "
+             "`objects/prefab_mapping.json`, run `biome-brain objects <bundle>` to "
+             "re-pick, then import.")
     L.append("")
     L.append("Save frequently: normal/texture/layer maps are not written to file "
              "until you save the world. Full step-by-step: `docs/WORLD_EDITOR_IMPORT.md`. "

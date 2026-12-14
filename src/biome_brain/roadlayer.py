@@ -411,11 +411,33 @@ _HEADER = (
 )
 
 
+def _is_bridge(v) -> bool:
+    """True for a road row's `bridge` value that says bridge (Geofabrik "T",
+    OSM "yes", "viaduct", ...); False for none, "F", "no" and blanks."""
+    if v is None or isinstance(v, float):      # NaN: the tag is absent
+        return False
+    return str(v).strip().lower() not in ("", "f", "no", "false", "0", "none", "nan")
+
+
+def _guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea, ref_csv_path: str) -> dict:
+    """objects/guardrails.csv for the roads just written (guardrails.py): crash
+    barriers where a main road has a drop beside it."""
+    from .guardrails import write_guardrails
+    rep = write_guardrails(layer_path, dem, area, os.path.dirname(os.path.abspath(ref_csv_path)))
+    if rep["pieces"]:
+        print(f"  guard rails: {rep['pieces']} pieces on {rep['length_m']:.0f} m of main road "
+              f"with a drop over {rep['drop_m']:g} m beside it")
+    return rep
+
+
 def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
-                      *, ref_csv_path: str | None = None, debug: bool = False) -> dict:
+                      *, ref_csv_path: str | None = None, debug: bool = False,
+                      guardrails: bool = True) -> dict:
     """Write `roads.layer` (and an optional reference CSV) from road LINES in the
     grid CRS (as `roads.load_roads` returns). Returns a report dict with counts,
-    the output files, and how many splines were skipped or chunked."""
+    the output files, and how many splines were skipped or chunked. With
+    ref_csv_path and `guardrails` on, objects/guardrails.csv on `dem` too (a
+    bundle build lays them later, on its final heights: place_bundle_objects)."""
     report = {"counts": {"roads": 0, "trails": 0, "splines": 0},
               "files": {}, "skipped": 0, "chunked": 0}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -424,6 +446,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         with open(out_path, "w") as f:
             f.write(_HEADER + "// No roads or trails found in this area.\n")
         report["files"]["roads.layer"] = os.path.basename(out_path)
+        if ref_csv_path and guardrails:       # no roads: no rails either
+            report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
         return report
 
     import shapely
@@ -433,7 +457,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     # clip to the map: a vertex past the edge has no ground under it (height 0)
     inside = box(left, bottom, right, top)
     entities: list[str] = []
-    csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count"]
+    csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count,bridge"]
     idx = 0
     trail_surfaces = {"dirt"}
 
@@ -442,6 +466,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         tag = tag_for_highway(hw)
         prefab = tag["prefab"]
         fq = fully_qualified_road_prefab(prefab) or ""
+        bridge = int(_is_bridge(row.get("bridge")))
         geom = row.geometry
         if geom is None or geom.is_empty:
             continue
@@ -486,7 +511,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 entities.append("\n".join(body))
                 report["counts"]["splines"] += 1
                 csv_rows.append(f'{idx},{hw},{tag["surface"]},{tag["width"]},'
-                                f'{prefab},{fq},{len(chunk)}')
+                                f'{prefab},{fq},{len(chunk)},{bridge}')
             if tag["surface"] in trail_surfaces:
                 report["counts"]["trails"] += 1
             else:
@@ -501,6 +526,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         with open(ref_csv_path, "w") as f:
             f.write("\n".join(csv_rows) + "\n")
         report["files"]["roads_reference.csv"] = os.path.basename(ref_csv_path)
+        if guardrails:
+            report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
 
     if debug:
         c = report["counts"]

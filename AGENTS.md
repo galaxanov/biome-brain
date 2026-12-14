@@ -59,18 +59,181 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `tiger` and also takes `geofabrik`. `run-full` and `bundle-full` accept
    `--osm-source overpass|file|geofabrik`.
 
-3. **Object export** (optional). It writes buildings, fences, walls, and power
-   as CSVs:
+3. **Object export** (optional). It writes buildings, fences, walls, power
+   poles and small sites as CSVs:
    ```bash
    biome-brain run <profile.path> --objects --objects-source auto --out out
    ```
    `--objects-source`: `auto` (Overture if `duckdb` present, else OSM),
-   `overture`, or `osm`. Output lands in `out/<profile>/objects/`:
+   `overture`, or `osm` (buildings only; the rest is always OSM). Output lands
+   in `out/<profile>/objects/`:
    `buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
-   `powertowers.csv`, plus `buildings.geojson`, `vectors.geojson`, and an
-   editable `prefab_mapping.json`. CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
-   in Enfusion world metres from the map's SW corner. Prefab paths in
-   `prefab_mapping.json` are placeholders. Swap in real resource names.
+   `powertowers.csv`, `sites.csv` (and `roadside_fences.csv`, see Road-side
+   fences below), plus `buildings.geojson`, `vectors.geojson`,
+   an editable `prefab_mapping.json` and `prefab_mapping.defaults.json` (the
+   built-in mapping it was written from; do not edit).
+   CSV row: `"prefab" PosX PosY PosZ Yaw 0 0 Scale`
+   in Enfusion world metres from the map's SW corner. Every row names a model
+   that ships with Arma Reforger (`src/biome_brain/stockmodels.py`), so nothing
+   is skipped at import and no prefab has to be filled in.
+   - `buildings.csv`: each size class (`shed` under 80 m2, `small` under 300,
+     `medium` under 1,000, `large`) holds a list of models (44 in all: houses,
+     cabins, barns, sheds, garages, workshops). A building takes a model at
+     most 20% + 1 m longer or wider than its outline (the rule), and prefers
+     one that covers at least 45% of its area and whose ground rises under
+     1.5 m beneath it; on steeper ground it takes the one with the least rise
+     that still covers 30% (never a garden shed on a house outline), so some
+     stand partly in the hill. The hash of its position picks among the
+     closest: the same house on every run and in every window. A model that
+     would reach into its neighbour or onto a road (over 1 m2) is fitted again
+     inside its own outline. The row's X/Z is the
+     model's pivot, shifted so the model sits on the outline; the building
+     itself does not move. OSM `building=house`/`garage`/`barn`... picks a
+     house or an outbuilding; untagged outlines of 45-450 m2 get 60% houses.
+     Outlines under 4 m2 are left out. The doors, windows and furniture inside
+     all buildings together stay under `_settings.building_entity_budget`
+     (60,000): over it, buildings first take the plainest model of their kind
+     (a house stays a house, never an open roof without walls), then the
+     plainest model with walls, then the smallest are left out. The export
+     prints how many, and `report.json` `objects.notes.buildings.plainer` and
+     `objects.dropped.over_budget` hold the counts.
+   - `fences.csv`, `walls.csv`: pieces laid end to end along each mapped line
+     (3 and 6 m fence pieces, 4 and 8 m wall pieces), cut at corners over 20
+     degrees, the short piece where the ground rises more than `slope_tol_m`
+     along a long one. A run's last gap is closed only where the joints and
+     ends can take up the extra length (0.3 m per joint, a fifth of the short
+     piece past each end); else it stays open, and a run much shorter than a
+     piece gets none. A line opens where it crosses a road or trail (the road's
+     width plus 1 m, 0.5 m at a foot path). A stretch that runs along a road or
+     trail on its surface is moved sideways off it, to half the road width plus
+     0.5 m from the centreline (`ROAD_SIDE_M`); a piece whose middle is still on
+     a road (squeezed between two) is left out (`report.json`
+     `objects.notes.fence.moved_off_road` / `dropped_on_road`). At most 6,000 fence and 1,500 wall
+     pieces (an entry's `max`, the same default without one; the lines
+     farthest from any building go first; `"max": 0` turns a class off).
+   - `powerlines.csv`: a pole at every mapped pole of a line and evenly between
+     them (50 m apart, 35 m on minor lines, 80 m for lines with mapped towers;
+     `spacing_m`), no wires. Ways of a line that meet end to end are laid as
+     one, and two poles closer than 2 m are one. A filled-in pole on a road
+     slides along its line (up to 15 m) until it is 1 m off the road's edge.
+     `powertowers.csv`: mapped poles on no line. At most 1,500 poles in both
+     files together (`power_pole`'s `max`): over it the filled-in spans widen,
+     then every k-th pole is kept.
+   - `sites.csv` (at most 500 rows): lighthouse, water towers (only a
+     `man_made=water_tower` with `height` or `tower:*`; the rest are ground
+     tanks), storage and water tanks (model by the mapped width; a tank point
+     inside a building outline takes that outline's), masts, latrines, picnic
+     tables, and a picnic table per camp or picnic site (one per 600 m2 of a
+     mapped camp ground, at most 10), 2 m off roads, 4 m off waterways
+     (`rivers.geojson`/`water.geojson` of a features export) and on ground no
+     steeper than 25%; a camp site mapped on a road is moved up to 12 m. Two
+     structures of a kind closer than the model's width are one. No campfire
+     by default: the game's only one (`Fireplace_01`) is lit, lights and
+     sounds from server start and is replicated; add a `fireplace` entry to
+     the mapping to place it beside each table. The building outline under a
+     placed tower or tank gets no house.
+   - `guardrails.csv` (written with `--roads`, into the same folder): crash
+     barrier pieces (12, 6, 3 m) beside motorway, trunk, primary and secondary
+     roads where the ground within 6 m of the paved edge lies over 3 m
+     (`guardrail.drop_m`) under the road, in runs of 24 m or more, open where
+     another road joins, none on bridges. At most 3,000 pieces
+     (`guardrail.max`; over that the drop is raised 0.5 m at a time). A mapped
+     `barrier=guard_rail` is laid as mapped. With no rail the file is written
+     empty (not deleted), so an `-Update` build does not place the old rails
+     from the addon's copy of the bundle.
+
+   `prefab_mapping.json`: per key, `"prefab"` is one resource name or a list
+   to choose from (buildings, fences, walls, guard rails, power poles, sites);
+   the `bush_*`, `chaparral_*`, `rock_*` and `tree` keys take one name, which
+   the Workbench plugin reads at import (a list there is its first name).
+   The models of buildings, fences, walls, poles, sites and rails are chosen
+   in Python and written into the CSVs, so an edit to them does nothing at
+   import until you run `biome-brain objects <bundle>`: it re-picks those
+   classes from the bundle's own files (no download, no re-run), rewrites
+   the CSVs, `report.json` and the object rows of `manifest.json`, and leaves
+   a file whose content does not change untouched (a stopped `-Resume` build
+   stays resumable). The build makes its CSVs with this same step, last
+   (after `--features` and `--roads`): every class and the guard rails stand
+   on the heights the bundle ships (`heightmap.asc`, river channels cut) and
+   keep off the final road lines of `roads.layer`, so `objects` on a bundle
+   nobody edited gives the same CSVs. The road lines are loaded for the
+   objects also when no roads are exported (`--objects` without `--roads`,
+   `bundle-full --no-roads`): they are kept in `objects/road_lines.geojson`
+   (the raw OSM/TIGER lines, no `roads.layer` is written) for a later
+   re-pick. `objects/prefab_mapping.used` records the mapping the
+   CSVs were made with; `Build-EnfusionMap.ps1` prints a WARNING when the
+   mapping was edited since. A bundle built before this version (walls and
+   poles skipped at import, 4 house models) needs `biome-brain objects
+   <bundle>` once, and a new export for `sites.csv`. A mapping file that is
+   not valid JSON (a trailing comma) stops the export or re-pick with exit
+   code 1 and the line of the error; nothing is written over it. Your edits
+   stay; untouched keys follow the built-in mapping of the version you run.
+   A profile's `output.objects` (`mapping`, `power_wires`,
+   `building_entity_budget`) wins over the file for that export and is not
+   kept as an edit: drop it from the profile and the default comes back. A
+   model Biome Brain does not know is placed with its pivot at the outline's
+   middle.
+   `_settings.power_wires: true` is a trial: it writes `<profile>/powerlines.layer`
+   (splines naming the game's power line generator) instead of pole rows, and
+   `Build-EnfusionMap.ps1` does not import that file yet.
+   A source that cannot be reached empties nothing: the last download is used,
+   however old; without one the class's CSV stays as it was (with
+   `sources.osm.source: geofabrik`, buildings and sites then come from the
+   extract). `--no-osm` asks Overpass nothing: buildings and sites come from
+   the Geofabrik extract when the profile uses one (or Overture), every other
+   class keeps what the last export read.
+   The game's buildings carry their doors, windows and furniture as entities:
+   `report.json` `objects.nested_entities` counts them, `objects.models` the
+   models used.
+
+   **Road-side fences** (optional, off by default). Profile key
+   `output.objects.roadside_fences: {enabled: true}` (on in `big-sur` and
+   `point-sur-20k`; `big-sur` has imagery off, so it places none). Fences
+   beside main roads (`roads:`, default motorway, trunk, primary, secondary,
+   tertiary) that OSM does not map, only through grassland (grass biomes;
+   forest, scrub, water, the sea, buildings within 20 m, the map edge and
+   imagery that could not be read end a stretch) and only where the NAIP
+   imagery confirms a line parallel to the road: NDVI is read at 1 m in
+   512 m tiles along the main roads (the profile's `sources.imagery` year and
+   cache; needs `enabled: true`, else one note and no fences), straightened
+   along the road (1 m stations), filtered for a step or a thin line in
+   greenness that holds 100 m, from half width + `edge_clear_m` (7) out to
+   `max_offset_m` (20 m from the centreline of an 8 m road, scaled with the
+   road's width: 11-20 m beside a primary road, 10-15 m beside a tertiary
+   one, 14-35 m beside a motorway). Per stretch one line is taken: the
+   distance most of the found length agrees on; finds more than
+   `offset_tol_m` (3) from it do not count. A stretch is fenced whole when
+   that line covers `min_share` (0.30) of it and `min_confirmed_m` (100 m;
+   70 m when it covers 40%, 50 m for a stretch the map edge cuts), at that
+   line's distance held across the gaps (never more than 3 m from it) and
+   smoothed over 60 m. Left out: where a mapped fence runs along within
+   12 m, water and stream crossings (8 m), the shore, ground over 35
+   degrees, lidar canopy over 5 m (`sources.canopy.path`), any point nearer
+   the road than the fence's own distance (inside a tight bend or a sharp
+   corner), and lines under 60 m (`min_piece_m`). Where a main road ends on
+   another, its fences stop 2 m short of the other road's fence line; road
+   crossings and driveways open as for any fence. The waterways come from
+   the build's features export, or without `--features` are loaded for this
+   step alone (OSM cache, Geofabrik or Overpass; with `--no-osm` a fresh
+   cache only); when they cannot be loaded no road-side fence is placed (one
+   note). NAIP tiles that cannot be read get no fence and one note (tiles
+   read, with holes, failed); a NAIP mosaic with a failed image is not
+   cached (`imagery.ndvi_grid`), so the next build reads it again. The lines
+   go to `objects/roadside_fences.geojson` when the sources are gathered;
+   the pieces go into `objects/roadside_fences.csv`, a class of its own
+   (`roadside_fence` in `prefab_mapping.json`: PoleFence_02, 8 m and 4 m
+   pieces, `max` 3,000; the Workbench plugin imports the file like
+   `fences.csv`), laid whatever happened to the mapped fences' source, so a
+   build and `biome-brain objects <bundle>` give the same rows (`report.json`
+   `objects.roadside_fences`: `pieces`, `left_out_cap`;
+   `objects.roadside_detection`: per road and side `grass_m`,
+   `candidate_m`, `confirmed_m`, `fenced_m`, `no_imagery_m`, offsets; and
+   `ndvi_tiles`, `ndvi_tiles_failed`, `ndvi_tiles_partial`). Switching the
+   option off removes both files at the next build. Point Sur: 4.3 km of
+   fence and 747 pieces on the 5 km test window; 6.2 km and 1,085 pieces on the 20 km
+   map (2,382 mapped fence pieces). `output.objects` as a dict turns the object export on unless it holds
+   `enabled: false` (then it only holds settings for a build with
+   `--objects` or `bundle-full`).
 
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),
@@ -232,7 +395,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
-   `enfusion --write`, `trees`, `fetch`, `build-dem`, `lidar-canopy`,
+   `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
    `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`, and
    `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
