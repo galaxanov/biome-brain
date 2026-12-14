@@ -32,6 +32,9 @@ change):
 
   * scrub cells whose NDVI is under SCRUB_BARE_NDVI_MAX (bare, nothing
     growing) turn to rock from SCRUB_BARE_ROCK_SLOPE_DEG, not from 55;
+    the cells this adds come in patches of SCRUB_BARE_MIN_PATCH_M2 or more
+    (single noisy NDVI pixels made thousands of rock crumbs, each one more
+    material in its terrain block);
   * golden grass (dry_grass) on slopes from ROCKY_GRASS_SLOPE_DEG with NDVI
     under ROCKY_GRASS_NDVI_MAX becomes `rocky_grass`: the same grass with
     loose stones in its clutter (BB_RockyGrass_01), not rock paint. The
@@ -61,6 +64,7 @@ HEADLAND_MIN_PATCH_M2 = 100.0
 
 SCRUB_BARE_NDVI_MAX = 0.10
 SCRUB_BARE_ROCK_SLOPE_DEG = 38.0
+SCRUB_BARE_MIN_PATCH_M2 = 100.0
 
 ROCKY_GRASS_SLOPE_DEG = 28.0
 ROCKY_GRASS_NDVI_MAX = 0.10
@@ -290,15 +294,26 @@ def headland_rock(area, zones, slope, elev, land, *, seed: int = 11) -> np.ndarr
     return out
 
 
-def scrub_bare_rock(slope, ndvi, is_scrub, land) -> np.ndarray:
+def scrub_bare_rock(slope, ndvi, is_scrub, land, *, rock=None, cell_m: float = 0.0) -> np.ndarray:
     """Scrub cells that are bare in the satellite (NDVI under
     SCRUB_BARE_NDVI_MAX) and SCRUB_BARE_ROCK_SLOPE_DEG or steeper. All False
-    without NDVI."""
+    without NDVI. With `cell_m`, the cells it adds to `rock` (the rock the
+    other rules paint) come only in patches of SCRUB_BARE_MIN_PATCH_M2 or
+    more: no crumbs."""
     if ndvi is None or slope is None:
         return np.zeros(np.shape(is_scrub), bool)
     n = np.asarray(ndvi, "float32")
     bare = np.isfinite(n) & (n < SCRUB_BARE_NDVI_MAX)
-    return land & is_scrub & bare & (np.nan_to_num(slope, nan=0.0) >= SCRUB_BARE_ROCK_SLOPE_DEG)
+    out = land & is_scrub & bare & (np.nan_to_num(slope, nan=0.0) >= SCRUB_BARE_ROCK_SLOPE_DEG)
+    if cell_m > 0 and out.any():
+        from scipy.ndimage import label
+        new = out if rock is None else out & ~rock
+        lab, _n = label(new, structure=np.ones((3, 3), bool))
+        sizes = np.bincount(lab.ravel()) * cell_m ** 2
+        small = sizes < SCRUB_BARE_MIN_PATCH_M2
+        small[0] = False
+        out &= ~small[lab]
+    return out
 
 
 def rocky_grass(area, masks: dict, slope, ndvi, *, exclude=None, seed: int = 12) -> np.ndarray:

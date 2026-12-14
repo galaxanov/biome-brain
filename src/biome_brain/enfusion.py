@@ -701,7 +701,7 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         # bare scrub from 38 degrees, and a headland's rock without the NDVI gate
         nd = ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None
         is_scrub = np.isin(biome_id, [b.code for b in biomes if forest_type_for(b) == "scrub"])
-        rock |= hl.scrub_bare_rock(slope, nd, is_scrub, land)
+        rock |= hl.scrub_bare_rock(slope, nd, is_scrub, land, rock=rock, cell_m=area.cell_m)
         zones = hl.headland_zones({"headlands": headlands})
         rock |= hl.headland_rock(area, zones, slope, reg.get("elev", reg.get("dem")), land)
         for name, m in masks.items():

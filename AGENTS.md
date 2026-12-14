@@ -344,8 +344,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      greener, with oat grass, dry thistle, dock and yarrow. It lies 4 m
      (`width_m`) beyond the bed of every road except foot trails, on grass
      only, and none within 25 m (`building_m`) of a building. `fences: true`
-     adds 2 m (`fence_m`) each side of every mapped and road-side fence. It
-     is off by default until the block budget allows it.
+     adds 2 m (`fence_m`) each side of every mapped and road-side fence
+     (off by default and in the profiles: the block budget has no room).
    - `cut_bank` (`BB_CutBank_01`): orange-brown soil with small stones and
      nothing growing, on steep bare ground. `rules`, each [min slope, reach
      m, max NDVI]: `creek` [30, 15, 0.20] beside a creek or river; `coast`
@@ -355,7 +355,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      `false` is off. It goes on grass, and on scrub only where the imagery
      shows it bare. Without imagery the first three rules hold on grass by
      slope alone. It is never under lidar canopy of `canopy_m` (2.5 m) or
-     more, and patches under `min_m2` (40 m2) are left out.
+     more, and patches under `min_m2` (100 m2) are left out.
      `exclude: [{x, y, r_m}]` circles in the map CRS get none; Point Sur
      keeps 420 m around the lighthouse clear, because its dark rock is not
      soil.
@@ -523,7 +523,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    out. The rule works only in the zones' window (no full-map arrays).
    `point-sur-20k` and `big-sur` name the Point Sur rock (598604, 4018515,
    420 m): about 7.3 ha of rock on it (was 1.5). With NDVI, scrub under
-   NDVI 0.10 is rock from 38 degrees (green scrub from 55). Golden grass
+   NDVI 0.10 is rock from 38 degrees (green scrub from 55), in patches of
+   100 m2 or more (`SCRUB_BARE_MIN_PATCH_M2`: single noisy pixels made
+   thousands of rock crumbs, each one more material in its block). Golden grass
    (`dry_grass` and any `dry_grass_*`) of 28 degrees or more (±3 jitter)
    under NDVI 0.10, in patches of 400 m2 or more, becomes `rocky_grass`
    (`BB_RockyGrass_01`: the golden blades with loose stones and rock debris

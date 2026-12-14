@@ -88,8 +88,11 @@ CUT_BANK_CANOPY_M = 2.5
 # patches smaller than this are left as they were: a cell or two of soil is
 # a smudge under the 3 m paint blur, yet takes one of the five materials of
 # its terrain block (Point Sur window: 1,388 blocks with cut bank at 4 m2,
-# 905 at 40 m2, for 26.9 -> 22.3 ha)
-CUT_BANK_MIN_M2 = 40.0
+# 905 at 40 m2, for 26.9 -> 22.3 ha). 100 m2 since the second ground batch:
+# with the grass split, headland rock and rocky grass the window had 542 of
+# 6,400 blocks over five materials at 40 m2 (the writer's own count is the
+# same measure), 464 at 100 m2 with the rock crumbs gone; 1.5 of 6.3 ha go.
+CUT_BANK_MIN_M2 = 100.0
 # a road cut stands above the road: the bank must rise this much over the
 # nearest road-bed cell (a fill slope below the road is grassed over)
 ROAD_CUT_UP_M = 1.0

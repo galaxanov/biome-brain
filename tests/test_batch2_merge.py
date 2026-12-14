@@ -132,3 +132,29 @@ def test_green_pasture_and_the_swale_are_olive_not_the_stock_lawn():
     assert "grass" not in m or not (m["grass"][:, 70:] > 0).any()
     assert (m["dry_grass_green"][:, 72:] > 0).all()
     assert "water_edge" not in m                          # the swale too
+
+
+def test_bare_scrub_rock_adds_no_crumbs():
+    """The bare-scrub rule (38 degrees) adds rock only in patches of
+    SCRUB_BARE_MIN_PATCH_M2 or more: one noisy NDVI pixel is no rock (each
+    crumb is one more material in its 64 m terrain block). A small bare spot
+    beside the other rules' rock is not added either: only the cells this
+    rule adds are measured."""
+    from biome_brain import headland as H
+    n = 60
+    slope = np.full((n, n), 45.0)
+    ndvi = np.full((n, n), 0.5)
+    ndvi[5, 5] = 0.0                       # one bare pixel: 4 m2 at 2 m
+    ndvi[20:30, 20:30] = 0.0               # 400 m2 bare patch
+    ndvi[40:42, 40:42] = 0.0               # 16 m2 beside other rock
+    scrub = np.ones((n, n), bool)
+    land = np.ones((n, n), bool)
+    other = np.zeros((n, n), bool)
+    other[40:50, 42:50] = True
+    raw = H.scrub_bare_rock(slope, ndvi, scrub, land)
+    assert raw[5, 5] and raw[40, 40]       # without cell_m: the old cell rule
+    got = H.scrub_bare_rock(slope, ndvi, scrub, land, rock=other, cell_m=2.0)
+    assert not got[5, 5]
+    assert got[20:30, 20:30].all()
+    assert not got[40:42, 40:42].any()
+    assert H.SCRUB_BARE_MIN_PATCH_M2 == 100.0
