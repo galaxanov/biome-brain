@@ -369,7 +369,8 @@ def test_a_folder_inside_the_checkout_is_recorded_relative_to_it(tmp_path):
     rec = json.load(open(odir / hp.SITES_FILE))
     assert rec["source"]["dir"] == "placements/point-sur-20k"
     assert hp._resolved(rec["source"]["dir"]) == os.path.join(ROOT, "placements", "point-sur-20k")
-    assert sorted(rec["sites"]) == ["point-sur-lightstation"]
+    assert sorted(rec["sites"]) == sorted(hp.read_folder(hp.profile_dir(P())))
+    assert "point-sur-lightstation" in rec["sites"]
     t = _Prof(tmp_path)
     t.output = {"objects": {"placements": True}}
     assert hp.profile_dir(t) == os.path.join(ROOT, "placements", "t")
@@ -588,14 +589,14 @@ def test_the_plugin_imports_handplaced_csv_and_keeps_its_offset():
     assert "Math.Round(nums[7] * 100)" in c and "nums[1] - pos[1]" not in c
 
 
-def test_the_example_site_file_is_clean_and_on_the_test_window():
+def test_the_shipped_site_files_are_clean_and_on_the_map():
     folder = os.path.join(ROOT, "placements", "point-sur-20k")
-    res = hp.check([folder], bounds=(598224, 4016688, 603344, 4021808))
-    assert res == {**res, "errors": 0, "warnings": 0} and res["rows"] == 3
+    res = hp.check([folder], bounds=(589520, 4009520, 610000, 4030000))
+    assert res == {**res, "errors": 0, "warnings": 0} and res["files"] == 8
     rows = []
     for site, text in hp.read_folder(folder).items():
         rows += hp.parse_site(text, site)[0]
-    assert all(hp.is_known(r["prefab"]) for r in rows)
+    assert all(hp.has_size(r["prefab"]) for r in rows)
 
 
 def test_the_import_sheet_lists_the_hand_placed_objects(tmp_path, monkeypatch):
