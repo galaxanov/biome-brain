@@ -244,3 +244,16 @@ def test_the_plugin_imports_the_lines_with_their_width():
     assert 'int wi = t.IndexOf("width: ");' in src and "wi < fq" in src
     assert 'SetVariableValue(gen, null, "RoadWidth", w)' in src
     assert src.count("CreateRoad(name, prefab, width, origin, pts, layerId, generators)") == 2
+
+
+def test_a_crossing_road_split_at_the_highway_opens_the_centre_too(tmp_path):
+    rows = [("primary", STRAIGHT),
+            ("service", [(120.0, 200.0), (120.0, 260.0)]),      # north half of the crossing
+            ("service", [(120.0, 200.0), (121.0, 140.0)]),      # south half, its own way
+            ("service", [(60.0, 200.0), (60.0, 260.0)])]        # a lone side road
+    _rep, _t, lines = _write(tmp_path, rows)
+    cl = sorted((round(p[0][0]), round(p[-1][0])) for _h, p in _kind(lines, "centre_l").values())
+    # 1.75 m + 2 m each side of x = 120; the lone side road leaves the centre alone
+    assert cl == [(0, 116), (124, 248)]
+    el = sorted((round(p[0][0]), round(p[-1][0])) for _h, p in _kind(lines, "edge_l").values())
+    assert el == [(0, 56), (64, 116), (124, 248)]

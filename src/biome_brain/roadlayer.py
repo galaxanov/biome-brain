@@ -506,11 +506,16 @@ def road_markings(pts: list[dict], lines: list, cuts: list,
     out = []
     for kind, paint, off, width in lines:
         # an edge line opens on its own side; a centre line only where a road
-        # crosses (a side road's end is painted over, as on the real road)
+        # crosses (a side road's end is painted over, as on the real road):
+        # one road over it, or two ways meeting it from both sides at once
         side = "l" if off > 0 else "r"
         if kind.startswith("centre"):
-            gaps = sorted((max(0.0, a), min(L, b)) for a, b, sides in cuts
-                          if "end" in sides or {"l", "r"} <= sides)
+            gaps = [(a, b) for a, b, sides in cuts if "end" in sides or {"l", "r"} <= sides]
+            for a1, b1, s1 in cuts:
+                for a2, b2, s2 in cuts:
+                    if s1 == {"l"} and s2 == {"r"} and min(b1, b2) > max(a1, a2):
+                        gaps.append((min(a1, a2), max(b1, b2)))
+            gaps = sorted((max(0.0, a), min(L, b)) for a, b in gaps)
         else:
             gaps = sorted((max(0.0, a), min(L, b)) for a, b, sides in cuts
                           if "end" in sides or side in sides)
