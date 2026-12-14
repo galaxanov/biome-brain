@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 1.18 1.02 0.85 1
+ Color 1.05 0.88 0.68 1
  SpecularIBL 0.502 0.502 0.502 1
  SurfaceProperties "{4FB14A96BBC10CBF}Common/Materials/Game/grass_dry_low_density.gamemat"
  BCRMap "{0C466CD605DB7E38}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_BCR.edds"

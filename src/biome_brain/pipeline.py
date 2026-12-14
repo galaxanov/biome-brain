@@ -449,6 +449,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # `biome-brain objects <bundle>`, so a re-pick with no edit changes nothing
     if want_objects or want_roads:
         from .objects import place_bundle_objects
+        if want_objects:
+            from .outcrops import write_outcrop_settings
+            write_outcrop_settings(odir, profile)       # output.objects.outcrops
         orep = place_bundle_objects(bundle, area, objects=want_objects, mapping=obj_mapping,
                                     unknown=obj_unknown, debug=debug)
         rails = orep.pop("guardrails", None)
@@ -459,6 +462,14 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         if rails is not None and isinstance(report.get("roads"), dict):
             report["roads"]["guardrails"] = rails
 
+    # the late ground paint along the edges of the open land (verge, cut
+    # banks, creek fringe: output.verge / cut_bank / creek_fringe), on the
+    # final roads, fences and river channels; an earlier build's is taken out
+    # when the profile turns them off
+    if (profile.output or {}).get("enfusion", True):
+        from .groundedges import write_ground_edges
+        write_ground_edges(bundle, area, profile.output, debug=debug,
+                           handoff=report.get("handoff"))
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     if (profile.output or {}).get("enfusion", True):

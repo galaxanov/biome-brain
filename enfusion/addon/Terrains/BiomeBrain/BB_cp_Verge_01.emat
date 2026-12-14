@@ -1,0 +1,51 @@
+Grass {
+ Color 1.45 1.18 0.9 1
+ SpecularIBL 0.502 0.502 0.502 1
+ Diffuse 0.109 0.109 0.109 1
+ BCRMap "{09D8A8EA66FDF93D}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_aut_BCR.edds"
+ OpacityMap "{8A50804845DDEB66}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_A.edds"
+ NTOMap "{713B2C031E9DFC28}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_NTC.edds"
+ NormalPower 2.5
+ SatMapBlendMask "{4374DB8A2BBA8FE2}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_aut_MASK.edds"
+ SatMapLerp 0.6
+ SatMapBrightness 0.4
+ Occlusion 10
+ SpecularMul 0.75
+ DielectricReflectance 0.03
+ AOToCavity 1
+ WetnessScale 0.15
+ SSSColorLV -6
+ Plants 24
+ BladesCount 1
+ Height 0.95
+ Edge 0.6
+ EdgeRandomOffset 0.2
+ EdgeBottomScale 0.6
+ Zenith 20
+ ZenithRandomOffset 20
+ Overlap 0.375
+ LayerEdgeHeight 0.85
+ Distribution "3 32 32 32 32 7 7 1 1 1"
+ ScaleDistribution "1.2 0.7 0.7 0.7 0.7 1.2 1.2 1.4 1.1 1.1"
+ DistanceDistribution "0.5 0.9 0.5 0.3 0.7 0.7 1 1 0.5 0.6"
+ ZenithDistribution "0 0 0 0 0 0 0 0 0 0"
+ DistributionAtlasUVs {
+  0.795 1 0.67 1
+  0 0.37 0.37 0.68
+  0 0.37 0.37 0.68
+  0 0.37 0.37 0.68
+  0.405 0.6 0.38 0.699
+  0.71 1 0 0.505
+  0.71 1 0 0.505
+  0.647 0.78 0.525 1
+  0.49 0.638 0.705 1
+  0 0.253 0 0.355
+ }
+ DistributionMap "{5D812E1C8FF864F6}Assets/Clutter/Masks/cp_MountainGrass_01_CMASK.edds"
+ TexPlants 10
+ WindLocalSpeed 0.6
+ WindSmoothness 0.6
+ WindLightness 0.075
+ WindLightnessOffset 0.5
+ ObstacleFlatteningAffection 0.65
+}

@@ -291,8 +291,30 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    that). Chaparral and coastal sage scrub biomes take big mounded bushes
    instead (`PLACEHOLDER_CHAPARRAL_A/B/C`, mapped by `chaparral_a/b/c`;
    4.5–7 m apart, coastal sage at half size 4–5.8 m apart). It also holds a light scatter of low bushes on
-   vegetated dunes and single bushes across grass biomes. The 40,000 counts
-   every bush: dunes and grass get at most a tenth of it. Objects, fences and
+   vegetated dunes and single bushes across grass biomes. With a lidar
+   canopy raster (`sources.canopy.path`, in the map's CRS; another CRS
+   prints a note and keeps the grid) these stand on the real shrub stands,
+   not on a grid (`stands.py`). A stand is canopy 0.5-5 m tall, 4 m2 or
+   more, 2 m clear of tree crowns. It takes a bush at its top, and a bigger
+   one more at its other canopy maxima 5 m apart: ceil(sqrt(area / 25 m2))
+   in all, so 900 m2 takes 6. The model and size follow the canopy height:
+   under 1 m bush_b/c (scale 0.85), 1-2 m bush_a (up to 1.3), from 2 m
+   chaparral_a (0.5-0.8), each times a random 0.85-1.15. Ground the raster
+   does not survey, and every map without a canopy, keeps the even grid (7 m
+   on dunes, 16 m on grass). The 40,000 counts every bush. The open ground
+   gets at most a quarter of it with a canopy (a tenth without), and the
+   scrub fill takes the rest. Under that cap the bushes go in this order:
+   every dune stand's top, then the top of every stand of 1,000 m2 or more,
+   then the other stands' tops (the bigger ones more often, weighted by the
+   root of the area), and only then second and later spots. The dune
+   fields' bushes come out of the same open-ground share: a field's dune
+   grass takes dune bushes on its stands, its other grass none, and the
+   field run is thinned to the count the map has without the fields.
+   `report.json` `features.open_ground` holds `lidar_stands`,
+   `stands_with_bush`, `stand_spots`, `stand_bushes`, `grid_bushes` (and
+   `field_bushes` with dune fields). Point Sur window: about 10,000
+   open-ground bushes on lidar stands, every stand of 1,000 m2 or more
+   included; the scrub fill goes from about 36,000 to 30,000. Objects, fences and
    roads are clipped to the map square. `--features` also writes
    `<profile>/rivers.layer`: one spline per river/stream/canal in flow
    direction, Y on the channel bed and never rising downstream, and cuts each
@@ -311,6 +333,101 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
    holds boulders in and beside the channels (`PLACEHOLDER_ROCK_A/B/C`, mapped
    by `rock_a/b/c`; denser where the channel falls over 2%).
+
+   **Edge paint** (optional, profile keys `output.verge`, `output.cut_bank`,
+   `output.creek_fringe`: `true` or a dict of settings; `enabled: false`
+   turns one off; on in `point-sur-20k` and `big-sur`). Three late
+   ground-paint layers are written after the objects step, on the bundle's
+   final roads, fences and river channels (`groundedges.py`, the way the
+   riverbed is added). They are paint only and add no entity.
+   - `verge` (`BB_Verge_01`): the golden grass, taller (0.95 m) and a little
+     greener, with oat grass, dry thistle, dock and yarrow. It lies 4 m
+     (`width_m`) beyond the bed of every road except foot trails, on grass
+     only, and none within 25 m (`building_m`) of a building. `fences: true`
+     adds 2 m (`fence_m`) each side of every mapped and road-side fence
+     (off by default and in the profiles: the block budget has no room).
+   - `cut_bank` (`BB_CutBank_01`): orange-brown soil with small stones and
+     nothing growing, on steep bare ground. `rules`, each [min slope, reach
+     m, max NDVI]: `creek` [30, 15, 0.20] beside a creek or river; `coast`
+     [30, 40, 0.15] above the sea; `road` [35, 12, 0.15] beside a road bed
+     and at least `road_up_m` (1 m) above it (a cut, not a fill); `grass`
+     [38, null, 0.10]: steep grass anywhere, with imagery only. A rule set to
+     `false` is off. It goes on grass, and on scrub only where the imagery
+     shows it bare. Without imagery the first three rules hold on grass by
+     slope alone. It is never under lidar canopy of `canopy_m` (2.5 m) or
+     more, and patches under `min_m2` (100 m2) are left out.
+     `exclude: [{x, y, r_m}]` circles in the map CRS get none; Point Sur
+     keeps 420 m around the lighthouse clear, because its dark rock is not
+     soil.
+   - `creek_fringe` (`BB_CreekFringe_01`): lush grass with nettle, dock and
+     oat grass, 3 m (`near_m`) beyond the cut of every creek through grass,
+     and out to 6 m (`far_m`) where NDVI is 0.18 (`ndvi_min`) or more.
+   - Grass here is `grass`, any `*_grass` surface and its splits
+     (`dry_grass_green`, `dry_grass_bare`, `rocky_grass`); the dune fields'
+     sand, dune grass and swale paint are not, so no strip crosses them.
+   - A wrong key or value stops the profile load.
+   - Masks are `handoff/surface_<name>.png`. In `surface_layers.json` the
+     layers sit after the forest floors (verge, creek_fringe) and under rock
+     (cut_bank). Cut bank wins over creek fringe, and creek fringe over
+     verge.
+   - `report.json` `handoff.edges` holds the hectares per layer and per
+     cut-bank rule. `handoff.surface_layers` and `surface_masks` include the
+     late layers. `biome-brain objects <bundle>` does not repaint them.
+
+   **Objects placed by hand** (kept across every rebuild). Put a CSV per
+   site in `placements/<profile name>/<site>.csv` (or the folder
+   `output.objects.placements` names; `false` turns it off, `true` is the
+   default folder). Header row, then one row per object:
+   ```
+   prefab,easting,northing,height,yaw,scale,note
+   "{F08D8E78433D713A}Prefabs/Structures/Houses/Shed/Shed_01/Shed_01.et",598641.8,4018477.6,ground,0,1,shed below the lighthouse
+   ```
+   - `prefab` is a game resource name. One Biome Brain does not know
+     (`stockmodels.py`) is placed and reported. `PLACEHOLDER_<KEY>` is
+     mapped at import by `prefab_mapping.json`, with that key's
+     `yaw_offset` added, and a key the built-in mapping lacks is a warning.
+   - `easting`/`northing` are where the model's pivot stands, in the
+     profile's CRS (EPSG:26910 at Point Sur), not local map metres: one file
+     serves a window and the full map. Values under 1,000, or a row off the
+     map that would lie on it read as local metres, are errors.
+   - `height` is empty or `ground`, or `ground+0.5`/`ground-0.3` (metres
+     above or below the ground, at most 100).
+   - `yaw` is compass degrees clockwise from north (the model's +Z), default
+     0. `scale` defaults to 1 (0.1-10). `note` is free text. Lines starting
+     with `#` are comments.
+   - The object step (`run`/`bundle-full` with objects, and `biome-brain
+     objects <bundle>`) reads the folder as it is now: a deleted folder
+     means no hand-placed objects. It copies the files into
+     `objects/handplaced_sites.json`. A re-pick of a bundle away from the
+     checkout uses that copy and says so. A profile with no site folder
+     writes no hand-placed files.
+   - It writes `objects/handplaced.csv`: clipped to the map square, at most
+     3,000 rows per map (`_settings.handplaced_max` or
+     `output.objects.handplaced_max`). Y is the shipped heightmap as the
+     Workbench terrain holds it, plus the offset. A row with an offset
+     carries it as a 9th number, which the Workbench plugin keeps over the
+     live ground (entity `BB_Obj_handplaced_<n>_z<cm>`, also after
+     settling). It also writes `objects/handplaced.geojson`, the footprints.
+   - Generated objects make room: a mapped building outline 30% of whose own
+     area a hand-placed building covers gets no model (it comes back when
+     the row goes); a generated building model on a hand-placed object is
+     fitted again inside its outline, and left out only if it still
+     overlaps it by over 1 m2; fence, wall, road-side fence and guard rail
+     pieces, site objects (by their width) and poles on a hand-placed
+     footprint (1 m around it) are left out; lidar lone trees (3 m) are
+     dropped before the tree cap, so the room goes to other crowns; bushes
+     and boulders (1 m) are taken off.
+   - The doors and furniture of hand-placed buildings count in
+     `objects.nested_entities` and are paid from `building_entity_budget`
+     first.
+   - `report.json` `objects.handplaced` holds `rows`, `sites`, `outside`,
+     `unknown_prefabs`, `errors`, `over_cap`, `nested_entities`, `cleared`
+     and `problems`. `manifest.json` has a `handplaced` layer row. The
+     Workbench plugin imports the file like `sites.csv`.
+   - Check site files without building: `biome-brain placements <files or
+     folders> [--bundle <bundle>] [--json]` (read-only; exit code 1 on an
+     error). `placements/point-sur-20k/point-sur-lightstation.csv` is the
+     example (3 rows: a shed, a water tank, a picnic table).
    Forest areas in `handoff/vegetation_outlines.txt` are cut back from the
    roads of `roads.layer` (half the road width plus 1 m), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
@@ -391,6 +508,64 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    NAIP still feeds NDVI and the tree finder. A missing file falls back to
    NAIP.
 
+   **Headlands and rocky slopes** (`headland.py`). Profile key
+   `output.headlands`: a list of zones, each `{name, center: [e, n],
+   radius_m}` or `{name, polygon: [[e, n], ...]}` in the terrain's CRS
+   (optional `rock_slope_deg`, 0-90, and `fade_m`, over 0). A bad zone stops
+   the profile load. Inside a zone, rock paint needs only 32 degrees and no
+   NDVI. The limit is 5 degrees lower per metre the ground stands above its
+   mean within 8 m (ribs), higher in gullies, and jittered by world-lattice
+   noise (±6 degrees, 10 m). It fades to nothing at the zone's edge (a
+   circle is at full strength out to 75% of its radius; a polygon from
+   `fade_m`, default 100 m, inside its edge), measured on the zone itself,
+   so a `--window` that cuts a zone paints what the full map paints. Rock
+   under 6 m wide, below 1 m elevation, or in patches under 100 m2 is left
+   out. The rule works only in the zones' window (no full-map arrays).
+   `point-sur-20k` and `big-sur` name the Point Sur rock (598604, 4018515,
+   420 m): about 7.3 ha of rock on it (was 1.5). With NDVI, scrub under
+   NDVI 0.10 is rock from 38 degrees (green scrub from 55), in patches of
+   100 m2 or more (`SCRUB_BARE_MIN_PATCH_M2`: single noisy pixels made
+   thousands of rock crumbs, each one more material in its block). Golden grass
+   (`dry_grass` and any `dry_grass_*`) of 28 degrees or more (±3 jitter)
+   under NDVI 0.10, in patches of 400 m2 or more, becomes `rocky_grass`
+   (`BB_RockyGrass_01`: the golden blades with loose stones and rock debris
+   as clutter, no entities): about 36 ha on the 5 km window.
+   Write-SurfaceLayers puts it in the grass family. Rock (headland or not)
+   and rocky grass win over the grass split and the dune fields where they
+   meet. `BB_Rock_01` takes 30% satellite colour (SatMapBlend 0.3),
+   everywhere on the map.
+
+   **Outcrops** (`outcrops.py`, off by default and in every profile).
+   `output.objects.outcrops: {enabled: true, max: N}` (`max` a whole number
+   of 0 or more, checked at profile load) writes `objects/outcrops.csv` in
+   the last object step (`objects/outcrops.json` holds the setting;
+   `biome-brain objects <bundle>` gives the same rows; switching it off
+   removes both files and, on a re-pick, the report and manifest rows).
+   - Groups of the game's granite rocks: on headland rock paint at least 6 m
+     wide, one GraniteRock / GraniteSurfaceStone outcrop, or a GraniteCliff
+     on faces of 50 degrees or more within 40 m of the sea, plus 2-6
+     boulders and stones 2.5-8 m around it, groups 22 m apart, ribs first;
+     at bluff toes and beach ends (under 30 degrees, 1-8 m above the sea,
+     within 30 m of it, a 35-degree face at least 5 m higher within 25 m),
+     3-12 beach stones and boulders, groups 60 m apart, 40% with a small
+     granite anchor.
+   - A group's small rocks keep (r1 + r2)/2 from each other and 0.6 of the
+     outcrop's footprint radius from its centre. Rocks keep 3 m off roads,
+     4 m off buildings, and stay out of river beds and the sea.
+   - At most 1,500 per map (`max` lowers it); whole groups are dropped,
+     shore groups first.
+   - Rows are `"prefab" X Y Z Yaw Pitch Roll Scale`. Pitch and Roll are the
+     degrees the model's +Z end and +X side are raised: 0.8 of the slope, a
+     combined tilt of at most 35 degrees; cliff pieces stand upright. Y is
+     the ground less a sink that puts the footprint into the ground all
+     round. The Workbench plugin imports them with those angles and that
+     sink and does not re-seat them (the pitch and roll signs are not yet
+     checked in Workbench).
+   - `report.json` `objects.outcrops`: `pieces`, `groups`,
+     `pieces_by_place`, `models`, `left_out_cap`. `ENFUSION_IMPORT.md` lists
+     the file. On the 5 km window: 863 rocks (449 on the rock, 414 at the
+     shore) when turned on.
+
 4. **Check a result**. JSON for agents:
    ```bash
    biome-brain doctor <profile.path> --out out --json
@@ -428,7 +603,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
-   again. Never refused: `inspect`, `doctor`, `profiles`,
+   again. Never refused: `inspect`, `doctor`, `profiles`, `placements`,
    `status`, `enfusion` without `--write`, `fetch --dry-run`,
    `Remove-BiomeBrainImport.ps1 -WhatIf`, `gui`.
    ```bash
@@ -546,23 +721,37 @@ tiled build see the same ground) or within 16 m of such ground (holes filled; `r
 takes all the grass, a sand flat). It is painted by the satellite: `sand`
 under NDVI 0.03, 0.09 on crests (ground above its 8 m Gaussian), both
 warped by 0.05 of world-fixed noise (`enfusion.edge_noise`, 12 m and 4 m)
-so the sand frays into the grass (single cells left out), `water_edge`
-(coastal grass, a damp swale) over 0.22 in hollows only, `dune` (beach
-grass) between; without NDVI all `dune`. Its grass bushes become dune
+so the sand frays into the grass (single cells left out), a damp swale
+over 0.22 in hollows only, painted `dry_grass_green` (the olive grass; the
+stock coastal grass, `water_edge`, read as a mint-green spring lawn),
+`dune` (beach grass) between; without NDVI all `dune`. Dune grass over
+NDVI 0.25 is painted the same olive, hollow or not (`DUNE_GREEN_NDVI_MIN`;
+the pale beach grass blades took the photo's green and read as mint).
+Every edge is then frayed (`enfusion.fray_edges`) in world-fixed clumps of
+about 7 m (`clump_random`, `FRAY_CLUMP_M`; single cells vanish in the
+writer's 3 m blur): the band is 18 m wide for sand (`DUNE_SAND_FRAY_M`; no
+sand more than 0.08 NDVI over its limit), 6 m for swales, 14 m for the
+field's own edge into the grass beside it (inside the polygon and below
+`max_elev_m` only) and 16 m between the field and the scrub inside the
+polygon (`DUNE_SCRUB_FRAY_M`). The scrub and green-grass parts are paint
+only: biomes and bushes stay. Its grass bushes become dune
 bushes, and the dune bushes inside a field are thinned so dune plus grass
 bushes are no more than the map had without the fields (none added, also
 where the 4,000 open-ground cap does not bind). A bad entry stops the
 profile load. Point Sur window: 31.6 ha (dune 18, sand 10, swale 3.7),
-none east of Highway 1.
+none east of Highway 1. The dune fields' bushes share the open-ground
+share of the bush cap with the lidar shrub stands (Feature export).
 
 `output.surface_materials` maps a surface name to an Enfusion terrain
 material, `"{GUID}path.emat"`. Surfaces left out take
 `Write-SurfaceLayers.ps1`'s defaults. Surface names, bottom to top
 (`enfusion.SURFACE_PAINT_ORDER`): `grass`, `dry_grass`, `dry_grass_green`,
-`dry_grass_bare`, `crop`, `dirt`,
+`dry_grass_bare`, `rocky_grass`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
-`pine_floor`, `redwood_floor`, `dune`, `water_edge`, `gravel`, `asphalt`,
-`sand`, `rock`, `riverbed`, `road_bed`. A biome's surface comes from
+`pine_floor`, `redwood_floor`, `verge`, `creek_fringe`, `dune`,
+`water_edge`, `gravel`, `asphalt`, `sand`, `cut_bank`, `rock`, `riverbed`,
+`road_bed` (`verge`, `creek_fringe` and `cut_bank` are the late edge
+layers, `rocky_grass` the headland rule's). A biome's surface comes from
 `enfusion.surface_for`: the listed Big Sur keys, else whole words of the key
 (`redwood` -> `redwood_floor`; `oak` with `woodland` or `savanna` ->
 `oak_floor`; a conifer word, `ponderosa` or `subalpine` -> `pine_floor`;
@@ -576,13 +765,17 @@ With NDVI, `dry_grass` is mottled by the satellite (`enfusion.grass_mottling`:
 NDVI smoothed over 3 m, less 0.05 of world-fixed noise (`edge_noise`, 20 m
 and 7 m, so patches fray instead of following a smooth contour), then a
 3 x 3 majority): `dry_grass_green` over NDVI 0.25, `dry_grass_bare` under
-0.0 (bare soil, trails, cattle tracks), golden `dry_grass` between. On a map that paints `dry_grass`, built land with no
-biome takes `dry_grass` instead of the lawn, and with NDVI `grass` (the
-green lawn) stays only where NDVI is over 0.25 (`LAWN_NDVI_MIN`); pasture
-(grass-kind biomes, not a wet meadow) under it becomes `dry_grass`. Point
-Sur window, before -> after: `grass` 67 -> 15 ha, `dry_grass` 822 -> 587,
-`dry_grass_green` 63, `dry_grass_bare` 57; grass cells over 100 m from a
-change of surface 10.7% -> 0.7%.
+0.0 (bare soil, trails, cattle tracks), golden `dry_grass` between. Bare
+patches narrower than 14 m (`GRASS_BARE_MIN_WIDTH_M`) stay golden (they
+read as small pale discs), and the rest fray into the gold over 10 m
+(`GRASS_BARE_FRAY_M`, as the dune field edges do). On a map that paints
+`dry_grass`, built land with no biome and pasture (grass-kind biomes, not a
+wet meadow) take `dry_grass`, and with NDVI over 0.25 (`LAWN_NDVI_MIN`)
+`dry_grass_green`, the olive grass: the stock lawn (`grass`, Grass_01)
+read as a mint-green spring meadow. A wet meadow keeps `grass`. Point Sur
+window (first ground batch), before -> after: `grass` 67 -> 15 ha (now 0
+on land), `dry_grass` 822 -> 587, `dry_grass_green` 63, `dry_grass_bare`
+57; grass cells over 100 m from a change of surface 10.7% -> 0.7%.
 
 Biome Brain's own ground materials (`enfusion/addon/Terrains/BiomeBrain`,
 ground cover in `enfusion/addon/Configs/Clutter/BiomeBrain`) are copied into
@@ -605,7 +798,8 @@ the golden ground cover, so no clutter seam at the gold, and olive blades
 `BB_cp_GreenGrass_01`, the gold blades less orange, taking 0.3 of their
 colour from the satellite map: the stock set's yellow flowers and green
 blades read as a spring meadow), `dry_grass_bare` = `BB_GrassBare_01` (red-brown soil, short
-sparse blades `BB_cp_GrassBare_01`, no clutter); both blend the satellite
+sparse blades `BB_cp_GrassBare_01`, no clutter; tinted a mid tan, Color
+1.05 0.88 0.68, as the paler 1.18 1.02 0.85 read white from 25 m); both blend the satellite
 map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 (a dropped one's ground goes to the golden grass). `oak_floor` =
 `BB_OakFloor_01` (the same grass with leaf litter, the same
@@ -623,9 +817,13 @@ for the new ground. Rules: steep land (38°; 55° under scrub and `dry_grass`)
 is `rock`; no-biome land by the sea (within 600 m, under 40 m) is `dune`
 where plants grow and `sand` where the satellite shows bare ground or in the
 30 m beach band. A terrain block (32 cells) holds 5 materials. Where more
-meet, the writer keeps the road and river beds and the strongest others,
-gives a dropped material's ground to a like one in the block, and prints
-`N of M blocks had more than 5 materials`. The base layer (the first surface
+meet, the writer keeps the road and river beds first, drops the `verge`
+first and the `creek_fringe` next (`DropFirst`), then the others with the
+least paint in the block, gives a dropped material's ground to a like one in
+the block (`Families`: the grass family is `grass`, `dry_grass`,
+`dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,
+`water_edge`, `verge`, `creek_fringe`; `cut_bank` goes with the road beds
+and dirts), and prints `N of M blocks had more than 5 materials`. The base layer (the first surface
 in paint order) shows only where no mask paints.
 
 Air. A new world gets Everon's exposure (`Lighting_Eden.et` values), the

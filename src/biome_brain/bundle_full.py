@@ -312,6 +312,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         # cut) and the final road lines: the same step as `biome-brain objects`
         t0 = time.time()
         from .objects import place_bundle_objects
+        if run_objects:
+            from .outcrops import write_outcrop_settings
+            write_outcrop_settings(odir, profile)       # output.objects.outcrops
         orep = place_bundle_objects(out_dir, area, objects=run_objects, mapping=obj_mapping,
                                     unknown=obj_unknown, debug=debug)
         rails = orep.pop("guardrails", None)
@@ -322,6 +325,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         if rails is not None and isinstance(report.get("roads"), dict):
             report["roads"]["guardrails"] = rails
         t["objects"] = t.get("objects", 0.0) + time.time() - t0
+    # the late ground paint along the edges of the open land (verge, cut
+    # banks, creek fringe: output.verge / cut_bank / creek_fringe), on the
+    # final roads, fences and river channels; an earlier build's is taken out
+    # when the profile turns them off
+    if (profile.output or {}).get("enfusion", True):
+        from .groundedges import write_ground_edges
+        write_ground_edges(out_dir, area, profile.output, debug=debug,
+                           handoff=report.get("handoff"))
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     t0 = time.time()

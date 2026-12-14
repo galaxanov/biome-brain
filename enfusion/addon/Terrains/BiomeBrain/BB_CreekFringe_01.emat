@@ -1,0 +1,31 @@
+TerrainMaterial {
+ Color 0.92 0.96 0.8 1
+ SpecularIBL 0.392 0.392 0.392 1
+ Diffuse 1 1 1 1
+ SurfaceProperties "{D95CA83488B14558}Common/Materials/Game/grass_lush_tall.gamemat"
+ BCRMap "{05DC4DC16ECA3E4F}Terrains/Common/Surfaces/Data/GrassWild_01_BCR.edds"
+ NHOMap "{22EB06856D8C7858}Terrains/Common/Surfaces/Data/GrassWild_01_NHO.edds"
+ DielectricReflectance 0.02
+ ScaleUV 3.9
+ ParallaxScale 0.04
+ SatMapBlend 0.5
+ SatMapBrightness 0.45
+ LocalShadowBias 0.6
+ CavityFromAO 1
+ DetailMaxDistance 50
+ DetailBlendDistance 50
+ PlantMat "{FD083360E177822F}Assets/Clutter/Procedural/cp_grass_03_coastal.emat"
+ ClutterConfig "{3BA0B0EC81A7F744}Configs/Clutter/BiomeBrain/BB_c_set_CreekFringe_01.conf"
+ DebugColor 0.35 0.6 0.3 1
+ BCRMiddleMap "{31F0438B9A02F29A}Terrains/Common/Surfaces/Data/Grass_03_Middle_BCR.edds"
+ NHOMiddleMap "{8BB579803DEA5C91}Terrains/Common/Surfaces/Data/Grass_01_Middle_NHO.edds"
+ MiddleNOBlend 0
+ MiddleNOPower 1
+ MiddleBCRBlend 0
+ WetnessScale 0.4
+ WaterAccumDetail 0.3
+ WaterAccumMiddle 0.3
+ WetnessFadeOverride 1
+ WetnessFadeStart 5
+ WetnessFadeSize 20
+}
