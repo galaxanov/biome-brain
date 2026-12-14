@@ -457,12 +457,14 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
             # monolith when imagery is enabled; None -> canopy-only, as before.
             ndvi = None
             if imagery_on:
-                from .imagery import ndvi_grid, open_scrub_to_grass
+                from .imagery import ndvi_grid, open_scrub_lidar_kwargs, open_scrub_to_grass
                 ndvi = ndvi_grid(ta, cache_dir=icache, year=img.get("year"))
                 if img.get("open_scrub_to"):
+                    # lidar gate, read per tile (a window of the canopy raster)
+                    gate = open_scrub_lidar_kwargs(profile, ta) if ndvi is not None else {}
                     biome_id, _ = open_scrub_to_grass(
                         biome_id, ndvi, profile.biomes, img["open_scrub_to"],
-                        ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=cell)
+                        ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=cell, **gate)
             zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
                               halo_m=halo_m, cell_m=cell)
             density, dclass = build_density(

@@ -427,16 +427,109 @@ def carve_gaps(density: np.ndarray, ndvi: np.ndarray | None, biome_id,
     return out, gap
 
 
+# Lidar gate on the scrub openings. Summer-dormant coastal sage (black sage,
+# sagebrush, coyote brush) reads as low an NDVI as the dry grass between it, so
+# NDVI alone opened real sage stands to grass. Where the lidar canopy raster
+# (sources.canopy) covers a cell, it opens only when the lidar shows no shrubs
+# there: over the same 5 m as the NDVI mean, the canopy is under OPEN_CHM_MAX_M
+# on average and under OPEN_SHRUB_MAX of it stands SHRUB_MIN_M or taller.
+# Cells the lidar did not survey keep the NDVI rule.
+SHRUB_MIN_M = 0.5         # canopy this tall or taller counts as shrub
+OPEN_CHM_MAX_M = 0.4      # 5 m mean canopy height under which a cell may open
+OPEN_SHRUB_MAX = 0.2      # 5 m share of shrub canopy under which a cell may open
+
+
+def lidar_shrub_grid(chm_path: str, area: TerrainArea, *,
+                     shrub_min_m: float = SHRUB_MIN_M):
+    """Mean canopy height (m) and shrub share (canopy of shrub_min_m or more)
+    of a lidar canopy-height raster (lidar.canopy_height: uint8 half metres,
+    255 = unsurveyed) on the grid of `area`, both cell averages of the source.
+    Only the window around the grid is read (run-full calls it per tile).
+    NaN where the lidar has no surveyed cell. Returns (height_m, shrub_share)."""
+    import rasterio
+    from rasterio.warp import Resampling, reproject, transform_bounds
+    from rasterio.windows import Window, from_bounds
+    from .lidar import CHM_NODATA, CHM_STEP_M
+    height = np.full(area.shape, np.nan, "float32")
+    shrub = np.full(area.shape, np.nan, "float32")
+    with rasterio.open(chm_path) as src:
+        b = area.bounds
+        if src.crs and area.crs and src.crs != area.crs:
+            b = transform_bounds(area.crs, src.crs, *b)
+        pad = 2.0 * max(abs(src.transform.a), abs(src.transform.e), area.cell_m)
+        win = from_bounds(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad,
+                          transform=src.transform)
+        win = win.round_offsets().round_lengths()
+        if not (win.col_off < src.width and win.row_off < src.height
+                and win.col_off + win.width > 0 and win.row_off + win.height > 0):
+            return height, shrub                   # the lidar misses the grid
+        win = win.intersection(Window(0, 0, src.width, src.height))
+        raw = src.read(1, window=win)
+        tf = src.window_transform(win)
+        nod = src.nodata if src.nodata is not None else CHM_NODATA
+        surveyed = raw != nod
+        h = np.where(surveyed, raw.astype("float32") * CHM_STEP_M, np.nan)
+        s = np.where(surveyed, (h >= shrub_min_m).astype("float32"), np.nan)
+        for arr, out in ((h, height), (s, shrub)):
+            reproject(source=arr.astype("float32"), destination=out,
+                      src_transform=tf, src_crs=src.crs,
+                      dst_transform=area.transform, dst_crs=area.crs,
+                      resampling=Resampling.average, src_nodata=np.nan,
+                      dst_nodata=np.nan)
+    return height, shrub
+
+
+def open_scrub_lidar_kwargs(profile, area: TerrainArea) -> dict:
+    """open_scrub_to_grass keyword arguments for the lidar gate: the profile's
+    canopy raster (sources.canopy.path) on the grid of `area`, and the limits
+    (sources.imagery.open_chm_max_m / open_shrub_max / open_shrub_min_m).
+    Empty (the NDVI rule alone) without a canopy raster on disk or with
+    open_lidar: false."""
+    from .enfusion import canopy_path
+    img = (getattr(profile, "sources", None) or {}).get("imagery") or {}
+    path = canopy_path(profile)
+    if not path or img.get("open_lidar", True) is False:
+        return {}
+    try:
+        chm, shrub = lidar_shrub_grid(
+            path, area, shrub_min_m=float(img.get("open_shrub_min_m", SHRUB_MIN_M)))
+    except Exception as e:                       # a broken raster: NDVI rule alone
+        print(f"  WARNING: lidar canopy unreadable for the scrub openings "
+              f"({type(e).__name__}: {e}); NDVI alone decides.")
+        return {}
+    return {"chm": chm, "shrub": shrub,
+            "chm_max_m": float(img.get("open_chm_max_m", OPEN_CHM_MAX_M)),
+            "shrub_max": float(img.get("open_shrub_max", OPEN_SHRUB_MAX))}
+
+
+def _nan_mean(a: np.ndarray, k: int) -> np.ndarray:
+    """k-cell moving mean of the finite cells of `a` (NaN where none)."""
+    from scipy import ndimage
+    ok = np.isfinite(a)
+    num = ndimage.uniform_filter(np.where(ok, a, 0.0).astype("float32"), size=k)
+    den = ndimage.uniform_filter(ok.astype("float32"), size=k)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(den > 1e-6, num / np.maximum(den, 1e-6), np.nan).astype("float32")
+
+
 def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
                         grass_key: str, *, ndvi_max: float = 0.15,
-                        min_m2: float = 200.0, cell_m: float = 1.0):
+                        min_m2: float = 200.0, cell_m: float = 1.0,
+                        chm: np.ndarray | None = None,
+                        shrub: np.ndarray | None = None,
+                        chm_max_m: float = OPEN_CHM_MAX_M,
+                        shrub_max: float = OPEN_SHRUB_MAX):
     """CALVEG maps scrub as whole hillside polygons, but on the Big Sur coast a
     good fifth of a mapped chaparral or coastal scrub slope is open dry grass
     (NAIP is flown in summer, when that grass is brown: NDVI under ~0.15, where
     evergreen shrub reads 0.3+). Those cells become the `grass_key` biome, in
     patches of min_m2 or more (smoothed, so single bare pixels between shrubs
     stay scrub). Forests are left alone: their openings are clearings already.
-    Returns (biome_id, opened mask)."""
+    With the lidar (`chm`, mean canopy height in m, and `shrub`, the share of
+    canopy SHRUB_MIN_M or taller, as lidar_shrub_grid gives them) a cell opens
+    only where its 5 m means are under chm_max_m and shrub_max: dormant sage
+    is as brown as the grass, but the lidar sees it. Cells with no lidar keep
+    the NDVI rule. Returns (biome_id, opened mask)."""
     from scipy import ndimage
     none = np.zeros(biome_id.shape, bool)
     if ndvi is None or not grass_key:
@@ -454,6 +547,10 @@ def open_scrub_to_grass(biome_id: np.ndarray, ndvi: np.ndarray | None, biomes,
     k = max(1, int(round(5.0 / cell_m)))
     smooth = ndimage.uniform_filter(np.where(valid, ndvi, 1.0).astype("float32"), size=k)
     open_ = in_scrub & valid & (smooth < ndvi_max)
+    for arr, top in ((chm, chm_max_m), (shrub, shrub_max)):
+        if arr is not None and top is not None:
+            m = _nan_mean(arr, k)
+            open_ &= ~(np.isfinite(m) & (m >= top))     # the lidar sees shrubs
     open_ = ndimage.binary_opening(open_, iterations=1)
     lab, n = ndimage.label(open_)
     if n:
@@ -560,3 +657,218 @@ def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | Non
             del h, out
     Image.fromarray(rgb, "RGB").save(png)
     return rep
+
+
+# --------------------------------------------------------------------------- #
+# Satellite map season grade: dry-season colour on the grass
+# --------------------------------------------------------------------------- #
+# The satellite map is a spring or early-summer photo (ESRI, NAIP), so the far
+# pasture reads olive green (Point Sur: median 131,132,105 on dry grass, G > R
+# on half of it) next to the golden grass clutter close by, and the grass
+# blades take its colour too (SatMapLerp). sources.imagery.satmap_grade moves
+# the hue and chroma of grass-kind cells toward a season's grass colour and
+# keeps each pixel's brightness (the mean of R, G and B: the 10-40 m light and
+# dark mottling stays, and so does the tree finder's brightness). The grade is
+# a colour ratio, not an absolute colour: Write-SatelliteMap scales the whole
+# image's exposure. Its strength falls with NDVI: green swales, irrigated
+# fields and tree crowns keep their colour. Below NDVI 0 it falls too: dune
+# sand, wet dark swales and bare ground are not grass (Point Sur: pale dune
+# sand 163,155,135 at NDVI -0.06; dry grass from 0.0 up, median 0.10), and
+# very bright pixels (sand, rock, roofs) taper off. Scrub, forest,
+# water-edge, built land and the sea are never touched, nor are the profile's
+# dune fields (output.dune_fields): their grass is painted beach grass, sand
+# and coastal swale, not golden grass, and keeps the photo's colour.
+SATGRADE_SEASONS = {"summer": (1.0, 0.84, 0.55)}   # R:G:B of dry golden grass
+SATGRADE_STRENGTH = 0.7
+SATGRADE_NDVI = (0.10, 0.30)    # full grade under the first, none over the second
+SATGRADE_BARE_NDVI = (0.0, -0.06)  # full grade over the first, none under the second
+SATGRADE_NDVI_SMOOTH_M = 6.0    # NDVI mean over this: a lone crown does not punch a hole
+SATGRADE_BRIGHT = (175.0, 215.0)   # mean RGB: the grade fades out between these
+GRADE_STRIP_PX = 16 * 1024 * 1024  # the image is graded in strips of about this many pixels
+
+
+def satmap_grade_settings(img: dict | None) -> dict | None:
+    """sources.imagery.satmap_grade as settings, or None when it is off.
+    `true` or a dict (`season`, `strength`, optional `ratio` [r, g, b],
+    `ndvi` [full, none] (green side), `bare_ndvi` [full, none] (sand side),
+    `biomes` [keys]; `enabled: false` turns it off).
+    Raises ValueError for an unknown season or a strength outside 0..1."""
+    raw = (img or {}).get("satmap_grade")
+    if not raw:
+        return None
+    if raw is True:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"sources.imagery.satmap_grade: true or a dict, not {raw!r}")
+    if raw.get("enabled", True) is False:
+        return None
+    season = str(raw.get("season", "summer"))
+    if "ratio" in raw:
+        try:
+            ratio = tuple(float(v) for v in raw["ratio"])
+        except TypeError:
+            ratio = ()
+        if len(ratio) != 3 or min(ratio) <= 0:
+            raise ValueError("sources.imagery.satmap_grade.ratio: three numbers over 0 (R, G, B)")
+    elif season in SATGRADE_SEASONS:
+        ratio = SATGRADE_SEASONS[season]
+    else:
+        raise ValueError(f"sources.imagery.satmap_grade.season: {season!r} is not one of "
+                         f"{', '.join(SATGRADE_SEASONS)} (or give a ratio)")
+    try:
+        return _satmap_grade_values(raw, season, ratio)
+    except TypeError as e:          # a null or a list where a number goes
+        raise ValueError(f"sources.imagery.satmap_grade: a value of the wrong type ({e})") from None
+
+
+def _satmap_grade_values(raw: dict, season: str, ratio) -> dict | None:
+    """The numbers of satmap_grade_settings (TypeError for a wrong type)."""
+    strength = float(raw.get("strength", SATGRADE_STRENGTH))
+    if not 0.0 <= strength <= 1.0:
+        raise ValueError(f"sources.imagery.satmap_grade.strength: 0..1, not {strength}")
+    if strength == 0.0:
+        return None
+    lo, hi = (float(v) for v in raw.get("ndvi", SATGRADE_NDVI))
+    if not hi > lo:
+        raise ValueError("sources.imagery.satmap_grade.ndvi: [full, none] with none over full")
+    bfull, bnone = (float(v) for v in raw.get("bare_ndvi", SATGRADE_BARE_NDVI))
+    if not (bnone < bfull <= lo):
+        raise ValueError("sources.imagery.satmap_grade.bare_ndvi: [full, none] with none "
+                         "under full, full at most ndvi's full")
+    biomes = raw.get("biomes")
+    return {"season": season, "ratio": ratio, "strength": strength, "ndvi": (lo, hi),
+            "bare_ndvi": (bfull, bnone), "biomes": list(biomes) if biomes else None}
+
+
+def satmap_grade_weight(biome_id, ndvi, biomes, cfg: dict, cell_m: float,
+                        exclude=None):
+    """Grade strength per terrain cell (float32, 0..strength): grass-kind
+    biomes (or cfg['biomes']), full between cfg['bare_ndvi'][0] and
+    cfg['ndvi'][0], fading to none at cfg['ndvi'][1] (green) and at
+    cfg['bare_ndvi'][1] (sand, wet swales; NDVI averaged over
+    SATGRADE_NDVI_SMOOTH_M). Cells without NDVI, and cells of `exclude`
+    (bool, the dune fields), are not graded. None when no biome qualifies or
+    there is no NDVI."""
+    from scipy import ndimage
+    if ndvi is None:
+        return None
+    if cfg.get("biomes"):
+        want = set(cfg["biomes"])
+        codes = [b.code for b in biomes if b.key in want]
+    else:
+        codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
+    if not codes:
+        return None
+    grass = np.isin(biome_id, codes)
+    if exclude is not None and exclude.shape == grass.shape:
+        grass &= ~exclude
+    valid = np.isfinite(ndvi)
+    k = max(1, int(round(SATGRADE_NDVI_SMOOTH_M / cell_m)))
+    num = ndimage.uniform_filter(np.where(valid, ndvi, 0.0).astype("float32"), size=k)
+    den = ndimage.uniform_filter(valid.astype("float32"), size=k)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        n = num / den
+    lo, hi = cfg["ndvi"]
+    n = np.nan_to_num(n, nan=hi)
+    f = np.clip((hi - n) / (hi - lo), 0.0, 1.0)
+    bfull, bnone = cfg.get("bare_ndvi", SATGRADE_BARE_NDVI)
+    f = np.minimum(f, np.clip((n - bnone) / (bfull - bnone), 0.0, 1.0))
+    w = np.where(grass & valid, f * float(cfg["strength"]), 0.0).astype("float32")
+    return w
+
+
+def grade_satellite(rgb, weight, ratio, bright=SATGRADE_BRIGHT):
+    """rgb (HxWx3 uint8) moved toward the colour ratio by `weight` (HxW,
+    0..1) at the same mean of R, G and B; bright pixels fade out over
+    `bright`. Returns (rgb, pixels changed)."""
+    v = rgb.astype("float32")
+    m = v.mean(-1)
+    w = weight * np.clip((bright[1] - m) / (bright[1] - bright[0]), 0.0, 1.0)
+    r = np.asarray(ratio, "float32")
+    r = r * (3.0 / r.sum())
+    target = m[..., None] * r
+    out = np.clip(np.rint(v + w[..., None] * (target - v)), 0, 255).astype("uint8")
+    return out, int((out != rgb).any(-1).sum())
+
+
+def _lin_index(n_out: int, n_in: int):
+    """Pixel centres of an n_out axis on an n_in grid: (i0, i1, frac)."""
+    x = (np.arange(n_out, dtype="float64") + 0.5) * n_in / n_out - 0.5
+    x = np.clip(x, 0, n_in - 1)
+    i0 = np.floor(x).astype(np.int64)
+    i1 = np.minimum(i0 + 1, n_in - 1)
+    return i0, i1, (x - i0).astype("float32")
+
+
+def grade_satellite_png(bundle_dir: str, weight, ratio) -> dict | None:
+    """Rewrite <bundle>/satellite_map.png with grade_satellite. `weight` is on
+    the terrain grid; it is read bilinearly onto the image's pixels (soft
+    inside the graded biomes) and cut to the cells it covers (a pixel of a
+    scrub or forest cell is never changed). In strips, for big maps."""
+    from PIL import Image
+    from . import rio
+    png = os.path.join(bundle_dir, "satellite_map.png")
+    if weight is None or not os.path.exists(png):
+        return None
+    with rio.open_png(png) as im:
+        rgb = np.asarray(im.convert("RGB"))
+    if not rgb.flags.writeable:
+        rgb = rgb.copy()
+    rows, cols = rgb.shape[:2]
+    gh, gw = weight.shape
+    y0, y1, fy = _lin_index(rows, gh)
+    x0, x1, fx = _lin_index(cols, gw)
+    yn = np.minimum((np.arange(rows) + 0.5) * gh / rows, gh - 1).astype(np.int64)
+    xn = np.minimum((np.arange(cols) + 0.5) * gw / cols, gw - 1).astype(np.int64)
+    step = max(1, GRADE_STRIP_PX // cols)
+    changed = full = 0
+    wfull = 0.9 * float(weight.max())
+    for r0 in range(0, rows, step):
+        r1 = min(rows, r0 + step)
+        s = slice(r0, r1)
+        a = weight[y0[s]] * (1 - fy[s, None]) + weight[y1[s]] * fy[s, None]
+        w = a[:, x0] * (1 - fx) + a[:, x1] * fx
+        w *= weight[yn[s]][:, xn] > 0                 # never past the graded cells
+        out, n = grade_satellite(rgb[s], w, ratio)
+        rgb[s] = out
+        changed += n
+        full += int((w >= wfull).sum()) if wfull > 0 else 0
+        del a, w, out
+    Image.fromarray(rgb, "RGB").save(png)
+    return {"graded_px": changed, "full_px": full, "px": rows * cols}
+
+
+def grade_bundle_satmap(bundle_dir: str, img: dict | None, biome_id, ndvi, biomes,
+                        cell_m: float, log=print, exclude=None) -> dict | None:
+    """The season grade of a bundle's satellite map when the profile asks for
+    it (satmap_grade_settings), after clean_satellite_png; `exclude` (bool
+    grid, dune_field_cells) is left as photographed. Returns the report
+    entry, or None (off, no NDVI, no grass biome)."""
+    cfg = satmap_grade_settings(img)
+    if cfg is None:
+        return None
+    w = satmap_grade_weight(biome_id, ndvi, biomes, cfg, cell_m, exclude=exclude)
+    if w is None or not w.any():
+        log("  satmap : season grade skipped ("
+            + ("no NDVI" if ndvi is None else "no grass cell to grade") + ")")
+        return None
+    rep = grade_satellite_png(bundle_dir, w, cfg["ratio"])
+    if rep is None:
+        return None
+    rep = {"season": cfg["season"], "ratio": list(cfg["ratio"]),
+           "strength": cfg["strength"], "ndvi": list(cfg["ndvi"]),
+           "bare_ndvi": list(cfg["bare_ndvi"]), **rep}
+    log(f"  satmap : {cfg['season']} grade on grass, {rep['graded_px']} px changed "
+        f"({100.0 * rep['graded_px'] / max(1, rep['px']):.1f}%), strength {cfg['strength']}")
+    return rep
+
+
+def dune_field_cells(biome_id, reg, area: TerrainArea, profile, ndvi=None):
+    """The cells of the profile's dune fields (enfusion.dune_field_masks
+    'field'), or None without any: the satellite grade leaves them alone."""
+    from .enfusion import dune_field_masks
+    from .profile import dune_fields
+    fields = dune_fields(profile.output)
+    if not fields:
+        return None
+    return dune_field_masks(biome_id, reg, area, profile.biomes, fields, ndvi).get("field")

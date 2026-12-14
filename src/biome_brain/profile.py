@@ -155,6 +155,66 @@ def scattered_count(value) -> float:
     return n
 
 
+DUNE_FIELD_RELIEF_M = 0.30     # output.dune_fields default: ground this rough is dune
+DUNE_FIELD_MAX_ELEV_M = 25.0   # ...and below this height
+
+
+def dune_fields(output) -> list:
+    """output.dune_fields: hand-drawn dune fields mapped as grassland (Point
+    Sur's old dunes west of Highway 1). A list of
+    {name, polygon: [[e, n], ...] in the profile's CRS, relief_m, max_elev_m}:
+    the grass inside the polygon below max_elev_m whose ground is that rough
+    (enfusion.dune_field_masks) is painted as dune, bare sand and wet swale;
+    relief_m 0 takes all of it (a sand flat). Returns the parsed list ([] when
+    unset); ValueError says what is wrong."""
+    import math
+    raw = output.get("dune_fields") if isinstance(output, dict) else None
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("must be a list of {name, polygon: [[e, n], ...]}")
+    out = []
+    for i, f in enumerate(raw):
+        if not isinstance(f, dict) or "polygon" not in f:
+            raise ValueError(f"[{i}] needs polygon: [[e, n], ...]")
+        pts = f["polygon"]
+        try:
+            pts = [(float(p[0]), float(p[1])) for p in pts]
+        except (TypeError, ValueError, IndexError, KeyError):
+            raise ValueError(f"[{i}] polygon must be [[e, n], ...] pairs of numbers") from None
+        if len(pts) < 3 or not all(math.isfinite(v) for p in pts for v in p):
+            raise ValueError(f"[{i}] polygon needs 3 or more finite [e, n] points")
+        field = {"name": str(f.get("name", f"dune_field_{i}")), "polygon": pts}
+        for key, default in (("relief_m", DUNE_FIELD_RELIEF_M),
+                             ("max_elev_m", DUNE_FIELD_MAX_ELEV_M)):
+            v = f.get(key, default)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                    or (key == "relief_m" and v < 0):
+                raise ValueError(f"[{i}] {key} must be a number{' of 0 or more' if key == 'relief_m' else ''} (got {v!r})")
+            field[key] = float(v)
+        out.append(field)
+    return out
+
+
+def _check_scrub_gate(name: str, img: dict) -> None:
+    """sources.imagery.open_lidar (a bool) and the gate's limits (finite
+    numbers: open_shrub_max 0..1, open_chm_max_m and open_shrub_min_m 0 or
+    more), checked at load, not after the NDVI download of a long build."""
+    import math
+    v = img.get("open_lidar")
+    if v is not None and not isinstance(v, bool):
+        raise ProfileError(f"[{name}] sources.imagery.open_lidar: true or false, not {v!r}")
+    for key, top in (("open_chm_max_m", None), ("open_shrub_min_m", None),
+                     ("open_shrub_max", 1.0)):
+        v = img.get(key)
+        if v is None:
+            continue
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+        if not ok or v < 0 or (top is not None and v > top):
+            rng = f"0..{top:g}" if top is not None else "a number, 0 or more"
+            raise ProfileError(f"[{name}] sources.imagery.{key}: {rng}, not {v!r}")
+
+
 def _validate(prof: Profile) -> None:
     keys = [b.key for b in prof.biomes]
     if len(keys) != len(set(keys)):
@@ -175,6 +235,25 @@ def _validate(prof: Profile) -> None:
             scattered_count(n)
         except ValueError as e:
             raise ProfileError(f"output.scattered_trees {e}") from None
+    try:
+        dune_fields(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"output.dune_fields {e}") from None
+    # sources.imagery.satmap_grade: checked at load, not after a long build
+    img = prof.sources.get("imagery") if isinstance(prof.sources, dict) else None
+    if isinstance(img, dict) and img.get("satmap_grade"):
+        from .imagery import satmap_grade_settings
+        try:
+            g = satmap_grade_settings(img)
+        except (TypeError, ValueError) as e:
+            raise ProfileError(f"[{prof.name}] {e}") from None
+        for k in (g or {}).get("biomes") or ():
+            if k not in keys:
+                raise ProfileError(f"[{prof.name}] sources.imagery.satmap_grade.biomes: "
+                                   f"unknown biome {k!r} (biomes: {keys})")
+    # sources.imagery lidar gate of the scrub openings (imagery.open_scrub_lidar_kwargs)
+    if isinstance(img, dict):
+        _check_scrub_gate(prof.name, img)
     # Weights should be non-increasing so 'weight-primary' == 'declaration-order' (decision 3).
     ws = [b.weight for b in prof.biomes]
     if any(a < b for a, b in zip(ws, ws[1:])):

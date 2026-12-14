@@ -353,7 +353,34 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    with `sources.imagery.open_scrub_to: <grass biome>` (set in `big-sur` and
    `point-sur-20k`), open
    summer-dry grass inside mapped scrub (NDVI under `open_ndvi_max`, 0.15, in
-   patches of 200 m2+) becomes that grass biome.
+   patches of 200 m2+) becomes that grass biome. With a lidar canopy
+   (`sources.canopy.path`) a cell opens only where the lidar also sees no
+   shrub over the same 5 m: mean canopy under `open_chm_max_m` (0.4 m) and
+   under `open_shrub_max` (0.2) of it `open_shrub_min_m` (0.5 m) or taller.
+   Dormant summer sage is as brown as dry grass to NDVI; the lidar tells
+   them apart. Cells the lidar did not survey keep the NDVI rule;
+   `open_lidar: false` turns the lidar check off. Point Sur window: 179 ha of
+   scrub opened by NDVI alone, 38 ha with the lidar (looser: 1.0, 0.6, 0.3
+   gives 90 ha). The scrub the lidar keeps adds no bush: the scrub fill is
+   capped at what the NDVI rule alone would give (`features.export_scrub`,
+   rebuilt from the gated grid, within about 0.2%). `open_lidar` must be
+   true or false and the three limits finite numbers (`open_shrub_max`
+   0..1, the others 0 or more), else the profile load stops.
+   `sources.imagery.satmap_grade` (on in `big-sur` and `point-sur-20k`,
+   `{season: summer, strength: 0.7}`; `true` or a dict with `season`,
+   `strength` 0..1, `ratio: [r, g, b]`, `ndvi: [full, none]`,
+   `bare_ndvi: [full, none]`, `biomes: [keys]`, `enabled`) gives the
+   satellite map's grass the dry-season colour: the photo is spring green,
+   the grass clutter summer gold. Each pixel of a grass-kind biome cell moves
+   toward the season's R:G:B ratio (`summer` 1.0 : 0.84 : 0.55) at its own
+   brightness (the mottling stays), by `strength` where NDVI (6 m mean) is 0
+   to 0.10, fading to none at 0.30 (irrigated fields, green swales) and at
+   -0.06 (dune sand, wet swales), and in pixels brighter than mean RGB 175
+   (to none at 215: sand, rock, roofs). Scrub, forest, water edge, built
+   land, the sea, the profile's dune fields and cells without NDVI keep the
+   photo's colour. The tree finder reads the ungraded colours.
+   `report.json` `satellite_map.grade` holds the counts; a bad value stops
+   the profile load.
    With imagery on, the bundle's `satellite_map.png` is NAIP at 1 m
    (`sources.imagery.satmap_m_per_px`, default 1.0; at most
    `satmap_max_px`, 20480, per side), and `Write-SatelliteMap.ps1` stores it
@@ -508,10 +535,31 @@ soil without the clutter (shrubs must not grow through a road). New worlds get a
 (`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
 (set the world's `OceanMaterial` / `OceanSimulation` to change it).
 
+`output.dune_fields` (set in `big-sur` and `point-sur-20k`: `el_sur_dunes`
+and `point_sur_tombolo`) marks old dunes that the land cover maps as grass:
+a list of `{name, polygon: [[e, n], ...] in the profile CRS, relief_m
+(0.30; 0.25 in both profiles), max_elev_m (25)}`. Inside the polygon, grass-biome land (surface
+`dry_grass` or `grass`) below `max_elev_m` is dune field where the ground is
+rough (the DEM less its 20 m Gaussian, standard deviation over 20 m, over
+`relief_m`; the sea first takes the nearest land height, so a window and a
+tiled build see the same ground) or within 16 m of such ground (holes filled; `relief_m: 0`
+takes all the grass, a sand flat). It is painted by the satellite: `sand`
+under NDVI 0.03, 0.09 on crests (ground above its 8 m Gaussian), both
+warped by 0.05 of world-fixed noise (`enfusion.edge_noise`, 12 m and 4 m)
+so the sand frays into the grass (single cells left out), `water_edge`
+(coastal grass, a damp swale) over 0.22 in hollows only, `dune` (beach
+grass) between; without NDVI all `dune`. Its grass bushes become dune
+bushes, and the dune bushes inside a field are thinned so dune plus grass
+bushes are no more than the map had without the fields (none added, also
+where the 4,000 open-ground cap does not bind). A bad entry stops the
+profile load. Point Sur window: 31.6 ha (dune 18, sand 10, swale 3.7),
+none east of Highway 1.
+
 `output.surface_materials` maps a surface name to an Enfusion terrain
 material, `"{GUID}path.emat"`. Surfaces left out take
 `Write-SurfaceLayers.ps1`'s defaults. Surface names, bottom to top
-(`enfusion.SURFACE_PAINT_ORDER`): `grass`, `dry_grass`, `crop`, `dirt`,
+(`enfusion.SURFACE_PAINT_ORDER`): `grass`, `dry_grass`, `dry_grass_green`,
+`dry_grass_bare`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
 `pine_floor`, `redwood_floor`, `dune`, `water_edge`, `gravel`, `asphalt`,
 `sand`, `rock`, `riverbed`, `road_bed`. A biome's surface comes from
@@ -524,16 +572,44 @@ scrub with `chaparral` -> `chaparral`, with `sage`, `sagebrush` or `coastal`
 grass stays `grass`, a green lawn (a profile whose grassland is summer-dry
 sets `surface_materials.grass` to `BB_GoldenGrass_01`, as
 `ca-south-coast-chaparral` and `ca-transverse-ranges` do).
+With NDVI, `dry_grass` is mottled by the satellite (`enfusion.grass_mottling`:
+NDVI smoothed over 3 m, less 0.05 of world-fixed noise (`edge_noise`, 20 m
+and 7 m, so patches fray instead of following a smooth contour), then a
+3 x 3 majority): `dry_grass_green` over NDVI 0.25, `dry_grass_bare` under
+0.0 (bare soil, trails, cattle tracks), golden `dry_grass` between. On a map that paints `dry_grass`, built land with no
+biome takes `dry_grass` instead of the lawn, and with NDVI `grass` (the
+green lawn) stays only where NDVI is over 0.25 (`LAWN_NDVI_MIN`); pasture
+(grass-kind biomes, not a wet meadow) under it becomes `dry_grass`. Point
+Sur window, before -> after: `grass` 67 -> 15 ha, `dry_grass` 822 -> 587,
+`dry_grass_green` 63, `dry_grass_bare` 57; grass cells over 100 m from a
+change of surface 10.7% -> 0.7%.
 
 Biome Brain's own ground materials (`enfusion/addon/Terrains/BiomeBrain`,
 ground cover in `enfusion/addon/Configs/Clutter/BiomeBrain`) are copied into
 the addon when a layer uses them. Each is a stock material copied whole with
 a few lines changed, built from stock textures and ground-cover models: no
 entities, no cost to a server. Defaults: `dry_grass` = `BB_GoldenGrass_01`
-(tall dry grass and thistle, dry-grass footsteps; its blades,
-`BB_cp_GoldenGrass_01`, take half their colour from the satellite map and
-half from their own straw tint), `oak_floor` = `BB_OakFloor_01` (the same
-grass with leaf litter), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
+(dry-grass footsteps; its blades, `BB_cp_GoldenGrass_01`, 0.55 m, take 0.6
+of their colour from the satellite map; past the clutter range the gold
+`MountainGrass_01_Middle_aut` texture at `MiddleBCRBlend` 0.6 and
+`SatMapBlend` 0.6). Its ground cover, `BB_c_set_GoldenGrass_01`, has no
+mask and one collection (`BB_c_collection_golden_forbs_01`), mixed evenly
+over the field (Occurrence, 79 of 100): the stock false oat grass 46,
+oat-grass tussocks (`BB_c_oat_grass_01`) 12, dry thistle 7 and its smaller
+autumn form 3, rusty curled dock 4, yarrow 4, and knee-high grey Artemisia
+mounds (`BB_c_golden_sage_mound_01`, Density 0.3, MaxDrawDistance 0.6) 3:
+at full weight the grass views lost 10-17% fps and read orange from 25 m. A clutter set with no mask must name
+exactly one collection (as every stock one does). `dry_grass_green` =
+`BB_GreenGrass_01` (the stock mountain grass texture, tinted olive, with
+the golden ground cover, so no clutter seam at the gold, and olive blades
+`BB_cp_GreenGrass_01`, the gold blades less orange, taking 0.3 of their
+colour from the satellite map: the stock set's yellow flowers and green
+blades read as a spring meadow), `dry_grass_bare` = `BB_GrassBare_01` (red-brown soil, short
+sparse blades `BB_cp_GrassBare_01`, no clutter); both blend the satellite
+map as the gold does and join its family in `Write-SurfaceLayers.ps1`
+(a dropped one's ground goes to the golden grass). `oak_floor` =
+`BB_OakFloor_01` (the same grass with leaf litter, the same
+`SatMapBlend` and middle texture), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
 ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale, sand
 footsteps, nothing growing), `chaparral` = `BB_RedSoil_01`, `riverbed` =

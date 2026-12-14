@@ -86,7 +86,8 @@ def test_surface_class_of_a_biome(kind, key, want):
 
 def test_every_surface_a_shipped_profile_can_paint_has_a_place_and_a_material():
     defaults = _defaults()
-    names = {"dune", "sand", "rock", "road_bed", "riverbed", "grass"}     # painted by rule
+    names = {"dune", "sand", "rock", "road_bed", "riverbed", "grass",      # painted by rule
+             "dry_grass_green", "dry_grass_bare", "water_edge"}
     for path in glob.glob(os.path.join(ROOT, "profiles", "*.yaml")):
         prof = load_profile(path)
         names |= {E.surface_for(b) for b in prof.biomes}
@@ -150,6 +151,223 @@ def test_bare_coast_with_no_biome_is_sand_not_the_base_layers_grass():
     assert not m["sand"][:50, 20:40].any() and m["sand"][:50, :15].all()
 
 
+def test_golden_grass_is_mottled_green_gold_and_bare_by_the_satellite():
+    # one golden material on 41.5% of Point Sur's land, in patches up to 165 ha
+    n = 100
+    bid = np.full((n, n), 3, np.uint8)
+    reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32")}
+    ndvi = np.full((n, n), 0.1, "float32")
+    ndvi[:, :33] = 0.3                                # green
+    ndvi[:, 66:] = -0.1                               # bare soil
+    ndvi[50, 50] = 0.6                                # one green cell in the gold: too small
+    ndvi[:10] = np.nan                                # the satellite saw nothing here
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi)
+    assert m["dry_grass_green"][20:, :30].all() and not m["dry_grass_green"][:, 36:].any()
+    assert m["dry_grass"][20:, 36:63].all()           # the lone green cell stays gold
+    assert m["dry_grass_bare"][20:, 69:].all() and not m["dry_grass_bare"][:, :63].any()
+    assert m["dry_grass"][:4].all()                   # no NDVI near: golden
+    split = sum((m[k] > 0).astype(int) for k in ("dry_grass", "dry_grass_green", "dry_grass_bare"))
+    assert (split == 1).all()                         # every cell once
+    order = [l["surface"] for l in E.build_surface_layers(m)["layers"]]
+    assert order[:3] == ["dry_grass", "dry_grass_green", "dry_grass_bare"]
+    # worked in strips of rows: the strips leave no seam
+    dry = np.ones((n, n), bool)
+    g1, b1 = E.grass_mottling(dry, ndvi, 2.0)
+    g2, b2 = E.grass_mottling(dry, ndvi, 2.0, strip=7)
+    assert (g1 == g2).all() and (b1 == b2).all()
+    # without imagery nothing changes
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES)
+    assert set(m) == {"dry_grass"}
+
+
+def test_the_lawn_only_where_the_turf_is_green():
+    from biome_brain import osm
+    n = 100
+    bid = np.full((n, n), 4, np.uint8)                # pasture...
+    bid[:, 50:] = 0                                   # ...and a ranch with no biome
+    urban = np.zeros((n, n), np.uint8); urban[:, 50:] = osm.CLASS_CODE["urban"]
+    reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32"),
+           "osm_code": urban}
+    ndvi = np.full((n, n), 0.1, "float32"); ndvi[:50] = 0.3     # green north, dry south
+    ndvi[90:, :10] = np.nan
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi)
+    assert m["grass"][:50].all()                      # irrigated pasture and lawn
+    assert m["dry_grass"][55:85].all()                # dry pasture and the ranch yard
+    assert m["grass"][92:, :8].all()                  # the satellite saw nothing: as it was
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES)        # no imagery
+    assert m["grass"][:, :50].all() and m["dry_grass"][:, 50:].all()
+    # a wet meadow (kind water_edge, surface grass) is not pasture: it stays
+    # green at NDVI 0.15 (the satellite grade leaves it alone too)
+    bid[:, :50] = 6
+    wet = _BIOMES + [B(code=6, key="wet_meadow", kind="water_edge")]
+    m = E.build_surface_masks(bid, reg, _area(), wet, ndvi=np.full((n, n), 0.15, "float32"))
+    assert m["grass"][:, :50].all() and not m["dry_grass"][:, :50].any()
+
+
+def _dune_scene(n=100):
+    """West half hummocks (1 m, 20 m apart), east half flat, all annual grass
+    but a strip of scrub; a high terrace on the south rows."""
+    y, x = np.mgrid[0:n, 0:n] * 2.0
+    dem = np.full((n, n), 5.0)
+    dem[:, :50] += np.sin(x[:, :50] * np.pi / 10) * np.sin(y[:, :50] * np.pi / 10)
+    elev = np.full((n, n), 5.0); elev[85:] = 40.0
+    bid = np.full((n, n), 3, np.uint8); bid[:, :4] = 2
+    reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32"),
+           "dem": dem, "elev": elev}
+    ndvi = np.full((n, n), 0.1, "float32")
+    ndvi[:, 4:16] = -0.1                              # bare sand
+    ndvi[:, 16:30] = 0.3                              # a wet swale
+    ndvi[50, 40] = -0.3                               # one bare cell: left out
+    # the polygon: all but the north 20 rows (y > 160 m), in map metres
+    field = {"name": "t", "polygon": [(-10, -10), (210, -10), (210, 160), (-10, 160)],
+             "relief_m": 0.3, "max_elev_m": 25.0}
+    return bid, reg, ndvi, field
+
+
+def test_a_dune_field_is_the_rough_grass_inside_its_polygon():
+    bid, reg, ndvi, field = _dune_scene()
+    f = E.dune_field_masks(bid, reg, _area(), _BIOMES, [field], ndvi)["field"]
+    assert f[25:80, 4:50].all()                       # hummocks
+    assert f[25:80, 50:56].all()                      # within DUNE_FIELD_REACH_M of them
+    assert not f[:, 62:].any()                        # flat pasture beyond
+    assert not f[:18].any()                           # outside the polygon
+    assert not f[87:].any()                           # above max_elev_m
+    assert not f[:, :4].any()                         # scrub is not grass
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi, dune_fields=[field])
+    assert m["sand"][25:80, 5:15].all()
+    # the swale only in the hollows (ground under its Gaussian), never on a crest
+    dem = reg["dem"]
+    from scipy import ndimage
+    hollow = (dem - ndimage.gaussian_filter(dem, E.DUNE_CREST_SIGMA_M / 2.0)) < 0
+    swale = m["water_edge"][25:80, 17:29] > 0
+    assert not (swale & ~hollow[25:80, 17:29]).any()
+    assert (swale == hollow[25:80, 17:29]).mean() > 0.9
+    # dune grass between, frayed by a little sand on the windy crests
+    dune = m["dune"][25:80, 31:48] > 0
+    assert dune.mean() > 0.6 and (dune | (m["sand"][25:80, 31:48] > 0)).all()
+    for g in E.GRASS_SURFACES:
+        assert g not in m or not m[g][f].any()
+    assert m["dry_grass"][25:80, 66:].all()           # the grass beyond is golden as before
+    # without NDVI the whole field is dune grass
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, dune_fields=[field])
+    assert m["dune"][f].all() and "sand" not in m
+    # relief_m 0: all the grass of the polygon below max_elev_m (a sand flat)
+    flat = E.dune_field_masks(bid, reg, _area(), _BIOMES, [{**field, "relief_m": 0.0}])["field"]
+    assert flat[25:80, 4:].all() and not flat[87:].any()
+    # a field off the map, or none, changes nothing
+    far = {**field, "polygon": [(5000, 5000), (5100, 5000), (5100, 5100)]}
+    assert E.dune_field_masks(bid, reg, _area(), _BIOMES, [far], ndvi) == {}
+    assert E.dune_field_masks(bid, reg, _area(), _BIOMES, [], ndvi) == {}
+
+
+def test_dune_sand_frays_into_the_grass_and_holds_the_crests():
+    # from 25 m the sand was cream ovals with crisp rims on the grass (a
+    # camouflage pattern): the limit is warped by world-fixed noise and raised
+    # on crests, where the wind keeps the sand open
+    n = 100
+    y, x = np.mgrid[0:n, 0:n] * 2.0
+    dem = 5.0 + np.sin(x * np.pi / 20) * np.sin(y * np.pi / 20)
+    bid = np.full((n, n), 3, np.uint8)
+    reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32"),
+           "dem": dem, "elev": np.full((n, n), 5.0)}
+    ndvi = np.full((n, n), E.DUNE_SAND_NDVI_MAX + 0.02, "float32")   # sparse dune grass, near the sand limit
+    field = {"name": "t", "polygon": [(-10, -10), (210, -10), (210, 210), (-10, 210)],
+             "relief_m": 0.0, "max_elev_m": 25.0}
+    f = E.dune_field_masks(bid, reg, _area(), _BIOMES, [field], ndvi)
+    from scipy import ndimage
+    crest = (dem - ndimage.gaussian_filter(dem, E.DUNE_CREST_SIGMA_M / 2.0)) > 0
+    inner = np.zeros((n, n), bool); inner[5:-5, 5:-5] = True
+    on_crest, in_hollow = f["sand"][crest & inner].mean(), f["sand"][~crest & inner].mean()
+    assert on_crest > 0.6 and in_hollow < 0.4         # an even NDVI, but sand on the crests
+    assert 0.05 < f["sand"][~crest & inner].mean()    # the noise frays it into the hollows too
+    # the same ground gives the same sand wherever the window starts
+    shift = TerrainArea(crs=_area().crs, transform=from_origin(40, 200, 2.0, 2.0),
+                        cell_m=2.0, rows=n, cols=n)   # 20 cells east
+    reg2 = {k: (v[:, 20:] if isinstance(v, np.ndarray) else v) for k, v in reg.items()}
+    reg2 = {k: np.pad(v, ((0, 0), (0, 20)), mode="edge") for k, v in reg2.items()}
+    f2 = E.dune_field_masks(np.pad(bid[:, 20:], ((0, 0), (0, 20)), mode="edge"), reg2, shift,
+                            _BIOMES, [{**field, "polygon": [(-10, -10), (410, -10), (410, 210), (-10, 210)]}],
+                            np.pad(ndvi[:, 20:], ((0, 0), (0, 20)), mode="edge"))
+    assert (f2["sand"][20:80, 10:60] == f["sand"][20:80, 30:80]).mean() > 0.97
+
+
+def test_edge_noise_is_fixed_to_the_world():
+    a = from_origin(1000, 5000, 2.0, 2.0)
+    n1 = E.edge_noise(a, slice(0, 50), slice(0, 80))
+    n2 = E.edge_noise(a, slice(10, 50), slice(30, 80))             # a part of the same grid
+    assert np.allclose(n1[10:, 30:], n2, atol=1e-6)
+    b = from_origin(1060, 5000, 2.0, 2.0)                            # 30 cells east
+    assert np.allclose(E.edge_noise(b, slice(0, 50), slice(0, 50)), n1[:, 30:], atol=1e-6)
+    assert -1.01 <= n1.min() < -0.2 and 0.2 < n1.max() <= 1.01
+    # smooth at the cell scale, varied over tens of metres
+    assert np.abs(np.diff(n1, axis=1)).mean() < 0.15 and n1.std() > 0.15
+
+
+def test_green_and_bare_grass_fray_into_the_gold():
+    # the green/gold split followed a smooth NDVI contour: a straight seam and
+    # round bare discs. Warped by world-fixed noise, the border wanders
+    n = 120
+    dry = np.ones((n, n), bool)
+    ndvi = np.tile(np.linspace(0.1, 0.4, n, dtype="float32"), (n, 1))   # a smooth west-east ramp
+    g0, _ = E.grass_mottling(dry, ndvi, 2.0)
+    g1, _ = E.grass_mottling(dry, ndvi, 2.0, transform=_area(n=n).transform)
+    first = lambda g: np.array([np.argmax(r) if r.any() else n for r in g])
+    assert np.ptp(first(g0)) <= 1                     # without: one straight seam
+    assert np.ptp(first(g1)) >= 6                     # with: it wanders 12 m or more
+    assert abs(g1.mean() - g0.mean()) < 0.08          # about as much green
+    # strips leave no seam with the noise on either
+    g2, _ = E.grass_mottling(dry, ndvi, 2.0, strip=7, transform=_area(n=n).transform)
+    assert (g1 == g2).all()
+
+
+def test_a_dune_field_moves_the_grass_bushes_and_adds_none():
+    from biome_brain import features as F
+    bid, reg, ndvi, field = _dune_scene()
+    area = _area()
+    f = E.dune_field_masks(bid, reg, area, _BIOMES, [field], ndvi)
+    cell = lambda r: (int((200 - r["z"]) / 2), int(r["x"] / 2))
+    dunes, grass = F.open_ground_instances(bid, area, reg, _BIOMES, ndvi=ndvi, dune_fields=[field])
+    assert dunes and grass
+    assert all(f["dune"][cell(r)] for r in dunes)     # dune bushes on the field's dune grass
+    assert not any(f["field"][cell(r)] for r in grass)
+    d0, g0 = F.open_ground_instances(bid, area, reg, _BIOMES, ndvi=ndvi)
+    assert not d0 and len(g0) > len(grass)
+    assert len(dunes) + len(grass) <= len(d0) + len(g0)   # none added
+    assert len(dunes) >= (len(d0) + len(g0) - len(grass)) * 0.95
+
+
+def test_dune_fields_in_a_profile(tmp_path):
+    from biome_brain.profile import ProfileError, dune_fields
+    ok = {"dune_fields": [{"polygon": [[0, 0], [10, 0], [10, 10]]}]}
+    assert dune_fields(ok) == [{"name": "dune_field_0", "polygon": [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)],
+                                "relief_m": 0.3, "max_elev_m": 25.0}]
+    assert dune_fields({}) == [] and dune_fields(None) == []
+    for bad in ({"dune_fields": {"polygon": []}}, {"dune_fields": [{"polygon": [[0, 0], [1, 1]]}]},
+                {"dune_fields": [{"polygon": [[0, "a"], [1, 1], [2, 2]]}]},
+                {"dune_fields": [{"polygon": [[0, 0], [1, 0], [1, 1]], "relief_m": -1}]},
+                {"dune_fields": [{"name": "x"}]}):
+        with pytest.raises(ValueError):
+            dune_fields(bad)
+    text = open(os.path.join(ROOT, "profiles", "point-sur-20k.yaml"), encoding="utf-8").read()
+    p = tmp_path / "p.yaml"
+    p.write_text(text.replace("relief_m: 0.25", "relief_m: -0.3"), encoding="utf-8")
+    with pytest.raises(ProfileError, match="dune_fields"):
+        load_profile(str(p))
+    # Point Sur's: the dune field west of Highway 1 and the tombolo flat, both
+    # on the 20 km map and the 5 km test window
+    for name in ("point-sur-20k", "big-sur"):
+        fields = dune_fields(load_profile(os.path.join(ROOT, "profiles", name + ".yaml")).output)
+        assert [f["name"] for f in fields] == ["el_sur_dunes", "point_sur_tombolo"]
+        for f in fields:
+            e, n = zip(*f["polygon"])
+            assert 598224 <= min(e) and max(e) <= 603344 and 4016688 <= min(n) and max(n) <= 4021808
+            # Highway 1 runs from about E 599500 at N 4019800 to E 600200 at
+            # N 4018600 here: every corner stays at least 100 m west of it
+            for pe, pn in f["polygon"]:
+                hwy = 599500 + (4019800 - pn) * (700 / 1200)
+                assert pe <= hwy - 100, (f["name"], pe, pn)
+
+
 # --------------------------------------------------------------------------- #
 # the materials
 # --------------------------------------------------------------------------- #
@@ -198,6 +416,49 @@ def test_default_materials_fit_their_surface():
     assert d["sage_scrub"].endswith("BB_SageScrub_01.emat")
     assert d["sand"].endswith("BB_Sand_01.emat")          # not the sea bed: it grows seaweed
     assert d["grass"].endswith("Grass_01.emat")           # lawns, pasture and meadows stay green
+    assert d["dry_grass_green"].endswith("BB_GreenGrass_01.emat")
+    assert d["dry_grass_bare"].endswith("BB_GrassBare_01.emat")
+
+
+def test_the_mottled_grass_materials_and_their_family():
+    # a block over five materials hands a dropped one's ground to a relative:
+    # the green and bare grass must go to the golden grass, not to scrub or sand
+    fam = re.search(r"Families = \{(.*?)\};", _read(WRITER), re.S).group(1)
+    grass = next(f for f in re.findall(r"new\[\] \{([^}]*)\}", fam) if '"dry_grass"' in f)
+    assert {'"dry_grass_green"', '"dry_grass_bare"', '"water_edge"'} <= {s.strip() for s in grass.split(",")}
+    green, bare, gold = _mat("BB_GreenGrass_01.emat"), _mat("BB_GrassBare_01.emat"), _mat("BB_GoldenGrass_01.emat")
+    middle = lambda s: float(re.search(r"^ MiddleBCRBlend (\S+)", s, re.M).group(1))
+    # green: the stock mountain grass texture, dulled to olive, with olive blades
+    # and the golden clutter (the stock MountainGrass set's yellow flowers read
+    # as a spring meadow, and two sets met in a hard seam at eye height)
+    assert "MountainGrass_01_BCR" in green and middle(green) > 0   # differs past the clutter range
+    assert "c_set_MountainGrass_01.conf" not in green and "cp_MountainGrass_01.emat" not in green
+    assert "BB_cp_GreenGrass_01.emat" in green and "BB_c_set_GoldenGrass_01.conf" in green
+    r, g, b = (float(v) for v in re.search(r"^ Color (\S+) (\S+) (\S+)", green, re.M).groups())
+    assert r > g > b                                  # warmer than the stock texture
+    cp_green, cp_gold0 = _mat("BB_cp_GreenGrass_01.emat"), _mat("BB_cp_GoldenGrass_01.emat")
+    tint = lambda s: [float(v) for v in re.search(r"^ Color (\S+) (\S+) (\S+)", s, re.M).groups()]
+    assert tint(cp_green)[0] / tint(cp_green)[1] < tint(cp_gold0)[0] / tint(cp_gold0)[1]   # less orange
+    # the green patches are green pasture in the photo: blades taking 0.6 of
+    # their colour from it came out mint green in game, so they take less
+    lerp = lambda s: float(re.search(r"^ SatMapLerp (\S+)", s, re.M).group(1))
+    assert lerp(cp_green) < lerp(cp_gold0)
+    strip = lambda s: re.sub(r"^ (Color|SatMapLerp) .*$", "", s, flags=re.M)
+    assert strip(cp_green) == strip(cp_gold0)         # the same blades otherwise
+    # bare: red-brown soil, short sparse golden blades, no clutter
+    assert "ForestClearing_Deciduous_01_BCR" in bare and "ClutterConfig" not in bare
+    assert "BB_cp_GrassBare_01.emat" in bare and middle(bare) > 0
+    cp, cp_gold = _mat("BB_cp_GrassBare_01.emat"), _mat("BB_cp_GoldenGrass_01.emat")
+    num = lambda s, k: float(re.search(r"^ %s (\S+)" % k, s, re.M).group(1))
+    assert num(cp, "Height") < num(cp_gold, "Height") / 2 and num(cp, "Plants") < num(cp_gold, "Plants")
+    # both grow blades (Write-SurfaceLayers reads PlantMat in our own files)
+    assert re.search(r"^\s*PlantMat\s", green, re.M) and re.search(r"^\s*PlantMat\s", bare, re.M)
+    assert "BB_GoldenGrass_01" not in green + bare and gold
+    # the three grasses blend the (season-graded) satellite map alike, so a
+    # green or bare patch shows no step in tone against the gold far away
+    sat = lambda s, k: float(re.search(r"^ %s (\S+)" % k, s, re.M).group(1))
+    assert sat(green, "SatMapBlend") == sat(bare, "SatMapBlend") == sat(gold, "SatMapBlend")
+    assert num(cp, "SatMapLerp") == num(cp_gold, "SatMapLerp")
 
 
 def test_footsteps_and_ground_cover_of_each_material():
@@ -210,12 +471,13 @@ def test_footsteps_and_ground_cover_of_each_material():
     # the satellite shows tree crowns over a closed forest floor, and cloud and
     # surf over a beach: those keep their own colour
     assert blend(red) == 0 and blend(sand) == 0
-    assert 0.2 <= blend(grass) <= 0.5 and blend(sage) >= 0.4
+    assert 0.2 <= blend(grass) <= 0.7 and blend(sage) >= 0.4
     # open oak woodland is the golden grass with leaf litter: from across a
     # valley it must read as the grass does (same blades, textures, far colour
     # and satellite blend), not as brown polygons on the gold
     same = lambda key: re.search(r"^ %s .*$" % key, grass, re.M).group(0) == re.search(r"^ %s .*$" % key, oak, re.M).group(0)
-    assert all(same(k) for k in ("PlantMat", "BCRMap", "BCRMiddleMap", "MiddleColor", "SatMapBlend", "SatMapBrightness"))
+    assert all(same(k) for k in ("PlantMat", "BCRMap", "BCRMiddleMap", "MiddleColor", "MiddleBCRBlend",
+                                 "SatMapBlend", "SatMapBrightness"))
     litter = _read(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_collection_oak_floor_01.conf")
     assert "c_fallen_leaves_02.conf" in litter and "c_fallen_leaves_01.conf" in litter
     # nothing grows on sand or on a road bed
@@ -238,6 +500,68 @@ def test_redwood_floor_grows_ferns_whatever_the_mask_picks():
     base = conf("BB_c_collection_redwood_floor_01.conf")
     assert "c_Dryopteris_filix-mas_01_small.conf" in base and "c_fallen_needles_01.conf" in base
     assert "picea" not in base.lower() and "coppice" not in base.lower()   # no spruce seedlings
+
+
+def test_a_clutter_set_without_a_mask_names_one_collection():
+    # every stock set without a DistributionMap names one collection (the
+    # game's sets with more carry a mask or inherit one, which picks between
+    # them); what a second entry does without one is not known, so ours do
+    # not have one
+    sets = glob.glob(os.path.join(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_set_*.conf"))
+    assert len(sets) >= 5
+    for f in sets:
+        text = open(f, encoding="utf-8").read()
+        cols = re.findall(r'^  "\{[0-9A-F]{16}\}([^"]+)"', text, re.M)
+        assert cols, os.path.basename(f)
+        if "DistributionMap " not in text:
+            assert len(cols) == 1, f"{os.path.basename(f)}: {len(cols)} collections and no mask"
+
+
+def test_golden_grass_breaks_into_tussocks_dead_stalks_and_mounds():
+    # Point Sur's summer grass is grazed turf with taller tussocks, dead
+    # thistle and dock stalks, yarrow and low grey sage mounds (study A, 1 m
+    # scale), not an even carpet: one collection, everywhere on the gold
+    conf = lambda n: _read(ADDON, "Configs", "Clutter", "BiomeBrain", n)
+    cset = conf("BB_c_set_GoldenGrass_01.conf")
+    assert "DistributionMap" not in cset
+    assert re.findall(r'^  "\{[0-9A-F]{16}\}([^"]+)"', cset, re.M) == [
+        "Configs/Clutter/BiomeBrain/BB_c_collection_golden_forbs_01.conf"]
+    col = conf("BB_c_collection_golden_forbs_01.conf")
+    occ = {re.search(r"/(\w+)\.conf", c).group(1): int(o) for c, o in re.findall(
+        r'ClutterConfig "([^"]+)"\s*\n\s*Occurrence (\d+)', col)}
+    assert sum(occ.values()) <= 100 and len(occ) == len(re.findall("ClutterDefinition", col))
+    # what the two stock collections held (tall oat grass, dry thistle) stays
+    # the most common; the new forbs, tussocks and mounds share about a third
+    assert max(occ, key=occ.get) == "c_Arrhenatherum_elatius_01"
+    assert occ["c_Carduus_acanthoides_Dry_01"] >= 5
+    new = ("BB_c_oat_grass_01", "c_Carduus_acanthoides_Dry_aut_01", "c_Rumex_crispus_01_aut",
+           "c_Achillea_millefolium_01_dense", "BB_c_golden_sage_mound_01")
+    assert all(occ[n] > 0 for n in new) and 20 <= sum(occ[n] for n in new) <= 45
+    # the GPU: the grass views lost 10-17% fps and up to 30% of the 1% low
+    # with the forbs at full weight; the rusty autumn dock and thistle read
+    # orange from 25 m. Half weight, and the sage mounds as sparse as the oat
+    # tussocks
+    assert occ["c_Rumex_crispus_01_aut"] <= 4 and occ["c_Carduus_acanthoides_Dry_aut_01"] <= 3
+    # the sage mounds: the sage scrub's Artemisia at half size (0.5-0.8 m)
+    mound, sage = conf("BB_c_golden_sage_mound_01.conf"), conf("BB_c_sage_shrub_01.conf")
+    model = lambda s: re.search(r'^ Model "([^"]+)"', s, re.M).group(1)
+    num = lambda s, k: float(re.search(r"^ %s (\S+)" % k, s, re.M).group(1))
+    assert model(mound) == model(sage)
+    assert (num(mound, "MinScale"), num(mound, "MaxScale")) == (0.5, 0.8)
+    assert num(mound, "Density") <= 0.3 and num(mound, "MaxDrawDistance") <= 0.6
+    # lower grass blades, so the tussocks and stalks stand out of them
+    blades = _mat("BB_cp_GoldenGrass_01.emat")
+    assert num(blades, "Height") == 0.55
+    # the blades and the far ground take more of the satellite's mottling
+    assert num(blades, "SatMapLerp") == 0.6
+    grass = _mat("BB_GoldenGrass_01.emat")
+    assert num(grass, "SatMapBlend") == 0.6
+    # past the detail range the autumn middle texture, tinted gold, carries
+    # on where the clutter ends (about 100 m), instead of a plain colour
+    assert 0 < num(grass, "MiddleBCRBlend") <= 1
+    r, g, b = (float(v) for v in re.search(r"^ MiddleColor (\S+) (\S+) (\S+)", grass, re.M).groups())
+    assert r > g > b and b / r < 0.7
+    assert "MountainGrass_01_Middle_aut_BCR" in grass
 
 
 def test_clutter_definition_ids_are_unique():
@@ -357,3 +681,19 @@ def test_a_crowded_block_keeps_its_road_and_takes_the_materials_with_it(tmp_path
     grown = {mats[0][i] for i in range(5) if (cells[0] >> i & 1).any()}
     assert grown and grown <= {"BB_GoldenGrass_01", "BB_SageScrub_01", "BB_OakFloor_01"}
     assert cells[0][:, 0].all() and not cells[0][:, 5].any()      # grass in the west, rock in the east
+
+
+def test_a_dune_field_sees_the_same_ground_whatever_the_sea_holds():
+    # a window build carries the sea floor's depths, a tiled bundle 0 m: the
+    # relief filter fills the sea with the nearest land first
+    bid, reg, ndvi, field = _dune_scene()
+    reg = dict(reg); land = np.ones_like(reg["land"]); land[:, 90:] = False
+    reg["land"] = land
+    deep, flat = dict(reg), dict(reg)
+    deep["dem"] = reg["dem"].copy(); deep["dem"][:, 90:] = -30.0
+    flat["dem"] = reg["dem"].copy(); flat["dem"][:, 90:] = 0.0
+    near = {**field, "relief_m": 0.3}
+    a = E.dune_field_masks(bid, deep, _area(), _BIOMES, [near], ndvi)
+    b = E.dune_field_masks(bid, flat, _area(), _BIOMES, [near], ndvi)
+    assert (a["field"] == b["field"]).all() and (a["sand"] == b["sand"]).all()
+    assert not a["field"][:, 62:90].any()             # the flat land by the sea is no dune

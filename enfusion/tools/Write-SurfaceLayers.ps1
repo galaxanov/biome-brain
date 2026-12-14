@@ -79,12 +79,18 @@ $defaults = @{
     # heather, Artemisia), blended with the satellite colour (SatMapBlend 0.7)
     # so slopes past the clutter range still read as brush, not bare soil
     chaparral    = $redSoil
-    # California's summer-dry ground (enfusion.py surface_for): tall golden
-    # grass with dry thistle; the same grass with leaf litter under open
+    # California's summer-dry ground (enfusion.py surface_for): golden grass
+    # with oat tussocks, dead thistle, dock, yarrow and sage mounds; the same grass with leaf litter under open
     # oaks; dark duff with ferns under redwood; dry ground with low
     # grey-green shrubs for coastal sage. Flat copies of stock materials, a
     # few lines changed each (enfusion/addon/Terrains/BiomeBrain).
     dry_grass     = '{7359F9BFE135331F}Terrains/BiomeBrain/BB_GoldenGrass_01.emat'
+    # the golden grass mottled by the satellite (enfusion.grass_mottling):
+    # green patches take the stock mountain grass, its blades and clutter,
+    # tinted olive; bare-brown patches the red-brown soil with short, sparse
+    # golden blades and no clutter
+    dry_grass_green = '{6C9BD26D2E38BE09}Terrains/BiomeBrain/BB_GreenGrass_01.emat'
+    dry_grass_bare  = '{108B57DBED871038}Terrains/BiomeBrain/BB_GrassBare_01.emat'
     oak_floor     = '{9704643F689FB8A1}Terrains/BiomeBrain/BB_OakFloor_01.emat'
     redwood_floor = '{2BFC1CA69740A225}Terrains/BiomeBrain/BB_RedwoodFloor_01.emat'
     sage_scrub    = '{8D3E940C889C935E}Terrains/BiomeBrain/BB_SageScrub_01.emat'
@@ -151,7 +157,7 @@ public static class BBSurfaceWriter
     // golden grass with leaf litter, to a grass), not to whatever is there.
     static readonly string[] KeepFirst = { "road_bed", "riverbed" };
     static readonly string[][] Families = {
-        new[] { "grass", "dry_grass", "oak_floor", "crop", "water_edge" },
+        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "dune" },
