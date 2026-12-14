@@ -83,3 +83,52 @@ def test_headland_rock_wins_over_the_grass_split_and_the_dune_field():
                   "water_edge", "rocky_grass"):
             if s in m:
                 assert not (m[s][rock] > 0).any(), s
+
+
+# --------------------------------------------------------------------------- #
+# the first batch's look caveats: hard dune edges, the mint lawn, pale discs
+# --------------------------------------------------------------------------- #
+def test_cell_random_is_fixed_to_the_world():
+    t = _area(n=100).transform
+    a = E.cell_random(t, slice(0, 100), slice(0, 100), seed=3)
+    b = E.cell_random(t, slice(40, 60), slice(10, 90), seed=3)
+    assert (a[40:60, 10:90] == b).all() and 0 <= a.min() and a.max() < 1
+    assert 0.45 < a.mean() < 0.55 and np.abs(np.diff(a, axis=1)).mean() > 0.2   # white, not smooth
+
+
+def test_fray_edges_dithers_a_band_and_keeps_the_area():
+    n = 100
+    m = np.zeros((n, n), bool); m[:, :50] = True
+    rnd = E.cell_random(_area(n=n).transform, slice(0, n), slice(0, n), seed=1)
+    f = E.fray_edges(m, 2.0, 8.0, rnd)
+    assert f[:, :46].all() and not f[:, 54:].any()        # far from the edge: as it was
+    band = f[:, 46:54]
+    assert 0.35 < band.mean() < 0.65                       # a speckled band, about as much
+    assert band[:, 0].mean() > 0.8 and band[:, -1].mean() < 0.2
+    # where it may not grow, the edge stays put
+    g = E.fray_edges(m, 2.0, 8.0, rnd, allowed=m)
+    assert (g == m).all()
+
+
+def test_small_bare_discs_are_left_golden():
+    n = 120
+    dry = np.ones((n, n), bool)
+    ndvi = np.full((n, n), 0.12, "float32")
+    yy, xx = np.ogrid[:n, :n]
+    ndvi[np.hypot(yy - 30, xx - 30) <= 2.5] = -0.2        # a 10 m disc
+    ndvi[np.hypot(yy - 80, xx - 80) <= 15] = -0.2         # a 60 m patch
+    _g, bare = E.grass_mottling(dry, ndvi, 2.0, transform=_area(n=n).transform)
+    assert not bare[20:41, 20:41].any()                   # the pale disc is gone
+    assert bare[73:88, 73:88].all()                       # the big patch stays...
+    rim = np.abs(np.hypot(yy - 80, xx - 80) - 15) <= 1.5
+    assert 0.2 < bare[rim].mean() < 0.8                   # ...with a ragged rim
+
+
+def test_green_pasture_and_the_swale_are_olive_not_the_stock_lawn():
+    bid, reg, ndvi, field = _dune_scene()
+    bid[:, 70:] = 4                                       # pasture east, green
+    ndvi[:, 70:] = 0.4
+    m = E.build_surface_masks(bid, reg, _area(), _BIOMES, ndvi=ndvi, dune_fields=[field])
+    assert "grass" not in m or not (m["grass"][:, 70:] > 0).any()
+    assert (m["dry_grass_green"][:, 72:] > 0).all()
+    assert "water_edge" not in m                          # the swale too
