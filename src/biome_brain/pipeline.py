@@ -183,8 +183,19 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                  objects_source: str = "auto", run_features: bool = False,
                  run_roads: bool = False,
                  dem_source: str | None = None,
-                 seabed: bool = True) -> int:
+                 seabed: bool = True,
+                 context: tuple[float, float, float, float] | None = None,
+                 budget_from: str | None = None) -> int:
     t = {}
+    from . import budget
+    budget.USED.clear()
+    budget.REPLAY.clear()
+    if budget_from:
+        # a window of a built map: its bushes, rocks and forests thinned as the
+        # map's were (budget.py)
+        got = budget.load_replay(budget_from)
+        print(f"  budget : the map's factors from {budget_from}: "
+              + (", ".join(f"{k} {v:.4g}" for k, v in sorted(got.items())) or "none recorded"))
     dem_path = dem_path or profile.dem_path
     if not dem_path:
         print("error: no DEM path (pass --dem or set sources.dem.path / area.window)")
@@ -197,7 +208,15 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
 
     t0 = time.time()
     params = TerrainParams.from_profile(profile.raw)
-    reg = build_terrain(area, dem_raw, nodata, params)
+    overrides = {}
+    if context is not None and window is not None:
+        # a window of a bigger map (a look tile): the ocean and the distance to
+        # the coast are the map's, which no margin around the window gives
+        from . import osm
+        from .looktiles import context_overrides
+        overrides = context_overrides(dem_path, context, area, params)
+        osm.CONTEXT["area"] = overrides.pop("area")       # its OSM downloads serve the window
+    reg = build_terrain(area, dem_raw, nodata, params, **overrides)
     t["terrain"] = time.time() - t0
     print(f"  terrain: {len(reg)} rasters  land {100*reg['land'].mean():.1f}%  "
           f"ocean {100*reg['ocean'].mean():.1f}%")
@@ -484,6 +503,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         tree_budget_report(os.path.join(out_root, profile.name), report)
 
     import json
+    report["budget"] = dict(budget.USED)       # the map-wide factors used (budget.py)
+    if budget.REPLAY:
+        report["budget_replayed_from"] = budget_from
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)
     # Build manifest: version, grid, Enfusion local origin + offset, sea level,

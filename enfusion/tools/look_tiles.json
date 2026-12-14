@@ -1,0 +1,87 @@
+{
+ "about": "Look tiles of the Point Sur test map: 1,024 m squares, each built as its own small bundle and its own small Workbench world (addon 'look <name>', world look<name>) for fast look rounds. Read by src/biome_brain/looktiles.py and enfusion/tools/Build-LookTile.ps1. map_sw = the tile's SW corner in the map world's local metres (multiples of 64 m, so on the 2 m grid and the 1 m satellite grid of the map). Viewpoints x/z are the tile world's local metres; the same view in the map world is x + map_sw[0], z + map_sw[1] (looktiles viewpoints <tile> --frame map). height = metres above ground, yaw = compass degrees.",
+ "map": {
+  "name": "Point Sur test window",
+  "world": "pointsurtest",
+  "crs": "EPSG:26910",
+  "utm_sw": [598224, 4016688],
+  "size_m": 5120,
+  "cell_m": 2.0
+ },
+ "tile_m": 1024,
+ "build": {
+  "profile": "profiles/point-sur-20k.yaml",
+  "profile_name": "point-sur-20k",
+  "cwd": "C:/Users/baile/OneDrive/Desktop/biome-brain",
+  "dem": "out/point-sur-20k_full/heightmap.tif",
+  "flags": ["--objects", "--features", "--roads"],
+  "scratch": "C:/Users/baile/BiomeBrain/bench/fastloop/tiles",
+  "margin_m": 256,
+  "context": true,
+  "map_bundle": "C:/Users/baile/OneDrive/Desktop/biome-brain/out/test/point-sur-20k",
+  "memory": {"base_gb": 2.3, "per_km2_gb": 0.06, "safety": 1.25, "note": "peak private bytes of one bundle build: 1 km tile 2.35 GB, 5 km map 3.80 GB (measured 2026-12-14)"}
+ },
+ "tiles": [
+  {
+   "name": "terrace",
+   "map_sw": [1024, 1600],
+   "why": "The west marine terrace between the dunes and Highway 1: summer-dry pasture (dry grass 57%, green 14%, bare 6%), fences (400 pieces) and road-side fences (315), the farm buildings, 1 km of Highway 1. Holds the judges' views f01, f02 (mint-green lawn patch) and f15 (pale discs, sand rectangle).",
+   "viewpoints": [
+    {"name": "f01_grass_terrace_NE", "x": 149, "z": 109, "height": 1.7, "yaw": 45, "pitch": 0},
+    {"name": "f02_grass_terrace_NW", "x": 137, "z": 847, "height": 1.7, "yaw": 300, "pitch": 0},
+    {"name": "f14_highway_shoulder_to_rock", "x": 806, "z": 485, "height": 1.7, "yaw": 252, "pitch": 0},
+    {"name": "t04_pasture_N", "x": 576, "z": 700, "height": 1.7, "yaw": 0, "pitch": 0},
+    {"name": "f15_over_terrace_NE_25m", "x": 149, "z": 109, "height": 25, "yaw": 45, "pitch": -20}
+   ]
+  },
+  {
+   "name": "dunes",
+   "map_sw": [448, 1664],
+   "why": "The El Sur dune field (dune 15%, sand 19%) and the tombolo sand flat to Point Sur, the beach, wet swales (water edge 3%). Holds the judges' views f05 and f16 (hard dune edges), f06, f07.",
+   "viewpoints": [
+    {"name": "f05_sandflat_tombolo_to_rock", "x": 342, "z": 126, "height": 1.7, "yaw": 255, "pitch": 0},
+    {"name": "f06_dune_N_along_beach", "x": 352, "z": 336, "height": 1.7, "yaw": 340, "pitch": 0},
+    {"name": "f07_dune_S_to_rock", "x": 452, "z": 936, "height": 1.7, "yaw": 205, "pitch": 0},
+    {"name": "d04_dune_ridges_W", "x": 652, "z": 536, "height": 1.7, "yaw": 270, "pitch": 0},
+    {"name": "f16_over_dunes_to_rock_25m", "x": 452, "z": 636, "height": 25, "yaw": 200, "pitch": -20}
+   ]
+  },
+  {
+   "name": "rock",
+   "map_sw": [0, 1152],
+   "why": "Point Sur: the volcanic rock (136 m relief), the lighthouse (UTM 598604,4018515), its road and buildings, sea cliffs, the beach and the south end of the tombolo; 69% sea (seabed).",
+   "viewpoints": [
+    {"name": "r01_tombolo_to_rock", "x": 790, "z": 638, "height": 1.7, "yaw": 255, "pitch": 0},
+    {"name": "r02_lighthouse_hill_E", "x": 420, "z": 648, "height": 1.7, "yaw": 80, "pitch": 0},
+    {"name": "r03_rock_S_slope_to_sea", "x": 600, "z": 448, "height": 1.7, "yaw": 200, "pitch": -5},
+    {"name": "r04_rock_top_W_lighthouse", "x": 500, "z": 548, "height": 1.7, "yaw": 300, "pitch": 0},
+    {"name": "r05_over_rock_25m", "x": 650, "z": 398, "height": 25, "yaw": 320, "pitch": -20}
+   ]
+  },
+  {
+   "name": "highway",
+   "map_sw": [1664, 1152],
+   "why": "Highway 1 (1.3 km) with the four-way junction of the Point Sur road (map 1990,1894), the residential turn (2499,1270) and a service road, road-side fences (300) and mapped fences (525), guard rails, the Street View point of the earlier road study (1845,2096), creeks crossing under the road (1.9 km of stream).",
+   "viewpoints": [
+    {"name": "sv_on_road_north", "x": 180.8, "z": 943.7, "height": 2.5, "yaw": 324, "pitch": 0},
+    {"name": "sv_on_road_west_to_rock", "x": 180.8, "z": 943.7, "height": 2.5, "yaw": 250, "pitch": 0},
+    {"name": "h03_junction_from_SE", "x": 392, "z": 674, "height": 1.7, "yaw": 320, "pitch": 0},
+    {"name": "f11_gully_creek_downstream", "x": 541, "z": 568, "height": 1.7, "yaw": 200, "pitch": -5},
+    {"name": "f03_grass_slope_to_rock", "x": 953, "z": 549, "height": 1.7, "yaw": 240, "pitch": 0},
+    {"name": "h06_over_junction_25m", "x": 326, "z": 742, "height": 25, "yaw": 141, "pitch": -20}
+   ]
+  },
+  {
+   "name": "gully",
+   "map_sw": [2944, 3136],
+   "why": "A creek (River_30 of the test map, 1.3 km, 256 m down to 65 m) in a steep gully of coastal sage scrub (50%, mean slope 25 degrees, 313 m relief), riverbed paint and boulders, one track.",
+   "viewpoints": [
+    {"name": "g01_creek_bank_upper", "x": 490, "z": 353, "height": 1.7, "yaw": 16, "pitch": -5},
+    {"name": "g02_creek_bank_middle", "x": 581, "z": 644, "height": 1.7, "yaw": 112, "pitch": -5},
+    {"name": "g03_hillside_over_gully", "x": 554, "z": 579, "height": 1.7, "yaw": 15, "pitch": -8},
+    {"name": "g04_creek_bank_lower", "x": 918, "z": 493, "height": 1.7, "yaw": 84, "pitch": -5},
+    {"name": "g05_over_creek_25m", "x": 492, "z": 539, "height": 25, "yaw": 30, "pitch": -20}
+   ]
+  }
+ ]
+}

@@ -116,7 +116,7 @@ def _fetch(area, tags, name, *, cache_dir=None, ttl_days=30.0, keep_geom=None, s
     """OSM features for a tag filter: a fresh Overpass cache first (so a map
     built before keeps the same input), then the Geofabrik extract when the
     profile uses one (offline, no throttle), else live Overpass."""
-    if shp_dir and not (cache_dir and osm._fresh(osm._cache_path(cache_dir, name, area, tags), ttl_days)):
+    if shp_dir and not (cache_dir and osm.cache_fresh(cache_dir, name, area, tags, ttl_days)):
         g = _geofabrik_features(area, tags, shp_dir, keep_geom)
         if g is not None:
             return g
@@ -705,6 +705,10 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
     grow = 1.0
     if max_count and expect > max_count:
         grow = math.sqrt(expect / max_count)
+    from . import budget                   # a window of a map thins as the map did
+    if budget.replay("scrub_grow") is not None:
+        grow, max_count = float(budget.replay("scrub_grow")), 0
+    budget.record("scrub_grow", grow)
     rng = np.random.default_rng(seed)
     out = []
     for m, sp, size, looks in parts:
@@ -792,13 +796,20 @@ def _gate_free_biome_id(profile, biome_id, ndvi, area):
     return base if opened.any() else None
 
 
-def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count):
+def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, record=False):
     """(dune rows, grass rows) of open_ground_instances, thinned to the open
     ground's share of max_count (OPEN_GROUND_MAX_SHARE)."""
+    from . import budget
     from .profile import dune_fields
     dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi,
                                          dune_fields=dune_fields(getattr(profile, "output", None)))
     open_max = int(max_count * OPEN_GROUND_MAX_SHARE)
+    keep = budget.replay("open_ground_keep")
+    if keep is not None:                   # a window of a map: the map's share
+        open_max = round(float(keep) * (len(dunes) + len(grass)))
+    elif record:
+        n = len(dunes) + len(grass)
+        budget.record("open_ground_keep", min(1.0, open_max / n) if n else 1.0)
     if len(dunes) + len(grass) > open_max:
         n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))
         dunes, grass = _thin(dunes, n_dunes), _thin(grass, open_max - n_dunes)
@@ -814,7 +825,8 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
     the total stays at what the NDVI rule alone would have given."""
     scrub, dunes, grass = [], [], []
     if profile is not None and biome_id is not None:
-        dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count)
+        dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count,
+                                           record=True)
         room = max_count - len(dunes) - len(grass)
         base = _gate_free_biome_id(profile, biome_id, ndvi, area)
         if base is not None:

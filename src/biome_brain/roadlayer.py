@@ -1084,8 +1084,13 @@ def river_rocks(channels: list, area: TerrainArea, dem: np.ndarray, *, seed: int
                             "scale": round(float(rng.uniform(lo, hi)), 2)})
             pos += every / (RIVER_ROCK_STEEP_X if steep else 1.0) * rng.uniform(0.6, 1.4)
         out += _edge_cobbles(xy, y, widths, s, seg, kind, area, dem, size, rng)
-    if len(out) > RIVER_ROCK_MAX:               # keep the entity count bounded
-        keep = np.sort(rng.choice(len(out), RIVER_ROCK_MAX, replace=False))
+    from . import budget                        # a window of a map keeps the map's share
+    share = budget.replay("river_rocks_keep")
+    cap = RIVER_ROCK_MAX if share is None else round(float(share) * len(out))
+    if share is None:
+        budget.record("river_rocks_keep", min(1.0, RIVER_ROCK_MAX / len(out)) if out else 1.0)
+    if len(out) > cap:                          # keep the entity count bounded
+        keep = np.sort(rng.choice(len(out), cap, replace=False))
         out = [out[i] for i in keep]
     return out
 

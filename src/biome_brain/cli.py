@@ -70,6 +70,14 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--window", default=None,
                        help="clip to 'e0,n0,e1,n1' in the DEM CRS (default: full DEM)")
     p_run.add_argument("--out", default="out", help="output root directory (default: out/)")
+    p_run.add_argument("--context", default=None,
+                       help="'e0,n0,e1,n1': a bigger map the --window lies in (a look "
+                            "tile of a test map); its ocean and distance to the coast "
+                            "are taken from that map, as a build of the map has them")
+    p_run.add_argument("--budget-from", default=None, metavar="BUNDLE",
+                       help="a built bundle of the map the --window lies in: thin "
+                            "bushes, river rocks and forests by its factors "
+                            "(report.json budget), not the window's own")
     p_run.add_argument("--no-osm", action="store_true",
                        help="skip all OSM fetches (CALVEG + terrain only; roads/water/"
                             "buildings will not carve)")
@@ -228,6 +236,13 @@ def main(argv: list[str] | None = None) -> int:
         if len(parts) != 4:
             parser.error("--window must be 'e0,n0,e1,n1' (four numbers)")
         args.window = tuple(parts)
+    if args.cmd == "run" and args.context:
+        try:
+            args.context = tuple(float(x) for x in args.context.split(","))
+        except ValueError:
+            parser.error("--context must be 'e0,n0,e1,n1' (four numbers)")
+        if len(args.context) != 4:
+            parser.error("--context must be 'e0,n0,e1,n1' (four numbers)")
 
     # One build at a time on this PC: the commands that write take the lock
     # here (not inside run_pipeline & co, so the Python API stays lock-free).
@@ -370,7 +385,9 @@ def _dispatch(args, parser) -> int:
                             objects_source=args.objects_source,
                             run_features=args.features,
                             run_roads=args.roads,
-                            seabed=not args.no_seabed)
+                            seabed=not args.no_seabed,
+                            context=args.context or None,
+                            budget_from=args.budget_from)
 
     if args.cmd == "run-full":
         from .tiling import run_full

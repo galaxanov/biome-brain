@@ -89,6 +89,29 @@ def _cache_path(cache_dir: str, name: str, area: TerrainArea, tags: dict) -> str
     return os.path.join(cache_dir, f"osm_{name}_{h}.gpkg")
 
 
+# A bigger map the build is a window of (a look tile, `run --context`): its
+# cached downloads serve the window too, cut to it, so a look tile reads the
+# same OSM as the map and asks Overpass nothing new (pipeline.run_pipeline).
+CONTEXT: dict = {"area": None}
+
+
+def _context_for(area: TerrainArea):
+    ctx = CONTEXT.get("area")
+    if ctx is None or ctx is area or ctx.crs != area.crs:
+        return None
+    b, c = area.bounds, ctx.bounds
+    inside = c[0] <= b[0] and c[1] <= b[1] and c[2] >= b[2] and c[3] >= b[3]
+    return ctx if inside and tuple(b) != tuple(c) else None
+
+
+def cache_fresh(cache_dir: str, name: str, area: TerrainArea, tags: dict, ttl_days: float) -> bool:
+    """A fresh download of these features for the area (or for the map it is
+    a window of) is cached."""
+    ctx = _context_for(area)
+    return (_fresh(_cache_path(cache_dir, name, area, tags), ttl_days) or
+            (ctx is not None and _fresh(_cache_path(cache_dir, name, ctx, tags), ttl_days)))
+
+
 def _fresh(path: str, ttl_days: float) -> bool:
     if not os.path.exists(path):
         return False
@@ -221,6 +244,12 @@ def fetch_features(area: TerrainArea, tags: dict, *, name: str,
     """
     import geopandas as gpd  # noqa: F401
 
+    ctx = _context_for(area)
+    if ctx is not None and cache_dir:
+        # a window of a bigger map: the map's download (cached), cut to the window
+        return _postprocess(fetch_features(ctx, tags, name=name, cache_dir=cache_dir,
+                                           ttl_days=ttl_days, keep_geom=keep_geom),
+                            area, keep_geom)
     cache_file = None
     empty_marker = None
     if cache_dir:

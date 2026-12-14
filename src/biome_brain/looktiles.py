@@ -1,0 +1,936 @@
+"""Look tiles: small named 1,024 m squares of a test map, each with its own
+bundle and its own small Workbench world, for fast "change it, look at it"
+rounds (docs/look-tiles.md).
+
+The tiles live in enfusion/tools/look_tiles.json (both this module and the
+PowerShell tools read it). Commands (``python -m biome_brain.looktiles``):
+
+  list                          the tiles, their windows and viewpoints
+  bundle <tile> [--margin M]    build a tile's bundle: the pipeline on the tile's
+                                window (plus M metres around it, then cropped)
+  batch <tile>... [--jobs N]    several tile bundles side by side, each with its
+                                own state folder, under a memory guard
+  crop <bundle> <x0> <z0> <size> <dst>   cut a square out of a built bundle
+  fidelity <tile_bundle> <map_bundle> <x0> <z0>   compare a tile's bundle with
+                                the same square of a bigger map's bundle
+  viewpoints <tile> [--frame tile|map] [--out f.json]   Measure-World viewpoints
+  exec -- <biome-brain args>    run one biome-brain command and print its peak
+                                memory at the end (used by bundle/batch)
+
+Bundle builds made here run with their own BIOME_BRAIN_STATE_DIR (one per
+job), so they neither wait for nor block the PC's one-build rule; the memory
+guard (MEM_*) keeps them from starting when the PC lacks the memory.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TILES_JSON = REPO / "enfusion" / "tools" / "look_tiles.json"
+
+# memory guard for side-by-side bundle builds: a job starts only when the PC
+# keeps MEM_RESERVE_PCT of its memory free after the job's expected peak (so
+# at most 100 - MEM_RESERVE_PCT percent in use), measured, not guessed: see
+# look_tiles.json "bundle_peak_gb".
+MEM_RESERVE_PCT = 20.0
+MEM_POLL_S = 5.0
+RAMP_S = 120.0          # a bundle build reaches its peak memory within this (counted as needed till then)
+
+
+# ---------------------------------------------------------------------------
+# tiles
+# ---------------------------------------------------------------------------
+def load_tiles(path: str | os.PathLike | None = None) -> dict:
+    with open(path or TILES_JSON, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def get_tile(cfg: dict, name: str) -> dict:
+    for t in cfg["tiles"]:
+        if t["name"] == name:
+            return t
+    raise SystemExit(f"no look tile '{name}' (have: {', '.join(t['name'] for t in cfg['tiles'])})")
+
+
+def tile_window(cfg: dict, tile: dict, margin_m: float = 0.0) -> tuple[float, float, float, float]:
+    """The tile's square in the map CRS (e0, n0, e1, n1), grown by margin_m."""
+    e0, n0 = cfg["map"]["utm_sw"]
+    x0, z0 = tile["map_sw"]
+    s = cfg["tile_m"]
+    return (e0 + x0 - margin_m, n0 + z0 - margin_m, e0 + x0 + s + margin_m, n0 + z0 + s + margin_m)
+
+
+def viewpoints(cfg: dict, tile: dict, frame: str = "tile") -> dict:
+    """Measure-World.ps1 viewpoints of a tile, in the tile world's local metres
+    (frame 'tile') or in the map world's (frame 'map'): the same views."""
+    x0, z0 = tile["map_sw"]
+    out = []
+    for v in tile["viewpoints"]:
+        w = dict(v)
+        if frame == "map":
+            w["x"], w["z"] = round(v["x"] + x0, 2), round(v["z"] + z0, 2)
+        w.setdefault("sweep", 0)
+        out.append(w)
+    where = (f"look tile '{tile['name']}' world (local metres from the tile's SW corner)"
+             if frame == "tile" else
+             f"{cfg['map']['world']} world (local metres from the map's SW corner), look tile '{tile['name']}'")
+    return {"map": where, "coordinates": "local metres, +x east, +z north; height = metres "
+            "above ground; yaw = compass degrees", "viewpoints": out}
+
+
+def build_window(cfg: dict, tile: dict, margin_m: float = 0.0) -> tuple[float, float, float, float]:
+    """The window a tile's bundle is built on: the tile grown by margin_m, but
+    never past the map (the map's own build saw nothing beyond its edge)."""
+    e0, n0, e1, n1 = tile_window(cfg, tile, margin_m)
+    m0, k0 = cfg["map"]["utm_sw"]
+    s = cfg["map"]["size_m"]
+    return (max(e0, m0), max(n0, k0), min(e1, m0 + s), min(n1, k0 + s))
+
+
+def map_window(cfg: dict) -> tuple[float, float, float, float]:
+    m0, k0 = cfg["map"]["utm_sw"]
+    s = cfg["map"]["size_m"]
+    return (m0, k0, m0 + s, k0 + s)
+
+
+def context_overrides(dem_path: str, context, area, params) -> dict:
+    """ocean_override and dist_coast_override (terrain.build_terrain) for a
+    window `area` of the bigger map `context` (e0, n0, e1, n1): the map's
+    ocean mask and distance to the coast, computed as a build of the whole map
+    computes them (same DEM, same cell, same rules), cut to the window. Cells
+    of the window outside the map keep the window's own values. "area" is the
+    map's grid (for osm.CONTEXT)."""
+    import numpy as np
+    from scipy.ndimage import distance_transform_edt
+    from . import rio
+    from .terrain import ocean_land_masks
+    carea, cdem, nodata = rio.read_dem(dem_path, tuple(context))
+    cell = area.cell_m
+    ocean_c, _land, _nod = ocean_land_masks(cdem, nodata, cell, params.min_ocean_area_m2,
+                                            params.sea_level_m, params.flat_water_max_m)
+    dist_c = ((distance_transform_edt(~ocean_c) * cell).astype("float32") if ocean_c.any()
+              else np.full(ocean_c.shape, params.fog_reach_m, "float32"))
+    del cdem
+    # the window's own ocean and distance, for cells outside the map
+    _, wdem, _ = rio.read_dem(dem_path, tuple(area.bounds))
+    ocean_w, _l, _n = ocean_land_masks(wdem, nodata, cell, params.min_ocean_area_m2,
+                                       params.sea_level_m, params.flat_water_max_m)
+    dist_w = ((distance_transform_edt(~ocean_w) * cell).astype("float32") if ocean_w.any()
+              else np.full(ocean_w.shape, params.fog_reach_m, "float32"))
+    c0 = int(round((area.bounds[0] - carea.bounds[0]) / cell))
+    r0 = int(round((carea.bounds[3] - area.bounds[3]) / cell))
+    rs, cs = slice(max(r0, 0), min(r0 + area.rows, carea.rows)), slice(max(c0, 0), min(c0 + area.cols, carea.cols))
+    rd = slice(rs.start - r0, rs.stop - r0)
+    cd = slice(cs.start - c0, cs.stop - c0)
+    ocean_w[rd, cd] = ocean_c[rs, cs]
+    dist_w[rd, cd] = dist_c[rs, cs]
+    return {"ocean_override": ocean_w, "dist_coast_override": dist_w, "area": carea}
+
+
+# ---------------------------------------------------------------------------
+# memory
+# ---------------------------------------------------------------------------
+class _MemStatus(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+        (n, ctypes.c_ulonglong) for n in (
+            "ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile",
+            "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual")]
+
+
+def pc_memory_gb() -> tuple[float, float]:
+    """(total, available) physical memory in GB; (0, 0) off Windows."""
+    if os.name != "nt":
+        return 0.0, 0.0
+    s = _MemStatus()
+    s.dwLength = ctypes.sizeof(_MemStatus)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
+        return 0.0, 0.0
+    return s.ullTotalPhys / 1024 ** 3, s.ullAvailPhys / 1024 ** 3
+
+
+def may_start(need_gb: float, total_gb: float, avail_gb: float,
+              reserve_pct: float = MEM_RESERVE_PCT) -> bool:
+    """A job that needs need_gb may start when, after it, the PC still keeps
+    reserve_pct of its memory free (never more than 100 - reserve_pct in use)."""
+    if total_gb <= 0:
+        return True
+    return avail_gb - need_gb >= total_gb * reserve_pct / 100.0
+
+
+class _ProcMem(ctypes.Structure):
+    _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong)] + [
+        (n, ctypes.c_size_t) for n in (
+            "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+            "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage",
+            "PagefileUsage", "PeakPagefileUsage")]
+
+
+def own_peak_gb() -> tuple[float, float]:
+    """(peak working set, peak private bytes) of this process in GB."""
+    if os.name != "nt":
+        import resource
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2, 0.0
+    c = _ProcMem()
+    c.cb = ctypes.sizeof(_ProcMem)
+    k32 = ctypes.windll.kernel32
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(_ProcMem), ctypes.c_ulong]
+    k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb)
+    return c.PeakWorkingSetSize / 1024 ** 3, c.PeakPagefileUsage / 1024 ** 3
+
+
+PEAK_RE = re.compile(r"^LOOKTILES peak_ws_gb=([\d.]+) peak_private_gb=([\d.]+)", re.M)
+
+
+def _exec(argv: list[str]) -> int:
+    import atexit
+
+    def report():
+        ws, priv = own_peak_gb()
+        print(f"LOOKTILES peak_ws_gb={ws:.3f} peak_private_gb={priv:.3f}", flush=True)
+    atexit.register(report)
+    from .cli import main
+    return main(argv)
+
+
+# ---------------------------------------------------------------------------
+# bundle builds
+# ---------------------------------------------------------------------------
+def bundle_command(cfg: dict, tile: dict, out_root: str, margin_m: float = 0.0,
+                   profile: str | None = None, python: str | None = None) -> list[str]:
+    win = build_window(cfg, tile, margin_m)
+    b = cfg["build"]
+    ctx = [] if not b.get("context", True) else ["--context", ",".join(f"{v:.0f}" for v in map_window(cfg))]
+    if b.get("context", True) and b.get("map_bundle"):
+        ctx += ["--budget-from", b["map_bundle"]]
+    prof = profile or str(REPO / b["profile"])
+    return [python or sys.executable, "-m", "biome_brain.looktiles", "exec", "--",
+            "run", prof, "--dem", b["dem"], "--window", ",".join(f"{v:.0f}" for v in win),
+            *ctx, *b.get("flags", []), "--out", out_root]
+
+
+def _job_env(state_dir: str) -> dict:
+    env = dict(os.environ)
+    env["BIOME_BRAIN_STATE_DIR"] = state_dir
+    src = str(REPO / "src")
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def tile_paths(cfg: dict, name: str, root: str | None = None, margin_m: float = 0.0) -> dict:
+    root = Path(root or cfg["build"]["scratch"]) / name
+    tag = (("" if not margin_m else f"_m{int(margin_m)}") + ("" if cfg["build"].get("context", True) else "_nc")
+           + cfg["build"].get("tag", ""))
+    prof_name = cfg["build"].get("profile_name", "point-sur-20k")
+    return {"root": root, "out": root / f"out{tag}", "bundle": root / f"out{tag}" / prof_name,
+            "final": root / f"out{tag}" / prof_name if not margin_m else root / f"bundle{tag}" / prof_name,
+            "log": root / f"bundle{tag}.log", "state": root / f"state{tag}"}
+
+
+def job_need_gb(cfg: dict, window) -> float:
+    """The memory a bundle build of `window` is expected to need at its peak
+    (private bytes), from look_tiles.json build.memory: base + per km2,
+    times a safety factor. Measured: a 1 km tile 2.35 GB, the 5 km map 3.80 GB."""
+    m = cfg["build"].get("memory") or {}
+    km2 = (window[2] - window[0]) * (window[3] - window[1]) / 1e6
+    return float(m.get("safety", 1.25)) * (float(m.get("base_gb", 2.3)) + float(m.get("per_km2_gb", 0.06)) * km2)
+
+
+class Job:
+    def __init__(self, cfg, name, margin_m=0.0, root=None, need_gb=None):
+        self.cfg, self.name, self.margin = cfg, name, float(margin_m)
+        self.p = tile_paths(cfg, name, root, self.margin)
+        self.need_gb = need_gb if need_gb is not None else job_need_gb(
+            cfg, build_window(cfg, get_tile(cfg, name), self.margin))
+        self.proc = None
+        self.t0 = self.t1 = None
+        self.rc = None
+
+    def start(self):
+        cfg, tile = self.cfg, get_tile(self.cfg, self.name)
+        self.p["root"].mkdir(parents=True, exist_ok=True)
+        self.p["state"].mkdir(parents=True, exist_ok=True)
+        cmd = bundle_command(cfg, tile, str(self.p["out"]), self.margin)
+        self.log = open(self.p["log"], "w", encoding="utf-8")
+        self.log.write("# " + subprocess.list2cmdline(cmd) + "\n")
+        self.log.flush()
+        self.t0 = time.time()
+        self.proc = subprocess.Popen(cmd, cwd=cfg["build"]["cwd"], env=_job_env(str(self.p["state"])),
+                                     stdout=self.log, stderr=subprocess.STDOUT)
+
+    def poll(self):
+        if self.proc is None or self.rc is not None:
+            return self.rc
+        rc = self.proc.poll()
+        if rc is not None:
+            self.rc, self.t1 = rc, time.time()
+            self.log.close()
+        return self.rc
+
+    def finish(self) -> dict:
+        text = self.p["log"].read_text(encoding="utf-8", errors="replace")
+        m = PEAK_RE.search(text)
+        res = {"tile": self.name, "margin_m": self.margin, "rc": self.rc,
+               "wall_s": round(self.t1 - self.t0, 1), "log": str(self.p["log"]),
+               "peak_ws_gb": float(m[1]) if m else None,
+               "peak_private_gb": float(m[2]) if m else None}
+        tm = re.search(r"timings: (.*)", text)
+        if tm:
+            res["timings"] = tm[1].strip()
+        if self.rc == 0 and self.margin:
+            tile = get_tile(self.cfg, self.name)
+            w = build_window(self.cfg, tile, self.margin)
+            t0 = tile_window(self.cfg, tile)
+            x0, y0 = t0[0] - w[0], t0[1] - w[1]
+            t = time.time()
+            crop_bundle(str(self.p["bundle"]), x0, y0, float(self.cfg["tile_m"]), str(self.p["final"]))
+            res["crop_s"] = round(time.time() - t, 1)
+        res["bundle"] = str(self.p["final"] if self.rc == 0 else self.p["bundle"])
+        return res
+
+
+def run_batch(cfg: dict, names: list[str], jobs: int = 1, margin_m: float = 0.0,
+              root: str | None = None, reserve_pct: float = MEM_RESERVE_PCT,
+              log=print) -> dict:
+    """Build the tiles' bundles, at most `jobs` at once, each started only when
+    the memory guard allows it (may_start). Returns timings and peaks."""
+    todo = [Job(cfg, n, margin_m, root) for n in names]
+    running: list[Job] = []
+    done = []
+    t0 = time.time()
+    waited = 0.0
+    min_free = None
+    max_used_pct = 0.0
+    max_running = 0
+    while todo or running:
+        total, avail = pc_memory_gb()
+        if total:
+            min_free = avail if min_free is None else min(min_free, avail)
+            max_used_pct = max(max_used_pct, 100 * (1 - avail / total))
+        max_running = max(max_running, len(running))
+        for j in list(running):
+            if j.poll() is not None:
+                running.remove(j)
+                r = j.finish()
+                done.append(r)
+                log(f"  done {r['tile']}: rc {r['rc']} in {r['wall_s']} s, peak {r['peak_ws_gb']} GB")
+        while todo and len(running) < jobs:
+            total, avail = pc_memory_gb()
+            # a job just started has not reached its peak yet: count its need
+            avail -= sum(r.need_gb for r in running if time.time() - r.t0 < RAMP_S)
+            j = todo[0]
+            if running and not may_start(j.need_gb, total, avail, reserve_pct):
+                break                       # wait for a running job to free memory
+            if not running and not may_start(j.need_gb, total, avail, reserve_pct):
+                log(f"  memory guard: {j.name} needs {j.need_gb:.1f} GB, {avail:.1f} of "
+                    f"{total:.1f} GB free (keeping {reserve_pct:g}%): waiting")
+                time.sleep(30)
+                waited += 30
+                break
+            todo.pop(0)
+            j.start()
+            running.append(j)
+            log(f"  start {j.name} (need {j.need_gb:.1f} GB, {avail:.1f} GB free)")
+        time.sleep(MEM_POLL_S if running else 0)
+    return {"jobs": jobs, "margin_m": margin_m, "wall_s": round(time.time() - t0, 1),
+            "memory_wait_s": waited, "max_running": max_running,
+            "min_free_gb": round(min_free or 0.0, 2), "max_used_pct": round(max_used_pct, 1),
+            "tiles": done}
+
+
+# ---------------------------------------------------------------------------
+# crop a bundle
+# ---------------------------------------------------------------------------
+CSV_ROW = re.compile(r'^("[^"]*")\s+(\S+)\s+(\S+)\s+(\S+)(.*)$')
+
+
+def _crop_asc(src: str, dst: str, x0: float, z0: float, size: float) -> None:
+    with open(src) as f:
+        hdr = [next(f) for _ in range(6)]
+        h = {ln.split()[0].lower(): ln.split()[1] for ln in hdr}
+        cell = float(h["cellsize"])
+        nrows = int(h["nrows"])
+        c0, n = int(round(x0 / cell)), int(round(size / cell))
+        r0 = nrows - int(round((z0 + size) / cell))
+        rows = []
+        for i, line in enumerate(f):
+            if r0 <= i < r0 + n:
+                rows.append(" ".join(line.split()[c0:c0 + n]))
+    xll = float(h["xllcorner"]) + x0
+    yll = float(h["yllcorner"]) + z0
+    out = [f"ncols        {n}\n", f"nrows        {n}\n", f"xllcorner    {xll:.4f}\n",
+           f"yllcorner    {yll:.4f}\n", f"cellsize     {cell:f}\n",
+           [ln for ln in hdr if ln.lower().startswith("nodata")][0]]
+    with open(dst, "w") as f:
+        f.writelines(out)
+        f.write("\n".join(rows) + "\n")
+
+
+def _crop_tif(src: str, dst: str, x0: float, z0: float, size: float) -> None:
+    import rasterio
+    from rasterio.windows import Window
+    with rasterio.open(src) as ds:
+        cell = abs(ds.transform.a)
+        c0, n = int(round(x0 / cell)), int(round(size / cell))
+        r0 = ds.height - int(round((z0 + size) / cell))
+        win = Window(c0, r0, n, n)
+        prof = ds.profile.copy()
+        prof.update(width=n, height=n, transform=ds.window_transform(win))
+        data = ds.read(window=win)
+        cmap = None
+        try:
+            cmap = ds.colormap(1)
+        except ValueError:
+            pass
+        with rasterio.open(dst, "w", **prof) as out:
+            out.write(data)
+            if cmap:
+                out.write_colormap(1, cmap)
+
+
+def _crop_png(src: str, dst: str, x0: float, z0: float, size: float, map_m: float) -> bool:
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    im = Image.open(src)
+    w, h = im.size
+    if w != h:
+        return False
+    px = w / map_m
+    box = (int(round(x0 * px)), int(round((map_m - z0 - size) * px)),
+           int(round((x0 + size) * px)), int(round((map_m - z0) * px)))
+    im.crop(box).save(dst)
+    return True
+
+
+def _clip_line(pts: list, x0, z0, x1, z1) -> list[list]:
+    """The parts of a polyline [(x, y, z), ...] inside the rectangle, with
+    points added where it crosses the edge (y interpolated)."""
+    parts, cur = [], []
+
+    def inside(p):
+        return x0 <= p[0] <= x1 and z0 <= p[2] <= z1
+
+    for a, b in zip(pts, pts[1:]):
+        # Liang-Barsky on segment a->b
+        dx, dz = b[0] - a[0], b[2] - a[2]
+        t0, t1 = 0.0, 1.0
+        ok = True
+        for p, q in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dz, a[2] - z0), (dz, z1 - a[2])):
+            if p == 0:
+                if q < 0:
+                    ok = False
+                    break
+            else:
+                r = q / p
+                if p < 0:
+                    t0 = max(t0, r)
+                else:
+                    t1 = min(t1, r)
+        if not ok or t0 > t1:
+            if cur:
+                parts.append(cur)
+                cur = []
+            continue
+        pa = tuple(a[k] + t0 * (b[k] - a[k]) for k in range(3))
+        pb = tuple(a[k] + t1 * (b[k] - a[k]) for k in range(3))
+        if not cur:
+            cur = [pa]
+        elif math.dist(cur[-1], pa) > 1e-6:
+            parts.append(cur)
+            cur = [pa]
+        cur.append(pb)
+        if t1 < 1.0:
+            parts.append(cur)
+            cur = []
+    if cur:
+        parts.append(cur)
+    out = []
+    for p in parts:
+        # an edge point next to an old point: keep the edge point (a road
+        # generator builds no valid segment between points this close)
+        if len(p) > 2 and math.dist(p[0], p[1]) < MIN_POINT_GAP_M:
+            p = [p[0]] + p[2:]
+        if len(p) > 2 and math.dist(p[-1], p[-2]) < MIN_POINT_GAP_M:
+            p = p[:-2] + [p[-1]]
+        if len(p) >= 2 and sum(math.dist(u, v) for u, v in zip(p, p[1:])) >= MIN_PIECE_M:
+            out.append(p)
+    return out
+
+
+MIN_POINT_GAP_M = 2.0
+MIN_PIECE_M = 20.0     # as roadlayer drops foot trails under 20 m: no invalid generator segments
+
+
+SPLINE_RE = re.compile(r"SplineShapeEntity (\S+) \{([^\n]*)\n coords (\S+) (\S+) (\S+)\n Points \{\n(.*?)\n \}\n\}", re.S)
+
+
+def _crop_layer(src: str, dst: str, x0: float, z0: float, size: float) -> int:
+    txt = open(src).read()
+    head = txt[:txt.find("SplineShapeEntity")] if "SplineShapeEntity" in txt else txt
+    out = [head]
+    n = 0
+    for m in SPLINE_RE.finditer(txt):
+        cx, cy, cz = float(m[3]), float(m[4]), float(m[5])
+        pts = [(cx + float(a), cy + float(b), cz + float(c))
+               for a, b, c in re.findall(r"Position (\S+) (\S+) (\S+)", m[6])]
+        parts = _clip_line(pts, x0, z0, x0 + size, z0 + size)
+        for k, part in enumerate(parts):
+            name = m[1] if len(parts) == 1 else f"{m[1]}_c{k + 1}"
+            ox, oy, oz = part[0][0] - x0, part[0][1], part[0][2] - z0
+            body = [f"SplineShapeEntity {name} {{{m[2]}", f" coords {ox:.3f} {oy:.3f} {oz:.3f}", " Points {"]
+            for i, p in enumerate(part):
+                body += [f"  ShapePoint sp_{i} {{",
+                         f"   Position {p[0] - x0 - ox:.3f} {p[1] - oy:.3f} {p[2] - z0 - oz:.3f}", "  }"]
+            body += [" }", "}"]
+            out.append("\n".join(body) + "\n")
+            n += 1
+    with open(dst, "w") as f:
+        f.write("".join(out))
+    return n
+
+
+def _crop_outlines(src: str, dst: str, x0: float, z0: float, size: float) -> int:
+    from shapely.geometry import Polygon, box
+    from shapely import affinity
+    clip = box(x0, z0, x0 + size, z0 + size)
+    lines = open(src).read().split("\n")
+    out = [lines[0]] if lines and lines[0].startswith("#") else []
+    n = 0
+    head, pts = None, []
+    for ln in lines:
+        if ln.startswith("AREA "):
+            head, pts = ln, []
+        elif ln == "END" and head:
+            if len(pts) >= 3:
+                g = Polygon(pts)
+                if not g.is_valid:
+                    g = g.buffer(0)
+                g = g.intersection(clip)
+                for piece in getattr(g, "geoms", [g]):
+                    if piece.geom_type != "Polygon" or piece.area < 1.0:
+                        continue
+                    piece = affinity.translate(piece, -x0, -z0)
+                    out.append(head)
+                    out += [f"{x:.2f} {z:.2f}" for x, z in list(piece.exterior.coords)[:-1]]
+                    out.append("END")
+                    n += 1
+            head = None
+        elif head:
+            p = ln.split()
+            if len(p) >= 2:
+                pts.append((float(p[0]), float(p[1])))
+    with open(dst, "w") as f:
+        f.write("\n".join(out) + "\n")
+    return n
+
+
+def _crop_csv(src: str, dst: str, x0: float, z0: float, size: float) -> tuple[int, int]:
+    """Object rows "prefab" X Y Z ...: those inside the square, shifted."""
+    kept = total = 0
+    out = []
+    with open(src, encoding="utf-8") as f:
+        for line in f:
+            m = CSV_ROW.match(line.rstrip("\n"))
+            if not m:
+                out.append(line.rstrip("\n"))
+                continue
+            total += 1
+            x, z = float(m[2]), float(m[4])
+            if x0 <= x < x0 + size and z0 <= z < z0 + size:
+                out.append(f"{m[1]} {x - x0:.3f} {m[3]} {z - z0:.3f}{m[5]}")
+                kept += 1
+    with open(dst, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + ("\n" if out else ""))
+    return kept, total
+
+
+def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
+    """Cut the square (x0, z0, size; local metres of src) out of the bundle src
+    into a new bundle dst whose SW corner is that square's: heights, rasters,
+    satellite map, ground masks, roads, rivers, forest outlines and object rows,
+    clipped and shifted. Files a world build does not read are copied as they
+    are (report.json, geojson in map coordinates)."""
+    src, dst = os.path.abspath(src), os.path.abspath(dst)
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    os.makedirs(os.path.join(dst, "handoff"))
+    os.makedirs(os.path.join(dst, "objects"))
+    man = json.load(open(os.path.join(src, "manifest.json")))
+    g = man["grid"]
+    map_m = g["cols"] * g["cell_m"]
+    rep = {"src": src, "x0": x0, "z0": z0, "size": size}
+    _crop_asc(os.path.join(src, "heightmap.asc"), os.path.join(dst, "heightmap.asc"), x0, z0, size)
+    for tif in ("heightmap.tif", "biome_id.tif", "zone.tif", "density.tif", "density_class.tif"):
+        if os.path.exists(os.path.join(src, tif)):
+            _crop_tif(os.path.join(src, tif), os.path.join(dst, tif), x0, z0, size)
+    for d in ("", "handoff"):
+        for fn in os.listdir(os.path.join(src, d) if d else src):
+            p = os.path.join(src, d, fn)
+            if fn.endswith(".png"):
+                if not _crop_png(p, os.path.join(dst, d, fn), x0, z0, size, map_m):
+                    pass
+            elif d == "handoff" and fn.endswith(".json"):
+                shutil.copy2(p, os.path.join(dst, d, fn))
+    for lay in ("roads.layer", "rivers.layer"):
+        if os.path.exists(os.path.join(src, lay)):
+            rep[lay] = _crop_layer(os.path.join(src, lay), os.path.join(dst, lay), x0, z0, size)
+    vo = os.path.join(src, "handoff", "vegetation_outlines.txt")
+    if os.path.exists(vo):
+        rep["outlines"] = _crop_outlines(vo, os.path.join(dst, "handoff", "vegetation_outlines.txt"),
+                                         x0, z0, size)
+    rep["objects"] = {}
+    od = os.path.join(src, "objects")
+    if os.path.isdir(od):
+        for fn in sorted(os.listdir(od)):
+            p = os.path.join(od, fn)
+            if fn.endswith(".csv") and fn not in ("roads_reference.csv", "locations.csv"):
+                rep["objects"][fn] = _crop_csv(p, os.path.join(dst, "objects", fn), x0, z0, size)
+            elif fn.startswith("prefab_mapping") or fn.endswith((".geojson", ".csv")):
+                shutil.copy2(p, os.path.join(dst, "objects", fn))
+    for fn in ("report.json", "ENFUSION_IMPORT.md", "rivers_water.geojson"):
+        if os.path.exists(os.path.join(src, fn)):
+            shutil.copy2(os.path.join(src, fn), os.path.join(dst, fn))
+    # the manifest of the square: its grid and local origin
+    b = g["bounds"]
+    nb = [b[0] + x0, b[1] + z0, b[0] + x0 + size, b[1] + z0 + size]
+    n = int(round(size / g["cell_m"]))
+    man["grid"] = {**g, "rows": n, "cols": n, "bounds": nb}
+    lo = man.get("local_origin", {})
+    man["local_origin"] = {**lo, "easting": nb[0], "northing": nb[1],
+                           "convert": f"X = easting - {nb[0]:.3f} ; Z = northing - {nb[1]:.3f}"}
+    man["cropped_from"] = {"bundle": src, "x0": x0, "z0": z0, "size_m": size}
+    with open(os.path.join(dst, "manifest.json"), "w") as f:
+        json.dump(man, f, indent=2)
+    return rep
+
+
+# ---------------------------------------------------------------------------
+# fidelity
+# ---------------------------------------------------------------------------
+def _edge_dist_m(n: int, cell: float):
+    import numpy as np
+    i = np.arange(n)
+    d1 = np.minimum(i, n - 1 - i) * cell + cell / 2
+    return np.minimum(d1[:, None], d1[None, :])
+
+
+EDGE_BANDS = (32, 64, 128, 256, 512)
+
+
+def _raster_cmp(a, b, cell: float, tol: float = 0.0) -> dict:
+    import numpy as np
+    if a.shape != b.shape:
+        return {"error": f"shape {a.shape} vs {b.shape}"}
+    if a.dtype.kind == "f" or b.dtype.kind == "f":
+        diff = ~(np.isclose(a, b, atol=tol, rtol=0) | (np.isnan(a) & np.isnan(b)))
+    else:
+        diff = a != b
+    ed = _edge_dist_m(a.shape[0], cell)
+    r = {"identical_pct": round(100 * (1 - diff.mean()), 3), "cells": int(a.size),
+         "differ": int(diff.sum())}
+    if diff.any():
+        r["differ_within_m"] = {str(m): round(100 * float(diff[ed < m].sum()) / diff.sum(), 1)
+                                for m in EDGE_BANDS}
+        r["max_edge_dist_m"] = float(ed[diff].max())
+        inner = ed >= 256
+        r["identical_pct_inner256"] = round(100 * (1 - diff[inner].mean()), 3) if inner.any() else None
+        if a.dtype.kind == "f":
+            dd = np.abs(a.astype("float64") - b.astype("float64"))
+            r["max_abs_diff"] = round(float(np.nanmax(dd)), 3)
+            r["mean_abs_diff"] = round(float(np.nanmean(dd)), 4)
+    return r
+
+
+def _read_asc(path):
+    import numpy as np
+    return np.loadtxt(path, skiprows=6, dtype=np.float32)
+
+
+def _read_png(path):
+    import numpy as np
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    return np.asarray(Image.open(path))
+
+
+def _read_tif(path):
+    import rasterio
+    with rasterio.open(path) as ds:
+        return ds.read(1)
+
+
+def _csv_rows(path):
+    rows = []
+    if not os.path.exists(path):
+        return rows
+    for line in open(path, encoding="utf-8"):
+        m = CSV_ROW.match(line.rstrip("\n"))
+        if m:
+            rows.append((m[1], float(m[2]), float(m[3]), float(m[4]), m[5].split()))
+    return rows
+
+
+def _match_rows(a, b, tol=0.05):
+    """How many rows of a have a row of b with the same prefab within tol m
+    (and within 1 m), greedy nearest."""
+    import numpy as np
+    from collections import defaultdict
+    by = defaultdict(list)
+    for r in b:
+        by[r[0]].append(r)
+    exact = near = 0
+    for pf, rs in by.items():
+        pa = np.array([(r[1], r[3]) for r in a if r[0] == pf]).reshape(-1, 2)
+        pb = np.array([(r[1], r[3]) for r in rs]).reshape(-1, 2)
+        if not len(pa) or not len(pb):
+            continue
+        from scipy.spatial import cKDTree
+        d, _ = cKDTree(pb).query(pa)
+        exact += int((d <= tol).sum())
+        near += int((d <= 1.0).sum())
+    return exact, near
+
+
+def _layer_len(path):
+    from collections import defaultdict
+    out = defaultdict(float)
+    if not os.path.exists(path):
+        return {}
+    txt = open(path).read()
+    for m in SPLINE_RE.finditer(txt):
+        kind = m[2].strip().lstrip("/").strip().split("|")[0].strip()
+        pts = [(float(a), float(c)) for a, _, c in re.findall(r"Position (\S+) (\S+) (\S+)", m[6])]
+        out[kind] += sum(math.dist(u, v) for u, v in zip(pts, pts[1:]))
+    return {k: round(v) for k, v in sorted(out.items())}
+
+
+def _outline_area(path):
+    from collections import defaultdict
+    from shapely.ops import unary_union
+    from .enfusion import read_outline_file
+    by = defaultdict(list)
+    trees = defaultdict(float)
+    for ft, scale, poly in read_outline_file(path):
+        by[ft].append(poly.buffer(0))
+        trees[ft] += poly.area * scale
+    return {k: unary_union(v) for k, v in by.items()}, trees
+
+
+def fidelity(tile_bundle: str, map_bundle: str, x0: float, z0: float,
+             size: float | None = None, scratch: str | None = None) -> dict:
+    """Compare a tile's bundle with the same square of a bigger map's bundle:
+    the map bundle is cropped (crop_bundle) and every layer compared."""
+    import numpy as np
+    man = json.load(open(os.path.join(tile_bundle, "manifest.json")))
+    cell = man["grid"]["cell_m"]
+    size = size or man["grid"]["cols"] * cell
+    ref = scratch or os.path.join(os.path.dirname(os.path.abspath(tile_bundle)), "_map_crop")
+    crop_bundle(map_bundle, x0, z0, size, ref)
+    res: dict = {"tile": tile_bundle, "map": map_bundle, "x0": x0, "z0": z0, "size": size,
+                 "rasters": {}, "masks": {}, "objects": {}, "lines": {}, "forests": {}}
+    res["rasters"]["heightmap.asc"] = _raster_cmp(_read_asc(os.path.join(tile_bundle, "heightmap.asc")),
+                                                 _read_asc(os.path.join(ref, "heightmap.asc")), cell, tol=0.005)
+    for tif in ("biome_id.tif", "zone.tif", "density_class.tif", "density.tif"):
+        a, b = os.path.join(tile_bundle, tif), os.path.join(ref, tif)
+        if os.path.exists(a) and os.path.exists(b):
+            res["rasters"][tif] = _raster_cmp(_read_tif(a), _read_tif(b), cell, tol=1e-4)
+    a, b = os.path.join(tile_bundle, "satellite_map.png"), os.path.join(ref, "satellite_map.png")
+    if os.path.exists(a) and os.path.exists(b):
+        A, B = _read_png(a).astype("int16"), _read_png(b).astype("int16")
+        if A.shape == B.shape:
+            d = np.abs(A - B).max(axis=-1) if A.ndim == 3 else np.abs(A - B)
+            px = size / A.shape[0]
+            r = _raster_cmp(d > 0, np.zeros_like(d, bool), px)
+            r["mean_abs_diff"] = round(float(np.abs(A - B).mean()), 3)
+            r["over_8_pct"] = round(100 * float((d > 8).mean()), 3)
+            res["rasters"]["satellite_map.png"] = r
+    for fn in sorted(os.listdir(os.path.join(tile_bundle, "handoff"))):
+        if fn.startswith("surface_") and fn.endswith(".png") and fn != "surface_preview.png":
+            b = os.path.join(ref, "handoff", fn)
+            if not os.path.exists(b):
+                res["masks"][fn] = {"error": "not in the map bundle"}
+                continue
+            A, B = _read_png(os.path.join(tile_bundle, "handoff", fn)), _read_png(b)
+            r = _raster_cmp(A > 127, B > 127, size / A.shape[0])
+            r["tile_pct"] = round(100 * float((A > 127).mean()), 2)
+            r["map_pct"] = round(100 * float((B > 127).mean()), 2)
+            res["masks"][fn] = r
+    for fn in sorted(set(os.listdir(os.path.join(tile_bundle, "objects"))) |
+                     set(os.listdir(os.path.join(ref, "objects")))):
+        if not fn.endswith(".csv") or fn in ("roads_reference.csv", "locations.csv"):
+            continue
+        A = _csv_rows(os.path.join(tile_bundle, "objects", fn))
+        B = _csv_rows(os.path.join(ref, "objects", fn))
+        if not A and not B:
+            continue
+        ex, near = _match_rows(A, B)
+        res["objects"][fn] = {"tile": len(A), "map": len(B), "matched_5cm": ex, "matched_1m": near,
+                              "matched_pct": round(100 * ex / max(len(A), len(B)), 1) if (A or B) else 100.0}
+    for lay in ("roads.layer", "rivers.layer"):
+        res["lines"][lay] = {"tile_m": _layer_len(os.path.join(tile_bundle, lay)),
+                             "map_m": _layer_len(os.path.join(ref, lay))}
+    vo_a = os.path.join(tile_bundle, "handoff", "vegetation_outlines.txt")
+    vo_b = os.path.join(ref, "handoff", "vegetation_outlines.txt")
+    if os.path.exists(vo_a) and os.path.exists(vo_b):
+        A, ta = _outline_area(vo_a)
+        B, tb = _outline_area(vo_b)
+        for ft in sorted(set(A) | set(B)):
+            ga, gb = A.get(ft), B.get(ft)
+            ia = ga.area if ga is not None else 0.0
+            ib = gb.area if gb is not None else 0.0
+            inter = ga.intersection(gb).area if ga is not None and gb is not None else 0.0
+            union = ia + ib - inter
+            res["forests"][ft] = {"tile_ha": round(ia / 1e4, 2), "map_ha": round(ib / 1e4, 2),
+                                  "iou": round(inter / union, 3) if union else 1.0,
+                                  "tile_scaled_ha": round(ta.get(ft, 0) / 1e4, 2),
+                                  "map_scaled_ha": round(tb.get(ft, 0) / 1e4, 2)}
+    return res
+
+
+def fidelity_table(res: dict) -> str:
+    rows = ["layer | identical % | inner (>=256 m from edge) % | diffs within 64 / 128 / 256 m of edge | note"]
+
+    def line(name, r, note=""):
+        if "error" in r:
+            rows.append(f"{name} | - | - | - | {r['error']}")
+            return
+        w = r.get("differ_within_m", {})
+        rows.append(f"{name} | {r['identical_pct']} | {r.get('identical_pct_inner256', r['identical_pct'])} | "
+                    f"{w.get('64', '-')} / {w.get('128', '-')} / {w.get('256', '-')} | {note}")
+    for k, r in res["rasters"].items():
+        line(k, r, f"max |d| {r.get('max_abs_diff', '')}")
+    for k, r in res["masks"].items():
+        line(k, r, f"tile {r.get('tile_pct')}% map {r.get('map_pct')}%")
+    rows.append("objects | tile rows | map rows | matched (5 cm) | matched (1 m)")
+    for k, r in res["objects"].items():
+        rows.append(f"{k} | {r['tile']} | {r['map']} | {r['matched_5cm']} ({r['matched_pct']}%) | {r['matched_1m']}")
+    for k, r in res["lines"].items():
+        rows.append(f"{k} | tile {r['tile_m']} | map {r['map_m']}")
+    rows.append("forest type | tile ha | map ha | IoU | tile ha x scale | map ha x scale")
+    for k, r in res["forests"].items():
+        rows.append(f"{k} | {r['tile_ha']} | {r['map_ha']} | {r['iou']} | {r['tile_scaled_ha']} | {r['map_scaled_ha']}")
+    return "\n".join(rows)
+
+
+# ---------------------------------------------------------------------------
+# command line
+# ---------------------------------------------------------------------------
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["exec"]:
+        rest = argv[1:]
+        if rest[:1] == ["--"]:
+            rest = rest[1:]
+        return _exec(rest)
+    ap = argparse.ArgumentParser(prog="python -m biome_brain.looktiles", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--tiles-file", default=None, help="look_tiles.json (default: enfusion/tools/look_tiles.json)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list")
+    p = sub.add_parser("bundle")
+    p.add_argument("tile")
+    p.add_argument("--margin", type=float, default=None, help="metres built around the tile, cropped off after")
+    p.add_argument("--root", default=None)
+    p.add_argument("--no-context", action="store_true", help="no --context: the window's own ocean and coast distance")
+    p.add_argument("--map-bundle", default=None, help="the map bundle whose budget factors the tile replays (default: build.map_bundle)")
+    p = sub.add_parser("batch")
+    p.add_argument("tiles", nargs="*")
+    p.add_argument("--jobs", type=int, default=2)
+    p.add_argument("--margin", type=float, default=None)
+    p.add_argument("--root", default=None)
+    p.add_argument("--reserve-pct", type=float, default=MEM_RESERVE_PCT)
+    p.add_argument("--no-context", action="store_true")
+    p.add_argument("--map-bundle", default=None)
+    p.add_argument("--tag", default="", help="suffix for the output folders")
+    p.add_argument("--json", default=None, help="write the result here")
+    p = sub.add_parser("crop")
+    p.add_argument("bundle")
+    p.add_argument("x0", type=float)
+    p.add_argument("z0", type=float)
+    p.add_argument("size", type=float)
+    p.add_argument("dst")
+    p = sub.add_parser("crop-all", help="every tile cut out of a built map bundle (exact by construction)")
+    p.add_argument("map_bundle")
+    p.add_argument("tiles", nargs="*")
+    p.add_argument("--root", default=None)
+    p = sub.add_parser("fidelity")
+    p.add_argument("tile_bundle")
+    p.add_argument("map_bundle")
+    p.add_argument("x0", type=float, nargs="?")
+    p.add_argument("z0", type=float, nargs="?")
+    p.add_argument("--tile", default=None, help="take x0/z0 from this look tile")
+    p.add_argument("--json", default=None)
+    p = sub.add_parser("viewpoints")
+    p.add_argument("tile")
+    p.add_argument("--frame", choices=["tile", "map"], default="tile")
+    p.add_argument("--out", default=None)
+    a = ap.parse_args(argv)
+    cfg = load_tiles(a.tiles_file)
+    if a.cmd == "list":
+        for t in cfg["tiles"]:
+            w = tile_window(cfg, t)
+            print(f"{t['name']:8} map_sw {t['map_sw']}  utm {','.join(f'{v:.0f}' for v in w)}  "
+                  f"{len(t['viewpoints'])} views  {t['why']}")
+        return 0
+    if a.cmd in ("bundle", "batch"):
+        names = [a.tile] if a.cmd == "bundle" else (a.tiles or [t["name"] for t in cfg["tiles"]])
+        margin = cfg["build"].get("margin_m", 0.0) if a.margin is None else a.margin
+        if a.no_context:
+            cfg["build"]["context"] = False
+        if a.map_bundle is not None:
+            cfg["build"]["map_bundle"] = a.map_bundle or None
+        cfg["build"]["tag"] = getattr(a, "tag", "")
+        res = run_batch(cfg, names, jobs=1 if a.cmd == "bundle" else a.jobs, margin_m=margin,
+                        root=a.root, reserve_pct=getattr(a, "reserve_pct", MEM_RESERVE_PCT))
+        print(json.dumps(res, indent=1))
+        if getattr(a, "json", None):
+            with open(a.json, "w") as f:
+                json.dump(res, f, indent=1)
+        return 0 if all(r["rc"] == 0 for r in res["tiles"]) else 1
+    if a.cmd == "crop-all":
+        prof = cfg["build"].get("profile_name", "point-sur-20k")
+        for name in a.tiles or [t["name"] for t in cfg["tiles"]]:
+            t = get_tile(cfg, name)
+            dst = Path(a.root or cfg["build"]["scratch"]) / name / "crop" / prof
+            t0 = time.time()
+            crop_bundle(a.map_bundle, float(t["map_sw"][0]), float(t["map_sw"][1]), float(cfg["tile_m"]), str(dst))
+            print(f"{name}: {dst} ({time.time() - t0:.1f} s)")
+        return 0
+    if a.cmd == "crop":
+        print(json.dumps(crop_bundle(a.bundle, a.x0, a.z0, a.size, a.dst), indent=1))
+        return 0
+    if a.cmd == "fidelity":
+        x0, z0 = a.x0, a.z0
+        if a.tile:
+            x0, z0 = get_tile(cfg, a.tile)["map_sw"]
+        res = fidelity(a.tile_bundle, a.map_bundle, x0, z0)
+        if a.json:
+            with open(a.json, "w") as f:
+                json.dump(res, f, indent=1)
+        print(fidelity_table(res))
+        return 0
+    if a.cmd == "viewpoints":
+        vp = viewpoints(cfg, get_tile(cfg, a.tile), a.frame)
+        s = json.dumps(vp, indent=1)
+        if a.out:
+            with open(a.out, "w") as f:
+                f.write(s)
+        else:
+            print(s)
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

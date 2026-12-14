@@ -871,6 +871,11 @@ def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET,
     f = _density_factor([(a / 10_000.0 * FOREST_TREES_PER_HA,
                           share(dc) * weights.get(ft, 1.0))
                          for ft, dc, a in areas if ft != "scrub"], budget)
+    from . import budget as _budget        # a window of a map thins as the map did
+    if _budget.replay("forest_f") is not None:
+        f = float(_budget.replay("forest_f"))
+    _budget.record("forest_f", f)
+
     def written(v):                 # 3 decimals; `down` never rounds a scale up
         return np.floor(v * 1000 + 1e-9) / 1000 if down else round(v, 3)
 
