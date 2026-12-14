@@ -417,8 +417,11 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
     }
 
     specs = list(tile_specs(area, core_px, margin_px))
+    n_all = len(specs)
     if limit_tiles:
         specs = specs[:limit_tiles]
+    from . import fullrecord           # what the masks are made from, for bundle-full
+    fullrecord.write(out_dir, profile, tiles=len(specs), of=n_all, finished=False)
     forest_parts = []
     halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
     min_area_m2 = ((profile.output or {}).get("splines", {}) or {}).get("min_area_m2", 200)
@@ -502,6 +505,7 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
     # Enfusion heightmap: stream the stitched DEM GeoTIFF to an Esri ASCII grid.
     rio.write_asc_from_tif(os.path.join(out_dir, "heightmap.tif"),
                            os.path.join(out_dir, "heightmap.asc"))
+    fullrecord.write(out_dir, profile, tiles=len(specs), of=n_all, finished=True)
     print(f"  stitch  : forests + preview + heightmap.asc ({time.time()-t0:.1f}s)")
     print(f"  TOTAL   : {time.time()-t_all:.0f}s -> {out_dir}/")
     return 0

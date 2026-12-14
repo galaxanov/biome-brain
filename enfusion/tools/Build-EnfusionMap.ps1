@@ -82,7 +82,13 @@
   into a world with no import yet, or with -Update into one that has one.
 
   If Workbench is already running on a different project, close it first: only
-  the first Workbench binds the NET API port.
+  the first Workbench binds the NET API port. The build reads which project a
+  running Workbench has open and stops before it has changed anything when it
+  is another one (it would otherwise save and close the world open there).
+
+  A tile's import may take -TileTimeoutMinutes (20; the slowest of the 20 km
+  Point Sur map took 3.5). Past that Workbench is taken to hang: the build
+  stops, and a new run with -Resume redoes that tile once Workbench is closed.
 
   One build at a time on this PC: while this script runs, `biome-brain run`,
   the other writing commands and a second copy of this script are refused, and
@@ -124,7 +130,9 @@ param(
     # 60% of the PC's memory) and the PC must keep this much free
     [double] $MaxWorkbenchGB = 0,
     [double] $MinFreeGB = 3,
-    [int] $MemoryPauseMinutes = 15
+    [int] $MemoryPauseMinutes = 15,
+    # a tile import that takes longer than this has hung
+    [int] $TileTimeoutMinutes = 20
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -209,6 +217,24 @@ if (-not $Resume) {
             "(your own entities stay), or -Resume to finish a build of this same bundle that stopped.")
     }
 }
+
+# A Workbench open on another project is somebody's work: the NET API calls
+# below would save and close its world and reload its scripts, and only then
+# fail. Returns the project file of the first such Workbench, from the command
+# lines (-gproj "<file>"); one whose command line names no project is let
+# through, as before.
+function Find-OtherProject([string[]] $CommandLines, [string] $Gproj) {
+    $want = [IO.Path]::GetFullPath($Gproj)
+    foreach ($c in $CommandLines) {
+        if ("$c" -notmatch '(?i)-gproj\s+(?:"([^"]+)"|(\S+))') { continue }
+        $has = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+        try { $has = [IO.Path]::GetFullPath($has) } catch { continue }
+        if ($has -ne $want) { return $has }        # -ne ignores case, as Windows does
+    }
+}
+$open = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'ArmaReforgerWorkbench%'" -ErrorAction SilentlyContinue | % { $_.CommandLine })
+$other = Find-OtherProject $open (Join-Path $AddonDir 'addon.gproj')
+if ($other) { throw "Workbench is open on another project ($other). Nothing was changed. Close that Workbench, then run this again." }
 
 # progress: the steps already saved in the world (see -Resume)
 $progressPath = Join-Path $AddonDir "$World.build_progress.json"
@@ -421,7 +447,7 @@ try {
                 Wait-MemorySafe
                 Step "tile $tag ($x0..$x1 m east, $z0..$z1 m north)"
                 $t = Get-Date
-                $report = @((Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs 3600000) -split "`n")
+                $report = @((Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs ($TileTimeoutMinutes * 60000)) -split "`n")
                 $report | Where-Object { $_ -match '^(OK: )?(tile|roads:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } | Write-Host
                 $made = Get-TileChanges $report
                 if ($made.Total -eq 0) {
