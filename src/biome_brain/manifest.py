@@ -96,6 +96,11 @@ def _layers(report: dict) -> tuple[list, dict]:
                                       else "osm")})
             if not n:
                 empty[name] = "none found by the object source in this AOI"
+        if "handplaced" in oc:               # placements/<profile>/*.csv (handplaced.py)
+            layers.append({"layer": "handplaced", "file": "objects/handplaced.csv",
+                           "count": int(oc.get("handplaced", 0) or 0),
+                           "source": "placed by hand (placements/<profile>/*.csv)",
+                           "sites": dict((obj.get("handplaced") or {}).get("sites") or {})})
         if "roadside_fence" in oc:           # output.objects.roadside_fences
             layers.append({"layer": "roadside_fences", "file": "objects/roadside_fences.csv",
                            "count": int(oc.get("roadside_fence", 0) or 0),
