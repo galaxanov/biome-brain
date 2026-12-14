@@ -1,0 +1,7 @@
+# Point Sur Light Station: objects placed by hand (an example; see src/biome_brain/handplaced.py).
+# easting/northing: EPSG:26910 metres, the model's pivot. height: ground, ground+<m> or ground-<m>.
+# yaw: degrees clockwise from north (the model's +Z). Check with: biome-brain placements placements/point-sur-20k
+prefab,easting,northing,height,yaw,scale,note
+"{F08D8E78433D713A}Prefabs/Structures/Houses/Shed/Shed_01/Shed_01.et",598641.8,4018477.6,ground,0,1,small white shed on the rock below the lighthouse (NAIP)
+"{C7BE6D1395342D32}Prefabs/Props/Agriculture/WaterTank_01_v1.et",598646.5,4018476.0,ground,0,1,water tank beside the shed
+"{C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et",599024.0,4018503.5,ground,20,1,picnic table by the latrine at the foot of the rock (tour meeting point)

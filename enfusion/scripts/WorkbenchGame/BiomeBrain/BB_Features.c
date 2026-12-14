@@ -11,19 +11,24 @@
 // generator under each spline, its Width from the file. Spline Y is the
 // channel bed from the file (never rising downstream), not the live terrain.
 //
-// Objects: reads objects/{buildings,fences,roadside_fences,walls,trees,powerlines,powertowers,guardrails,sites}.csv
+// Objects: reads objects/{buildings,fences,roadside_fences,walls,trees,powerlines,powertowers,guardrails,sites,handplaced}.csv
 // rows `"prefab" X Y Z Yaw Pitch Roll Scale` (yaw = compass bearing, clockwise
 // from north/+Z). A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
 // key <key> in objects/prefab_mapping.json, and that key's "yaw_offset" is
 // added at import. A key left as a placeholder there falls back to a tested
 // Arma Reforger prefab (DefaultObjectPrefab); rows with no prefab either way
-// are skipped and counted. Y is snapped to the terrain.
+// are skipped and counted. Y is snapped to the terrain, except in
+// handplaced.csv (objects placed by hand, placements/<profile>/*.csv): a row
+// whose Y lies HAND_SNAP_M or more above or below the ground keeps that
+// height over the ground (its offset), also when the objects are settled.
 //
 // Everything created is named with a "BB_" prefix; a re-run deletes those first.
 
 class BB_FeatureImporter
 {
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
+	static const float HAND_SNAP_M = 0.1;   // handplaced.csv: a smaller offset is the ground
+	static const string HAND_PREFIX = "BB_Obj_handplaced_";
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
@@ -174,6 +179,8 @@ class BB_FeatureImporter
 			}
 			else if (src.GetName().StartsWith("BB_Obj_rocks_"))
 				g -= ROCK_SINK_M;   // a boulder sits in the gravel, not on it
+			else if (src.GetName().StartsWith(HAND_PREFIX))
+				g += HandOffset(src.GetName());   // placed by hand: its height over the ground
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
 			// (entity origin minus stored Y: 0 for absolute, the ground for
@@ -193,6 +200,21 @@ class BB_FeatureImporter
 		m_API.EndEntityAction("Biome Brain settle objects");
 		Note(string.Format("objects: settled %1 onto the ground (largest correction %2 m, measured at the entity origin)", moved, worst));
 		return moved;
+	}
+
+	//------------------------------------------------------------------------
+	//! The height over the ground of an object placed by hand: the "_z<cm>"
+	//! of its name (BB_Obj_handplaced_<serial>_z<cm>[@tile]), 0 without one.
+	static float HandOffset(string name)
+	{
+		string rest = name.Substring(HAND_PREFIX.Length(), name.Length() - HAND_PREFIX.Length());
+		int at = rest.IndexOf("@");
+		if (at >= 0)
+			rest = rest.Substring(0, at);
+		int zi = rest.IndexOf("_z");
+		if (zi < 0)
+			return 0;
+		return rest.Substring(zi + 2, rest.Length() - zi - 2).ToInt() * 0.01;
 	}
 
 	//------------------------------------------------------------------------
@@ -1499,7 +1521,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers", "guardrails", "sites"};
+		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers", "guardrails", "sites", "handplaced"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -1563,7 +1585,18 @@ class BB_FeatureImporter
 			if (kind == "rocks")
 				pos[1] = pos[1] - ROCK_SINK_M;
 			serial++;
-			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, Vector(0, yaw, 0));
+			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
+			if (kind == "handplaced")
+			{
+				// the file's Y is the shipped ground plus the row's offset
+				int cm = Math.Round((nums[1] - pos[1]) * 100);
+				if (Math.AbsFloat(cm * 0.01) >= HAND_SNAP_M)
+				{
+					pos[1] = pos[1] + cm * 0.01;
+					objName += "_z" + cm.ToString();
+				}
+			}
+			IEntitySource e = m_API.CreateEntity(prefab, Tagged(objName), layerId, null, pos, Vector(0, yaw, 0));
 			if (e)
 			{
 				made++;

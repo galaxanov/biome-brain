@@ -1,0 +1,405 @@
+"""Objects placed by hand (handplaced.py): site files in placements/<profile>/,
+read by the object step of a build and of `biome-brain objects <bundle>`,
+written to objects/handplaced.csv; the generated objects make room."""
+
+import json
+import os
+import shutil
+
+import numpy as np
+import pytest
+
+rasterio = pytest.importorskip("rasterio")
+gpd = pytest.importorskip("geopandas")
+
+from affine import Affine                                         # noqa: E402
+from shapely.geometry import LineString, Point, box               # noqa: E402
+
+from biome_brain import handplaced as hp                          # noqa: E402
+from biome_brain import objects, stockmodels                      # noqa: E402
+from biome_brain.area import TerrainArea                          # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CRS = "EPSG:32610"
+E0, N0 = 600000.0, 4019000.0
+SIZE = 400
+ROAD_Z = 200.0
+ROAD = N0 + ROAD_Z
+SHED = stockmodels.BUILDING_ROWS[10][0]               # Shed_01, 3.57 x 2.68, axis x
+BARN = "{F5A2DC0597B53E19}Prefabs/Structures/Agriculture/Barn/Barn_E_02/Barn_E_02.et"
+TABLE = stockmodels.SITES["picnic_table"]
+TANK = stockmodels.SITES["storage_tank_small"]
+LIGHT = stockmodels.SITES["lighthouse"]
+HEAD = "prefab,easting,northing,height,yaw,scale,note\n"
+
+
+def _area():
+    return TerrainArea(crs=rasterio.crs.CRS.from_epsg(32610),
+                       transform=Affine(1.0, 0, E0, 0, -1.0, N0 + SIZE),
+                       cell_m=1.0, rows=SIZE, cols=SIZE, nodata=-999999.0)
+
+
+def _gdf(geoms, **cols):
+    return gpd.GeoDataFrame(cols, geometry=list(geoms), crs=CRS)
+
+
+def _row(prefab, e, n, height="ground", yaw=0, scale=1, note=""):
+    return f'"{prefab}",{e},{n},{height},{yaw},{scale},{note}\n'
+
+
+# --------------------------------------------------------------------------- #
+# the file format
+# --------------------------------------------------------------------------- #
+def test_a_site_file_is_read_with_its_comments_defaults_and_offsets():
+    text = ("# a note\n" + "prefab,easting,northing,height,yaw,scale,note\n"
+            + _row(SHED, 600010.5, 4019020.25, "ground", 370, 1, "shed")
+            + _row(TABLE, 600020, 4019030, "ground+0.5", -10, 1.2, '"by the shed, south"')
+            + f'"{TANK}",600030,4019040\n'
+            + _row(TANK, 600031, 4019041, "-0.3")
+            + _row(TANK, 600032, 4019042, "2"))
+    rows, probs = hp.parse_site(text, "s")
+    assert probs == []
+    assert [r["offset"] for r in rows] == [0.0, 0.5, 0.0, -0.3, 2.0]
+    assert rows[0]["yaw"] == pytest.approx(10.0) and rows[1]["yaw"] == pytest.approx(350.0)
+    assert rows[1]["note"] == "by the shed, south" and rows[1]["scale"] == 1.2
+    assert rows[2]["yaw"] == 0.0 and rows[2]["scale"] == 1.0
+    assert rows[0]["line"] == 3
+
+
+def test_the_columns_may_come_in_any_order():
+    rows, probs = hp.parse_site(f'easting,northing,prefab\n600001,4019002,"{SHED}"\n', "s")
+    assert probs == [] and rows[0]["prefab"] == SHED and rows[0]["e"] == 600001
+
+
+@pytest.mark.parametrize("line,msg", [
+    ('"Shed_01.et",600010,4019020,ground,0,1,', "not a resource name"),
+    (f'"{SHED}",10,20,ground,0,1,', "local map metres"),
+    (f'"{SHED}",600010,north,ground,0,1,', "northing 'north' is not a number"),
+    (f'"{SHED}",600010,4019020,up,0,1,', "height 'up'"),
+    (f'"{SHED}",600010,4019020,ground,0,50,', "scale 50"),
+    (f'"{SHED}",600010,4019020,ground+500,0,1,', "over 100"),
+    (f'"{SHED}",600010,4019020,ground,0,1,by the shed, south', "cells for 7 columns"),
+    (',600010,4019020,ground,0,1,', "no prefab"),
+])
+def test_a_bad_row_is_an_error_and_left_out(line, msg):
+    rows, probs = hp.parse_site(HEAD + line + "\n" + _row(SHED, 600001, 4019001), "s")
+    assert len(rows) == 1
+    assert [p["level"] for p in probs] == ["error"] and msg in probs[0]["msg"]
+    assert probs[0]["line"] == 2
+
+
+def test_no_header_is_an_error_and_an_unknown_prefab_or_a_doubled_row_a_warning():
+    rows, probs = hp.parse_site(_row(SHED, 600001, 4019001), "s")
+    assert rows == [] and "header" in probs[0]["msg"]
+    mod = "{0123456789ABCDEF}Prefabs/Structures/Mine/Bunker_01.et"
+    rows, probs = hp.parse_site(HEAD + _row(mod, 600001, 4019001) + _row(SHED, 600005, 4019005)
+                                + _row(SHED, 600005.05, 4019005), "s")
+    assert len(rows) == 3
+    assert [p["level"] for p in probs] == ["warning", "warning"]
+    assert "not known" in probs[0]["msg"] and "structure" in probs[0]["msg"]
+    assert "same place" in probs[1]["msg"]
+
+
+# --------------------------------------------------------------------------- #
+# footprints
+# --------------------------------------------------------------------------- #
+def test_a_known_building_covers_its_model_and_turns_with_its_yaw():
+    m = stockmodels.BUILDING_MODELS[SHED]
+    p0 = hp.footprint(SHED, 1000.0, 2000.0, 0.0)
+    assert p0.area == pytest.approx(m["long"] * m["short"])
+    minx, miny, maxx, maxy = p0.bounds              # axis x: the long side runs east
+    assert maxx - minx == pytest.approx(m["long"]) and maxy - miny == pytest.approx(m["short"])
+    assert p0.centroid.x == pytest.approx(1000.0 + m["ox"])
+    assert p0.centroid.y == pytest.approx(2000.0 + m["oz"])
+    p90 = hp.footprint(SHED, 1000.0, 2000.0, 90.0)   # +X now points south
+    minx, miny, maxx, maxy = p90.bounds
+    assert maxy - miny == pytest.approx(m["long"])
+    assert p90.centroid.y == pytest.approx(2000.0 - m["ox"])
+    big = hp.footprint(SHED, 1000.0, 2000.0, 0.0, 2.0)
+    assert big.area == pytest.approx(4 * p0.area)
+
+
+def test_pieces_props_and_unknown_structures_have_a_ground_too():
+    piece, ln = stockmodels.FENCE_PIECES[0]
+    p = hp.footprint(piece, 0.0, 0.0, 0.0)
+    assert p.bounds[0] == pytest.approx(0.0) and p.bounds[2] == pytest.approx(ln)
+    assert hp.footprint(TABLE, 0, 0, 0).area == pytest.approx(np.pi * hp.PROP_RADIUS_M ** 2, rel=0.02)
+    unknown = "{0123456789ABCDEF}Prefabs/Structures/Mine/Bunker_01.et"
+    assert hp.is_structure(unknown) and not hp.is_known(unknown)
+    assert hp.footprint(unknown, 0, 0, 0).area == pytest.approx(
+        np.pi * hp.STRUCTURE_RADIUS_M ** 2, rel=0.02)
+    assert hp.is_structure(SHED) and hp.is_structure(LIGHT)
+    assert not hp.is_structure(TABLE) and not hp.is_structure(TANK)
+    assert not hp.is_structure(piece)
+    assert not hp.is_structure("{0123456789ABCDEF}Prefabs/Structures/Walls/X/Wall_9.et")
+
+
+def test_ground_at_is_bilinear_between_cell_middles():
+    area = _area()
+    dem = np.zeros(area.shape, "float32")
+    dem[:, 11] = 2.0                                  # column 11: easting 11-12, middle 11.5
+    assert hp.ground_at(dem, area, E0 + 11.5, N0 + 100) == pytest.approx(2.0)
+    assert hp.ground_at(dem, area, E0 + 11.0, N0 + 100) == pytest.approx(1.0)
+    assert hp.ground_at(dem, area, E0 + 10.0, N0 + 100) == pytest.approx(0.0)
+
+
+# --------------------------------------------------------------------------- #
+# the object step
+# --------------------------------------------------------------------------- #
+class _Prof:
+    name = "t"
+    sources: dict = {}
+
+    def __init__(self, folder):
+        self.output = {"objects": {"placements": str(folder)}}
+
+
+def _fake_osm(monkeypatch):
+    from biome_brain import osm
+    layers = {
+        "buildings": _gdf([box(E0 + 100, ROAD + 20, E0 + 112, ROAD + 28),
+                           box(E0 + 250, ROAD + 15, E0 + 254, ROAD + 18)],
+                          building=["house", "shed"]),
+        "barriers": _gdf([LineString([(E0 + 120, ROAD + 40), (E0 + 200, ROAD + 40)])],
+                         barrier=["wall"]),
+        "powerlines": _gdf([LineString([(E0 + 50, ROAD + 100), (E0 + 350, ROAD + 100)])],
+                           power=["line"]),
+        "powertowers": _gdf([Point(E0 + 100, ROAD + 100)], power=["pole"]),
+        "sites": _gdf([Point(E0 + 300, ROAD + 60)], man_made=["water_tower"], tourism=[None]),
+    }
+
+    def fetch(area, tags, *, name, cache_dir=None, ttl_days=30, keep_geom=None):
+        if name not in layers:
+            raise RuntimeError(f"OSM download of '{name}' failed")
+        return osm._postprocess(layers[name], area, keep_geom)
+    monkeypatch.setattr(osm, "fetch_features", fetch)
+
+
+SITE_A = (HEAD
+          # a shed on the mapped shed outline (252, 216.5): that outline gets no model
+          + _row(SHED, E0 + 252, ROAD + 16.5, "ground", 0)
+          # a picnic table on the wall: the wall makes room
+          + _row(TABLE, E0 + 150, ROAD + 40, "ground+0.5", 30)
+          # off the map square
+          + _row(TANK, E0 - 50, ROAD, "ground", 0))
+SITE_B = HEAD + _row(LIGHT, E0 + 300, ROAD + 60, "ground", 0)   # on the mapped water tower
+
+
+def _build(tmp_path, monkeypatch, sites=None):
+    """A bundle the way `run` makes it, with a site folder of its own."""
+    area = _area()
+    folder = tmp_path / "placements"
+    folder.mkdir()
+    for name, text in (sites if sites is not None else {"a": SITE_A, "b": SITE_B}).items():
+        (folder / f"{name}.csv").write_text(text, encoding="utf-8")
+    b = tmp_path / "bundle"
+    odir = b / "objects"
+    odir.mkdir(parents=True)
+    left, bottom, right, top = area.bounds
+    json.dump({"crs": CRS, "profile": "t", "layers": [],
+               "grid": {"bounds": [left, bottom, right, top], "cell_m": 1.0,
+                        "rows": area.rows, "cols": area.cols}},
+              open(b / "manifest.json", "w"))
+    json.dump({"objects": {}}, open(b / "report.json", "w"))
+    dem = np.full((SIZE, SIZE), 50.0, "float32")
+    dem[:, 200:] += np.arange(SIZE - 200, dtype="float32")[None, :] * 0.1   # a slope east
+    with open(b / "heightmap.asc", "w") as f:
+        f.write(f"ncols {area.cols}\nnrows {area.rows}\nxllcorner {left}\nyllcorner {bottom}\n"
+                "cellsize 1\nNODATA_value -9999\n")
+        np.savetxt(f, dem, fmt="%.3f")
+    _fake_osm(monkeypatch)
+    src, mapping, _meta = objects.gather_objects(area, _Prof(folder), str(odir), source="osm")
+    unknown = objects.write_object_sources(src, area, str(odir))
+    objects.write_road_lines(_gdf([LineString([(E0 + 20, ROAD), (E0 + 380, ROAD)])],
+                                  highway=["primary"]), area, str(odir))
+    rep = objects.place_bundle_objects(str(b), area, mapping=mapping, unknown=unknown)
+    return b, area, folder, rep
+
+
+def _rows(path):
+    out = []
+    for line in open(path, encoding="utf-8"):
+        q = line.index('"', 1)
+        out.append((line[1:q], *[float(t) for t in line[q + 1:].split()]))
+    return out
+
+
+def test_the_build_writes_handplaced_csv_on_the_shipped_ground(tmp_path, monkeypatch):
+    b, area, _folder, rep = _build(tmp_path, monkeypatch)
+    h = rep["handplaced"]
+    assert h["sites"] == {"a": 2, "b": 1} and h["outside"] == {"a": 1}
+    assert h["rows"] == 3 and rep["counts"]["handplaced"] == 3 and h["unknown_prefabs"] == {}
+    rows = _rows(b / "objects" / hp.CSV)
+    assert [r[0] for r in rows] == [SHED, TABLE, LIGHT]
+    ground = objects.bundle_ground(str(b), area)
+    shed, table, light = rows
+    assert shed[1:4] == pytest.approx((252.0, hp.ground_at(ground, area, E0 + 252, ROAD + 16.5),
+                                       ROAD_Z + 16.5), abs=1e-3)
+    assert shed[1 + 1] > 50.0                         # on the slope east
+    assert table[2] == pytest.approx(50.5, abs=1e-3) and table[4] == 30.0
+    assert shed[5:] == (0.0, 0.0, 1.0)
+    # the footprints are kept for the trees step
+    g = gpd.read_file(b / "objects" / hp.GEOJSON)
+    assert len(g) == 3 and list(g["site"]) == ["a", "a", "b"]
+    # and the bundle keeps a copy of the site files
+    rec = json.load(open(b / "objects" / hp.SITES_FILE))
+    assert sorted(rec["sites"]) == ["a", "b"] and rec["sites"]["a"] == SITE_A
+    assert rec["source"]["enabled"] is True
+
+
+def test_the_generated_objects_make_room(tmp_path, monkeypatch):
+    b, _area_, _folder, rep = _build(tmp_path, monkeypatch)
+    cleared = rep["handplaced"]["cleared"]
+    # the mapped shed outline under the hand-placed shed: no model, but the
+    # outline stays in buildings.geojson (the source of a later re-pick)
+    assert rep["counts"]["buildings"] == 1 and rep["dropped"]["under_handplaced"] == 1
+    g = gpd.read_file(b / "objects" / "buildings.geojson")
+    assert len(g) == 2 and sorted(g["placed"]) == [False, True]
+    # the wall opens around the picnic table
+    assert cleared.get("wall", 0) >= 1
+    for r in _rows(b / "objects" / "walls.csv"):
+        shape = hp.footprint(r[0], r[1] + E0, r[3] + N0, r[4], r[7])
+        assert shape.intersection(Point(E0 + 150, ROAD + 40).buffer(
+            hp.PROP_RADIUS_M + hp.CLEAR_M)).area <= hp.OVERLAP_M2
+    # the mapped water tower under the hand-placed lighthouse is left out
+    assert cleared.get("sites") == 1 and rep["counts"]["sites"] == 0
+
+
+def test_a_repick_gives_the_same_file_and_reads_edits(tmp_path, monkeypatch):
+    b, _area_, folder, _rep = _build(tmp_path, monkeypatch)
+    names = ("handplaced.csv", "buildings.csv", "walls.csv", "sites.csv", "powerlines.csv")
+    built = {n: (b / "objects" / n).read_bytes() for n in names}
+    from biome_brain import osm
+    monkeypatch.setattr(osm, "fetch_features", None)    # a re-pick downloads nothing
+    objects.refresh_bundle_objects(str(b))
+    for n, data in built.items():
+        assert (b / "objects" / n).read_bytes() == data, n
+    rep = json.load(open(b / "report.json"))
+    assert rep["objects"]["handplaced"]["sites"] == {"a": 2, "b": 1}
+    man = json.load(open(b / "manifest.json"))
+    row = next(r for r in man["layers"] if r["layer"] == "handplaced")
+    assert row["count"] == 3 and row["file"] == "objects/handplaced.csv"
+    assert row["sites"] == {"a": 2, "b": 1}
+    # the shed is taken out of the site file: the mapped shed comes back
+    (folder / "a.csv").write_text(HEAD + _row(TABLE, E0 + 150, ROAD + 40), encoding="utf-8")
+    (folder / "b.csv").unlink()
+    rep = objects.refresh_bundle_objects(str(b))
+    assert rep["counts"]["buildings"] == 2 and rep["counts"]["sites"] == 1
+    assert len(_rows(b / "objects" / hp.CSV)) == 1
+    assert sorted(json.load(open(b / "objects" / hp.SITES_FILE))["sites"]) == ["a"]
+
+
+def test_a_bundle_away_from_its_site_folder_keeps_its_copy(tmp_path, monkeypatch):
+    b, _area_, folder, _rep = _build(tmp_path, monkeypatch)
+    built = (b / "objects" / hp.CSV).read_bytes()
+    shutil.rmtree(folder)
+    objects.refresh_bundle_objects(str(b))
+    assert (b / "objects" / hp.CSV).read_bytes() == built
+
+
+def test_placements_false_writes_an_empty_file(tmp_path, monkeypatch):
+    b, area, folder, _rep = _build(tmp_path, monkeypatch)
+    prof = _Prof(folder)
+    prof.output = {"objects": {"placements": False}}
+    hp.record_source(str(b / "objects"), prof)
+    rep = objects.refresh_bundle_objects(str(b))
+    assert rep["counts"]["handplaced"] == 0 and rep["counts"]["buildings"] == 2
+    assert (b / "objects" / hp.CSV).read_text() == ""
+    rec = json.load(open(b / "objects" / hp.SITES_FILE))
+    assert rec["sites"] == {} and rec["source"] == {"dir": None, "enabled": False}
+
+
+def test_the_default_folder_is_the_repos_placements_of_the_profile():
+    class P:
+        name = "point-sur-20k"
+        output: dict = {}
+    assert hp.profile_dir(P()) == os.path.join(ROOT, "placements", "point-sur-20k")
+
+
+def test_the_cap_and_the_mapping_setting(tmp_path, monkeypatch):
+    many = HEAD + "".join(_row(TABLE, E0 + 10 + 3 * i, N0 + 300) for i in range(20))
+    b, _area_, _folder, rep = _build(tmp_path, monkeypatch, sites={"many": many})
+    assert rep["handplaced"]["rows"] == 20 and rep["handplaced"]["cap"] == objects.HANDPLACED_MAX
+    path = b / "objects" / objects.MAPPING_FILE
+    m = json.load(open(path))
+    assert m["_settings"]["handplaced_max"] == objects.HANDPLACED_MAX
+    m["_settings"]["handplaced_max"] = 5
+    json.dump(m, open(path, "w"), indent=2)
+    rep = objects.refresh_bundle_objects(str(b))
+    assert rep["handplaced"]["rows"] == 5 and rep["handplaced"]["over_cap"] == 15
+    assert len(_rows(b / "objects" / hp.CSV)) == 5
+    part = objects._profile_part({"handplaced_max": 7})
+    assert part["settings"]["handplaced_max"] == 7
+
+
+def test_unknown_prefabs_and_bad_rows_are_counted(tmp_path, monkeypatch):
+    mod = "{0123456789ABCDEF}Prefabs/Props/Mine/Crate_9.et"
+    text = HEAD + _row(mod, E0 + 50, N0 + 300) + _row(mod, E0 + 60, N0 + 300) + \
+        '"bad",1,2,ground,0,1,\n'
+    _b, _area_, _folder, rep = _build(tmp_path, monkeypatch, sites={"x": text})
+    h = rep["handplaced"]
+    assert h["rows"] == 2 and h["unknown_prefabs"] == {mod: 2} and h["errors"] == 1
+    assert any("line 4: error" in p for p in h["problems"])
+
+
+def test_trees_bushes_and_rocks_are_taken_off_the_footprints(tmp_path, monkeypatch):
+    b, area, _folder, _rep = _build(tmp_path, monkeypatch)
+    odir = b / "objects"
+    x, z = 150.0, ROAD_Z + 40                        # the picnic table
+    near = f'"T" {x + 1.5:.3f} 50 {z:.3f} 0 0 0 1\n'
+    far = f'"T" {x + 30:.3f} 50 {z:.3f} 0 0 0 1\n'
+    for name in ("trees.csv", "scrub.csv", "rocks.csv"):
+        (odir / name).write_text(near + far)
+    gone = hp.prune_bundle_rows(str(odir), area)
+    # a tree keeps TREE_CLEAR_M off, a bush or a boulder CLEAR_M (1.5 m from
+    # the middle of a table 1 m across: 0.5 m off it)
+    assert gone == {"trees.csv": 1, "scrub.csv": 1, "rocks.csv": 1}
+    for name in ("trees.csv", "scrub.csv", "rocks.csv"):
+        assert len(_rows(odir / name)) == 1
+
+
+def test_the_lidar_trees_step_takes_its_trees_off_the_footprints():
+    import inspect
+    from biome_brain import bundle_trees
+    src = inspect.getsource(bundle_trees.place_lidar_trees)
+    assert "prune_bundle_rows" in src
+    assert "prune_bundle_rows" in inspect.getsource(bundle_trees.refresh_bundle_trees)
+
+
+# --------------------------------------------------------------------------- #
+# the validator, the plugin and the example
+# --------------------------------------------------------------------------- #
+def test_the_validator_prints_problems_and_exits_1_on_an_error(tmp_path, capsys):
+    from biome_brain.cli import main
+    good = tmp_path / "good.csv"
+    good.write_text(HEAD + _row(SHED, 600010, 4019020))
+    assert main(["placements", str(good)]) == 0
+    assert "1 files, 1 rows, 0 errors" in capsys.readouterr().out
+    bad = tmp_path / "bad.csv"
+    bad.write_text(HEAD + _row(SHED, 10, 20) + _row(SHED, 900000, 4019020))
+    res = hp.check([str(bad)], bounds=(E0, N0, E0 + SIZE, N0 + SIZE))
+    assert res["errors"] == 1 and res["warnings"] == 1
+    assert "off the map" in res["problems"][1]["msg"]
+    assert main(["placements", str(tmp_path), "--json"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["files"] == 2 and out["errors"] == 1
+    assert main(["placements", str(tmp_path / "missing.csv")]) == 1
+
+
+def test_the_plugin_imports_handplaced_csv_and_keeps_its_offset():
+    c = open(os.path.join(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain",
+                          "BB_Features.c"), encoding="utf-8").read()
+    files = c[c.index("array<string> files = {"):]
+    files = files[:files.index("}")]
+    assert '"handplaced"' in files and '"sites"' in files
+    assert "HandOffset(src.GetName())" in c and '"_z" + cm.ToString()' in c
+
+
+def test_the_example_site_file_is_clean_and_on_the_test_window():
+    folder = os.path.join(ROOT, "placements", "point-sur-20k")
+    res = hp.check([folder], bounds=(598224, 4016688, 603344, 4021808))
+    assert res == {**res, "errors": 0, "warnings": 0} and res["rows"] == 3
+    rows = []
+    for site, text in hp.read_folder(folder).items():
+        rows += hp.parse_site(text, site)[0]
+    assert all(hp.is_known(r["prefab"]) for r in rows)
