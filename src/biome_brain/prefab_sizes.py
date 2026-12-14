@@ -9,7 +9,7 @@ the same way the sizes in stockmodels.py were (its Shed_01 comes out 3.57 x
 2.68 m, centre +0.08/-0.06). Child entities a prefab spawns are not counted.
 At yaw 0 the model's +X points east and +Z north. Made by
 scripts/measure_prefabs.py from the prefabs named in
-docs/site-prefabs.md (2026-12-14); add a row for any other prefab a site uses.
+docs/site-prefabs.md and the site files in placements/ (2026-12-14); add a row for any other prefab a site uses.
 """
 from __future__ import annotations
 
@@ -196,4 +196,50 @@ MEASURED = {
         (3.91, 0.19, 1.95, -0.01, 3.32),
     "{5EE5B7AA967CD253}Prefabs/Structures/Walls/Wooden/WoodenRural_01/WoodenRural_01_8m.et":
         (8.02, 0.23, 4.01, -0.01, 3.4),
+    "{24D791DCBDAE9148}Prefabs/Props/Recreation/Beach/Lounger_01/Lounger_01_stripes.et":
+        (0.77, 2.02, 0.0, -0.01, 0.76),
+    "{2DEFFC3B4DE1E33A}Prefabs/Structures/Walls/Net/NetFence_02/NetFence_02_2m.et":
+        (2.03, 0.07, 1.01, 0.0, 4.0),
+    "{3D9B780ABF8DEE7C}Prefabs/Props/Recreation/Beach/Caravan_03/Caravan_03.et":
+        (2.13, 5.76, 0.02, 0.3, 3.55),
+    "{458419F02F587136}Prefabs/Structures/Walls/Wooden/WoodenFence_04/WoodenFence_04_8m.et":
+        (8.07, 0.14, 4.03, 0.01, 2.57),
+    "{5726FEB3D7266124}Prefabs/Props/Recreation/Beach/Lounger_01/Lounger_01_red.et":
+        (0.77, 2.02, 0.0, -0.01, 0.76),
+    "{5AE594B3B9430C4A}Prefabs/Structures/Walls/Net/NetFence_02/NetFence_02_4m.et":
+        (4.01, 0.07, 2.0, 0.0, 4.0),
+    "{72E42BEAFED9B5A7}Prefabs/Props/Garbage/Bins/GarbageContainer_01.et":
+        (1.6, 1.1, -0.03, 0.08, 1.49),
+    "{735E970ACBB1B473}Prefabs/Rocks/Granite/Granite_Boulder_01.et":
+        (3.9, 3.78, 0.11, 0.0, 3.71),
+    "{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et":
+        (2.65, 3.8, -0.04, 0.41, 2.01),
+    "{7E8CF7366D10C7C4}Prefabs/Props/Recreation/Beach/Lounger_01/Lounger_01_blue.et":
+        (0.77, 2.02, 0.0, -0.01, 0.76),
+    "{7FCD4E7C25D886A8}Prefabs/Structures/Signs/Traffic/SignBusStop_01.et":
+        (0.3, 0.61, 0.0, 0.28, 2.9),
+    "{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et":
+        (3.94, 3.48, -0.25, 0.22, 2.02),
+    "{99659783E1880A9E}Prefabs/Structures/Infrastructure/Waterworks/WaterTower_02/WaterTower_USSR_02_short.et":
+        (2.62, 3.77, 0.0, 0.58, 14.48),
+    "{A41F3C430B10DA50}Prefabs/Structures/Walls/Wooden/WoodenFence_04/WoodenFence_04_4m.et":
+        (4.07, 0.13, 2.03, 0.0, 2.57),
+    "{A4D0B331414901A5}Prefabs/Structures/Commercial/FuelStations/FuelStation_E_01/HouseAddons/FuelStation_E_01_tankpistol.et":
+        (1.37, 0.73, -0.21, 0.0, 1.91),
+    "{B16FF595DD1EE501}Prefabs/Props/Services/Post/PostOfficeBox_01_Stand.et":
+        (0.78, 0.43, 0.0, 0.02, 1.71),
+    "{B5963E922C972A4A}Prefabs/Structures/Infrastructure/Landlines/PhoneBooth_E/PhoneBooth_E_01.et":
+        (1.72, 1.62, 0.0, -0.13, 3.37),
+    "{C4EAB3F9F0AB37B2}Prefabs/Structures/Infrastructure/Power/Utility/ElectricCabinet_01/ElectricCabinet_01_double.et":
+        (1.82, 0.53, 0.01, 0.0, 1.85),
+    "{CDD3B17516DFF55A}Prefabs/Props/Garbage/Bins/TrashBinAnimal_01/TrashBinAnimal_01.et":
+        (0.38, 0.61, 0.0, 0.0, 1.1),
+    "{E0673017CF2EAAE4}Prefabs/Structures/Signs/Warnings/SignFuelStation_01_pole.et":
+        (0.08, 0.08, 0.0, 0.0, 2.93),
+    "{EA34FD3A068E550A}Prefabs/Props/Commercial/NewspaperStand_01.et":
+        (0.5, 0.4, 0.0, 0.0, 2.02),
+    "{EDBC0E94793BA9F1}Prefabs/Structures/Houses/Village/House_Village_E_1I01/House_Village_E_1I01.et":
+        (9.9, 12.47, -0.14, 0.16, 15.28),
+    "{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et":
+        (3.9, 3.35, 0.03, -0.09, 2.73),
 }
