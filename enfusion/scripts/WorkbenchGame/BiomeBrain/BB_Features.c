@@ -13,19 +13,32 @@
 // generator under each spline, its Width from the file. Spline Y is the
 // channel bed from the file (never rising downstream), not the live terrain.
 //
-// Objects: reads objects/{buildings,fences,roadside_fences,walls,trees,powerlines,powertowers,guardrails,sites}.csv
+// Objects: reads objects/{buildings,fences,roadside_fences,walls,trees,powerlines,powertowers,guardrails,sites,handplaced}.csv
 // rows `"prefab" X Y Z Yaw Pitch Roll Scale` (yaw = compass bearing, clockwise
-// from north/+Z). A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
+// from north/+Z). outcrops.csv (granite outcrops, outcrops.py) is the one file
+// whose Pitch and Roll (degrees the model's +Z end and +X side are raised) and
+// Y (the ground less the rock's sink) are used. A prefab "PLACEHOLDER_<KEY>" is replaced by the "prefab" of
 // key <key> in objects/prefab_mapping.json, and that key's "yaw_offset" is
 // added at import. A key left as a placeholder there falls back to a tested
 // Arma Reforger prefab (DefaultObjectPrefab); rows with no prefab either way
-// are skipped and counted. Y is snapped to the terrain.
+// are skipped and counted. Y is snapped to the terrain, except in
+// handplaced.csv (objects placed by hand, placements/<profile>/*.csv): a row
+// with a 9th number keeps that height over the ground (its offset, in m; a
+// row's Y is never compared with the live ground, which the road generator
+// may have flattened), also when the objects are settled.
 //
 // Everything created is named with a "BB_" prefix; a re-run deletes those first.
 
 class BB_FeatureImporter
 {
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders (PLACEHOLDER_ROCK_*) sit this deep in the ground
+	static const string HAND_PREFIX = "BB_Obj_handplaced_";
+	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
+	// checked in Workbench: a rock on a slope must lean with it; if it leans
+	// against the slope, flip the sign here.
+	static const float OUTCROP_PITCH_SIGN = -1;
+	static const float OUTCROP_ROLL_SIGN = 1;
+	static const float OUTCROP_SINK_MAX_M = 12;
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
@@ -159,6 +172,10 @@ class BB_FeatureImporter
 			IEntitySource src = m_API.GetEditorEntity(i);
 			if (!Mine(src, "BB_Obj_"))
 				continue;
+			// outcrops were seated with their own sink at import, and keep
+			// clear of the roads whose generators reshape the ground
+			if (src.GetName().StartsWith("BB_Obj_outcrops_"))
+				continue;
 			vector pos;
 			src.Get("coords", pos);
 			float g = GroundY(pos[0], pos[2]);
@@ -176,6 +193,8 @@ class BB_FeatureImporter
 			}
 			else if (src.GetName().StartsWith("BB_Obj_rocks_"))
 				g -= ROCK_SINK_M;   // a boulder sits in the gravel, not on it
+			else if (src.GetName().StartsWith(HAND_PREFIX))
+				g += HandOffset(src.GetName());   // placed by hand: its height over the ground
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
 			// (entity origin minus stored Y: 0 for absolute, the ground for
@@ -195,6 +214,21 @@ class BB_FeatureImporter
 		m_API.EndEntityAction("Biome Brain settle objects");
 		Note(string.Format("objects: settled %1 onto the ground (largest correction %2 m, measured at the entity origin)", moved, worst));
 		return moved;
+	}
+
+	//------------------------------------------------------------------------
+	//! The height over the ground of an object placed by hand: the "_z<cm>"
+	//! of its name (BB_Obj_handplaced_<serial>_z<cm>[@tile]), 0 without one.
+	static float HandOffset(string name)
+	{
+		string rest = name.Substring(HAND_PREFIX.Length(), name.Length() - HAND_PREFIX.Length());
+		int at = rest.IndexOf("@");
+		if (at >= 0)
+			rest = rest.Substring(0, at);
+		int zi = rest.IndexOf("_z");
+		if (zi < 0)
+			return 0;
+		return rest.Substring(zi + 2, rest.Length() - zi - 2).ToInt() * 0.01;
 	}
 
 	//------------------------------------------------------------------------
@@ -1570,7 +1604,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "powerlines", "powertowers", "guardrails", "sites"};
+		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -1634,13 +1668,44 @@ class BB_FeatureImporter
 				continue;
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
+			vector angles = Vector(0, yaw, 0);
 			if (kind == "rocks" && placeholder)
 				pos[1] = pos[1] - ROCK_SINK_M;
+			bool outcrop = kind == "outcrops" && nums.Count() >= 7;
+			if (outcrop)
+			{
+				// the CSV's Y is the shipped heightmap's ground less the sink
+				pos[1] = pos[1] - Math.Clamp(pos[1] - nums[1], 0, OUTCROP_SINK_MAX_M);
+				angles = Vector(OUTCROP_PITCH_SIGN * nums[4], yaw, OUTCROP_ROLL_SIGN * nums[5]);
+			}
 			serial++;
-			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, Vector(0, yaw, 0));
+			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
+			if (kind == "handplaced" && nums.Count() >= 8)
+			{
+				// the row's height over the ground: its 9th number
+				int cm = Math.Round(nums[7] * 100);
+				if (cm != 0)
+				{
+					pos[1] = pos[1] + cm * 0.01;
+					objName += "_z" + cm.ToString();
+				}
+			}
+			IEntitySource e = m_API.CreateEntity(prefab, Tagged(objName), layerId, null, pos, angles);
 			if (e)
 			{
 				made++;
+				if (outcrop)
+				{
+					// a terrain-relative prefab adds the ground to the stored Y
+					// (as SettleObjects measures): store what puts it at pos
+					IEntity ent = m_API.SourceToEntity(e);
+					if (ent)
+					{
+						float base = ent.GetOrigin()[1] - pos[1];
+						if (Math.AbsFloat(base) > 0.01)
+							m_API.SetVariableValue(e, null, "coords", string.Format("%1 %2 %3", pos[0], pos[1] - base, pos[2]));
+					}
+				}
 				// the CSV's last column; bushes and trees vary in size
 				if (nums.Count() >= 7 && Math.AbsFloat(nums[6] - 1) > 0.01)
 					m_API.SetVariableValue(e, null, "scale", nums[6].ToString());

@@ -102,6 +102,9 @@ def _present(bundle_dir: str):
     if has("objects/roadside_fences.csv"):
         items.append(("Road-side fences", True, "objects/roadside_fences.csv "
                       f"({objs.get('roadside_fence', '?')})"))
+    if objs.get("handplaced"):
+        items.append(("Placed by hand", True, "objects/handplaced.csv "
+                      f"({objs['handplaced']}, from placements/<profile>/*.csv)"))
     items.append(("Power poles", has("objects/powerlines.csv"),
                   f"objects/powerlines.csv ({objs.get('powerline', '?')})"
                   if has("objects/powerlines.csv") else "objects/powerlines.csv (--objects)"))
@@ -109,6 +112,10 @@ def _present(bundle_dir: str):
     items.append(("Guard rails", has("objects/guardrails.csv"),
                   f"objects/guardrails.csv ({rails})" if has("objects/guardrails.csv")
                   else "objects/guardrails.csv (--roads; main roads with a drop beside them)"))
+    if has("objects/outcrops.csv"):
+        oc = (j.get("objects") or {}).get("outcrops") or {}
+        items.append(("Granite outcrops", True,
+                      f"objects/outcrops.csv ({oc.get('pieces', '?')} static rocks)"))
     items.append(("Lone trees", has("objects/trees.csv"),
                   "objects/trees.csv" if has("objects/trees.csv")
                   else "objects/trees.csv (--features)"))

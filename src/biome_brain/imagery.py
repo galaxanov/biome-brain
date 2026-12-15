@@ -735,6 +735,16 @@ SATGRADE_BARE_NDVI = (0.0, -0.06)  # full grade over the first, none under the s
 SATGRADE_NDVI_SMOOTH_M = 6.0    # NDVI mean over this: a lone crown does not punch a hole
 SATGRADE_BRIGHT = (175.0, 215.0)   # mean RGB: the grade fades out between these
 GRADE_STRIP_PX = 16 * 1024 * 1024  # the image is graded in strips of about this many pixels
+# Headlands (output.headlands, headland.py): far off the terrain shows the
+# satellite map, and Point Sur's spring photo is a bright green dome although
+# its ribs and sea face are painted rock. With the grade on, a headland's rock
+# cells move toward the rock's grey-buff (HEADLAND_ROCK_RATIO, at
+# HEADLAND_ROCK_STRENGTH) and its other land toward the season's grass colour
+# (at HEADLAND_LAND_STRENGTH, whatever the NDVI: the scrub mat is summer
+# brown), both fading with the zone's own strength to none at its edge.
+HEADLAND_ROCK_RATIO = (1.0, 0.92, 0.80)
+HEADLAND_ROCK_STRENGTH = 0.85
+HEADLAND_LAND_STRENGTH = 0.6
 
 
 def satmap_grade_settings(img: dict | None) -> dict | None:
@@ -888,16 +898,49 @@ def grade_satellite_png(bundle_dir: str, weight, ratio) -> dict | None:
     return {"graded_px": changed, "full_px": full, "px": rows * cols}
 
 
+def headland_grade_weights(area: TerrainArea, output, reg) -> tuple | None:
+    """(rock weight, land weight) on the terrain grid for the headlands of a
+    profile's `output` (see HEADLAND_ROCK_RATIO), or None without any
+    headland on the map. The rock is headland.headland_rock's."""
+    from . import headland as hl
+    zones = hl.headland_zones(output if isinstance(output, dict) else None)
+    if not zones or hl.zone_window(area, zones) is None:
+        return None
+    land = np.asarray(reg["land"], bool)
+    rock = hl.headland_rock(area, zones, reg.get("slope_deg"),
+                            reg.get("elev", reg.get("dem")), land)
+    win = hl.zone_window(area, zones)
+    r0, r1, c0, c1 = win
+    strength = np.zeros(area.shape, "float32")
+    strength[r0:r1, c0:c1] = hl.headland_strength(area, zones, win)[0]
+    on = land & (strength > 0)
+    if not on.any():
+        return None
+    w_rock = np.where(on & rock, strength * HEADLAND_ROCK_STRENGTH, 0.0).astype("float32")
+    w_land = np.where(on & ~rock, strength * HEADLAND_LAND_STRENGTH, 0.0).astype("float32")
+    return w_rock, w_land
+
+
 def grade_bundle_satmap(bundle_dir: str, img: dict | None, biome_id, ndvi, biomes,
-                        cell_m: float, log=print, exclude=None) -> dict | None:
+                        cell_m: float, log=print, exclude=None, headland=None) -> dict | None:
     """The season grade of a bundle's satellite map when the profile asks for
     it (satmap_grade_settings), after clean_satellite_png; `exclude` (bool
-    grid, dune_field_cells) is left as photographed. Returns the report
-    entry, or None (off, no NDVI, no grass biome)."""
+    grid, dune_field_cells) is left as photographed. `headland`
+    (headland_grade_weights) adds the headlands' rock and land. Returns the
+    report entry, or None (off, no NDVI, no grass biome)."""
     cfg = satmap_grade_settings(img)
     if cfg is None:
         return None
     w = satmap_grade_weight(biome_id, ndvi, biomes, cfg, cell_m, exclude=exclude)
+    hrep = None
+    if headland is not None:
+        w_rock, w_land = headland
+        if w_rock.any():
+            hrep = grade_satellite_png(bundle_dir, w_rock, HEADLAND_ROCK_RATIO)
+        w = w_land if w is None else np.maximum(w, w_land)
+        if hrep is not None:
+            hrep = {"rock_px": hrep["graded_px"],
+                    "land_cells": int((w_land > 0).sum())}
     if w is None or not w.any():
         log("  satmap : season grade skipped ("
             + ("no NDVI" if ndvi is None else "no grass cell to grade") + ")")
@@ -905,6 +948,8 @@ def grade_bundle_satmap(bundle_dir: str, img: dict | None, biome_id, ndvi, biome
     rep = grade_satellite_png(bundle_dir, w, cfg["ratio"])
     if rep is None:
         return None
+    if hrep is not None:
+        rep["headland"] = hrep
     rep = {"season": cfg["season"], "ratio": list(cfg["ratio"]),
            "strength": cfg["strength"], "ndvi": list(cfg["ndvi"]),
            "bare_ndvi": list(cfg["bare_ndvi"]), **rep}
