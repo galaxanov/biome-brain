@@ -37,11 +37,6 @@ class BB_FeatureImporter
 	static const string HAND_PREFIX = "BB_Obj_handplaced_";
 	static const string ROCK_PREFIX = "BB_Obj_rocks_";       // objects/rocks.csv: boulders, beach props
 	static const string CANYON_PREFIX = "BB_Obj_canyon_";    // objects/canyon.csv: lush canyon floors
-	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
-	// checked in Workbench: a rock on a slope must lean with it; if it leans
-	// against the slope, flip the sign here.
-	static const float OUTCROP_PITCH_SIGN = -1;
-	static const float OUTCROP_ROLL_SIGN = 1;
 	static const float OUTCROP_SINK_MAX_M = 12;
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
@@ -178,7 +173,8 @@ class BB_FeatureImporter
 	//! moves). Returns the number moved.
 	int SettleObjects()
 	{
-		int moved = 0, seen = 0;
+		int moved = 0, seen = 0, stubborn = 0;
+		string stubbornName;
 		float worst = 0;
 		int start = System.GetTickCount();
 		BB_Seat seat = Seat();
@@ -195,18 +191,18 @@ class BB_FeatureImporter
 			// clear of the roads whose generators reshape the ground
 			if (name.StartsWith("BB_Obj_outcrops_"))
 				continue;
+			FreePlacement(src);
 			IEntity ent = m_API.SourceToEntity(src);
 			BB_SeatModel model = seat.ModelOf(src, ent);
 			seen++;
-			vector pos;
+			vector pos, angles;
 			src.Get("coords", pos);
+			src.Get("angles", angles);
 			float g;
 			if (!model || Held(name))
 				g = GroundY(pos[0], pos[2]) + HandOffset(name);   // its own height over the ground
 			else
 			{
-				vector angles;
-				src.Get("angles", angles);
 				seat.Place(model, pos[0], pos[2], angles[1], BB_Seat.ScaleOf(src), name.StartsWith(HAND_PREFIX), -HandOffset(name));
 				g = seat.m_fY;
 				vector lean = seat.Angles();
@@ -218,6 +214,7 @@ class BB_FeatureImporter
 			// (entity origin minus stored Y: 0 for absolute, the ground for
 			// terrain-relative) and store whatever puts the origin at g.
 			float base = 0;
+			src.Get("coords", pos);
 			ent = m_API.SourceToEntity(src);      // a changed variable may have made it anew
 			if (ent)
 				base = ent.GetOrigin()[1] - pos[1];
@@ -228,9 +225,22 @@ class BB_FeatureImporter
 				worst = d;
 			m_API.SetVariableValue(src, null, "coords", string.Format("%1 %2 %3", pos[0], g - base, pos[2]));
 			moved++;
+			// is it there? If the engine put it somewhere worse, it gets its old place back
+			ent = m_API.SourceToEntity(src);
+			if (!ent || Math.AbsFloat(ent.GetOrigin()[1] - g) < 0.02)
+				continue;
+			stubborn++;
+			if (stubborn == 1)
+				stubbornName = name + " " + BB_Seat.PrefabOf(src);
+			if (Math.AbsFloat(ent.GetOrigin()[1] - g) <= Math.AbsFloat(d))
+				continue;
+			m_API.SetVariableValue(src, null, "angles", string.Format("%1 %2 %3", angles[0], angles[1], angles[2]));
+			m_API.SetVariableValue(src, null, "coords", string.Format("%1 %2 %3", pos[0], pos[1], pos[2]));
 		}
 		m_API.EndEntityAction("Biome Brain settle objects");
 		Note(string.Format("objects: settled %1 of %2 onto the ground (largest correction %3 m, measured at the entity origin) in %4 s", moved, seen, worst, (System.GetTickCount() - start) / 1000));
+		if (stubborn > 0)
+			Note(string.Format("objects: %1 would not stay where they were put (the first: %2)", stubborn, stubbornName));
 		if (!seat.Unknown().IsEmpty())
 			Note(seat.Unknown());
 		return moved + SettleBridges();
@@ -683,6 +693,17 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
+	//! The game's fences, walls, guard rails and tree stumps carry "placement
+	//! slopelandcontact": the editor then sets their height and lean itself, over
+	//! whatever is stored. The seating rule does that here, so it is turned off.
+	protected bool FreePlacement(IEntitySource src)
+	{
+		int mode;
+		if (!src.Get("placement", mode) || mode == 0)
+			return false;
+		return m_API.SetVariableValue(src, null, "placement", "none");
+	}
+
 	protected float GroundY(float x, float z)
 	{
 		float y;
@@ -2042,7 +2063,9 @@ class BB_FeatureImporter
 			{
 				// the CSV's Y is the shipped heightmap's ground less the sink
 				pos[1] = pos[1] - Math.Clamp(pos[1] - nums[1], 0, OUTCROP_SINK_MAX_M);
-				angles = Vector(OUTCROP_PITCH_SIGN * nums[4], yaw, OUTCROP_ROLL_SIGN * nums[5]);
+				// pitch and roll: how far the model's +Z end and +X side are raised
+				Seat().Axes(yaw, Math.Tan(nums[5] * Math.DEG2RAD), Math.Tan(nums[4] * Math.DEG2RAD));
+				angles = Seat().Angles();
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
@@ -2068,6 +2091,8 @@ class BB_FeatureImporter
 			if (e)
 			{
 				made++;
+				if (FreePlacement(e))
+					m_API.SetVariableValue(e, null, "angles", string.Format("%1 %2 %3", angles[0], angles[1], angles[2]));
 				if (outcrop)
 				{
 					// a terrain-relative prefab adds the ground to the stored Y

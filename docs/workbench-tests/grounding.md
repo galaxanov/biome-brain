@@ -26,7 +26,8 @@ Read in the output:
 | `objects: settled ...` rounds | the last two move 0 |
 | `ground check` lines | the counts of `report.json` `grounding` per file; gaps within 3 cm of it |
 | `seattest.floating.txt` | only the house on 40 degrees (40, 376), the truck (240, 406), the table (180, 376) and the log (40, 406), as offline |
-| `outcrops` line | worst gap under 0.1 m. If it is large on the steep bands only, flip `OUTCROP_PITCH_SIGN` or `OUTCROP_ROLL_SIGN` in `BB_Features.c` |
+| `outcrops` line | worst gap under 0.1 m |
+| `objects: ... would not stay` | must not be there. On 15 December 2026 fences, walls and rails swung by up to 7.8 m in every round: their prefabs carry `placement slopelandcontact`, the editor's own slope alignment, which overwrites height and lean. The plugin sets it to `none` (`FreePlacement`) |
 
 A leaned object that shows a gap here and none offline means the angles turn
 the other way: compare one entity's axes (`BB_Probe`) with `Seat.up`.

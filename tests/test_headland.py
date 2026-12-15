@@ -412,7 +412,7 @@ def test_the_plugin_imports_outcrops_with_their_angles_and_leaves_them_seated():
                             "BB_Features.c"), encoding="utf-8").read()
     files = re.search(r"array<string> files = \{([^}]*)\}", src).group(1)
     assert '"outcrops"' in files
-    assert "OUTCROP_PITCH_SIGN * nums[4], yaw, OUTCROP_ROLL_SIGN * nums[5]" in src
+    assert "Seat().Axes(yaw, Math.Tan(nums[5] * Math.DEG2RAD), Math.Tan(nums[4] * Math.DEG2RAD))" in src
     settle = src[src.index("int SettleObjects("):src.index("//! Give the world everything")]
     assert 'StartsWith("BB_Obj_outcrops_")' in settle
 

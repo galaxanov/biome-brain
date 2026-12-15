@@ -157,8 +157,11 @@ function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
 # ground for a while after they are made, and again after every reload, and an
 # object seated before they are done hangs in the air or stands in the ground.
 # Two quiet rounds in a row, $WaitS apart, are the end of it.
-function Settle-Objects([int] $WaitS = 10, [int] $Rounds = 8) {
-    $quiet = 0
+# Objects that still move by more than $RestM after $Rounds rounds fail the build (at its
+# very end: everything is saved by then, and each object keeps its last better height).
+$script:restless = ''
+function Settle-Objects([int] $WaitS = 10, [int] $Rounds = 8, [double] $RestM = 0.25) {
+    $quiet = 0; $script:restless = ''
     for ($k = 1; $k -le $Rounds; $k++) {
         $res = Call BB_Settle -TimeoutMs 3600000
         $moved = 0
@@ -170,7 +173,11 @@ function Settle-Objects([int] $WaitS = 10, [int] $Rounds = 8) {
         if ($quiet -ge 2) { return }
         Start-Sleep -Seconds $WaitS
     }
-    Write-Host "WARNING: the ground still moved after $Rounds rounds of seating; run the build again with -Resume, or BB_Settle later"
+    $worst = 0.0
+    foreach ($m in [regex]::Matches("$res", 'largest correction (-?[\d.]+)')) { $worst = [math]::Max($worst, [math]::Abs([double]$m.Groups[1].Value)) }
+    $said = "the objects did not come to rest in $Rounds rounds of seating: $moved still moved, by up to $worst m"
+    if ($worst -gt $RestM) { $script:restless = $said; Write-Host "!! $said" -ForegroundColor Red }
+    else { Write-Host "WARNING: $said" }
 }
 # the assert watcher (started before the heights step) stops with the build,
 # also when it fails: a script's trap covers the whole script
@@ -617,6 +624,7 @@ if ($floating -match '^FLOATING') {
     Write-Host $floating -ForegroundColor Red
 }
 Stop-AssertWatch
+if ($script:restless) { throw "$worldRes is built and saved, but $($script:restless). See the 'objects: settled' lines and $World.floating.txt." }
 Step "done: $worldRes in '$Title' is ready in the World Editor"
 $bbRc = 0
 } catch {
