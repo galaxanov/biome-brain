@@ -317,6 +317,47 @@ def _build(bundle, chm, scattered=300.0):
                                               land_km2=0.16, scattered=scattered)
 
 
+def test_trees_per_crown_plants_by_the_crown_tops_not_the_cover(tmp_path):
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm, scattered=None)
+    cover = _planted(bundle)
+    p = os.path.join(bundle, "handoff", "forest_inputs.json")
+    d = json.load(open(p))
+    json.dump({**d, "trees_per_crown": 2.0}, open(p, "w"))
+    _build(bundle, chm, scattered=None)          # a rewrite keeps it
+    assert json.load(open(p))["trees_per_crown"] == 2.0
+    x, z, *_ = BT.lidar_tree_tops(chm, BOUNDS)
+    blocks = [{"poly": box(BOUNDS[0] + 5, BOUNDS[1] + 5, BOUNDS[2] - 5, BOUNDS[3] - 5)}]
+    blocks[0]["area"] = blocks[0]["poly"].area
+    inside = ((x > 5) & (x < 395) & (z > 5) & (z < 395)).sum()
+    want = min(1.0, 2.0 * inside / (blocks[0]["area"] / 1e4 * 500))
+    assert abs(E.crown_shares(blocks, chm, 2.0)[0] - want) < 0.01
+    assert 0 < _planted(bundle) < cover
+
+
+def test_trees_per_crown_by_forest_type(tmp_path):
+    bundle, chm = _bundle(tmp_path)
+    want = {"coniferous": 3, "default": 1}
+    assert E.trees_per_crown({"trees_per_crown": want}) == {"coniferous": 3.0, "default": 1.0}
+    poly = box(BOUNDS[0] + 5, BOUNDS[1] + 5, BOUNDS[2] - 5, BOUNDS[3] - 5)
+    blocks = [{"type": t, "poly": poly, "area": poly.area, "share": 0.7}
+              for t in ("coniferous", "riparian")]
+    one = E.crown_shares(blocks, chm, 1.0)[0]
+    assert E.crown_shares(blocks, chm, want) == pytest.approx([3 * one, one])
+    assert E.crown_shares(blocks, chm, {"coniferous": 3}) == [pytest.approx(3 * one), None]
+    cover = E.forest_shares(blocks, chm)[0]                      # the type left out: its cover
+    mixed = E.forest_shares(blocks, chm, {"coniferous": 3})[0]
+    assert mixed[1] == cover[1] and mixed[0][1] != cover[0][1]
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, "3", 51, [2], {}, {"pine": 3}, {"default": 0},
+                                 {"coniferous": True}])
+def test_a_wrong_trees_per_crown_is_refused(bad):
+    with pytest.raises(ValueError):
+        E.trees_per_crown({"trees_per_crown": bad})
+    assert E.trees_per_crown({}) is None
+
+
 def _areas(bundle):
     """handoff/vegetation_outlines.txt, parsed here: (type, biome, scale, polygon)."""
     out, cur = [], None

@@ -1419,7 +1419,48 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
     return blocks
 
 
-def forest_shares(blocks: list, canopy: str | None = None):
+def trees_per_crown(output) -> float | dict | None:
+    """The profile's output.trees_per_crown, None when left out: with a lidar
+    canopy a forest area then plants this many trees per crown top the lidar
+    shows in it, not its canopy cover. A number, or a dict by forest type
+    (TREE_FOREST_TYPES) with a `default` for the others; a type with neither
+    keeps the cover rule. ValueError for anything but numbers over 0, at most 50."""
+    v = output.get("trees_per_crown") if isinstance(output, dict) else None
+    if v is None:
+        return None
+
+    def number(x, name):
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not 0 < x <= 50:
+            raise ValueError(f"{name} must be a number over 0, at most 50, not {x!r}")
+        return float(x)
+
+    if not isinstance(v, dict):
+        return number(v, "output.trees_per_crown")
+    known = {*TREE_FOREST_TYPES, "default"}
+    if not v or not set(v) <= known:
+        raise ValueError("output.trees_per_crown takes a number, or numbers by forest type "
+                         f"({', '.join(sorted(known))}), not {v!r}")
+    return {k: number(x, f"output.trees_per_crown.{k}") for k, x in v.items()}
+
+
+def crown_shares(blocks: list, chm_path: str, per_crown: float | dict) -> list:
+    """Each block's share of a closed forest (FOREST_TREES_PER_HA) that plants
+    `per_crown` trees (a number, or by forest type: trees_per_crown) for every crown
+    top (bundle_trees.lidar_tree_tops) in it; None for a type without a number."""
+    import shapely
+    from .bundle_trees import lidar_tree_tops
+    box = shapely.unary_union([shapely.box(*b["poly"].bounds) for b in blocks]).bounds
+    x, z, *_ = lidar_tree_tops(chm_path, box)
+    tree = shapely.STRtree(shapely.points(np.asarray(x) + box[0], np.asarray(z) + box[1]))
+    n = [len(tree.query(b["poly"], "contains")) for b in blocks]
+    each = [per_crown.get(b["type"], per_crown.get("default")) if isinstance(per_crown, dict)
+            else per_crown for b in blocks]
+    return [None if e is None else min(1.0, k * e / (b["area"] / 10_000.0 * FOREST_TREES_PER_HA))
+            for k, e, b in zip(n, each, blocks)]
+
+
+def forest_shares(blocks: list, canopy: str | None = None,
+                  per_crown: float | dict | None = None):
     """(areas, weights) for forest_density_scale: each block as (forest type,
     share of a closed forest, m2). With `canopy` (a lidar canopy-height
     raster that exists) the share is the block's real canopy cover and no
@@ -1427,6 +1468,9 @@ def forest_shares(blocks: list, canopy: str | None = None):
     FOREST_TYPE_WEIGHT applies."""
     if canopy and os.path.exists(canopy) and blocks:
         covers = canopy_cover([b["poly"] for b in blocks], canopy)
+        if per_crown:
+            covers = [c if c is None or v is None else v for c, v in
+                      zip(covers, crown_shares(blocks, canopy, per_crown))]
         return [(b["type"], b["share"] if c is None else
                  max(FOREST_MIN_SCALE, c * CANOPY_SCALE_PER_COVER.get(b["type"], 1.0)),
                  b["area"]) for b, c in zip(blocks, covers)], {}
@@ -1535,14 +1579,18 @@ def remove_old_layers(bundle_dir: str) -> None:
 
 def _record_forest_inputs(hoff: str, canopy: str | None, land_km2: float | None,
                           scattered: float | None = None,
-                          sea_level_m: float | None = None) -> None:
+                          sea_level_m: float | None = None,
+                          per_crown: float | dict | None = None) -> None:
     """What the forest and tree step needs from the build, for a later rewrite
     of the bundle alone: the lidar canopy raster, the land area, the profile's
-    scattered-tree number (None: the default share) and the sea level."""
+    scattered-tree number (None: the default share), the sea level and its
+    trees per lidar crown (trees_per_crown)."""
+    d = {"canopy": os.path.abspath(canopy) if canopy else None,
+         "land_km2": land_km2, "scattered": scattered, "sea_level_m": sea_level_m}
+    if per_crown:
+        d["trees_per_crown"] = per_crown
     with open(os.path.join(hoff, FOREST_INPUTS), "w") as f:
-        json.dump({"canopy": os.path.abspath(canopy) if canopy else None,
-                   "land_km2": land_km2, "scattered": scattered,
-                   "sea_level_m": sea_level_m}, f)
+        json.dump(d, f)
 
 
 def _read_forest_inputs(hoff: str) -> dict:
@@ -1663,7 +1711,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if scattered is not None:
             inputs["scattered"] = scattered
         _record_forest_inputs(hoff, inputs.get("canopy"), inputs.get("land_km2"),
-                              inputs.get("scattered"), inputs.get("sea_level_m"))
+                              inputs.get("scattered"), inputs.get("sea_level_m"),
+                              per_crown=inputs.get("trees_per_crown"))
     canopy, land_km2 = inputs.get("canopy"), inputs.get("land_km2")
     lidar = bool(canopy and os.path.exists(canopy))
     if lidar:
@@ -1710,7 +1759,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                            roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
                            groves=groves)
     del veg, groves
-    areas, weights = forest_shares(blocks, canopy if lidar else None)
+    areas, weights = forest_shares(blocks, canopy if lidar else None,
+                                   inputs.get("trees_per_crown"))
     trees_csv = os.path.join(bundle_dir, "objects", "trees.csv")
     osm_csv = os.path.join(bundle_dir, "objects", "trees_osm.csv")
     report = {"total": round(total), "scattered_budget": round(budget),
@@ -1878,7 +1928,8 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     from .beach import bundle_sea_level
     _record_forest_inputs(out_dir, canopy, land_km2,
                           scattered_setting(profile, list(area.bounds)),
-                          bundle_sea_level(profile.raw))
+                          bundle_sea_level(profile.raw),
+                          per_crown=trees_per_crown(profile.output))
     # what the lone-tree step may not plant on, for every command that reruns it
     write_ndvi_png(out_dir, ndvi)
     write_buildings_png(out_dir, reg.get("buildings"))

@@ -262,6 +262,13 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    groves either). It is left aside for the default tenth when the build is a
    `--window` of the profile's `aoi`, or when the profile's canopy raster is
    missing (the build prints a note).
+   `output.trees_per_crown: <k>` (a number over 0, or a dict by forest type,
+   `{coniferous: 12, deciduous: 4, default: 8}`; a type without a number keeps
+   the cover rule; off by default) makes a
+   lidar forest follow its crowns instead: k trees for every crown top the
+   lidar shows in the area (the tops the lone trees stand on), at most the
+   closed forest (500 per hectare). `trees_per_crown` in
+   `handoff/forest_inputs.json`, then `enfusion --write`, changes a built bundle.
    With a lidar canopy the lone trees come from the lidar, not the imagery:
    one per crown top (5 m or taller, 4 m apart; wires, poles and brush left
    out) outside the final forest areas, off roads, water, buildings, the
