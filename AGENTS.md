@@ -186,6 +186,29 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `report.json` `objects.nested_entities` counts them, `objects.models` the
    models used.
 
+   **Town buildings** (`output.objects.town: true`, only `carmel` sets it;
+   `src/biome_brain/town.py`). The buildings come from `sources.buildings`
+   (`file`: Overture/OSM GeoPackage, `osm_tags`: OSM outlines joined by the
+   Overture record id or by place, `parcels`: county land-use codes,
+   `downtown`: `{polygon: [[e, n], ...], role: shop}` in the grid CRS), and
+   each outline gets a role: house, outbuilding, shop, hotel, church, chapel,
+   civic, school, fire (a lot's small second building and outlines under
+   30 m2 are outbuildings; untagged rest houses; downtown houses are shops).
+   Each role picks from the town catalogue (`stockmodels.TOWN_ROWS`, 83
+   models measured from the game's files; `prefab_mapping.json`
+   `town_<kind>`): every model of its kinds, along the outline and turned
+   90 degrees, scored by box over outline (IoU), storey count from Overture
+   `height`, and the ground (no corner of the foundation floats under the
+   plugin's seat; uphill corners at most 1.2 m buried), a second model on
+   long or L-shaped outlines, two side-by-side narrow shops as one, shops
+   set to their street side. A model crowding a neighbour or the road is
+   tried smaller and shifted, else left out. `building_entity_budget: none`
+   turns the budget off. `report.json` `objects.town` holds roles, model
+   kinds, fill, IoU, float and bury quantiles; `objects.notes.buildings`
+   the counts (`merged`, `front`, `second`, `shifted`, `crowded_left_out`,
+   `bury`, `float`). Every other profile keeps the size-bucket pick above
+   (Point Sur 20 km re-pick: byte-identical CSVs).
+
    **Road-side fences** (optional, off by default). Profile key
    `output.objects.roadside_fences: {enabled: true}` (on in `big-sur` and
    `point-sur-20k`; `big-sur` has imagery off, so it places none). Fences
