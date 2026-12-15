@@ -192,13 +192,18 @@ def _fetch_chunked(area: TerrainArea, tags: dict, name: str, keep: str,
 
 
 def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float,
-                     debug: bool = False, use_osm: bool = True) -> dict:
+                     debug: bool = False, use_osm: bool = True, *, ground=None,
+                     hold: dict | None = None) -> dict:
     """Fetch CALVEG + all OSM layers ONCE for the whole AOI. Returns a dict of
     GeoDataFrames (grid CRS) that each tile clips + rasterizes locally.
 
     use_osm=False skips every network fetch and supplies empty OSM layers, so the
     map builds from CALVEG + terrain alone (roads/buildings do not carve). Useful
-    when Overpass is slow/unreachable; add OSM later with a cached re-run."""
+    when Overpass is slow/unreachable; add OSM later with a cached re-run.
+
+    ground (the map's heights, or a roadshape.Ground): the roads are shaped on it
+    (roadshape.py) before anything is carved from them; hold["roads"] then has
+    the roadshape.Shaped."""
     import geopandas as gpd
     from . import calveg, osm
     out = {}
@@ -229,6 +234,13 @@ def prefetch_vectors(profile, area: TerrainArea, cache_dir: str, ttl_days: float
         print(f"  WARNING: roads load FAILED ({type(e).__name__}: {e}); "
               f"continuing WITHOUT roads (they will not carve vegetation).")
         out["highway"] = _empty()
+    if ground is not None and len(out["highway"]):
+        from . import roadshape
+        shaped = roadshape.for_map(profile, out["highway"], area, ground)
+        if shaped is not None:
+            out["highway"] = shaped.roads
+            if hold is not None:
+                hold["roads"] = shaped
 
     # OSM infrastructure to carve, chosen by osm.layers (default: water+building).
     # Roads come from the roads source above; landcover/railway/cutline are opt-in.
@@ -398,7 +410,15 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
     t0 = time.time()
     cache_dir = (profile.sources.get("osm", {}) or {}).get("cache_dir") or os.path.join("data", "osm_cache")
     ttl = (profile.sources.get("osm", {}) or {}).get("cache_days", 30)
-    vectors = prefetch_vectors(profile, area, cache_dir, ttl, debug=debug, use_osm=use_osm)
+    from .roadshape import TiledGround
+
+    def heights(r0, c0, r1, c1):
+        h = read_window(sources, _sub_area(area, r0, c0, r1, c1), area.nodata)
+        h[h == area.nodata] = max(0.0, params.sea_level_m)      # the sea, as in bundle-full
+        return h
+
+    vectors = prefetch_vectors(profile, area, cache_dir, ttl, debug=debug, use_osm=use_osm,
+                               ground=TiledGround(area, heights))
     print(f"  vectors : fetched AOI layers ({time.time()-t0:.1f}s)")
 
     # --- output BigTIFF writers --------------------------------------------

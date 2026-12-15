@@ -142,7 +142,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     osm_cfg = profile.sources.get("osm", {}) or {}
     cache_dir = osm_cfg.get("cache_dir") or os.path.join("data", "osm_cache")
     vectors = prefetch_vectors(profile, area, cache_dir, osm_cfg.get("cache_days", 30),
-                               debug=debug, use_osm=use_osm)
+                               debug=debug, use_osm=use_osm, ground=dem, hold=(hold := {}))
     _tile_landcover(reg, area, profile, vectors)
     for k in ("calveg_polyid", "calveg_canopy"):
         reg.pop(k, None)                                  # not read by the exports
@@ -184,6 +184,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         t["imagery"] = time.time() - t0
         print(f"  imagery: NDVI {'ok' if ndvi is not None else 'none'}, satellite "
               f"{'ok' if rgb_grid is not None else 'none'} ({t['imagery']:.0f}s)")
+
+    # --- road beds: from here on the heights have the roads in them; `elev` and
+    # the slopes stay the bare ground the biomes were made on (roadshape.py)
+    shaped = hold.get("roads")
+    if run_roads:
+        from .roadshape import lay
+        dem = reg["dem"] = lay(shaped, dem, profile, ocean=ocean, buildings=reg.get("buildings"),
+                               sea_level_m=params.sea_level_m)
 
     # --- heightmap (with a real sea floor) and the phase-1 rasters -----------
     t0 = time.time()
@@ -306,7 +314,10 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         t0 = time.time()
         from .roads import load_roads
         try:
-            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
+            if shaped is not None:              # the lines the masks were carved with
+                rgdf = shaped.roads
+            else:
+                rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
         except Exception as e:
             if run_roads:
                 raise
@@ -319,7 +330,10 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                                 ref_csv_path=os.path.join(odir, "roads_reference.csv"),
                                                 debug=debug, guardrails=False,
                                                 stripes=(profile.output or {}).get("road_stripes"),
-                                                bridges=bridges_settings(profile.output))
+                                                bridges=bridges_settings(profile.output),
+                                                shape=shaped.cfg if shaped is not None else None)
+            if shaped is not None:
+                report["roads"]["shape"] = shaped.report
         from .objects import write_road_lines
         write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0

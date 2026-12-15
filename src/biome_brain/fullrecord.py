@@ -24,7 +24,7 @@ _NOT_READ = {"imagery": ("satmap_file", "satmap_m_per_px", "satmap_max_px", "sat
              "osm": ("cache_dir", "cache_days")}
 # the modules whose code decides a mask cell
 _CODE = ("tiling", "terrain", "landcover", "refine", "density", "zones", "imagery", "calveg",
-         "exclude", "osm", "worldcover", "conditions", "resample")
+         "exclude", "roadshape", "osm", "worldcover", "conditions", "resample")
 
 
 def _hash(text: str) -> str:
@@ -43,6 +43,8 @@ def _settings(profile) -> dict:
         out[name] = _hash(json.dumps(val or None, sort_keys=name != "biomes", default=str))
     out["output.splines"] = _hash(json.dumps((profile.output or {}).get("splines") or None,
                                              sort_keys=True, default=str))
+    out["output.road_shape"] = _hash(json.dumps((profile.output or {}).get("road_shape"),
+                                                sort_keys=True, default=str))
     return out
 
 

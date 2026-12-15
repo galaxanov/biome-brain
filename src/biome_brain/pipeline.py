@@ -29,12 +29,14 @@ def _osm_cache_dir(profile: Profile, dem_path: str) -> str:
     return os.path.join(base, "osm_cache")
 
 
-def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True, roads=True):
+def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True, roads=True,
+                    hold=None):
     """Populate reg with CALVEG/OSM/exclude rasters. Returns True if any
     vegetation source (CALVEG or OSM) was loaded (-> Phase 2 arbitration).
 
     use_osm=False skips every OSM network fetch: no OSM land-cover fill and no
-    road/water/building carving. The map builds from CALVEG + terrain alone."""
+    road/water/building carving. The map builds from CALVEG + terrain alone.
+    hold["roads"]: the shaped roads (roadshape.Shaped) it carved with."""
     import geopandas as gpd
     from . import calveg, exclude, osm, roads as roads_mod
     srcs = profile.sources
@@ -119,6 +121,14 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
             print(f"  WARNING: Geofabrik roads FAILED ({type(e).__name__}: {e}).")
         if osm_src == "overpass":
             osm_src = "geofabrik"            # carve water/buildings from Geofabrik too
+    if len(feats["highway"]) and "dem" in reg:
+        # on their bench, in smooth curves: every mask below follows these lines
+        from . import roadshape
+        shaped = roadshape.for_map(profile, feats["highway"], area, reg["dem"])
+        if shaped is not None:
+            feats["highway"] = shaped.roads
+            if hold is not None:
+                hold["roads"] = shaped
     fcfg = osm_cfg.get("file") or {}
     gf_dir = None                                     # resolved Geofabrik extract
     if osm_src == "geofabrik":
@@ -209,13 +219,15 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # Phase 2: load land cover if the profile declares CALVEG/OSM sources.
     phase2 = bool(profile.sources.get("calveg") or profile.sources.get("osm")
                   or profile.sources.get("landcover") or profile.raw.get("exclude"))
+    want_roads = bool(run_roads or (profile.output or {}).get("roads"))
+    hold = {}                        # the shaped roads, once they are loaded
     if phase2:
         t0 = time.time()
         cache_dir = _osm_cache_dir(profile, dem_path)
         has_veg = _load_landcover(reg, area, profile, cache_dir,
                                   ttl_days=(profile.sources.get("osm", {}) or {}).get("cache_days", 30),
                                   debug=debug, use_osm=use_osm,
-                                  roads=bool(run_roads or (profile.output or {}).get("roads")))
+                                  roads=want_roads, hold=hold)
         t["landcover"] = time.time() - t0
     else:
         has_veg = False
@@ -273,6 +285,36 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         veg_ndvi_min=img.get("veg_ndvi_min", 0.15),
         gap_factor=img.get("gap_factor", 0.0))
     t["density"] = time.time() - t0
+
+    # The road lines, for roads.layer and for the objects kept off them: the
+    # shaped ones the masks were carved with. The roads lie in the ground from
+    # here on (roadshape.lay): the heightmap, the rivers and the bridges read
+    # reg["dem"] with the beds; biomes and slopes came from the bare ground.
+    from .roadfence import objects_on
+    want_objects = bool(run_objects or objects_on(profile))
+    rgdf, shaped = None, hold.get("roads")
+    if shaped is not None:
+        rgdf = shaped.roads
+    elif want_roads or want_objects:
+        from .roads import load_roads
+        try:
+            rgdf = load_roads(profile, area, cache_dir=_osm_cache_dir(profile, dem_path),
+                              use_osm=use_osm, debug=debug)
+        except Exception as e:
+            if want_roads:
+                raise
+            print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
+                  "fences, poles and houses are not kept off roads")
+        from . import roadshape
+        shaped = roadshape.for_map(profile, rgdf, area, reg["dem"])
+        if shaped is not None:
+            rgdf = shaped.roads
+    if want_roads:
+        t0 = time.time()
+        from .roadshape import lay
+        reg["dem"] = lay(shaped, reg["dem"], profile, ocean=reg["ocean"],
+                         buildings=reg.get("buildings"), sea_level_m=params.sea_level_m)
+        t["road_beds"] = time.time() - t0
 
     # Seabed for the exported heightmap. The terrain build fills ocean with a
     # flat nearest-land smear (fine for the biome logic, which masks ocean out),
@@ -403,12 +445,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # without `enabled: false`: roadfence.objects_on) or the run_objects
     # argument (the GUI toggle). The sources are gathered here; the models are
     # chosen last (below), on the bundle's final heights and roads.
-    want_roads = bool(run_roads or (profile.output or {}).get("roads"))
-    from .roadfence import objects_on
-    want_objects = bool(run_objects or objects_on(profile))
     bundle = os.path.join(out_root, profile.name)
     odir = os.path.join(bundle, "objects")
-    rgdf = None
     obj_meta = obj_mapping = None
     obj_unknown = set()
     if want_objects:
@@ -424,19 +462,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # Off by default; enable with output.roads or run_roads. Uses the same
     # roads source as the vegetation carve (sources.roads), so trails come
     # through when that source is Geofabrik/OSM. Written before the features:
-    # the rivers pass under its roads (roadlayer.CULVERT_MARGIN_M). The object export loads the
-    # road lines too when no roads are exported: it keeps things off them.
-    if want_roads or want_objects:
-        from .roads import load_roads
-        cache_dir = _osm_cache_dir(profile, dem_path)
-        try:
-            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm,
-                              debug=debug)
-        except Exception as e:
-            if want_roads:
-                raise
-            print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
-                  "fences, poles and houses are not kept off roads")
+    # the rivers pass under its roads (roadlayer.CULVERT_MARGIN_M). The object export takes the
+    # road lines (loaded above) too when no roads are exported: it keeps things off them.
     if want_roads:
         from .bridges import settings as _bridge_settings
         from .roadlayer import write_roads_layer
@@ -444,8 +471,11 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
             ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
             guardrails=False, stripes=(profile.output or {}).get("road_stripes"),
-            bridges=_bridge_settings(profile.output))
+            bridges=_bridge_settings(profile.output),
+            shape=shaped.cfg if shaped is not None else None)
         report["roads"] = rrep
+        if shaped is not None:
+            rrep["shape"] = shaped.report
     else:
         from .bridges import clear_csv
         clear_csv(odir)
