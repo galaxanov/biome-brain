@@ -107,6 +107,10 @@ PREFAB_SURFACE = {
 }
 
 # OSM highway -> typical width (m), surface, and the closest Atlas 2 prefab.
+# residential and unclassified roads are bare asphalt: of those whose lines OSM
+# knows, 96% and 95% have none (taginfo, 15 December 2026: lane_markings=no on
+# 1,297,393 and 408,399 ways, yes on 56,988 and 19,557). One that has them
+# (`residential:lined`) gets LINED_PREFAB.
 OSM_ROAD_TAGS = {
     "motorway":       {"width": 14,  "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_03"},
     "motorway_link":  {"width": 8,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_02"},
@@ -118,8 +122,8 @@ OSM_ROAD_TAGS = {
     "secondary_link": {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
     "tertiary":       {"width": 6,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01"},
     "tertiary_link":  {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
-    "residential":    {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_DashedLine"},
-    "unclassified":   {"width": 4,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_DashedLine"},
+    "residential":    {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01"},
+    "unclassified":   {"width": 4,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01"},
     "living_street":  {"width": 4,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
     "service":        {"width": 3.5, "surface": "gravel",      "prefab": "RG_Road_Forest_01"},
     "cycleway":       {"width": 2,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
@@ -134,13 +138,69 @@ OSM_ROAD_TAGS = {
 _DEFAULT_TAG = {"width": 4, "surface": "asphalt", "prefab": "RG_Road_Asphalt_E_01_Narrow"}
 
 
+# A road that is not what its class says (roadsurface.py) carries its surface in
+# its `highway` value: `class:surface[:width]`, `unclassified:dirt:5.5`. `paved` is
+# asphalt without painted lines, `lined` asphalt with them. The unpaved looks of the game, all drawn over the
+# bare road bed: Road_Forest_01, tan with two wheel tracks; Road_Dirt_02, grey and
+# stony; Road_Dirt_01, with a strip of grass in the middle.
+SURFACE_PREFAB = {"dirt": "RG_Road_Forest_01", "gravel": "RG_Road_Dirt_02",
+                  "grass": "RG_Road_Dirt_01"}
+LINED_PREFAB = "RG_Road_Asphalt_E_01_DashedLine"
+# How wide an unpaved road of a class is (RoadWidth, m) where OSM does not say: a
+# county dirt road lets two cars pass slowly, one and a half to two lanes.
+UNPAVED_ROAD_M = {"motorway": 7.0, "trunk": 7.0, "primary": 7.0, "secondary": 6.5,
+                  "tertiary": 6.0, "unclassified": 5.5, "residential": 5.0,
+                  "living_street": 4.5, "service": 4.5, "track": 4.0}
+
+
+def road_word(highway: str, surface: str, width_m: float | None = None) -> str:
+    return f"{highway}:{surface}" + (f":{width_m:g}" if width_m else "")
+
+
+def base_class(highway) -> str:
+    """The OSM road class of a `highway` value, without a surface behind it."""
+    return (highway or "").strip().split(":")[0]
+
+
+def _surface_word(highway) -> tuple[str | None, float | None]:
+    """(surface, width) behind the class of a `highway` value, or (None, None)."""
+    w = (highway or "").strip().split(":")
+    if len(w) < 2 or (w[1] not in ("paved", "lined") and w[1] not in SURFACE_PREFAB):
+        return None, None
+    try:
+        return w[1], (float(w[2]) if len(w) > 2 else None)
+    except ValueError:
+        return w[1], None
+
+
+def is_unpaved_road(highway) -> bool:
+    """A road its `highway` value says is unpaved against its class."""
+    return _surface_word(highway)[0] in SURFACE_PREFAB
+
+
+def class_paved(highway) -> bool:
+    """Does the rule by class alone draw this road in asphalt?"""
+    return tag_for_highway(base_class(highway))["prefab"] in STOCK_ROAD_WIDTH_M
+
+
 def tag_for_highway(highway: str) -> dict:
     """Width, surface, and validated prefab for an OSM highway value. Geofabrik
-    emits track_grade1..5 for unpaved tracks; fold them onto `track`."""
-    key = (highway or "").strip()
+    emits track_grade1..5 for unpaved tracks; fold them onto `track`. A surface
+    behind the class (road_word) goes before the class's own."""
+    key = base_class(highway)
     if key.startswith("track_grade") or key.startswith("track_"):
         key = "track"
     t = dict(OSM_ROAD_TAGS.get(key, _DEFAULT_TAG))
+    surface, width = _surface_word(highway)
+    if surface in SURFACE_PREFAB:
+        t.update(prefab=SURFACE_PREFAB[surface], surface=surface,
+                 width=width or UNPAVED_ROAD_M.get(key, 5.0))
+    elif surface == "lined":
+        t.update(prefab=LINED_PREFAB, width=width or t["width"])
+    elif surface:
+        t.update(prefab="RG_Road_Asphalt_E_01_Narrow" if t["prefab"] not in STOCK_ROAD_WIDTH_M
+                 else t["prefab"],
+                 surface="asphalt", width=width or t["width"])
     t["prefab"] = validate_road_prefab(t["prefab"])
     return t
 
@@ -360,12 +420,25 @@ def _grade_separated(row) -> bool:
 def road_generator(hw: str, table: dict) -> tuple[str, float | None]:
     """(prefab, RoadWidth or None for the prefab's own) a road class is drawn
     with: a striped class's own `road` / `road_width_m`, else the class prefab
-    at ROAD_WIDTH_M (asphalt prefabs only)."""
+    at ROAD_WIDTH_M (asphalt prefabs only). A paved road without its class's
+    lines (`tertiary:paved`) keeps the class's `road` and width."""
     spec = table.get(hw) or {}
+    surface, tagged = _surface_word(hw)
+    if surface in ("paved", "lined") and class_paved(hw):
+        spec = dict(table.get(base_class(hw)) or {})
+        if surface == "lined" or spec.get("road") in BAKED_LINE_PREFABS:
+            spec.pop("road", None)
+        if tagged:
+            spec.pop("road_width_m", None)
     prefab = spec.get("road") or tag_for_highway(hw)["prefab"]
     w = spec.get("road_width_m")
-    if w is None and prefab in STOCK_ROAD_WIDTH_M:
-        w = ROAD_WIDTH_M.get(hw)
+    if w is None and is_unpaved_road(hw):
+        w = tag_for_highway(hw)["width"]
+    elif w is None and prefab in STOCK_ROAD_WIDTH_M:
+        w = ROAD_WIDTH_M.get(base_class(hw))
+        seen = _surface_word(hw)[1] or (None if w else tag_for_highway(hw)["width"])
+        if ":" in hw and seen:               # the asphalt one sees is that wide
+            w = round(seen / ASPHALT_SHARE, 1)
     return prefab, (float(w) if w else None)
 
 
@@ -428,7 +501,7 @@ class Way(NamedTuple):
     """Another road a striped line may meet (local metres): its line, half
     the asphalt one sees (drawn_half_width), its class when that class is
     striped (else None), whether it is grade separated (a bridge, a
-    tunnel, another OSM layer), and whether it is paved."""
+    tunnel, another OSM layer), and whether it is a paved street (no drive)."""
     line: object
     half: float
     cls: str | None
@@ -699,6 +772,11 @@ def trim_joins(lines: list, ways: list, table: dict) -> tuple[list, dict]:
                     dist[np.r_[dist[0] > JUNCTION_TOUCH_M, dist[-1] > JUNCTION_TOUCH_M]
                          [(s > L / 2).astype(int)] | (np.minimum(s, L - s) > JOIN_PAST_M)] = np.inf
                 inner = half - SIDE_END_OVERLAP_M
+                if is_unpaved_road(hw):
+                    # dirt lies under the asphalt and its paint: it runs on until both
+                    # its corners are under there, so no bare wedge stays between
+                    gone |= dist < np.maximum(inner - info[r][3] * cos, SIDE_END_OVERLAP_M)
+                    continue
                 core = dist < inner
                 wide = dist < np.maximum(inner, paint + info[r][3] * cos)
                 gone |= core | _touching(wide, core, JOIN_PAST_M * per_m)
@@ -726,9 +804,10 @@ def flush_ends(drawn: list[dict]) -> None:
     4 m, which left a strip of dirt across the road wherever one spline takes
     over from the next (a long way is cut in parts, a way changes its tags) and
     before the asphalt a side road ends on. drawn: {"pts", "deck", "prefab",
-    "paved", "half": drawn half width, "flush"} per spline. An end is flush where a
+    "paved", "dirt": is_unpaved_road, "half": drawn half width, "flush"} per spline. An end is flush where a
     spline of the same prefab, or both paved, goes on from it, and a paved end on
-    the asphalt of another road. An unpaved road keeps its fade on asphalt."""
+    the asphalt of another road. A driveway or track keeps its fade on asphalt; a dirt
+    road does not (it goes under the edge), nor where it goes on in asphalt."""
     import shapely
     from shapely.geometry import LineString, Point
     from .roadshape import catmull
@@ -749,13 +828,15 @@ def flush_ends(drawn: list[dict]) -> None:
                 if ok[j] == i:
                     continue
                 both = d["paved"] and o["paved"]
-                if both or d["prefab"] == o["prefab"]:
+                dirt = d.get("dirt") and o["paved"] or d["paved"] and o.get("dirt")
+                if both or dirt or d["prefab"] == o["prefab"]:
                     out = end - inner
                     if any(np.hypot(*(a - end)) <= FLUSH_M and float((b - a) @ out) > 0
                            for a, b in ((oq[0], oq[1]), (oq[-1], oq[-2]))):
                         d["flush"][k] = True           # it goes on there
                 # (a slanting one ends when its near corner is on it: trim_joins)
-                if both and lines[j].distance(Point(end)) <= o["half"] + d["half"] - 0.3:
+                if (both or d.get("dirt") and o["paved"]) and \
+                        lines[j].distance(Point(end)) <= o["half"] + d["half"] - 0.3:
                     d["flush"][k] = True               # on the other road's asphalt
                 if d["flush"][k]:
                     break
@@ -1186,6 +1267,28 @@ def _guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea, ref_csv_pat
     return rep
 
 
+def surface_report(roads) -> dict:
+    """The roads (no foot trails) by what they are drawn as and by where that comes
+    from (roadsurface.resolve), in number and km: {"drawn": {...}, "from": {...}}."""
+    rep = {"drawn": {}, "from": {}}
+    if roads is None or not len(roads):
+        return rep
+    froms = list(roads["surface_from"]) if "surface_from" in roads.columns else ["class"] * len(roads)
+    for hw, g, src in zip(roads["highway"], roads.geometry, froms):
+        hw = hw if isinstance(hw, str) else ""
+        if base_class(hw) in FOOT_TRAILS or g is None or g.is_empty:
+            continue
+        for part, key in (("drawn", tag_for_highway(hw)["surface"]),
+                          ("from", src if isinstance(src, str) else "class")):
+            d = rep[part].setdefault(key, {"roads": 0, "km": 0.0})
+            d["roads"] += 1
+            d["km"] += g.length / 1000
+    for part in rep.values():
+        for d in part.values():
+            d["km"] = round(d["km"], 1)
+    return rep
+
+
 _MARKINGS_HEADER = (
     "// Painted road lines for the Arma Reforger World Editor (Biome Brain).\n"
     "// One SplineShapeEntity per line, beside its road in roads.layer (`of:`),\n"
@@ -1250,7 +1353,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     report = {"counts": {"roads": 0, "trails": 0, "splines": 0},
               "files": {}, "skipped": 0, "chunked": 0,
               "markings": {"roads": 0, "lines": 0, "length_m": 0.0},
-              "bad_segments": {"roads": 0, "segments": 0}}
+              "bad_segments": {"roads": 0, "segments": 0},
+              "surfaces": surface_report(roads_gdf)}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     table = road_stripes(stripes)
     markings_path = os.path.join(os.path.dirname(os.path.abspath(out_path)), MARKINGS_FILE)
@@ -1279,10 +1383,9 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
 
     drawn: list[dict] = []                # the splines, written once all ends are known
     marks: list[str] = []
-    csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count,"
+    csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count,surface_from,"
                 "generator_width_m,markings,bridge"]
     idx = 0
-    trail_surfaces = {"dirt"}
 
     # every road a line may meet, in local metres: (row, Way), its half
     # width the asphalt drawn in the game (a side road's mouth opens that wide)
@@ -1300,7 +1403,9 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                                             drawn_half_width(hw, table),
                                             hw if hw in table else None,
                                             _grade_separated(row),
-                                            "Asphalt" in road_generator(hw, table)[0])))
+                                            # (a paved drive or turnout is a lane too)
+                                            "Asphalt" in road_generator(hw, table)[0]
+                                            and class_paved(hw))))
     size_x, size_z = right - left, top - bottom
     joins = bool(shape and shape["joins"] and "bb_order" in roads_gdf.columns)
     curve = bool(shape and shape["curve"])
@@ -1356,6 +1461,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         tag = tag_for_highway(hw)
         spec = table.get(hw)
         prefab, gen_width = road_generator(hw, table)
+        origin = row.get("surface_from")
+        origin = origin if isinstance(origin, str) else "class"
         fq = fully_qualified_road_prefab(prefab) or ""
         is_bridge = int(_is_bridge(row.get("bridge")))
         level = _grade_separated(row)
@@ -1433,6 +1540,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 drawn.append({
                     "name": name, "pts": chunk, "deck": bool(deck), "prefab": prefab,
                     "half": drawn_half_width(hw, table), "paved": prefab in STOCK_ROAD_WIDTH_M,
+                    "dirt": is_unpaved_road(hw),
                     "flush": [part == 0 and flush in ("start", "both"),
                               part == len(chunks) - 1 and flush in ("end", "both")],
                     "head": (f'{hw or "road"} | prefab: {prefab}'
@@ -1445,8 +1553,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                     report["bad_segments"]["roads"] += 1
                     report["bad_segments"]["segments"] += bad
                 report["counts"]["splines"] += 1
-                csv_rows.append(f'{idx},{hw},{tag["surface"]},{tag["width"]},'
-                                f'{prefab},{fq},{len(chunk)},'
+                csv_rows.append(f'{idx},{base_class(hw)},{tag["surface"]},{tag["width"]},'
+                                f'{prefab},{fq},{len(chunk)},{origin},'
                                 f'{f"{gen_width:g}" if gen_width else ""},{kinds},{bridge}')
             if mlines:
                 report["markings"]["roads"] += 1
@@ -1463,7 +1571,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                     report["markings"]["lines"] += 1
                 report["markings"]["length_m"] += float(sum(
                     math.hypot(q["x"] - p["x"], q["z"] - p["z"]) for p, q in zip(mpts, mpts[1:])))
-            if tag["surface"] in trail_surfaces:
+            if tag["prefab"].startswith("RG_TrailDirt"):
                 report["counts"]["trails"] += 1
             else:
                 report["counts"]["roads"] += 1

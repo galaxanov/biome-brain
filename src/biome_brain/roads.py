@@ -89,9 +89,12 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
     else:
         raise ValueError(f"unknown roads.source {src!r} (use tiger|file|geofabrik|overpass)")
     # a bridge with a model of its own lies where the real one does
-    from . import bridge_models, bridges
-    return bridge_models.fit_roads(_finish(gdf, area), area,
-                                   bridges.settings(getattr(profile, "output", None)))
+    from . import bridge_models, bridges, roadsurface
+    gdf = bridge_models.fit_roads(_finish(gdf, area), area,
+                                  bridges.settings(getattr(profile, "output", None)))
+    # asphalt, gravel or dirt: OSM's surface tag before the rule by class
+    return roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
+                               use_osm=use_osm, own_tags=src == "overpass")
 
 
 # --------------------------------------------------------------------------- #
@@ -184,7 +187,10 @@ def _load_file(area, cfg):
         g["highway"] = "residential"
     # bridge (Geofabrik: T/F) rides along: guard rails stop at a bridge;
     # oneway (F/T/B): a one-way carriageway gets no centre line (roadlayer)
-    keep = ["highway"] + [c for c in ("bridge", "oneway") if c in g.columns] + ["geometry"]
+    # osm_id, name and tag columns: what the road is made of (roadsurface)
+    from .roadsurface import TAG_KEYS
+    keep = ["highway"] + [c for c in ("bridge", "oneway", "osm_id", "name", *TAG_KEYS)
+                          if c in g.columns] + ["geometry"]
     return g[keep].copy()
 
 

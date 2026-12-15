@@ -110,20 +110,28 @@ JOIN_RAMP = 0.15             # steepest change of height a side road needs no mo
 
 
 def kind_of(highway: str) -> str:
-    hw = (highway or "").strip()
+    from .roadlayer import FOOT_TRAILS, base_class, is_unpaved_road
+    hw = base_class(highway)
     if hw.startswith("track"):
-        return "track"
-    from .roadlayer import FOOT_TRAILS
+        return "lane" if hw != (highway or "").strip() else "track"
     if hw in FOOT_TRAILS:
         return "trail"
-    return _KIND_OF.get(hw, "lane")
+    kind = _KIND_OF.get(hw, "lane")
+    if is_unpaved_road(highway):             # a dirt road follows the ground closer
+        return "minor" if kind == "main" else "lane"
+    return kind
 
 
-def rank_of(highway: str) -> int:
-    """0 for the biggest road; a foot trail last."""
-    hw = (highway or "").strip()
+def rank_of(highway: str) -> float:
+    """0 for the biggest road; a foot trail last. A dirt road comes after every
+    paved street: it ends at their asphalt, whatever its class."""
+    from .roadlayer import base_class, is_unpaved_road
+    hw = base_class(highway)
     if hw.startswith("track"):
         hw = "track"
+    if is_unpaved_road(highway):
+        i = _RANK.index(hw) if hw in _RANK else len(_RANK)
+        return max(i, _RANK.index("living_street") + i / 100)
     if hw in _RANK:
         return _RANK.index(hw)
     return len(_RANK) + (1 if kind_of(hw) == "trail" else 0)
@@ -546,6 +554,8 @@ def chain_ways(lines: list, classes: list) -> list:
     GO_ON_DEG); where more meet, the two of one class that go on straightest. A
     foot trail never goes on as a road."""
     from scipy.spatial import cKDTree
+
+    from .roadlayer import base_class
     n = len(lines)
     if not n:
         return []
@@ -576,6 +586,7 @@ def chain_ways(lines: list, classes: list) -> list:
         return d / max(np.hypot(*d), 1e-9)
 
     link: dict = {}
+    classes = [base_class(c) for c in classes]   # dirt and asphalt of one road go on
     for es in at.values():
         if len(es) < 2:
             continue
