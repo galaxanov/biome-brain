@@ -14,7 +14,7 @@ TerrainMaterial {
  CavityFromAO 1
  DetailMaxDistance 50
  DetailBlendDistance 50
- PlantMat "{168A6E309A8EE499}Terrains/BiomeBrain/BB_cp_GoldenGrass_01.emat"
+ PlantMat "{5B2C94E17A6D3F08}Terrains/BiomeBrain/BB_cp_OakGrass_01.emat"
  ClutterConfig "{AC58884765556B07}Configs/Clutter/BiomeBrain/BB_c_set_OakFloor_01.conf"
  DebugColor 0.7 0.55 0.25 1
  MiddleColor 1.2 0.92 0.64 1

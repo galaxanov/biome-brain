@@ -307,6 +307,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         report["confusion"] = confusion_table(reg, profile)
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
+    photo = None             # the satellite map on the terrain grid: the grass follows it
     rgb_grid = None          # the same colours on the terrain grid (tree finder)
     if img.get("enabled"):
         from .imagery import satellite_rgb, satmap_grid, SATMAP_M_PER_PX, SATMAP_MAX_PX
@@ -340,32 +341,24 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             _sc = clean_satellite_png(os.path.join(out_root, profile.name),
                                       sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
             report["satellite_map"] = {**sm, **(_sc or {})}
-            # dry-season colour on the grass (sources.imagery.satmap_grade);
-            # rgb_grid above stays ungraded for the tree finder
-            # (the dune fields keep the photo's colour)
-            from .imagery import dune_field_cells, grade_bundle_satmap, headland_grade_weights
-            _gr = grade_bundle_satmap(os.path.join(out_root, profile.name), img,
-                                      biome_id, ndvi, profile.biomes, area.cell_m,
-                                      exclude=dune_field_cells(biome_id, reg, area,
-                                                               profile, ndvi),
-                                      headland=headland_grade_weights(area, profile.output,
-                                                                      reg))
-            if _gr:
-                report["satellite_map"]["grade"] = _gr
+            from .grasscolor import photo_grid
+            photo = photo_grid(os.path.join(out_root, profile.name), area)
             if debug:
                 print(f"    satellite_map: NAIP true colour "
                       f"{sat_area.cols}x{sat_area.rows} @ {sat_area.cell_m:.2f} m")
     # Phase 5: Enfusion / Reforger handoff (forests GeoJSON + surface masks +
     # prefab mapping). On by default; set output.enfusion: false to skip.
     from .enfusion import remove_old_layers
+    from . import season
     remove_old_layers(os.path.join(out_root, profile.name))
+    season.forget(os.path.join(out_root, profile.name))
     if (profile.output or {}).get("enfusion", True):
         from .enfusion import export_enfusion
         # the forest outlines are written once, last: river water, bank trees
         # and roads are cut in, and the lone trees share their tree total
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"),
-                               ndvi=ndvi, outlines=False)
+                               ndvi=ndvi, outlines=False, photo=photo)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a settings dict
@@ -504,6 +497,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     from .manifest import write_manifest
     write_manifest(os.path.join(out_root, profile.name), report, profile, area, reg,
                    dem_source=dem_source)
+    season.finish_build(os.path.join(out_root, profile.name), profile)      # output.season
     t["export"] = time.time() - t0
 
     print("  biomes :")

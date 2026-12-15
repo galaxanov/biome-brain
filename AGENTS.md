@@ -523,21 +523,40 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    rebuilt from the gated grid, within about 0.2%). `open_lidar` must be
    true or false and the three limits finite numbers (`open_shrub_max`
    0..1, the others 0 or more), else the profile load stops.
-   `sources.imagery.satmap_grade` (on in `big-sur` and `point-sur-20k`,
-   `{season: summer, strength: 0.7}`; `true` or a dict with `season`,
-   `strength` 0..1, `ratio: [r, g, b]`, `ndvi: [full, none]`,
-   `bare_ndvi: [full, none]`, `biomes: [keys]`, `enabled`) gives the
-   satellite map's grass the dry-season colour: the photo is spring green,
-   the grass clutter summer gold. Each pixel of a grass-kind biome cell moves
-   toward the season's R:G:B ratio (`summer` 1.0 : 0.84 : 0.55) at its own
-   brightness (the mottling stays), by `strength` where NDVI (6 m mean) is 0
-   to 0.10, fading to none at 0.30 (irrigated fields, green swales) and at
-   -0.06 (dune sand, wet swales), and in pixels brighter than mean RGB 175
-   (to none at 215: sand, rock, roofs). Scrub, forest, water edge, built
-   land, the sea, the profile's dune fields and cells without NDVI keep the
-   photo's colour. The tree finder reads the ungraded colours.
-   `report.json` `satellite_map.grade` holds the counts; a bad value stops
-   the profile load.
+   The satellite map keeps the photo's own colours; nothing grades it by
+   default, headlands included. `sources.imagery.satmap_grade`, the old
+   dry-season grade, is gone: the key is still checked, and an old profile
+   loads with a note on stderr, read as `output.season: {name: summer,
+   strength: <its strength>, weather: false}` (its other keys do nothing; with
+   an `output.season` of its own it is ignored).
+
+   **Season of the grass** (`season.py`; months, sources and confidence in
+   `docs/seasons.md`). `output.season`, or `--season` on `run`, `run-full
+   --bundle` and `bundle-full`: `satellite` (default, and in every profile:
+   the photo as it is), `spring` (February-April, nearly all green),
+   `early-summer` (May-June, turning), `summer` (July-August), `indian-summer`
+   (September-October). Also `{name, strength: 0..1, weather: false}`. A
+   season moves only the grass: each place gets a green index from its height,
+   slope direction, distance to the sea and hollows (a fit on Sentinel-2
+   greenness of 138 grass plots), the photo's grass is moved so that its mean
+   over 100 m has it, at its own brightness and blue, and the ground paint is
+   chosen from the moved map. Trees, scrub, rock, sand, roofs and dune fields
+   keep the photo. It also sets the weather (`spring`, `early-summer`:
+   `ca-coast-shoulder`; `summer`: `ca-coast-summer`; `indian-summer`:
+   `ca-coast-indian-summer`) over `output.weather`, not over a
+   `"{GUID}path.conf"` of your own; `satellite` leaves the weather alone.
+   ```bash
+   biome-brain season <bundle> indian-summer     # [--strength 0.5] [--keep-weather]
+   ```
+   changes a finished bundle (no download, no re-run; takes the build lock):
+   `satellite_map.png`, `surface_dry_grass*.png`, `surface_layers.json`, and
+   `season` in `manifest.json` and `report.json`. It is the same step every
+   build ends with. Always from the photo, kept as `satellite_photo.png` and
+   `handoff/photo_grass/`, so seasons do not add up, and `satellite` puts both
+   back byte for byte. A built world then needs the satellite map and the
+   ground paint written again (`Write-SatelliteMap.ps1`,
+   `Write-SurfaceLayers.ps1`, Workbench closed) and, for the weather,
+   `Update-Atmosphere.ps1 -Weather <name>`; no import.
    With imagery on, the bundle's `satellite_map.png` is NAIP at 1 m
    (`sources.imagery.satmap_m_per_px`, default 1.0; at most
    `satmap_max_px`, 20480, per side), and `Write-SatelliteMap.ps1` stores it
@@ -576,13 +595,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    Write-SurfaceLayers puts it in the grass family. Rock (headland or not)
    and rocky grass win over the grass split and the dune fields where they
    meet. `BB_Rock_01` takes 30% satellite colour (SatMapBlend 0.3),
-   everywhere on the map. Far off the terrain shows the satellite map, and
-   the spring photo made Point Sur a bright green dome: with
-   `sources.imagery.satmap_grade` on, a headland's rock cells are graded
-   toward grey-buff (`imagery.HEADLAND_ROCK_RATIO` 1.0 : 0.92 : 0.80, 0.85)
-   and its other land toward the season's grass colour (0.6, whatever the
-   NDVI), both fading with the zone's strength (`report.json`
-   `satellite_map.grade.headland`).
+   everywhere on the map. Far off the terrain shows the satellite map, so a
+   headland has the photo's colour there (no grade).
 
    **Outcrops** (`outcrops.py`, off by default and in every profile).
    `output.objects.outcrops: {enabled: true, max: N}` (`max` a whole number
@@ -644,7 +658,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
    `Update-Atmosphere.ps1 -AddonDir <dir> -World <name> [-Weather
-   ca-coast-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
+   ca-coast-summer|ca-coast-indian-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
    [-Fog "Key=value,..."] [-NoOcean] [-WhatIf] [-Force]` puts this checkout's
    weather and ocean files into a built world and sets its weather, in seconds:
    it copies the files and edits a few keys of the world's `.layer` text.
@@ -657,7 +671,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
-   `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
+   `enfusion --write`, `trees`, `objects`, `season`, `fetch`, `build-dem`, `lidar-canopy`,
    `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
    `Update-Atmosphere.ps1`, and `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
@@ -845,29 +859,40 @@ scrub with `chaparral` -> `chaparral`, with `sage`, `sagebrush` or `coastal`
 grass stays `grass`, a green lawn (a profile whose grassland is summer-dry
 sets `surface_materials.grass` to `BB_GoldenGrass_01`, as
 `ca-south-coast-chaparral` and `ca-transverse-ranges` do).
-With NDVI, `dry_grass` is mottled by the satellite (`enfusion.grass_mottling`:
-NDVI smoothed over 3 m, less 0.05 of world-fixed noise (`edge_noise`, 20 m
-and 7 m, so patches fray instead of following a smooth contour), then a
-3 x 3 majority): `dry_grass_green` over NDVI 0.25, `dry_grass_bare` under
-0.0 (bare soil, trails, cattle tracks), golden `dry_grass` between. Bare
+The satellite photo decides the grass at the player's feet (`grasscolor.py`,
+`enfusion.grass_mottling`): `dry_grass` cells, pasture (grass-kind biomes,
+not a wet meadow) and built land with no biome are `dry_grass_green` where the
+green index (G - R) / (G + R) of the bundle's `satellite_map.png` is over
+`GREEN_INDEX_MIN` (0.022, the midpoint of the two materials' own colours),
+else golden `dry_grass`, or `dry_grass_bare` (bare soil, trails, cattle
+tracks) where the NDVI is under 0.0 and the photo is not green. The index is
+the mean over 3 m of grass only, less 0.02 of world-fixed noise (`edge_noise`,
+20 m and 7 m), then a 3 x 3 majority: patches fray, and ground near the limit
+is clumps of both, which is the in-between colour (a third material would
+bring the mean colour error from 4.7 to 4.1 of 255 levels, before the 60% the
+materials take from the photo: not worth one of a block's five). Shade is not
+green grass: a cell under 0.65 of the brightness of the grass around it takes
+the lit grass beside it, and with none near, the NDVI's answer
+(`INDEX_OF_NDVI`). Brightness never counts. Without a satellite map the NDVI
+decides as before: green over 0.25, bare under 0.0, smoothed over 3 m. Bare
 patches narrower than 14 m (`GRASS_BARE_MIN_WIDTH_M`) stay golden (they
 read as small pale discs), and the rest fray into the gold over 10 m
-(`GRASS_BARE_FRAY_M`, as the dune field edges do). On a map that paints
-`dry_grass`, built land with no biome and pasture (grass-kind biomes, not a
-wet meadow) take `dry_grass`, and with NDVI over 0.25 (`LAWN_NDVI_MIN`)
-`dry_grass_green`, the olive grass: the stock lawn (`grass`, Grass_01)
-read as a mint-green spring meadow. A wet grass biome keeps `grass`: one
+(`GRASS_BARE_FRAY_M`, as the dune field edges do). No golden or green
+default is left on a map that paints `dry_grass`; the stock lawn (`grass`,
+Grass_01) read as a mint-green spring meadow. A wet grass biome keeps `grass`: one
 whose key has a whole word `wet`, `marsh`, `seep`, `wetland`, `fen`, `bog`
-or `spring` (`enfusion.WET_GRASS_WORDS`). Point Sur
-window (first ground batch), before -> after: `grass` 67 -> 15 ha (now 0
-on land), `dry_grass` 822 -> 587, `dry_grass_green` 63, `dry_grass_bare`
-57; grass cells over 100 m from a change of surface 10.7% -> 0.7%.
+or `spring` (`enfusion.WET_GRASS_WORDS`).
 
 Biome Brain's own ground materials (`enfusion/addon/Terrains/BiomeBrain`,
 ground cover in `enfusion/addon/Configs/Clutter/BiomeBrain`) are copied into
 the addon when a layer uses them. Each is a stock material copied whole with
 a few lines changed, built from stock textures and ground-cover models: no
-entities, no cost to a server. Defaults: `dry_grass` = `BB_GoldenGrass_01`
+entities, no cost to a server. The own tint of each grass material (`Color`
+and `MiddleColor` times the texture's mean, and the blades') is the mean
+colour the photo has on that class (`grasscolor.GOLD_CHROMA` and the like;
+`tests/test_grasscolor.py` holds the `.emat` files to it), at the brightness
+tuned in the game: gold is the photo's pale straw 1 : 0.95 : 0.78, not the
+1 : 0.72 : 0.33 it was. Not seen in the game yet. Defaults: `dry_grass` = `BB_GoldenGrass_01`
 (dry-grass footsteps; its blades, `BB_cp_GoldenGrass_01`, 0.55 m, take 0.6
 of their colour from the satellite map; past the clutter range the gold
 `MountainGrass_01_Middle_aut` texture at `MiddleBCRBlend` 0.6 and
@@ -879,17 +904,17 @@ autumn form 3, rusty curled dock 4, yarrow 4, and knee-high grey Artemisia
 mounds (`BB_c_golden_sage_mound_01`, Density 0.3, MaxDrawDistance 0.6) 3:
 at full weight the grass views lost 10-17% fps and read orange from 25 m. A clutter set with no mask must name
 exactly one collection (as every stock one does). `dry_grass_green` =
-`BB_GreenGrass_01` (the stock mountain grass texture, tinted olive, with
+`BB_GreenGrass_01` (the stock mountain grass texture, tinted the photo's green, with
 the golden ground cover, so no clutter seam at the gold, and olive blades
-`BB_cp_GreenGrass_01`, the gold blades less orange, taking 0.3 of their
-colour from the satellite map: the stock set's yellow flowers and green
-blades read as a spring meadow), `dry_grass_bare` = `BB_GrassBare_01` (red-brown soil, short
-sparse blades `BB_cp_GrassBare_01`, no clutter; tinted a mid tan, Color
-1.05 0.88 0.68, as the paler 1.18 1.02 0.85 read white from 25 m); both blend the satellite
+`BB_cp_GreenGrass_01`, the gold blades in green, taking 0.6 of their
+colour from the satellite map as the gold do: the stock set's yellow flowers
+and green blades read as a spring meadow), `dry_grass_bare` = `BB_GrassBare_01` (red-brown soil, short
+sparse blades `BB_cp_GrassBare_01`, no clutter); both blend the satellite
 map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 (a dropped one's ground goes to the golden grass). `oak_floor` =
 `BB_OakFloor_01` (the same grass with leaf litter, the same
-`SatMapBlend` and middle texture), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
+`SatMapBlend` and middle texture, but the older, warmer tints and blades,
+`BB_cp_OakGrass_01`: the forest floors were left as they were), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
 ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale, sand
 footsteps, nothing growing), `chaparral` = `BB_RedSoil_01`, `riverbed` =
@@ -923,13 +948,17 @@ again. `output.environment: ca-coast` (set in `big-sur` and `point-sur-20k`;
 manifest key `environment`) turns a new world's fog from grey to a cool
 blue-white coast haze. `output.weather` (manifest key `weather_machine`)
 sets the time-and-weather manager's `WeatherStateMachine` on every import:
-`ca-coast-summer`, `ca-coast-shoulder`, `ca-coast-winter`, or a
-`"{GUID}path.conf"` of your own. `big-sur` and `point-sur-20k` set the summer one. The three
+`ca-coast-summer`, `ca-coast-indian-summer`, `ca-coast-shoulder`,
+`ca-coast-winter`, or a
+`"{GUID}path.conf"` of your own. `big-sur` and `point-sur-20k` set the summer one. The four
 machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
 one plus a `MarineLayer` state, with these
 shares of time, clear / marine layer / cloud / rain: summer (June-September)
-42 / 34 / 24 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
-(November-March) 51 / 10 / 27 / 11. The summer one opens in fair-weather
+42 / 34 / 24 / 0, Indian summer (September, October) 77 / 8 / 14 / 1, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
+(November-March) 51 / 10 / 27 / 11. Indian summer has a fifth state,
+`OffshoreWind` (a tenth of the time: the clear sky with a warm north-east
+wind of 3-7 m/s), the weakest sea wind, and a marine layer of 1-2.5 hours; it
+has not been seen in the game. The summer one opens in fair-weather
 cloud on blue, is clear by the afternoon and evening, and the marine layer
 builds after midnight and breaks up into cloud again around 09:00. The game's weather has no month or clock input: the season is the
 profile's choice, and a scenario that forces its own start hour or weather

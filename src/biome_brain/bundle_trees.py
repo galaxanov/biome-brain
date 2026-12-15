@@ -683,7 +683,8 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
     land = np.isfinite(ground) & (ground > sea + 0.5)
 
     from PIL import Image
-    sat_path = os.path.join(bundle, "satellite_map.png")
+    from .season import photo_path              # the photo, also under another season
+    sat_path = photo_path(bundle)
     if not os.path.exists(sat_path):
         raise FileNotFoundError("no satellite_map.png in the bundle (needs imagery)")
     rgb = np.asarray(Image.open(sat_path).convert("RGB").resize(

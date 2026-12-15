@@ -28,7 +28,10 @@ PLUGIN = os.path.join(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain"
 # of docs/reviews/2026-12-08/research_big-sur-climate.md, averaged per season.
 # Summer has more cloud than the table (7): the marine layer breaks up through
 # fair-weather cloud every morning (it is the sky a visitor sees first)
-TARGETS = {"Summer": (42, 34, 24, 0), "Shoulder": (54, 22, 19, 5), "Winter": (52, 10, 27, 11)}
+TARGETS = {"Summer": (42, 34, 24, 0), "Shoulder": (54, 22, 19, 5), "Winter": (52, 10, 27, 11),
+           # September and October (docs/seasons.md); clear counts the offshore wind
+           "IndianSummer": (77, 8, 14, 1)}
+OWN_STATES = {"IndianSummer": ["MarineLayer", "OffshoreWind"]}
 STOCK_STATES = ["Clear", "Cloudy", "Overcast", "Rainy"]
 STOCK_STATE_IDS = ["5554DA5A67ACC7E5", "5556710B6B2315D0", "55568B9A09118BA8", "5556B626F7F40452"]
 
@@ -178,7 +181,7 @@ def test_weather_machine_keeps_the_stock_shape(season):
     assert text.startswith(stock_head)
     # game scripts and Game Master know the four stock states by name and by
     # place in the list: they stay first, in order, with their stock ids
-    assert list(states) == STOCK_STATES + ["MarineLayer"]
+    assert list(states) == STOCK_STATES + OWN_STATES.get(season, ["MarineLayer"])
     assert ids[:4] == STOCK_STATE_IDS
     assert start in states
     for name, st in states.items():
@@ -199,9 +202,33 @@ def test_weather_machine_keeps_the_stock_shape(season):
 def test_weather_machine_gives_the_seasons_weather(season):
     states, _ids, _start, _text = _machine(season)
     sh = _shares(states)
-    got = (sh["Clear"], sh["MarineLayer"], sh["Cloudy"] + sh["Overcast"], sh["Rainy"])
+    got = (sh["Clear"] + sh.get("OffshoreWind", 0), sh["MarineLayer"], sh["Cloudy"] + sh["Overcast"], sh["Rainy"])
     for want, have, what in zip(TARGETS[season], got, ("clear", "marine layer", "cloud", "rain")):
         assert abs(want - have) <= 2.5, f"{season}: {what} {have:.1f}% of the time, wanted {want}%"
+
+
+def test_indian_summer_is_the_clearest_warmest_stretch():
+    states, _ids, start, text = _machine("IndianSummer")
+    sh, summer = _shares(states), _shares(_machine("Summer")[0])
+    assert start == "Clear"
+    assert sh["MarineLayer"] < summer["MarineLayer"] / 3 and sh["Rainy"] < 1.5
+    # now and then the warm land wind: 1-2 spells of 1-3 days a month at most
+    assert 5 <= sh["OffshoreWind"] <= 15
+    assert states["OffshoreWind"]["to"][0][0] == "Clear"
+    assert '"{6B7E21C4D5A90313}Terrains/BiomeBrain/WeatherPresets/BB_Variant_OffshoreWind.conf"' in text
+    v = _read(WEATHER, "BB_Variant_OffshoreWind.conf")
+    assert v.count("{") == v.count("}") and "Fog" not in v and "Rain" not in v
+    num = lambda t, key: float(re.search(r"^\s+%s (\S+)$" % key, t, re.M).group(1))
+    # from the north-east: blows toward the south-west, out to sea
+    assert 360 * (num(v, "WindAngleMin") + num(v, "WindAngleMax")) / 2 == pytest.approx(225, abs=2)
+    # the sea wind is the weakest of the year
+    clear = text[text.index('StateName "Clear"'):]
+    assert num(clear, "WindSpeedMax") < num(_machine("Summer")[3], "WindSpeedMax")
+    for name in ("BB_Variant_OffshoreWind.conf", "BB_WeatherStates_IndianSummer.conf"):
+        assert re.search(r'Name "\{[0-9A-F]{16}\}Terrains/BiomeBrain/WeatherPresets/%s"' % re.escape(name),
+                         _read(WEATHER, name + ".meta"))
+    assert manifest.WEATHER_MACHINES["ca-coast-indian-summer"] in _read(
+        WEATHER, "BB_WeatherStates_IndianSummer.conf.meta")
 
 
 def test_summer_has_no_rain_and_its_fog_keeps_to_the_night_and_morning():
@@ -257,7 +284,7 @@ def _items(text):
 
 def test_the_shipped_weather_is_what_make_weather_writes():
     made = _make_weather().build(lambda name: _read(WEATHER, name))
-    assert len(made) == 5
+    assert len(made) == 7
     for name, text in made.items():
         assert text == _read(WEATHER, name), f"{name}: run enfusion/tools/make_weather.py"
 
@@ -290,7 +317,7 @@ def test_marine_layer_is_a_low_closed_deck_with_light_wind():
     # clear weather has no fog of its own: 0.03 of it made the sky milky
     assert "WeatherFogPattern" not in _machine("Summer")[3].split('StateName "Cloudy"')[0]
     # clear weather holds the deck's heights, so the deck thins where it is
-    for season in ("Summer", "Shoulder"):
+    for season in ("Summer", "Shoulder", "IndianSummer"):
         clear = _items(_machine(season)[3].split('StateName "Cloudy"')[0])["CloudsParams"]
         assert (clear[44, 0], clear[44, 1]) == (clouds[44, 0], clouds[44, 1])
 
@@ -309,7 +336,7 @@ def test_the_coast_wind(season):
         return float(f["SpeedMin"]), float(f["SpeedMax"]), 360 * (lo + hi) / 2
     assert wind("Clear")[2] == pytest.approx(135, abs=2)      # north-west: blows toward the south-east
     assert wind("Rainy")[2] == pytest.approx(350, abs=2)      # storms blow up the coast from the south
-    assert 3 <= wind("Clear")[0] < wind("Clear")[1] <= 8
+    assert (2 if season == "IndianSummer" else 3) <= wind("Clear")[0] < wind("Clear")[1] <= 8
     if season == "Winter":
         assert wind("Rainy")[:2] == (10, 15) and wind("Overcast")[2] == pytest.approx(350, abs=2)
         assert "RainIntensityMax 1\n" in variant("Rainy")

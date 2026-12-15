@@ -131,7 +131,7 @@ def test_the_maps_own_swell_angle_stays(world):
 
 def test_backups_keep_the_first_and_the_newest(world, tmp_path):
     addon, bak = world.parent.parent, tmp_path / "bak"
-    for w in ("ca-coast-summer", "ca-coast-winter", "stock", "ca-coast-shoulder", "ca-coast-summer"):
+    for w in ("ca-coast-summer", "ca-coast-winter", "stock", "ca-coast-shoulder", "ca-coast-indian-summer", "ca-coast-summer"):
         assert _run(addon, "-Weather", w, "-BackupRoot", str(bak), "-KeepBackups", "2").returncode == 0
         time.sleep(1.1)                                     # backups are named by the second
     names = sorted(p.name for p in bak.iterdir())
@@ -163,4 +163,4 @@ def test_refused_while_a_build_runs(world, holders):
 
 def test_names_match_the_profiles_names():
     text = open(TOOL, encoding="ascii").read()                       # plain ASCII for PowerShell 5.1
-    assert dict(re.findall(r"'(ca-coast-\w+)'\s*=\s*'([^']+)'", text)) == manifest.WEATHER_MACHINES
+    assert dict(re.findall(r"'(ca-coast-[\w-]+)'\s*=\s*'([^']+)'", text)) == manifest.WEATHER_MACHINES

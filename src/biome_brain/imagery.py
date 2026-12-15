@@ -660,41 +660,17 @@ def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | Non
 
 
 # --------------------------------------------------------------------------- #
-# Satellite map season grade: dry-season colour on the grass
+# The old season grade of the satellite map: read, not used
 # --------------------------------------------------------------------------- #
-# The satellite map is a spring or early-summer photo (ESRI, NAIP), so the far
-# pasture reads olive green (Point Sur: median 131,132,105 on dry grass, G > R
-# on half of it) next to the golden grass clutter close by, and the grass
-# blades take its colour too (SatMapLerp). sources.imagery.satmap_grade moves
-# the hue and chroma of grass-kind cells toward a season's grass colour and
-# keeps each pixel's brightness (the mean of R, G and B: the 10-40 m light and
-# dark mottling stays, and so does the tree finder's brightness). The grade is
-# a colour ratio, not an absolute colour: Write-SatelliteMap scales the whole
-# image's exposure. Its strength falls with NDVI: green swales, irrigated
-# fields and tree crowns keep their colour. Below NDVI 0 it falls too: dune
-# sand, wet dark swales and bare ground are not grass (Point Sur: pale dune
-# sand 163,155,135 at NDVI -0.06; dry grass from 0.0 up, median 0.10), and
-# very bright pixels (sand, rock, roofs) taper off. Scrub, forest,
-# water-edge, built land and the sea are never touched, nor are the profile's
-# dune fields (output.dune_fields): their grass is painted beach grass, sand
-# and coastal swale, not golden grass, and keeps the photo's colour.
-SATGRADE_SEASONS = {"summer": (1.0, 0.84, 0.55)}   # R:G:B of dry golden grass
+# sources.imagery.satmap_grade moved the photo's grass 70% of the way to one
+# orange gold (R:G:B 1 : 0.84 : 0.55; the photo's own straw is 1 : 0.95 : 0.78).
+# The photo is the truth now (grasscolor.py), and a season is a choice of its
+# own (season.py). The key is still checked, and an old profile is read as
+# output.season: summer (season.from_old_grade).
+SATGRADE_SEASONS = {"summer": (1.0, 0.84, 0.55)}
 SATGRADE_STRENGTH = 0.7
-SATGRADE_NDVI = (0.10, 0.30)    # full grade under the first, none over the second
-SATGRADE_BARE_NDVI = (0.0, -0.06)  # full grade over the first, none under the second
-SATGRADE_NDVI_SMOOTH_M = 6.0    # NDVI mean over this: a lone crown does not punch a hole
-SATGRADE_BRIGHT = (175.0, 215.0)   # mean RGB: the grade fades out between these
-GRADE_STRIP_PX = 16 * 1024 * 1024  # the image is graded in strips of about this many pixels
-# Headlands (output.headlands, headland.py): far off the terrain shows the
-# satellite map, and Point Sur's spring photo is a bright green dome although
-# its ribs and sea face are painted rock. With the grade on, a headland's rock
-# cells move toward the rock's grey-buff (HEADLAND_ROCK_RATIO, at
-# HEADLAND_ROCK_STRENGTH) and its other land toward the season's grass colour
-# (at HEADLAND_LAND_STRENGTH, whatever the NDVI: the scrub mat is summer
-# brown), both fading with the zone's own strength to none at its edge.
-HEADLAND_ROCK_RATIO = (1.0, 0.92, 0.80)
-HEADLAND_ROCK_STRENGTH = 0.85
-HEADLAND_LAND_STRENGTH = 0.6
+SATGRADE_NDVI = (0.10, 0.30)
+SATGRADE_BARE_NDVI = (0.0, -0.06)
 
 
 def satmap_grade_settings(img: dict | None) -> dict | None:
@@ -750,57 +726,6 @@ def _satmap_grade_values(raw: dict, season: str, ratio) -> dict | None:
             "bare_ndvi": (bfull, bnone), "biomes": list(biomes) if biomes else None}
 
 
-def satmap_grade_weight(biome_id, ndvi, biomes, cfg: dict, cell_m: float,
-                        exclude=None):
-    """Grade strength per terrain cell (float32, 0..strength): grass-kind
-    biomes (or cfg['biomes']), full between cfg['bare_ndvi'][0] and
-    cfg['ndvi'][0], fading to none at cfg['ndvi'][1] (green) and at
-    cfg['bare_ndvi'][1] (sand, wet swales; NDVI averaged over
-    SATGRADE_NDVI_SMOOTH_M). Cells without NDVI, and cells of `exclude`
-    (bool, the dune fields), are not graded. None when no biome qualifies or
-    there is no NDVI."""
-    from scipy import ndimage
-    if ndvi is None:
-        return None
-    if cfg.get("biomes"):
-        want = set(cfg["biomes"])
-        codes = [b.code for b in biomes if b.key in want]
-    else:
-        codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
-    if not codes:
-        return None
-    grass = np.isin(biome_id, codes)
-    if exclude is not None and exclude.shape == grass.shape:
-        grass &= ~exclude
-    valid = np.isfinite(ndvi)
-    k = max(1, int(round(SATGRADE_NDVI_SMOOTH_M / cell_m)))
-    num = ndimage.uniform_filter(np.where(valid, ndvi, 0.0).astype("float32"), size=k)
-    den = ndimage.uniform_filter(valid.astype("float32"), size=k)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        n = num / den
-    lo, hi = cfg["ndvi"]
-    n = np.nan_to_num(n, nan=hi)
-    f = np.clip((hi - n) / (hi - lo), 0.0, 1.0)
-    bfull, bnone = cfg.get("bare_ndvi", SATGRADE_BARE_NDVI)
-    f = np.minimum(f, np.clip((n - bnone) / (bfull - bnone), 0.0, 1.0))
-    w = np.where(grass & valid, f * float(cfg["strength"]), 0.0).astype("float32")
-    return w
-
-
-def grade_satellite(rgb, weight, ratio, bright=SATGRADE_BRIGHT):
-    """rgb (HxWx3 uint8) moved toward the colour ratio by `weight` (HxW,
-    0..1) at the same mean of R, G and B; bright pixels fade out over
-    `bright`. Returns (rgb, pixels changed)."""
-    v = rgb.astype("float32")
-    m = v.mean(-1)
-    w = weight * np.clip((bright[1] - m) / (bright[1] - bright[0]), 0.0, 1.0)
-    r = np.asarray(ratio, "float32")
-    r = r * (3.0 / r.sum())
-    target = m[..., None] * r
-    out = np.clip(np.rint(v + w[..., None] * (target - v)), 0, 255).astype("uint8")
-    return out, int((out != rgb).any(-1).sum())
-
-
 def _lin_index(n_out: int, n_in: int):
     """Pixel centres of an n_out axis on an n_in grid: (i0, i1, frac)."""
     x = (np.arange(n_out, dtype="float64") + 0.5) * n_in / n_out - 0.5
@@ -808,112 +733,3 @@ def _lin_index(n_out: int, n_in: int):
     i0 = np.floor(x).astype(np.int64)
     i1 = np.minimum(i0 + 1, n_in - 1)
     return i0, i1, (x - i0).astype("float32")
-
-
-def grade_satellite_png(bundle_dir: str, weight, ratio) -> dict | None:
-    """Rewrite <bundle>/satellite_map.png with grade_satellite. `weight` is on
-    the terrain grid; it is read bilinearly onto the image's pixels (soft
-    inside the graded biomes) and cut to the cells it covers (a pixel of a
-    scrub or forest cell is never changed). In strips, for big maps."""
-    from PIL import Image
-    from . import rio
-    png = os.path.join(bundle_dir, "satellite_map.png")
-    if weight is None or not os.path.exists(png):
-        return None
-    with rio.open_png(png) as im:
-        rgb = np.asarray(im.convert("RGB"))
-    if not rgb.flags.writeable:
-        rgb = rgb.copy()
-    rows, cols = rgb.shape[:2]
-    gh, gw = weight.shape
-    y0, y1, fy = _lin_index(rows, gh)
-    x0, x1, fx = _lin_index(cols, gw)
-    yn = np.minimum((np.arange(rows) + 0.5) * gh / rows, gh - 1).astype(np.int64)
-    xn = np.minimum((np.arange(cols) + 0.5) * gw / cols, gw - 1).astype(np.int64)
-    step = max(1, GRADE_STRIP_PX // cols)
-    changed = full = 0
-    wfull = 0.9 * float(weight.max())
-    for r0 in range(0, rows, step):
-        r1 = min(rows, r0 + step)
-        s = slice(r0, r1)
-        a = weight[y0[s]] * (1 - fy[s, None]) + weight[y1[s]] * fy[s, None]
-        w = a[:, x0] * (1 - fx) + a[:, x1] * fx
-        w *= weight[yn[s]][:, xn] > 0                 # never past the graded cells
-        out, n = grade_satellite(rgb[s], w, ratio)
-        rgb[s] = out
-        changed += n
-        full += int((w >= wfull).sum()) if wfull > 0 else 0
-        del a, w, out
-    Image.fromarray(rgb, "RGB").save(png)
-    return {"graded_px": changed, "full_px": full, "px": rows * cols}
-
-
-def headland_grade_weights(area: TerrainArea, output, reg) -> tuple | None:
-    """(rock weight, land weight) on the terrain grid for the headlands of a
-    profile's `output` (see HEADLAND_ROCK_RATIO), or None without any
-    headland on the map. The rock is headland.headland_rock's."""
-    from . import headland as hl
-    zones = hl.headland_zones(output if isinstance(output, dict) else None)
-    if not zones or hl.zone_window(area, zones) is None:
-        return None
-    land = np.asarray(reg["land"], bool)
-    rock = hl.headland_rock(area, zones, reg.get("slope_deg"),
-                            reg.get("elev", reg.get("dem")), land)
-    win = hl.zone_window(area, zones)
-    r0, r1, c0, c1 = win
-    strength = np.zeros(area.shape, "float32")
-    strength[r0:r1, c0:c1] = hl.headland_strength(area, zones, win)[0]
-    on = land & (strength > 0)
-    if not on.any():
-        return None
-    w_rock = np.where(on & rock, strength * HEADLAND_ROCK_STRENGTH, 0.0).astype("float32")
-    w_land = np.where(on & ~rock, strength * HEADLAND_LAND_STRENGTH, 0.0).astype("float32")
-    return w_rock, w_land
-
-
-def grade_bundle_satmap(bundle_dir: str, img: dict | None, biome_id, ndvi, biomes,
-                        cell_m: float, log=print, exclude=None, headland=None) -> dict | None:
-    """The season grade of a bundle's satellite map when the profile asks for
-    it (satmap_grade_settings), after clean_satellite_png; `exclude` (bool
-    grid, dune_field_cells) is left as photographed. `headland`
-    (headland_grade_weights) adds the headlands' rock and land. Returns the
-    report entry, or None (off, no NDVI, no grass biome)."""
-    cfg = satmap_grade_settings(img)
-    if cfg is None:
-        return None
-    w = satmap_grade_weight(biome_id, ndvi, biomes, cfg, cell_m, exclude=exclude)
-    hrep = None
-    if headland is not None:
-        w_rock, w_land = headland
-        if w_rock.any():
-            hrep = grade_satellite_png(bundle_dir, w_rock, HEADLAND_ROCK_RATIO)
-        w = w_land if w is None else np.maximum(w, w_land)
-        if hrep is not None:
-            hrep = {"rock_px": hrep["graded_px"],
-                    "land_cells": int((w_land > 0).sum())}
-    if w is None or not w.any():
-        log("  satmap : season grade skipped ("
-            + ("no NDVI" if ndvi is None else "no grass cell to grade") + ")")
-        return None
-    rep = grade_satellite_png(bundle_dir, w, cfg["ratio"])
-    if rep is None:
-        return None
-    if hrep is not None:
-        rep["headland"] = hrep
-    rep = {"season": cfg["season"], "ratio": list(cfg["ratio"]),
-           "strength": cfg["strength"], "ndvi": list(cfg["ndvi"]),
-           "bare_ndvi": list(cfg["bare_ndvi"]), **rep}
-    log(f"  satmap : {cfg['season']} grade on grass, {rep['graded_px']} px changed "
-        f"({100.0 * rep['graded_px'] / max(1, rep['px']):.1f}%), strength {cfg['strength']}")
-    return rep
-
-
-def dune_field_cells(biome_id, reg, area: TerrainArea, profile, ndvi=None):
-    """The cells of the profile's dune fields (enfusion.dune_field_masks
-    'field'), or None without any: the satellite grade leaves them alone."""
-    from .enfusion import dune_field_masks
-    from .profile import dune_fields
-    fields = dune_fields(profile.output)
-    if not fields:
-        return None
-    return dune_field_masks(biome_id, reg, area, profile.biomes, fields, ndvi).get("field")

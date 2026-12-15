@@ -313,6 +313,8 @@ def _apply_imagery(prof, job: dict) -> None:
         img["satmap_file"] = str(sm).strip().strip('"')     # a pasted Windows path keeps its quotes
         print(f"  imagery: satellite map from {os.path.basename(img['satmap_file'])}", flush=True)
     prof.sources["imagery"] = img
+    if job.get("season"):
+        prof.output = {**(prof.output or {}), "season": job["season"]}
     print("  imagery: NAIP NDVI refine on (density + lone-tree detection)", flush=True)
 
 

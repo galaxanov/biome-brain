@@ -94,6 +94,13 @@ tries.
 
 ### 3.1 Golden grass: `BB_GoldenGrass_01` (surface `dry_grass`)
 
+Changed on 15 December 2026, not seen in the game yet: the grass materials
+took the satellite photo's own colours (paler, less orange gold; a greyer
+green), and the photo decides where each lies. New pass: no step in colour
+between the grass at your feet and the same slope far off. If the green reads
+as mint close by, lower the blue of `BB_cp_GreenGrass_01.emat` `Color`
+(1.06 1.2 1.27) to about 1.0 first. The numbers in the table below are older.
+
 Where: x 1287, z 2443 (232 m inside the biggest field), and any ranch slope.
 
 - Near, pass: knee-high dry grass, straw to tan (about 175/150/115), with
