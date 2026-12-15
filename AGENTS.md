@@ -194,7 +194,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    each outline gets a role: house, outbuilding, shop, hotel, church, chapel,
    civic, school, fire (a lot's small second building and outlines under
    30 m2 are outbuildings; untagged rest houses; downtown houses are shops).
-   Each role picks from the town catalogue (`stockmodels.TOWN_ROWS`, 84
+   Each role picks from the town catalogue (`stockmodels.TOWN_ROWS`, 83
    models measured from the game's files; `prefab_mapping.json`
    `town_<kind>`): every model of its kinds, along the outline and turned
    90 degrees, scored by box over outline (IoU), storey count from Overture
