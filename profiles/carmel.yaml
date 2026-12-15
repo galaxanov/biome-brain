@@ -296,3 +296,30 @@ output:
     # the outline, a second model on long or L-shaped outlines, seated so no
     # corner floats. The models: prefab_mapping.json town_<kind> lists.
     town: true
+  # Town ground, trees and garden shrubs (towngreen.py). The town is the land
+  # within 20 m of a building, gaps closed. Its ground follows the lidar and
+  # the satellite: pine litter under the crowns and in the yards within 6 m of
+  # them, a green lawn (stock Grass_01) where the gardens are green, gravel on
+  # pale bare ground (driveways, patios, paths), bare soil (Dirt_01) on the
+  # rest and under the houses, asphalt on OSM parking lots and the commercial/retail streets of
+  # the frozen 2026-12-14 snapshot (no golden-grass clutter in town). It is cut
+  # out of every forest area (CALVEG maps pine and oak forest over whole
+  # blocks of houses): each lidar crown top in town is a lone tree instead,
+  # uncapped and outside the map's tree total, a stock Scots pine, weathered
+  # pine (cypress), hornbeam, lime or rowan (oak) or a fruit tree by its
+  # height, the CALVEG type and the sea; tall canopy more than 9 m from any
+  # top gets one more (9 m apart). Every green lidar shrub of 0.5-3 m gets a stock bush,
+  # hedges closer along the county parcel lines. No cap on any of them.
+  town_green:
+    reach_m: 20
+    paved: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg}
+    parcels: {path: data/carmel/vector/county_parcels_carmel.gpkg}
+    trees: all
+    tree_species: monterey
+    canopy_fill_m: 9
+    bushes: true
+  # Town ground with no default material (Write-SurfaceLayers.ps1): stock
+  # asphalt (as Arland's terrain uses it) and gravel (Showcase's terrain).
+  surface_materials:
+    asphalt: "{37DC7E40C529A95A}Terrains/Common/Surfaces/Asphalt_01.emat"
+    gravel: "{CAA63A8DBAC784B8}Terrains/Common/Surfaces/Gravel_01.emat"

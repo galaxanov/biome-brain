@@ -518,7 +518,7 @@ ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not r
 
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
-                        ndvi=None, dune_fields=None):
+                        ndvi=None, dune_fields=None, town=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
 
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
@@ -530,7 +530,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     With NDVI the golden grass is mottled green, gold and bare (grass_mottling)
     and the lawn kept to green turf (LAWN_NDVI_MIN); `dune_fields`
     (profile.dune_fields) repaints the grass of hand-drawn dune fields as
-    dune, sand and swale (dune_field_masks)."""
+    dune, sand and swale (dune_field_masks). `town` (profile output.town_green:
+    {"mask": the town, "ground": {surface: cells}}, from towngreen.town_ground)
+    repaints the town's ground, the dunes, sand and swales excepted; steep
+    town ground turns to rock only from towngreen.TOWN_ROCK_SLOPE_DEG."""
     land = reg["land"]
     masks = {}
     has_ndvi = ndvi is not None and ndvi.shape == biome_id.shape
@@ -581,6 +584,19 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         _add("sand", field["sand"])
         _add("water_edge", field["swale"])
     _add("dune", dune)
+    town_cells = None
+    if town is not None and town.get("mask") is not None \
+            and town["mask"].shape == biome_id.shape:
+        # the town's own ground over the biome's (no golden grass in the
+        # streets and gardens); dunes, sand and swales stay
+        town_cells = town["mask"] & land
+        for name in ("dune", "sand", "water_edge"):
+            if name in masks:
+                town_cells &= masks[name] == 0
+        for m in masks.values():
+            m[town_cells] = 0
+        for name, m in (town.get("ground") or {}).items():
+            _add(name, np.asarray(m, bool) & town_cells)
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
@@ -589,6 +605,9 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                        or surf_of_code[b.code] == "dry_grass"]
         limit = np.where(np.isin(biome_id, scrub_codes), scrub_rock_slope_deg,
                          rock_slope_deg)
+        if town_cells is not None:
+            from .towngreen import TOWN_ROCK_SLOPE_DEG
+            limit = np.where(town_cells, np.maximum(limit, TOWN_ROCK_SLOPE_DEG), limit)
         rock = land & (slope >= limit)
         # ...but only where the satellite shows no plants: Big Sur's steep
         # slopes are mostly green (sage, chaparral, redwood). Cells with no
@@ -1155,14 +1174,22 @@ def remove_old_layers(bundle_dir: str) -> None:
 
 def _record_forest_inputs(hoff: str, canopy: str | None, land_km2: float | None,
                           scattered: float | None = None,
-                          sea_level_m: float | None = None) -> None:
+                          sea_level_m: float | None = None, town: dict | None = None) -> None:
     """What the forest and tree step needs from the build, for a later rewrite
     of the bundle alone: the lidar canopy raster, the land area, the profile's
-    scattered-tree number (None: the default share) and the sea level."""
+    scattered-tree number (None: the default share), the sea level and, for
+    a profile with output.town_green, its settings (towngreen.town_settings; the
+    files it names made absolute)."""
+    d = {"canopy": os.path.abspath(canopy) if canopy else None,
+         "land_km2": land_km2, "scattered": scattered, "sea_level_m": sea_level_m}
+    if town:
+        town = dict(town)
+        for k in ("paved", "parcels"):
+            if isinstance(town.get(k), dict):
+                town[k] = {**town[k], "path": os.path.abspath(town[k]["path"])}
+        d["town"] = town
     with open(os.path.join(hoff, FOREST_INPUTS), "w") as f:
-        json.dump({"canopy": os.path.abspath(canopy) if canopy else None,
-                   "land_km2": land_km2, "scattered": scattered,
-                   "sea_level_m": sea_level_m}, f)
+        json.dump(d, f)
 
 
 def _read_forest_inputs(hoff: str) -> dict:
@@ -1247,7 +1274,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if scattered is not None:
             inputs["scattered"] = scattered
         _record_forest_inputs(hoff, inputs.get("canopy"), inputs.get("land_km2"),
-                              inputs.get("scattered"), inputs.get("sea_level_m"))
+                              inputs.get("scattered"), inputs.get("sea_level_m"),
+                              town=inputs.get("town"))
     canopy, land_km2 = inputs.get("canopy"), inputs.get("land_km2")
     lidar = bool(canopy and os.path.exists(canopy))
     if lidar:
@@ -1256,6 +1284,20 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         print(f"  forest density: {FOREST_TREE_BUDGET:,.0f}-tree map budget (no lidar canopy"
               + (f": {canopy} is missing)" if canopy else ")"))
     notes: list = []
+    from . import bundle_trees
+    # output.town_green: the town is cut out of the forests (its trees are
+    # lone trees, one per lidar crown) and holds no grove; with trees: all its
+    # trees and its land are outside the map's tree total
+    tset = inputs.get("town") if isinstance(inputs.get("town"), dict) else None
+    area = town = None
+    if tset or lidar:
+        area = bundle_trees.step_area(bundle_dir, crs, bounds)
+    if tset:
+        from . import towngreen
+        town = towngreen.read_town_png(hoff, area.shape)
+        if town is not None and lidar and land_km2 and tset.get("trees") == "all":
+            town_km2 = float(town.sum()) * area.cell_m ** 2 / 1e6
+            land_km2 = max(0.0, float(land_km2) - town_km2)
     total = tree_total(canopy if lidar else None, land_km2, bounds)
     setting = _scattered_setting(hoff)
     budget = scattered_budget(total, setting)
@@ -1263,19 +1305,25 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         notes.append(f"the scattered-tree number ({setting:,.0f}) is more than the map's "
                      f"tree total: using the total ({total:,.0f})")
     from .roadlayer import river_channels, riparian_strip, road_corridors
+    from .forestmerge import CELL_M
     layer = os.path.join(bundle_dir, "rivers.layer")
-    area = groves = ground = None
+    groves = ground = None
+    clear = river_channels(layer)
+    if tset:
+        tshape = towngreen.town_shape(town, area)
+        if tshape is not None:
+            clear = tshape if clear is None or clear.is_empty else clear.union(tshape)
+            print(f"  town   : {tshape.area / 1e4:,.0f} ha cut out of the forest areas")
     if lidar:
-        from . import bundle_trees
-        from .forestmerge import CELL_M
-        area = bundle_trees.step_area(bundle_dir, crs, bounds)
         # where no tree can stand: once, for the groves and the lone trees
         ground = bundle_trees.tree_ground(bundle_dir, area, inputs.get("sea_level_m"))
         if budget > 0:                    # 0 scattered trees: no groves either
             groves = canopy_mask(canopy, bounds, CELL_M)
             groves &= bundle_trees.grove_ground(ground, area, groves.shape, CELL_M)
+            if town is not None:
+                groves &= ~bundle_trees.on_merge_grid(town, area, groves.shape, CELL_M)
     blocks = forest_blocks(veg, crs, bounds, fg_prefabs=_fg_prefabs(mapping),
-                           clear=river_channels(layer),
+                           clear=clear,
                            riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
                            roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
                            groves=groves)
@@ -1285,6 +1333,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     osm_csv = os.path.join(bundle_dir, "objects", "trees_osm.csv")
     report = {"total": round(total), "scattered_budget": round(budget),
               "source": "lidar" if lidar else "imagery"}
+    if tset:
+        report["tree_total_land_km2"] = round(land_km2, 3) if land_km2 is not None else None
     if lidar:
         # the groves' share of the budget, with the mapped forests thinned to
         # what the scattered trees leave them; the rest is for lone trees
@@ -1310,9 +1360,15 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
             report["lone"] = bundle_trees.place_lidar_trees(
                 bundle_dir, area, blocks, canopy,
                 max(_count_rows(osm_csv), int(max(0.0, room))),
-                sea_level_m=inputs.get("sea_level_m"), ground=ground)
-    del ground
-    n_lone = _count_rows(trees_csv)
+                sea_level_m=inputs.get("sea_level_m"), ground=ground,
+                town=town, town_cfg=tset)
+    elif tset:
+        notes.append("output.town_green needs a lidar canopy (sources.canopy) for the "
+                     "town's trees: the town is cut out of the forests and gets none")
+    del ground, town
+    # the town's own trees (output.town_green trees: all) stand outside the total
+    n_town = int((report.get("lone") or {}).get("town_trees", 0))
+    n_lone = _count_rows(trees_csv) - n_town
     room = target = forest_budget(total, n_lone)
     scales = forest_density_scale(areas, target, weights)
     for _ in range(8):          # scales are written to 3 decimals: never round the map over
@@ -1334,6 +1390,7 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                      "do not fit in it")
     report.update({
         "lone_trees": n_lone,
+        **({"town_trees": n_town} if tset else {}),
         "forest_trees": round(forest_trees),
         "areas": len(blocks),
         "tree_areas": sum(b["type"] != "scrub" for b in blocks),
@@ -1349,7 +1406,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         print(f"  trees  : note: {note}")
     print(f"  trees  : {report['forest_trees']:,} in {report['tree_areas']:,} forest areas "
           f"+ {n_lone:,} lone = {report['forest_trees'] + n_lone:,} of a total of "
-          f"{report['total']:,}")
+          f"{report['total']:,}"
+          + (f"; + {n_town:,} town trees outside the total" if n_town else ""))
     return len(blocks)
 
 
@@ -1367,7 +1425,7 @@ def tree_budget_report(bundle_dir: str, report: dict | None = None) -> dict:
         feat = report.get("features")
         if isinstance(feat, dict) and isinstance(budget.get("lone"), dict):
             counts = feat.setdefault("counts", {})
-            counts["trees"] = budget["lone_trees"]
+            counts["trees"] = budget["lone_trees"] + budget.get("town_trees", 0)
             # the bush counts are the export's; this is what scrub.csv holds
             # once the groves and lone trees have cleared their ground
             counts["bushes_left"] = _count_rows(os.path.join(bundle_dir, "objects", "scrub.csv"))
@@ -1437,16 +1495,39 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     canopy = canopy_path(profile)
     land_km2 = float(reg["land"].sum()) * area.cell_m ** 2 / 1e6
     from .terrain import TerrainParams
+    from . import towngreen as town_mod
+    tset = town_mod.town_settings(profile.output)
     _record_forest_inputs(out_dir, canopy, land_km2,
                           scattered_setting(profile, list(area.bounds)),
-                          TerrainParams.from_profile(profile.raw).sea_level_m)
+                          TerrainParams.from_profile(profile.raw).sea_level_m, town=tset)
     # what the lone-tree step may not plant on, for every command that reruns it
     write_ndvi_png(out_dir, ndvi)
     write_buildings_png(out_dir, reg.get("buildings"))
+    # output.town_green: the town (its forests cut out, its trees one by one) and its ground
+    town = None
+    if tset:
+        blds = reg.get("buildings")
+        if blds is None or np.shape(blds) != biome_id.shape:
+            blds = np.zeros(biome_id.shape, bool)
+        tm = town_mod.town_mask(blds, reg["land"], area.cell_m, tset["reach_m"])
+        town_mod.write_town_png(out_dir, tm)
+        if tset["ground"]:
+            town = {"mask": tm, "ground": town_mod.town_ground(
+                tm, buildings=blds, chm=town_mod.chm_on_grid(canopy, area), ndvi=ndvi,
+                paved=town_mod.paved_mask(tset["paved"], area), cell_m=area.cell_m,
+                bright=town_mod.satellite_brightness(os.path.dirname(os.path.abspath(out_dir)),
+                                                     biome_id.shape))}
+        print(f"  town   : {tm.sum() * area.cell_m ** 2 / 1e4:,.0f} ha within "
+              f"{tset['reach_m']:g} m of a building"
+              + ("; ground " + ", ".join(f"{k} {v.sum() * area.cell_m ** 2 / 1e4:,.0f} ha"
+                                        for k, v in town["ground"].items()) if town else ""))
+    else:
+        town_mod.write_town_png(out_dir, None)
 
     from .profile import dune_fields
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
-                                dune_fields=dune_fields(profile.output))
+                                dune_fields=dune_fields(profile.output), town=town)
+    del town
     # the pebble riverbed comes from the river export (roadlayer.
     # write_riverbed_surface); a handoff rewrite keeps it while the rivers stay
     bed = os.path.join(out_dir, "surface_riverbed.png")
