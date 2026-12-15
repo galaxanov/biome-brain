@@ -68,6 +68,10 @@ sources:
   #   file: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: roads, class_field: fclass}
   roads:
     source: geofabrik
+    # What each road is made of (surface, lanes, lane_markings), by OSM id from
+    # the frozen snapshot below: no lookup on the net, the same on every build.
+    tags_file: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: roads}
+    surface_lookup: false
   # Water + buildings to carve. geofabrik downloads the norcal extract once into
   # cache_dir (its own folder: the extract under data/point-sur is not shared,
   # local clips are written beside it). `--osm-source file` reads the frozen

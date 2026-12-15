@@ -34,3 +34,14 @@ def holders(tmp_path):
         yield h
     finally:
         h.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_surface_lookup(monkeypatch):
+    """No test asks OpenStreetMap for the surface of roads (roadsurface.py)."""
+    from biome_brain import roadsurface
+
+    def refuse(url, **_kw):
+        raise OSError(f"a test asked for {url[:60]}")
+    monkeypatch.setattr(roadsurface, "_fetch_json", refuse)
+    monkeypatch.setattr(roadsurface, "_overture_rows", refuse)

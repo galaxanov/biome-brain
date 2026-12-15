@@ -193,11 +193,11 @@ def _bearing(dx, dy) -> float:
 def _road_segments(roads):
     """[(LineString segment, highway, half width)] of the street lines."""
     from shapely.geometry import LineString
-    from .roadlayer import tag_for_highway
+    from .roadlayer import base_class, tag_for_highway
     from .objects import _lines_of
     out = []
     for geom, hw in roads:
-        if (hw or "") in _NOT_STREET:
+        if base_class(hw) in _NOT_STREET:
             continue
         half = float(tag_for_highway(hw or "")["width"]) / 2.0
         for ln in _lines_of(geom):
@@ -412,7 +412,7 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
     import shapely
     from shapely import STRtree
     from shapely.geometry import Point
-    from .roadlayer import tag_for_highway
+    from .roadlayer import base_class, tag_for_highway
     notes = {} if notes is None else notes
     pts = []
     blist = [b for b in (buildings if buildings is not None else []) if b is not None]
@@ -458,7 +458,7 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
             if nm:
                 same.setdefault(nm, []).append(ln)
         for ln, hw, nm, ow in named_roads:
-            if hw in _NOT_STREET or ln.distance(downtown) > 15.0:
+            if base_class(hw) in _NOT_STREET or ln.distance(downtown) > 15.0:
                 continue
             half = float(tag_for_highway(hw)["width"]) / 2.0
             others = [o for o in same.get(nm, []) if o is not ln] if nm else []

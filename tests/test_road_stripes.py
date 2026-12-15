@@ -68,7 +68,7 @@ def test_the_stripe_table_and_its_profile_override():
     t = roadlayer.road_stripes(None)
     assert t["primary"]["centre"] == "double_yellow" and t["primary"]["edges"] == "white"
     assert t["primary"]["road"] == "RG_Road_Asphalt_E_01" and t["primary"]["road_width_m"] == 10
-    assert "residential" not in t                     # keeps RG_Road_Asphalt_E_01_DashedLine
+    assert "residential" not in t                     # bare RG_Road_Asphalt_E_01
     t = roadlayer.road_stripes({"primary": False, "tertiary": {"edges": "white"},
                                 "unclassified": {"centre": "yellow"}})
     assert "primary" not in t and t["tertiary"] == {"centre": "yellow", "edges": "white"}
@@ -343,8 +343,8 @@ def test_a_dashed_side_road_stops_at_the_highways_asphalt_edge(tmp_path):
     # E_01_DashedLine carries its own white lines: run on to the highway's
     # centreline they were painted across its lane
     rows = [("primary", STRAIGHT),
-            ("residential", [(150.0, 200.0), (150.0, 300.0)]),            # square on
-            ("unclassified", [(60.0, 200.0), (60.0 - 60.0, 260.0)]),       # 45 degrees
+            ("residential:lined", [(150.0, 200.0), (150.0, 300.0)]),      # square on
+            ("unclassified:lined", [(60.0, 200.0), (60.0 - 60.0, 260.0)]), # 45 degrees
             ("tertiary", [(220.0, 200.0), (220.0, 120.0)])]                # plain E_01: runs on
     _rep, text, _lines = _write(tmp_path, rows)
     roads = {h.split()[1]: p for h, p in roadlayer._layer_splines(str(tmp_path / "roads.layer"))}
