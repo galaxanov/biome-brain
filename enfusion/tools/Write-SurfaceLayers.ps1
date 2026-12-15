@@ -111,6 +111,10 @@ $defaults = @{
     verge        = '{5212C62EBDCEE3F5}Terrains/BiomeBrain/BB_Verge_01.emat'
     cut_bank     = '{D7A3D3A0F1C4B802}Terrains/BiomeBrain/BB_CutBank_01.emat'
     creek_fringe = '{A3A0FFF937A8D2AF}Terrains/BiomeBrain/BB_CreekFringe_01.emat'
+    # lush canyon floors (lushcanyon.py): dark moist litter under ferns, herbs
+    # and nettles; grey rock walls with ferns and dry grass on the ledges
+    canyon_floor = '{AFE00B1ED159931A}Terrains/BiomeBrain/BB_CanyonFloor_01.emat'
+    canyon_wall  = '{578753981F43B6E0}Terrains/BiomeBrain/BB_CanyonWall_01.emat'
 }
 
 $json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json
@@ -177,9 +181,10 @@ public static class BBSurfaceWriter
     static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
-        new[] { "forest_floor", "pine_floor", "redwood_floor" },
+        new[] { "forest_floor", "pine_floor", "redwood_floor", "canyon_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "dune" },
+        new[] { "rock", "canyon_wall" },
         new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
     // cut_bank is in no family: a dropped cut bank falls to the ground around
     // it (grass or scrub), never to the always-kept pebble riverbed or road bed

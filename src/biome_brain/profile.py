@@ -306,8 +306,11 @@ def _validate(prof: Profile) -> None:
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
     # output.verge / cut_bank / creek_fringe: the late edge paint
+    # and output.lush_canyons
     from .groundedges import validate_edges
+    from .lushcanyon import validate as validate_lush
     try:
         validate_edges(prof.output if isinstance(prof.output, dict) else None)
+        validate_lush(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None

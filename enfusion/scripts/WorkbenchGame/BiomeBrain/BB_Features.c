@@ -33,6 +33,7 @@ class BB_FeatureImporter
 {
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
 	static const string HAND_PREFIX = "BB_Obj_handplaced_";
+	static const string CANYON_PREFIX = "BB_Obj_canyon_";    // objects/canyon.csv: lush canyon floors
 	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
 	// checked in Workbench: a rock on a slope must lean with it; if it leans
 	// against the slope, flip the sign here.
@@ -93,6 +94,12 @@ class BB_FeatureImporter
 		bool inX = x >= m_fTX0 && (x < m_fTX1 || m_fTX1 >= m_fMapSize);
 		bool inZ = z >= m_fTZ0 && (z < m_fTZ1 || m_fTZ1 >= m_fMapSize);
 		return inX && inZ;
+	}
+
+	//! True if any of the square x0..x1, z0..z1 can be in the current tile.
+	protected bool BlockInTile(float x0, float z0, float x1, float z1)
+	{
+		return x1 >= m_fTX0 && x0 <= m_fTX1 && z1 >= m_fTZ0 && z0 <= m_fTZ1;
 	}
 
 	//! "; N in other tiles" for a tile import's report line.
@@ -193,7 +200,7 @@ class BB_FeatureImporter
 			}
 			else if (src.GetName().StartsWith("BB_Obj_rocks_"))
 				g -= ROCK_SINK_M;   // a boulder sits in the gravel, not on it
-			else if (src.GetName().StartsWith(HAND_PREFIX))
+			else if (src.GetName().StartsWith(HAND_PREFIX) || src.GetName().StartsWith(CANYON_PREFIX))
 				g += HandOffset(src.GetName());   // placed by hand: its height over the ground
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
@@ -221,7 +228,10 @@ class BB_FeatureImporter
 	//! of its name (BB_Obj_handplaced_<serial>_z<cm>[@tile]), 0 without one.
 	static float HandOffset(string name)
 	{
-		string rest = name.Substring(HAND_PREFIX.Length(), name.Length() - HAND_PREFIX.Length());
+		int pre = HAND_PREFIX.Length();
+		if (name.StartsWith(CANYON_PREFIX))
+			pre = CANYON_PREFIX.Length();
+		string rest = name.Substring(pre, name.Length() - pre);
 		int at = rest.IndexOf("@");
 		if (at >= 0)
 			rest = rest.Substring(0, at);
@@ -1616,7 +1626,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced"};
+		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "canyon", "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -1635,8 +1645,20 @@ class BB_FeatureImporter
 		array<float> nums = {};
 		int made = 0, unmapped = 0, failed = 0, elsewhere = 0;
 		string unmappedName;
+		bool skipBlock;                  // canyon.csv: the rows of a square outside the tile
 		while (f.ReadLine(line) >= 0)
 		{
+			if (line.StartsWith("#block "))
+			{
+				Numbers(line.Substring(7, line.Length() - 7), nums);
+				skipBlock = IsTiled() && nums.Count() >= 4 && !BlockInTile(nums[0], nums[1], nums[2], nums[3]);
+				continue;
+			}
+			if (skipBlock)
+			{
+				elsewhere++;
+				continue;
+			}
 			string t = line.Trim();
 			if (t.IsEmpty() || !t.StartsWith("\""))
 				continue;
@@ -1689,7 +1711,7 @@ class BB_FeatureImporter
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if (kind == "handplaced" && nums.Count() >= 8)
+			if ((kind == "handplaced" || kind == "canyon") && nums.Count() >= 8)
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);

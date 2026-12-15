@@ -95,6 +95,7 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "rock": 200, "sand": 220, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75, "rocky_grass": 120,
+                "canyon_floor": 55, "canyon_wall": 190,
                 "redwood_floor": 60, "sage_scrub": 95,
                 "dry_grass_green": 105, "dry_grass_bare": 130,
                 # late edge layers (groundedges.py)
@@ -881,6 +882,7 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "scrub", "sage_scrub", "chaparral", "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "verge", "creek_fringe",          # late edge layers (groundedges.py)
                        "dune", "water_edge", "gravel", "asphalt", "sand", "cut_bank", "rock",
+                       "canyon_floor", "canyon_wall",    # lush canyon floors (lushcanyon.py)
                        "riverbed", "road_bed"]
 
 
@@ -1469,17 +1471,28 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     from .roadlayer import river_channels, riparian_strip, road_corridors
     layer = os.path.join(bundle_dir, "rivers.layer")
     area = groves = ground = None
+    # the lush canyon floors (lushcanyon.py) plant themselves: no forest area,
+    # grove or lone tree there
+    from . import lushcanyon
+    lush, lush_red = lushcanyon.read_zone(bundle_dir)
+    river = river_channels(layer)
+    if lush is not None:
+        zone = lushcanyon.zone_shape(lush, (bounds[2] - bounds[0]) / lush.shape[1])
+        if zone is not None:
+            river = zone if river is None else river.union(zone)
     if lidar:
         from . import bundle_trees
         from .forestmerge import CELL_M
         area = bundle_trees.step_area(bundle_dir, crs, bounds)
         # where no tree can stand: once, for the groves and the lone trees
         ground = bundle_trees.tree_ground(bundle_dir, area, inputs.get("sea_level_m"))
+        if lush is not None and lush.shape == ground.shape:
+            ground[lushcanyon.planted(lush)] = bundle_trees.LUSH
         if budget > 0:                    # 0 scattered trees: no groves either
             groves = canopy_mask(canopy, bounds, CELL_M)
             groves &= bundle_trees.grove_ground(ground, area, groves.shape, CELL_M)
     blocks = forest_blocks(veg, crs, bounds, fg_prefabs=_fg_prefabs(mapping),
-                           clear=river_channels(layer),
+                           clear=river,
                            riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
                            roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
                            groves=groves)
@@ -1529,6 +1542,12 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if room and expected_forest_trees(areas, scales) > room:
             scales = forest_density_scale(areas, room, weights, down=True)
     write_outline_file(blocks, scales, os.path.join(hoff, VEG_OUTLINES))
+    from .bundle_trees import step_area
+    canyons = lushcanyon.write_canyon_plants(
+        bundle_dir, area or step_area(bundle_dir, crs, bounds), lush, lush_red,
+        canopy if lidar else None)
+    if canyons:
+        report["canyons"] = canyons
     forest_trees = expected_forest_trees(areas, scales)
     if total and forest_trees + n_lone > total + 1:
         notes.append(f"the map holds {forest_trees + n_lone:,.0f} trees, more than its total "

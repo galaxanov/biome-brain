@@ -81,6 +81,7 @@ STRIP_ROWS = 1024
 # why a spot can hold no tree (tree_ground); STEEP is steep ground the imagery
 # shows green, where only a big crown is taken for a tree
 SEA, CLIFF, BARE, STEEP = 1, 2, 3, 4
+LUSH = 5      # a lush canyon floor: canyon.csv plants it (lushcanyon.py)
 
 
 def bundle_area(manifest: dict) -> TerrainArea:
@@ -511,6 +512,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         ground = tree_ground(bundle, area, sea_level_m)
     ground = ground[row, col]
     drop("in the sea or on its edge", ground == SEA)
+    drop("in a lush canyon (canyon.csv plants it)", ground == LUSH)
     drop("on a rock face", (ground == CLIFF) | ((ground == STEEP) & ~sure))
     drop("on bare ground", (ground == BARE) & ~sure)
     big_kept = keep & sure & ((ground == STEEP) | (ground == BARE))

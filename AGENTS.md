@@ -378,6 +378,52 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      cut-bank rule. `handoff.surface_layers` and `surface_masks` include the
      late layers. `biome-brain objects <bundle>` does not repaint them.
 
+   **Lush canyon floors** (`lushcanyon.py`, `canyonplants.py`; profile key
+   `output.lush_canyons`: on in every profile, `false` turns it off, a dict
+   changes its numbers). Needs `--features` (it reads `rivers.layer`).
+   - The zone comes from the canyon itself, not from the land cover's
+     polygons. A cell is canyon floor within 80 m of a creek and at most 8 m
+     above it, or within 40 m and 15 m up. It is lush where the lidar shows
+     canopy of 2 m or taller on `cover_min` (0.45) of the ground around it and
+     the imagery is not brown (NDVI `ndvi_min`, 0.12, or more). Within 16 m of
+     the channel a closed canopy counts whatever the NDVI (shadow), and within
+     8 m half the cover or NDVI `ndvi_green` (0.22) is enough. A gap in the
+     green bank is closed unless the imagery shows bare gravel.
+   - A creek falling over 9% has a zone of 30 m and 7 m up; one over 18% is a
+     gully: 14 m, ground paint only. Under mapped redwood the zone ends
+     `redwood_m` (25) from the channel. None on ground under 2 m above the
+     sea or within 25 m of it, in a dune field, on a road bed, or within 4 m of
+     a building. Without lidar: green NDVI over mapped forest or scrub within
+     30 m; without both: mapped tree forest within 15 m.
+   - Ground: `canyon_floor` (`BB_CanyonFloor_01`: dark moist litter under tall
+     ferns, nettle, broad-leaved herbs and seedlings, ground cover only, no
+     entities) to the water's edge; the pebble `riverbed` is drawn in to 0.5 m
+     beside the water. Ground over 46 degrees within 30 m of the channel is
+     `canyon_wall` (`BB_CanyonWall_01`: grey rock with ferns, dry tufts and
+     bramble).
+   - Plants: `objects/canyon.csv`, the game's own models (`MODELS` in
+     `canyonplants.py`): a tree per lidar crown and more where the canopy has
+     no clear top, as tall as the lidar says (alder, crack willow, and birch
+     and rowan for the pale leaning trunks; hornbeam for bay, lime for big-leaf
+     maple; spruce for redwood only where the map has redwood or a crown passes
+     34 m); sallow, elder and hazel thicket; bramble and burdock; logs,
+     stumps, root plates, a log across the creek every 70 m or so; stones at
+     the water; rock ribs and ledge plants on the walls. No count cap, only
+     spacing. Trunks and logs stay off roads, trails, water, buildings and
+     hand-placed objects; crowns may hang over them.
+   - The forest outlines, the lone trees and the scrub bushes are cut out of
+     the zone. `plants: false` keeps the paint and leaves the forests as they
+     are. `trees` and `enfusion --write` make the same `canyon.csv` again;
+     `objects` does not touch it.
+   - Rows are like the other CSVs, with an optional 9th number (metres above
+     the ground, as in `handplaced.csv`). `#block x0 z0 x1 z1` lines go before
+     each 256 m block: the plugin skips the blocks outside its tile.
+   - `handoff/lush_mask.png` (240 floor, 160 gully, 80 wall; +1 where the map
+     has redwood), `handoff/lush_canyons.json` (the settings used);
+     `report.json` `handoff.lush_canyons` (hectares) and
+     `handoff/tree_budget.json` `canyons` (counts per kind and model, trees per
+     ha, the densest 1,024 m square). The trees are not part of `total` there.
+
    **Objects placed by hand** (kept across every rebuild). Put a CSV per
    site in `placements/<profile name>/<site>.csv` (or the folder
    `output.objects.placements` names; `false` turns it off, `true` is the
@@ -833,9 +879,11 @@ material, `"{GUID}path.emat"`. Surfaces left out take
 `dry_grass_bare`, `rocky_grass`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
 `pine_floor`, `redwood_floor`, `verge`, `creek_fringe`, `dune`,
-`water_edge`, `gravel`, `asphalt`, `sand`, `cut_bank`, `rock`, `riverbed`,
+`water_edge`, `gravel`, `asphalt`, `sand`, `cut_bank`, `rock`,
+`canyon_floor`, `canyon_wall`, `riverbed`,
 `road_bed` (`verge`, `creek_fringe` and `cut_bank` are the late edge
-layers, `rocky_grass` the headland rule's). A biome's surface comes from
+layers, `rocky_grass` the headland rule's, `canyon_floor` and `canyon_wall`
+the lush canyons'). A biome's surface comes from
 `enfusion.surface_for`: the listed Big Sur keys, else whole words of the key
 (`redwood` -> `redwood_floor`; `oak` with `woodland` or `savanna` ->
 `oak_floor`; a conifer word, `ponderosa` or `subalpine` -> `pine_floor`;
@@ -893,7 +941,9 @@ map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
 ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale, sand
 footsteps, nothing growing), `chaparral` = `BB_RedSoil_01`, `riverbed` =
-`BB_RiverBed_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
+`BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
+and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
+`canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
 `BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff, with rock debris).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock. A bundle exported
@@ -908,7 +958,8 @@ first and the `creek_fringe` next (`DropFirst`), then the others with the
 least paint in the block, gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
 `dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,
-`water_edge`, `verge`, `creek_fringe`; `cut_bank` is in no family, so a
+`water_edge`, `verge`, `creek_fringe`; `canyon_floor` is with the forest
+floors, `canyon_wall` with `rock`; `cut_bank` is in no family, so a
 dropped cut bank falls to the grass or scrub around it, never to the kept
 riverbed or road bed), and prints `N of M blocks had more than 5 materials`. The base layer (the first surface
 in paint order) shows only where no mask paints.
