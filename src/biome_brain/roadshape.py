@@ -647,6 +647,7 @@ class Shaped:
         self.roads, self.cfg, self.area = roads, cfg, area
         self.chains: list[Chain] = []
         self.classes: list[str] = []         # per row
+        self.bridge: list[bool] = []         # per row: mapped as a bridge
         self.halves: list[float] = []        # per row: half the surface the game draws
         self.report: dict = {"parts": [p for p in PARTS if cfg[p]], "chains": 0, "ways": 0}
 
@@ -705,6 +706,10 @@ class Shaped:
             for k in range(a, b + 1):
                 g[k] = pins[k] = y0 + (y1 - y0) * (k - a) / max(b - a, 1)
             deck_at[a:b + 1] = True
+        # a mapped bridge without a deck lies on the ground as it is: a bed
+        # there would dam the water under it
+        low = np.array([self.bridge[w] for w, _r in ch.ways])[ch.of] & ~deck_at
+        pins.update({int(k): float(g[k]) for k in np.flatnonzero(low)})
         for o in done:                        # the roads it meets that go first
             by = float(o.flat.max() + flat.max())
             lo, hi = o.line.min(axis=0) - by, o.line.max(axis=0) + by
@@ -740,7 +745,7 @@ class Shaped:
         # in a bend to the left the left side is the inner, lower one
         ch.bank = -np.clip(BANK_PER_CURVE * bend, -top, top)
         ch.flat = flat
-        ch.y, ch.nn, ch.deck, ch.ok, ch.g = y[:, 0], nn, deck_at, ok, g
+        ch.y, ch.nn, ch.deck, ch.ok = y[:, 0], nn, deck_at, ok & ~low
 
     # the bed --------------------------------------------------------------------
     def level(self, dem: np.ndarray, *, ocean=None, buildings=None,
@@ -923,8 +928,8 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None) ->
         return sh
     sh.classes = [str(h) if isinstance(h, str) else "" for h in out["highway"]]
     sh.halves = [surface_half(h, table) for h in sh.classes]
-    bridge = ([_is_bridge(v) for v in out["bridge"]] if "bridge" in out.columns
-              else [False] * len(out))
+    bridge = sh.bridge = ([_is_bridge(v) for v in out["bridge"]] if "bridge" in out.columns
+                          else [False] * len(out))
     chains = chain_ways(lines, sh.classes)
     for ch in chains:
         _stations(ch, lines)

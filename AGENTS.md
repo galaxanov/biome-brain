@@ -504,7 +504,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
      (at most 9 m), and no road cuts or fills a cell more than 4 m (main),
      3, 2 or 1.5 m (up to 4 m on a ramp to a bigger road); where two beds
-     overlap the two add up. None under decks, in the sea, beside the bed at a
+     overlap the two add up. None under decks, on a mapped bridge
+     that gets no deck (it would dam the water), in the sea, beside the bed at a
      building, or for foot trails. Only with `--roads`.
      Biomes, slopes and rock paint come from the ground without the beds.
    - `joins`: a smaller road ends 0.3 m inside the asphalt of the paved road

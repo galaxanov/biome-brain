@@ -313,6 +313,16 @@ def test_a_gap_under_a_bridge_is_not_filled():
     assert np.abs(near - 100).max() < 0.1
 
 
+@pytest.mark.parametrize("bridges", [True, False])
+def test_a_low_bridge_without_a_deck_does_not_dam_the_river(bridges):
+    area = _area()
+    dem = _dem(area, lambda x, z: 100 - 1.8 * (np.abs(z - 300) < 9) + 0.0 * x)   # 1.8 m deep
+    rows = [({"highway": "unclassified", "bridge": b}, [(300, z0), (300, z1)])
+            for b, z0, z1 in (("F", 20, 288), ("T", 288, 312), ("F", 312, 580))]
+    _sh, out = _laid(area, dem, rows, {"bridges": bridges})
+    assert np.abs((out - dem)[dem < 99]).max() < 0.05
+
+
 def test_bed_off_returns_the_same_heights():
     area = _area()
     dem = _dem(area, lambda x, z: 100 + 0.3 * x)
