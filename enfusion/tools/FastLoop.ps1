@@ -35,13 +35,18 @@ function Get-BBHash([string] $Path) {
 
 # Relative paths (forward slashes) of the files under $From whose content
 # differs from (or is missing in) $To. -Filter: a wildcard on the file name.
-function Get-BBChangedFiles([string] $From, [string] $To, [string] $Filter = '*') {
+# -NewMetaOnly: a .meta file counts only when $To has none (Workbench rewrites
+# the .meta of the resources it registers, so an addon's copy differs from the
+# repository's without any change that matters; its GUID is in the name line).
+function Get-BBChangedFiles([string] $From, [string] $To, [string] $Filter = '*', [switch] $NewMetaOnly) {
     if (-not (Test-Path -LiteralPath $From)) { return @() }
     $base = (Resolve-Path -LiteralPath $From).Path.TrimEnd('\', '/')
     $out = @()
     foreach ($f in Get-ChildItem -LiteralPath $base -Recurse -File -Filter $Filter) {
         $rel = $f.FullName.Substring($base.Length + 1).Replace('\', '/')
-        if ((Get-BBHash $f.FullName) -ne (Get-BBHash (Join-Path $To $rel))) { $out += $rel }
+        $dst = Join-Path $To $rel
+        if ($NewMetaOnly -and $f.Extension -eq '.meta' -and (Test-Path -LiteralPath $dst)) { continue }
+        if ((Get-BBHash $f.FullName) -ne (Get-BBHash $dst)) { $out += $rel }
     }
     $out
 }

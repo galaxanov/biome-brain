@@ -109,7 +109,7 @@ if ($wbs.Count -and -not (NetApiUp)) { throw "refused: Workbench is open on this
 
 # what changed
 $res = Join-Path $repo 'enfusion/addon'
-$resChanged = @(Get-BBChangedFiles $res $AddonDir)
+$resChanged = @(Get-BBChangedFiles $res $AddonDir -NewMetaOnly)
 $resNew = @($resChanged | Where-Object { -not (Test-Path -LiteralPath (Join-Path $AddonDir $_)) -and $_ -notlike '*.meta' })
 $layersJson = Get-Content -LiteralPath (Join-Path $Bundle 'handoff/surface_layers.json') -Raw | ConvertFrom-Json
 $paintFiles = @('handoff/surface_layers.json') + @($layersJson.layers | ForEach-Object { 'handoff/' + $_.mask })
