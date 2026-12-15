@@ -558,8 +558,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    profile load. `sources.roads.surface_lookup: false` turns it off. TIGER has no OSM ids
    and no surface: the class rule.
    - Untagged pieces of one name that join take the surface their tagged
-     neighbours agree on (`neighbour`); between asphalt and dirt, and
-     everywhere else, the class rule holds (`class`).
+     neighbours agree on (`neighbour`), unpaved only from a piece of their own
+     class group or a higher one (through roads; unclassified, residential and
+     living streets; service lanes and tracks): a gravel lane does not make a
+     street gravel. Between asphalt and dirt, and everywhere else, the class
+     rule holds (`class`).
    - Unpaved: `dirt` (dirt, ground, unpaved, sand, ...) is `RG_Road_Forest_01`
      (tan), `gravel` (gravel, compacted, ...) `RG_Road_Dirt_02` (grey,
      stony), `grass` `RG_Road_Dirt_01` (grass in the middle). RoadWidth by

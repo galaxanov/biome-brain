@@ -19,7 +19,9 @@ resolve() last. Where a road's tags come from, best first:
 Then, for a road no source knows:
 
   neighbour  pieces of one name that join: they take the surface their tagged
-             neighbours agree on;
+             neighbours agree on. Unpaved only from a piece of their own class
+             group (_class_group) or a higher one: a gravel service lane at the
+             end of a street does not make the street gravel;
   class      the rule by road class (roadlayer.OSM_ROAD_TAGS).
 
 The answer travels in the `highway` value itself, as everything that reads roads
@@ -311,6 +313,14 @@ def _from_file(cfg: dict, area) -> dict:
 # --------------------------------------------------------------------------- #
 # What each road becomes
 # --------------------------------------------------------------------------- #
+def _class_group(hw: str) -> int:
+    """0: through roads, 1: local roads and streets, 2: service lanes and tracks."""
+    if hw in ("unclassified", "residential", "living_street"):
+        return 1
+    return 0 if hw.removesuffix("_link") in ("motorway", "trunk", "primary", "secondary",
+                                             "tertiary") else 2
+
+
 def _groups_of_name(roads, names) -> list:
     """[[row, ...]] of the roads of one name that join: an end of one lies within
     JOIN_M of the other."""
@@ -350,11 +360,12 @@ def _goes_on(a, b) -> bool:
     return a.dwithin(b, JOIN_M) and _ends(a).dwithin(b, JOIN_M)
 
 
-def _agreed(part: list, said: list, geoms) -> dict:
+def _agreed(part: list, said: list, geoms, heard=None) -> dict:
     """{row: the row it takes its surface from} for the rows of one road (`part`:
     rows that join) of which `said` (per row a word, True or False) is None: each run
     of them between rows that know takes what these agree on; where they differ it
-    stays unknown. A drive of the same name that ends beside it has no say."""
+    stays unknown. A drive of the same name that ends beside it has no say, nor
+    has, for row i, a row j where heard(i, j) is False."""
     blank = {i for i in part if said[i] is None}
     out = {}
     while blank:
@@ -372,9 +383,10 @@ def _agreed(part: list, said: list, geoms) -> dict:
                 elif j in blank:
                     blank.discard(j)
                     todo.append(j)
-        if sides and len({said[j] for j in sides}) == 1:
-            src = max(sides, key=lambda j: (geoms[j].length, -j))
-            out.update({i: src for i in run})
+        for i in run:
+            say = [j for j in sides if heard is None or heard(i, j)]
+            if say and len({said[j] for j in say}) == 1:
+                out[i] = max(say, key=lambda j: (geoms[j].length, -j))
     return out
 
 
@@ -431,8 +443,13 @@ def resolve(roads, area, cfg: dict | None = None, *, cache_dir: str | None = Non
     names = [_word(v) if d else "" for v, d in zip(roads["name"], drive)] \
         if "name" in roads.columns else [""] * n
     shown: dict = {}
+    level = [_class_group(c) for c in classes]
+
+    def heard(i, j):                 # a lane or track does not make a street unpaved
+        return group[j] == "paved" or level[j] <= level[i]
+
     for part in _groups_of_name(roads, names):
-        shown.update(_agreed(part, [g and g == "paved" for g in group], geoms))
+        shown.update(_agreed(part, [g and g == "paved" for g in group], geoms, heard))
         for i in part:
             if i in shown:
                 group[i], origin[i], vague[i] = group[shown[i]], "neighbour", True
