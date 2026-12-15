@@ -8,7 +8,7 @@ TerrainMaterial {
  ScaleUV 6
  ParallaxScale 0.04
  SatMapBlend 0.5
- SatMapBrightness 0.4
+ SatMapBrightness 0.33
  LocalShadowBias 0.338
  CavityFromAO 0.7
  DetailMaxDistance 150

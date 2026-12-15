@@ -6,7 +6,7 @@ TerrainMaterial {
  NHOMap "{49568344EE928084}Terrains/Common/Surfaces/Data/Ground_Granite_01_NHO.edds"
  ParallaxScale 0.03
  SatMapBlend 0.5
- SatMapBrightness 0.4
+ SatMapBrightness 0.33
  LocalShadowBias 0.2
  CavityFromAO 0.6
  DetailMaxDistance 150

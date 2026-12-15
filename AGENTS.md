@@ -838,7 +838,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the photo shows grey (redness under 0.03, the same shade and steep-face
    rule as `cut_bank`'s `photo`) is rock, in patches of 100 m2 or more.
    `BB_Rock_01` takes half its colour from the satellite map (SatMapBlend
-   0.5, SatMapBrightness 0.4); its own is a dark brown-grey (albedo 0.068,
+   0.5, SatMapBrightness 0.33); its own is a dark brown-grey (albedo 0.068,
    0.060, 0.047), so rock is about half as bright as the sand, as in the photo
    and in pictures from the ground. From mid range it has strong relief
    (`MiddleNOPower` 1.5, 30 m repeat). Far off the terrain shows the satellite
