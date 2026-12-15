@@ -42,10 +42,11 @@ import math
 
 import numpy as np
 
-LAND_TOP_OVER_M = 3.0      # ground this far over the sea level keeps its height
+LAND_TOP_OVER_M = 6.0      # ground this far over the sea level keeps its height
 SHIFT_FULL_M = 40.0        # the lowering is whole this near the sea...
 SHIFT_END_M = 120.0        # ...and gone this far inland
 PROTECT_FADE_M = 12.0      # roads and buildings keep their height; the ground beside blends over this
+PROTECT_OVER_M = 1.5       # ...but a trail on the beach itself, under this over the sea, goes down with it
 LAND_OVER_M = 0.05         # low land behind the shore stays this far over the game's sea
 WATER_OVER_M = 0.05        # the zero line lies this far over the lidar's flat water
 WATER_REACH_M = 12.0       # sigma over which the water's level carries along the shore
@@ -177,6 +178,8 @@ def _window_heights(z, base, ocean, void, protect, cell, sea, cfg, transform, ro
     wd = 1.0 - _smoothstep((d_in - SHIFT_FULL_M) / (SHIFT_END_M - SHIFT_FULL_M))
     w = wz * wd
     free = np.ones(raw.shape, "float32")
+    if protect is not None:
+        protect = protect & (raw > sea + PROTECT_OVER_M)
     if protect is not None and protect.any():
         free = _smoothstep((nd.distance_transform_edt(~protect) * cell - 0.5 * cell) / PROTECT_FADE_M)
         w = w * free
@@ -360,7 +363,7 @@ def paint_shore(masks: dict, reg, area, *, rgb=None) -> dict:
 
 MOUTH_REACH_M = 60.0    # a waterway that stops on the beach this near the sea is led into it
 MOUTH_MAX_M = 6.0       # ...from ground no higher than this
-MOUTH_PAST_M = 10.0     # and this far past the waterline
+MOUTH_PAST_M = 6.0      # and this far past the waterline
 SEA_MIN_M2 = 20_000.0   # water under 0 m smaller than this is a lagoon, not the sea
 
 

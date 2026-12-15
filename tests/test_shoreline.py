@@ -129,8 +129,17 @@ def test_roads_and_buildings_keep_their_heights():
     road = np.zeros(raw.shape, bool)
     road[:, 172:175] = True
     h, _ = _shore(raw, ocean, base, protect=road)
-    assert np.abs(h - raw)[road].max() < 0.02
+    assert np.abs(h - raw)[road & (raw > SEA + S.PROTECT_OVER_M)].max() < 0.02
     assert np.abs(np.diff(h[:, 160:200], axis=1)).max() < 0.35     # and the ground beside them no wall
+
+
+def test_a_trail_down_to_the_water_makes_no_pier():
+    raw, ocean, base = _coast(0.06)
+    trail = np.zeros(raw.shape, bool)
+    trail[99:101, :] = ~ocean[99:101, :]
+    h, _ = _shore(raw, ocean, base, protect=trail)
+    assert np.abs(np.diff(h[85:115, 130:170], axis=0)).max() < 0.3
+    assert _steps(h, ocean).max() < 0.35
 
 
 def test_low_ground_behind_the_beach_does_not_flood():

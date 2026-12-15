@@ -803,10 +803,11 @@ to `sea_level_m` sea, and the sea-floor step gave all of them a floor that began
 cell along every coast, with the square outline of the grid. Now:
 - The game's sea is at 0 m. `sea_level_m` (or 5 cm over the lidar's flat water
   where that is higher) goes to 0 m: the ground beside the sea is lowered by
-  it, less and less up to `top_over_m` (3 m) above it (or
+  it, less and less up to `top_over_m` (6 m) above it (or
   `terrain.ocean.sea_to_zero_m`) and from 40 to 120 m inland. The waterline is
   then a height contour, not cell edges; the land keeps its area. Roads and
-  buildings keep their heights (12 m blend beside them), low ground behind the
+  buildings over 1.5 m keep their heights (12 m blend beside them; a trail on
+  the beach goes down with it), low ground behind the
   beach stays 5 cm over the sea. `manifest.json` `sea_level_m` is 0.
 - Under the water the lidar's own foreshore goes on, then a floor as steep as
   the beach above it (5% at least, 1:30 farther out), into the build's own sea
