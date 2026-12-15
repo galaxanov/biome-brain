@@ -254,6 +254,31 @@ def test_a_side_road_meets_the_main_road_at_its_height():
     assert np.abs(h[:5] - h[0]).max() < 0.05                  # the main road's bed is whole
 
 
+def test_a_track_ramps_down_from_a_main_road_on_a_fill():
+    """The main road bridges a hollow on a fill higher than a track's own limit."""
+    area = _area()
+    dem = _dem(area, lambda x, z: 100 - 3.5 * np.exp(-((z - 300) / 18.0) ** 2) + 0 * x)
+    _sh, out = _laid(area, dem, [({"highway": "primary"}, [(300, 20), (300, 580)]),
+                                 ({"highway": "track"}, [(300, 300), (480, 300)])])
+    x = np.arange(300, 400, 2.0)
+    h = rs.Ground(area, out)(x, np.full(len(x), 300.0))
+    assert h[0] > 96.5 + rs.KINDS["track"].fill_m            # the fill is that high
+    assert np.abs(np.diff(h)).max() / 2 < 0.3
+
+
+def test_a_lane_along_a_main_road_lies_level_with_its_bed():
+    area = _area()
+    dem = _dem(area, lambda x, z: 100 - 0.12 * (x - 300))
+    z = np.arange(100, 501, 20.0)
+    lane = list(zip(308.5 + 1.2 * np.sin(z / 15), z))        # in and out of the shoulder
+    _sh, out = _laid(area, dem, [({"highway": "primary"}, [(300, 20), (300, 580)]),
+                                 ({"highway": "service"}, lane)], {"road_shape": {"snap": False}})
+    q = _xy(_sh.roads.geometry[list(_sh.roads.highway).index("service")])
+    q = rs.even(q[(q[:, 1] > 130) & (q[:, 1] < 470)], 2.0)
+    h = rs.Ground(area, out)(q[:, 0], q[:, 1])
+    assert np.ptp(h) < 0.1
+
+
 def test_the_bed_stays_off_the_sea_houses_and_foot_trails():
     area = _area()
     dem = _dem(area, lambda x, z: np.where(x < 290, 0.0, 0.3 * (x - 290)))

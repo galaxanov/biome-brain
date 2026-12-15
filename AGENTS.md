@@ -497,12 +497,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - `profile`: the road's height along the line, with limited change of grade
      (0.15% per metre on main roads) within 2.5 m of the ground (1-2 m on
      small roads). It meets a bridge at its deck's height and a bigger road
-     at that road's height.
+     at that road's height, level with it as long as the two beds overlap.
+     From there it may ramp at 15% past its own limits.
    - `bed`: the shipped heightmap is set to that height across the asphalt and
      a shoulder (0.75 of a cell at least); main roads lean up to 4% into
      their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
      (at most 9 m), and no road cuts or fills a cell more than 4 m (main),
-     3, 2 or 1.5 m. None under decks, in the sea, beside the bed at a
+     3, 2 or 1.5 m (up to 4 m on a ramp to a bigger road); where two beds
+     overlap the two add up. None under decks, in the sea, beside the bed at a
      building, or for foot trails. Only with `--roads`.
      Biomes, slopes and rock paint come from the ground without the beds.
    - `joins`: a smaller road ends 0.3 m inside the asphalt of the paved road

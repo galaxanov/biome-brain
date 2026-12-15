@@ -106,6 +106,7 @@ CUT_RUN = 2.0                 # blend length per metre of height: cut ...
 FILL_RUN = 2.5                # ... and fill (the hillside's own slope comes on top)
 SEA_CLEAR_M = 0.3             # ground lower than this over the sea is left alone
 BANK_PER_CURVE = 3.0          # lean per (1 / radius in metres): 0.04 at 75 m
+JOIN_RAMP = 0.15             # steepest change of height a side road needs no more room for
 
 
 def kind_of(highway: str) -> str:
@@ -693,6 +694,7 @@ class Shaped:
         i = np.arange(len(p), dtype=float)
         g = np.interp(i, i[ok], g[ok])
         pins, deck_at = {}, np.zeros(len(p), bool)
+        flat = half + np.maximum(self._per_station(ch, "shoulder_m"), 0.75 * self.area.cell_m)
         for line, y0, y1 in decks:
             d, at = tree.query(line[[0, -1]])
             if d.max() > STEP_M * 1.5:
@@ -704,22 +706,32 @@ class Shaped:
                 g[k] = pins[k] = y0 + (y1 - y0) * (k - a) / max(b - a, 1)
             deck_at[a:b + 1] = True
         for o in done:                        # the roads it meets that go first
-            by = float(o.flat.max())
+            by = float(o.flat.max() + flat.max())
             lo, hi = o.line.min(axis=0) - by, o.line.max(axis=0) + by
             near = np.flatnonzero(((p > lo) & (p < hi)).all(axis=1) & ~deck_at)
             if not len(near):
                 continue
             d, j = o.tree.query(p[near])
-            hit = d <= o.flat[j]
+            hit = d <= o.flat[j] + flat[near]     # as long as the two beds overlap
             for k, jj in zip(near[hit], j[hit]):
                 if int(k) not in pins and not o.deck[jj]:
-                    side = float((p[k] - o.line[jj]) @ o.nn[jj])
+                    side = float(np.clip((p[k] - o.line[jj]) @ o.nn[jj],
+                                         -o.flat[jj], o.flat[jj]))
                     pins[int(k)] = float(o.y[jj] + o.bank[jj] * side)
         own = {k: [v] for k, v in pins.items()}
+        # past a join the road may leave the ground by as much as a ramp needs
+        ch.extra = np.zeros(len(p))
+        for k, v in pins.items():
+            if not deck_at[k]:
+                ch.extra[k] = abs(v - g[k])
+        for k in range(1, len(p)):
+            ch.extra[k] = max(ch.extra[k], ch.extra[k - 1] - JOIN_RAMP * STEP_M)
+        for k in range(len(p) - 2, -1, -1):
+            ch.extra[k] = max(ch.extra[k], ch.extra[k + 1] - JOIN_RAMP * STEP_M)
         seen = np.where(ok, 1.0, 0.01)
         if self.cfg["profile"]:
             y = fit(g[:, None], wave=self._per_station(ch, "v_wave_m"),
-                    tol=self._per_station(ch, "fill_m"),
+                    tol=self._per_station(ch, "fill_m") + ch.extra,
                     bend=self._per_station(ch, "grade_step"), pins=own, weight=seen, hard_tol=True)
         else:
             y = fit(g[:, None], wave=12.0, tol=0.5, bend=1.0, pins=own, weight=seen, hard_tol=True)
@@ -727,7 +739,7 @@ class Shaped:
         top = self._per_station(ch, "bank")
         # in a bend to the left the left side is the inner, lower one
         ch.bank = -np.clip(BANK_PER_CURVE * bend, -top, top)
-        ch.flat = half + np.maximum(self._per_station(ch, "shoulder_m"), 0.75 * self.area.cell_m)
+        ch.flat = flat
         ch.y, ch.nn, ch.deck, ch.ok, ch.g = y[:, 0], nn, deck_at, ok, g
 
     # the bed --------------------------------------------------------------------
@@ -779,7 +791,8 @@ class Shaped:
         p = np.column_stack([ip(ch.line[:, 0]), ip(ch.line[:, 1])])
         nn, y, bank = normals(p), ip(ch.y), ip(ch.bank)
         flat = ip(ch.flat)
-        blend, cap = ip(self._per_station(ch, "blend_m")), ip(self._per_station(ch, "cap_m"))
+        blend, cap = ip(self._per_station(ch, "blend_m")), self._per_station(ch, "cap_m")
+        cap = ip(np.maximum(cap, np.minimum(cap + ch.extra, KINDS["main"].cap_m)))
         dead = ip((ch.deck | ~ch.ok).astype(float)) > 0.01
         reach = float((flat + np.maximum(blend, 2 * cell)).max()) + cell
         # the cells within reach of the line
