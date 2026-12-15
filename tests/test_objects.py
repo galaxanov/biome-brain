@@ -768,3 +768,72 @@ def test_overture_buildings_carry_their_class(monkeypatch):
     assert g["building"].iloc[0] == "house" and not isinstance(g["building"].iloc[1], str)
     rows = building_instances(g, area, _reg(area))
     assert len(rows) == 2 and stockmodels.BUILDING_MODELS[rows[0]["prefab"]]["house"]
+
+
+def _fake_duckdb(monkeypatch, answer):
+    """duckdb whose query gives `answer` (rows, or an error to raise); the calls."""
+    import sys
+    import types
+    calls = []
+
+    class _Con:
+        def execute(self, sql, params=None):
+            return self
+
+        def fetchall(self):
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+    def connect():
+        calls.append(1)
+        return _Con()
+    monkeypatch.setitem(sys.modules, "duckdb", types.SimpleNamespace(connect=connect))
+    return calls
+
+
+def test_overture_buildings_are_kept_per_window(monkeypatch, tmp_path, capsys):
+    area, cache = _area(1000), str(tmp_path / "osm")
+    polys = gpd.GeoSeries([_rect(E0 + 100, N0 + 100, 14, 8), _rect(E0 + 300, N0 + 300, 14, 8)],
+                          crs=CRS).to_crs("EPSG:4326")
+    calls = _fake_duckdb(monkeypatch, [(g.wkb, c) for g, c in zip(polys, ["house", None])])
+    load = lambda a, **k: objects.load_building_footprints(a, cache_dir=cache, use_osm=False, **k)
+    first, used, notes = load(area), [], []
+    again = load(area, used=used, notes=notes)                  # from the copy: no query
+    assert len(calls) == 1 and used == ["overture"] and notes == []
+    assert len(again) == 2 and list(again["building"])[0] == "house"
+    assert [g.wkb for g in again.geometry] == [g.wkb for g in first.geometry]
+    assert "NOTE" not in capsys.readouterr().out
+    # a new release that cannot be read: the copy of the old one, said aloud
+    monkeypatch.setattr(objects._load_overture_buildings, "__kwdefaults__",
+                        {**objects._load_overture_buildings.__kwdefaults__, "release": "2027-01-20.0"})
+    for error in (OSError("no network"), SystemExit(77)):
+        _fake_duckdb(monkeypatch, error)
+        notes = []
+        assert len(load(area, notes=notes)) == 2
+        assert "the copy of release 2026-11-18.0 saved earlier is used" in notes[0]
+        assert "NOTE: " + notes[0] in capsys.readouterr().out
+    # another window has no copy: a refused download stops, a failure falls back to OSM
+    other = _area(600)
+    with pytest.raises(SystemExit):
+        load(other)
+    _fake_duckdb(monkeypatch, OSError("no network"))
+    notes, used = [], []
+    monkeypatch.setattr(objects, "_load_osm_buildings", lambda *a, **k: first)
+    assert len(load(other, notes=notes, used=used)) == 2
+    assert used == ["osm"] and "the buildings come from OpenStreetMap" in notes[0]
+    assert load(other, source="overture", notes=notes) is None and "no new buildings" in notes[1]
+    # an answer with nothing in it is kept too
+    calls = _fake_duckdb(monkeypatch, [])
+    assert len(load(other, source="overture")) == 0 == len(load(other, source="overture"))
+    assert len(calls) == 1
+
+
+def test_the_export_reports_a_fall_back_to_osm(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    _fake_duckdb(monkeypatch, OSError("no network"))
+    monkeypatch.setattr(objects, "_load_osm_buildings", lambda *a, **k: _gdf([]))
+    monkeypatch.setattr(objects, "_fetch_osm", lambda *a, **k: None)
+    _s, _m, meta = objects.gather_objects(_area(1000), SimpleNamespace(output={}, sources={}, name="x"),
+                                          str(tmp_path / "x" / "objects"), cache_dir=str(tmp_path))
+    assert meta["source_used"] == "osm" and "no network" in meta["source_notes"][0]

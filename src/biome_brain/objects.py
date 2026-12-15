@@ -537,17 +537,69 @@ def _col_eq(gdf, col, value):
     return gdf.iloc[0:0]
 
 
-def _load_overture_buildings(area, *, release=OVERTURE_RELEASE, debug=False):
+def _overture_cache(cache_dir, area, release) -> str:
+    """The saved outlines of this window: one file per window and release."""
+    from . import osm
+    name = osm._cache_path(cache_dir, "overture_buildings", area, {"release": release})
+    return os.path.join(cache_dir, f"overture_buildings_{release}_{name[-17:]}")
+
+
+def _read_overture_cache(path, area):
+    """A saved answer (grid CRS, clipped to the map; "nothing there" is empty), or None."""
+    from . import osm
+    if os.path.exists(path):
+        import geopandas as gpd
+        return osm._postprocess(gpd.read_file(path), area, "polygon")
+    return osm._postprocess(None, area, "polygon") if os.path.exists(path + ".none") else None
+
+
+def _old_overture(cache_dir, area, release):
+    """(outlines, release) of the newest other release saved for this window, or None."""
+    import glob
+    import re
+    hits = {m.group(1) for p in glob.glob(os.path.join(cache_dir, "overture_buildings_*.gpkg*"))
+            if (m := re.match(r"overture_buildings_([\d.-]+)_", os.path.basename(p)))}
+    for old in sorted(hits - {release}, reverse=True):
+        g = _read_overture_cache(_overture_cache(cache_dir, area, old), area)
+        if g is not None:
+            return g, old
+    return None
+
+
+def _load_overture_buildings(area, *, release=OVERTURE_RELEASE, debug=False, cache_dir=None,
+                             notes=None):
     """Overture building polygons in the grid CRS, or None if unavailable.
 
-    Needs the optional `duckdb` package and network access. Returns None on any
-    failure so the caller can fall back to OSM."""
+    A release never changes, so what was read for a window is kept in cache_dir
+    for good and read from there. Without a copy it needs the optional `duckdb`
+    package and network access; when that fails, the copy of another release
+    is used. `notes` (a list) gets one line for a failure or an old copy."""
+    copy = _overture_cache(cache_dir, area, release) if cache_dir else None
+    try:
+        saved = _read_overture_cache(copy, area) if copy else None
+    except Exception as exc:                          # a broken file: ask again
+        print(f"  objects: could not read {copy} ({type(exc).__name__}); asking Overture again")
+        saved = None
+    if saved is not None:
+        if debug:
+            print(f"    overture: {len(saved)} buildings from {os.path.basename(copy)}")
+        return saved
+
+    def failed(why):
+        old = None
+        try:
+            old = _old_overture(cache_dir, area, release) if cache_dir else None
+        except Exception:
+            pass
+        if notes is not None:
+            notes.append(f"Overture buildings {release}: {why}"
+                         + (f"; the copy of release {old[1]} saved earlier is used" if old else ""))
+        return old[0] if old else None
+
     try:
         import duckdb  # noqa: F401
     except Exception:
-        if debug:
-            print("    overture: duckdb not installed -> falling back to OSM")
-        return None
+        return failed("not read, duckdb is not installed")
     try:
         import geopandas as gpd
         from shapely import wkb
@@ -565,41 +617,67 @@ def _load_overture_buildings(area, *, release=OVERTURE_RELEASE, debug=False):
             "WHERE bbox.xmin <= ? AND bbox.xmax >= ? AND bbox.ymin <= ? AND bbox.ymax >= ?",
             [path, e, w, n, s],
         ).fetchall()
-        if not rows:
-            return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326").to_crs(area.crs)
         geoms = [wkb.loads(bytes(r[0])) for r in rows]
         gdf = gpd.GeoDataFrame({"building": [r[1] for r in rows]}, geometry=geoms,
-                               crs="EPSG:4326").to_crs(area.crs)
-        # clip to the grid bounds
-        left, bottom, right, top = area.bounds
-        return gdf.cx[left:right, bottom:top]
+                               crs="EPSG:4326")
+        _save_overture(gdf, copy)
+        from . import osm
+        return osm._postprocess(gdf, area, "polygon")      # as the copy is read next time
+    except (Exception, SystemExit) as exc:
+        # SystemExit: the download of DuckDB's extensions was refused. The build
+        # stops then, unless the outlines of an older release are on this PC
+        out = failed(f"could not be read ({type(exc).__name__}: {str(exc).splitlines()[0][:160]})"
+                     if str(exc) else f"could not be read ({type(exc).__name__})")
+        if out is None and isinstance(exc, SystemExit):
+            raise
+        return out
+
+
+def _save_overture(gdf, path) -> None:
+    """Keep an answer, whole or not at all; a full disk does not stop the export."""
+    if not path:
+        return
+    tmp = path[:-5] + ".part.gpkg"
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        if len(gdf):
+            gdf.to_file(tmp, driver="GPKG")
+            os.replace(tmp, path)
+        else:
+            open(path + ".none", "w").close()
     except Exception as exc:
-        if debug:
-            print(f"    overture: query failed ({exc}) -> falling back to OSM")
-        return None
+        print(f"  objects: could not save the Overture buildings ({type(exc).__name__}: {exc})")
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def load_building_footprints(area, *, source="auto", cache_dir=None,
                              ttl_days=30.0, debug=False, shp_dir=None,
-                             use_osm=True, used=None):
+                             use_osm=True, used=None, notes=None):
     """Return building footprint polygons (grid CRS) from the chosen source,
     with the mapped building type in a `building` column where known.
 
     source: 'osm', 'overture' (Overture only, may be empty), or 'auto'
-    (Overture if it works, else OSM). None when OSM was asked for and could
-    not be read. `used` (a list) gets the source that answered."""
-    import geopandas as gpd
-
+    (Overture if it works, else OSM). None when the source could not be read.
+    `used` (a list) gets the source that answered. A fall back to OSM or to an
+    old copy is printed, and goes into `notes` (a list)."""
     def note(name):
         if used is not None:
             used.append(name)
 
     if source != "osm":
-        ov = _load_overture_buildings(area, debug=debug)
-        if source == "overture":
-            note("overture")
-            return ov if ov is not None else gpd.GeoDataFrame(geometry=[], crs=area.crs)
-        if ov is not None and len(ov):
+        why: list = []
+        ov = _load_overture_buildings(area, debug=debug, cache_dir=cache_dir, notes=why)
+        if source == "auto" and (ov is None or not len(ov)):
+            why = [(why[0] if why else "Overture has no buildings in this window")
+                   + "; the buildings come from OpenStreetMap, which often has fewer"]
+        elif ov is None:
+            why = [(why[0] if why else "Overture could not be read") + "; no new buildings"]
+        for line in why:
+            print(f"  objects: NOTE: {line}")
+        if notes is not None:
+            notes += why
+        if source == "overture" or (ov is not None and len(ov)):
             note("overture")
             return ov
     note("osm")
@@ -2487,7 +2565,8 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
     (src, mapping, meta). src: `buildings` (footprints), `fence`, `wall`,
     `powerline`, `powertower`, `site` (see place_objects); a class no source
     answered is what the last export into out_dir read, or None. meta:
-    `source` and `source_used`.
+    `source`, `source_used` and, when the buildings did not come from the
+    source asked for or from an old copy, `source_notes`.
 
     use_osm off (--no-osm) asks Overpass nothing: buildings and sites come
     from the Geofabrik extract when the profile uses one (as roads do) or
@@ -2511,9 +2590,9 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
         shp_dir = _extract_dir(profile, area, cache_dir, debug)
     kw = {"cache_dir": cache_dir, "use_osm": use_osm}
 
-    used = []
-    src = {"buildings": load_building_footprints(area, source=source, debug=debug,
-                                                 shp_dir=shp_dir, used=used, **kw)}
+    used, notes = [], []
+    src = {"buildings": load_building_footprints(area, source=source, debug=debug, shp_dir=shp_dir,
+                                                 used=used, notes=notes, **kw)}
     # fences + walls (OSM barriers; Overture and the Geofabrik extract have none)
     barriers = _fetch_osm(area, {"barrier": ["fence", "wall"]}, "barriers",
                           keep_geom="line", **kw)
@@ -2534,8 +2613,13 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
         for cls, v in src.items():
             if v is None and prev.get(cls) is not None and len(prev[cls]):
                 print(f"  objects: using the {cls} data of the last export")
+                if cls == "buildings":
+                    notes.append("the buildings of the last export are used")
                 src[cls] = prev[cls]
-    return src, mapping, {"source": source, "source_used": used[-1] if used else source}
+    meta = {"source": source, "source_used": used[-1] if used else source}
+    if notes:
+        meta["source_notes"] = notes
+    return src, mapping, meta
 
 
 def export_objects(reg, area, profile, out_dir, *, source="auto",

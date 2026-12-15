@@ -65,7 +65,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    biome-brain run <profile.path> --objects --objects-source auto --out out
    ```
    `--objects-source`: `auto` (Overture if `duckdb` present, else OSM),
-   `overture`, or `osm` (buildings only; the rest is always OSM). Output lands
+   `overture`, or `osm` (buildings only; the rest is always OSM). The Overture
+   outlines of a window are kept in the OSM cache folder
+   (`overture_buildings_<release>_<window>.gpkg`; a release never changes, so
+   the copy has no age limit and needs no network or `duckdb`). When Overture
+   cannot be read and there is no copy of this release, the export takes the
+   copy of an older one, else OSM (with `overture`: the last export's
+   buildings), prints a `NOTE:` line and writes it to `report.json`
+   `objects.source_notes`; `objects.source_used` names the source. Output lands
    in `out/<profile>/objects/`:
    `buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
    `powertowers.csv`, `sites.csv` (and `roadside_fences.csv`, see Road-side
