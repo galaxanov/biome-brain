@@ -304,6 +304,14 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
         t["seabed"] = time.time() - t0
 
+    # the notch of a hand-placed model (a sea cave): the last change to the heights
+    from . import notches
+    from .roadfence import objects_on
+    reg["notches"] = notches.step(
+        profile, area, os.path.join(out_root, profile.name),
+        [g for g in (heightmap_dem, reg["dem"]) if g is not None],
+        objects=bool(run_objects or objects_on(profile)))
+
     t0 = time.time()
     report = export_phase1(reg, biome_id, zone, area, profile, out_root,
                            density=density, density_class=density_class,
@@ -378,7 +386,6 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     # argument (the GUI toggle). The sources are gathered here; the models are
     # chosen last (below), on the bundle's final heights and roads.
     want_roads = bool(run_roads or (profile.output or {}).get("roads"))
-    from .roadfence import objects_on
     want_objects = bool(run_objects or objects_on(profile))
     bundle = os.path.join(out_root, profile.name)
     odir = os.path.join(bundle, "objects")

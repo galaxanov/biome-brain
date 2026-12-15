@@ -203,6 +203,11 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                 print(f"  seabed : real sea floor on {int(filled.sum())} ocean cells")
         except Exception as e:                         # network/data failure: flat sea
             print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
+    # the notch of a hand-placed model (a sea cave), as `run` cuts it
+    from . import notches
+    if hm is dem and run_objects and notches.placed(profile):
+        hm = np.array(dem)
+    reg["notches"] = notches.step(profile, area, out_dir, [hm], objects=run_objects)
     tif = os.path.join(out_dir, "heightmap.tif")
     rio.write_gtiff(tif, np.asarray(hm, "float32"), area, nodata=area.nodata, dtype="float32")
     if hm is not dem:

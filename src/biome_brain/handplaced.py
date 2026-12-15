@@ -497,15 +497,19 @@ def ground_at(dem, area, easting, northing) -> float:
     return total / weight if weight > 1e-9 else 0.0
 
 
-def instances(files: dict, area, dem, *, cap=None):
+def instances(files: dict, area, dem, *, cap=None, cuts=None):
     """Rows for objects/handplaced.csv from {site: text}: (rows, report).
 
     Each row: prefab, x, z (local metres from the SW corner), y (ground +
     offset), yaw, scale, site, poly (footprint, grid CRS), structure (a
     building). The sites are read in name order and their rows in file order;
-    rows past `cap` are left out. report: rows (written), sites {site: rows},
+    rows past `cap` are left out. `cuts` (notches.cut_in: what the bundle's
+    ground was cut for) also leaves out Biome Brain's own models that are not
+    imported yet, or whose notch the ground does not have. report: rows (written), sites {site: rows},
     outside {site: rows off the map square}, unknown_prefabs {prefab: rows},
-    errors (rows left out for a problem), over_cap, problems (the first 50)."""
+    errors (rows left out for a problem), over_cap, waiting {model: why},
+    problems (the first 50)."""
+    from . import notches
     cap = HANDPLACED_MAX if cap is None else int(cap)
     left, bottom, right, top = area.bounds
     rows, problems = [], []
@@ -526,6 +530,10 @@ def instances(files: dict, area, dem, *, cap=None):
                                             "coordinates"})
                     continue
                 rep["outside"][site] = rep["outside"].get(site, 0) + 1
+                continue
+            why = notches.missing(r, cuts) if cuts is not None else None
+            if why:
+                rep.setdefault("waiting", {})[os.path.basename(r["prefab"])[:-3]] = why
                 continue
             if len(rows) >= cap:
                 rep["over_cap"] += 1

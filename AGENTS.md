@@ -449,6 +449,13 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      folders> [--bundle <bundle>] [--json]` (read-only; exit code 1 on an
      error). `placements/point-sur-20k/point-sur-lightstation.csv` is the
      example (3 rows: a shed, a water tank, a picnic table).
+   - A prefab of Biome Brain's own (`/BiomeBrain/`) is placed only once its
+     `.xob` is in `enfusion/addon`; the log names the ones left out. A
+     `enfusion/notches/<name>.json` (`notches.py`) also cuts the terrain down
+     to that model's floor, as the last height step: lowering only, on cells of
+     2 m or less, noted in `objects/notches.json`. Move such a row and the map
+     must be exported again (a re-pick leaves the model out). The sea cave at
+     Bixby Creek beach is the only one so far: `docs/bixby-cave.md`.
    Forest areas in `handoff/vegetation_outlines.txt` are cut back from the
    roads of `roads.layer` (half the road width plus 1 m), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the

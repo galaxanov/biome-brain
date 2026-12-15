@@ -827,6 +827,15 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         for m in masks.values():
             m[bed] = 0
         _add("road_bed", bed)
+    # the floor of a notch cut for a model (notches.py): the model's own ground
+    for d in reg.get("notches") or ():
+        if d["surface"]:
+            r0, r1, c0, c1 = d["window"]
+            floor = np.zeros(biome_id.shape, bool)
+            floor[r0:r1, c0:c1] = [[v is not None for v in q] for q in d["floor"]]
+            for m in masks.values():
+                m[floor] = 0
+            _add(d["surface"], floor)
     # Drop any mask the rock override emptied, so we never write an all-zero PNG.
     return {k: v for k, v in masks.items() if v.any()}
 

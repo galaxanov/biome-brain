@@ -2230,12 +2230,13 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     footprints = None if src.get("buildings") is None else _footprints(src["buildings"], area)
 
     # --- objects placed by hand: first, the generated ones make room ---
-    from . import handplaced as hp
+    from . import handplaced as hp, notches
     hrows, clear, cleared = [], hp.Clearance([]), {}
     if handplaced is not None:
         hrows, hrep = hp.instances(handplaced, area, reg.get("dem"),
                                    cap=hp.handplaced_cap(settings.get("handplaced_max",
-                                                                      HANDPLACED_MAX)))
+                                                                      HANDPLACED_MAX)),
+                                   cuts=notches.cut_in(out_dir))
         clear = hp.Clearance([r["poly"] for r in hrows])
         c["handplaced"] = len(hrows)
         hp.write_rows(hrows, path(hp.CSV))
@@ -2455,6 +2456,8 @@ def _print_handplaced(h, out_dir):
         print(f"           {sum(h['unknown_prefabs'].values())} hand-placed rows name a "
               f"prefab Biome Brain does not know ({len(h['unknown_prefabs'])} names): "
               "placed all the same")
+    for name, why in h.get("waiting", {}).items():
+        print(f"           {name} left out: {why} (docs/bixby-cave.md)")
     cl = {k: v for k, v in h.get("cleared", {}).items() if v}
     if cl:
         print("           made room for them: "
