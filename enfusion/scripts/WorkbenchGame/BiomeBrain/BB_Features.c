@@ -31,7 +31,7 @@
 
 class BB_FeatureImporter
 {
-	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
+	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders (PLACEHOLDER_ROCK_*) sit this deep in the ground
 	static const string HAND_PREFIX = "BB_Obj_handplaced_";
 	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
 	// checked in Workbench: a rock on a slope must lean with it; if it leans
@@ -1647,7 +1647,10 @@ class BB_FeatureImporter
 				continue;
 
 			float yaw = nums[3];
-			if (prefab.StartsWith("PLACEHOLDER_"))
+			// a named model (beach stairs, driftwood: beach.py) stands on the
+			// ground as it is; only the placeholder boulders sink in
+			bool placeholder = prefab.StartsWith("PLACEHOLDER_");
+			if (placeholder)
 			{
 				string key = prefab.Substring(12, prefab.Length() - 12);
 				key.ToLower();
@@ -1678,7 +1681,7 @@ class BB_FeatureImporter
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
 			vector angles = Vector(0, yaw, 0);
-			if (kind == "rocks")
+			if (kind == "rocks" && placeholder)
 				pos[1] = pos[1] - ROCK_SINK_M;
 			bool outcrop = kind == "outcrops" && nums.Count() >= 7;
 			if (outcrop)
