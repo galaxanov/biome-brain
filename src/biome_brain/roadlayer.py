@@ -1021,7 +1021,8 @@ def _spline_entity(name: str, head: str, chunk: list[dict]) -> str:
 
 def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
                       *, ref_csv_path: str | None = None, debug: bool = False,
-                      guardrails: bool = True, stripes=None) -> dict:
+                      guardrails: bool = True, stripes=None,
+                      bridges: dict | None = None) -> dict:
     """Write `roads.layer` (and an optional reference CSV) from road LINES in the
     grid CRS (as `roads.load_roads` returns). Returns a report dict with counts,
     the output files, and how many splines were skipped or chunked. With
@@ -1031,7 +1032,14 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     road_markings.layer beside it holds the painted lines of the striped
     roads (ROAD_STRIPES, with a profile's output.road_stripes as `stripes`);
     a striped class may take another generator and RoadWidth (`width:` on
-    its roads.layer line)."""
+    its roads.layer line).
+
+    `bridges` (bridges.settings of the profile; None = off): a bridge way over a
+    gap gets a straight deck spline marked `bridge: deck`, and objects/bridges.csv.
+    A deck gets no painted lines: the stock deck carries its own asphalt (no
+    centre line), and a line spline on it would lie in the deck's plane."""
+    from . import bridges as bridgemod
+    planner = bridgemod.Planner(bridges, dem, area) if bridges else None
     report = {"counts": {"roads": 0, "trails": 0, "splines": 0},
               "files": {}, "skipped": 0, "chunked": 0,
               "markings": {"roads": 0, "lines": 0, "length_m": 0.0}}
@@ -1045,6 +1053,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         _write_markings(markings_path, [])
         report["files"]["roads.layer"] = os.path.basename(out_path)
         report["files"][MARKINGS_FILE] = MARKINGS_FILE
+        bridgemod.finish(planner, report, out_path, ref_csv_path)
         if ref_csv_path and guardrails:       # no roads: no rails either
             report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
         return report
@@ -1085,35 +1094,61 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         x, z = pt[0], pt[1]
         return min(x, z, size_x - x, size_z - z) <= 0.5
 
+    # every line clipped to the map; a road whose texture carries its own lines
+    # stops at a striped road's asphalt edge (a bridge way keeps its ends: its
+    # deck is laid on the way as mapped)
+    geoms = []
     for rno, (_, row) in enumerate(roads_gdf.iterrows()):
-        hw = str(row.get("highway", "") or "")
-        tag = tag_for_highway(hw)
-        spec = table.get(hw)
-        prefab, gen_width = road_generator(hw, table)
-        fq = fully_qualified_road_prefab(prefab) or ""
-        bridge = int(_is_bridge(row.get("bridge")))
-        level = _grade_separated(row)
-        lines = stripe_lines(spec, prefab, gen_width, _oneway(row.get("oneway"))) if spec else []
         geom = row.geometry
         if geom is None or geom.is_empty:
+            geoms.append(None)
             continue
         geom = geom.intersection(inside)
-        if prefab in BAKED_LINE_PREFABS and others:
-            # its own painted lines stop at a striped road's asphalt edge
+        prefab = road_generator(str(row.get("highway", "") or ""), table)[0]
+        if prefab in BAKED_LINE_PREFABS and others and not (
+                planner and _is_bridge(row.get("bridge"))):
             striped = [w for r, w in others if r != rno and w.cls is not None]
             if striped:
                 parts = [trim_at_striped(LineString([(x - left, z - bottom) for x, z, *_ in c]),
                                          striped) for c in _iter_lines(geom) if len(c) >= 2]
                 geom = affinity.translate(shapely.MultiLineString(parts) if len(parts) > 1
                                           else parts[0], left, bottom) if parts else geom
+        geoms.append(geom)
+
+    planned = None
+    if planner:                       # the decks first: they set the ground at their ends
+        planned = iter(planner.plan(bridgemod.road_lines(roads_gdf, area, geoms)))
+        dem = bridgemod.grade_dem(planner.decks, area, dem)
+
+    for rno, (_, row) in enumerate(roads_gdf.iterrows()):
+        hw = str(row.get("highway", "") or "")
+        tag = tag_for_highway(hw)
+        spec = table.get(hw)
+        prefab, gen_width = road_generator(hw, table)
+        fq = fully_qualified_road_prefab(prefab) or ""
+        is_bridge = int(_is_bridge(row.get("bridge")))
+        level = _grade_separated(row)
+        lines = stripe_lines(spec, prefab, gen_width, _oneway(row.get("oneway"))) if spec else []
+        geom = geoms[rno]
+        if geom is None or geom.is_empty:
+            continue
         geom = shapely.segmentize(geom, DENSIFY_M)
+        runs = []                     # (points, deck: None = a whole way, else is it a deck)
         for coords in _iter_lines(geom):
             if len(coords) < 2:
                 continue
-            pts = [{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
-                   for e, n in ((float(c[0]), float(c[1])) for c in coords)]
-            pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
-                                  else MAX_GRADE_ROAD)
+            if planned:               # road, deck, road for a bridge way over a gap (bridges.py)
+                runs += [(pts if deck else
+                          [{**p, "y": _sample_dem(dem, area, p["x"] + left, p["z"] + bottom)}
+                           for p in pts], deck) for pts, deck in next(planned)]
+                continue
+            runs.append(([{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
+                          for e, n in ((float(c[0]), float(c[1])) for c in coords)], None))
+        for pts, deck in runs:
+            bridge = is_bridge if deck is None else int(deck)
+            if not deck:
+                pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
+                                      else MAX_GRADE_ROAD)
             if hw in FOOT_TRAILS and sum(
                     math.hypot(q["x"] - p["x"], q["z"] - p["z"])
                     for p, q in zip(pts, pts[1:])) < MIN_TRAIL_M:
@@ -1130,17 +1165,21 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 report["chunked"] += 1
             first = idx + 1
             pieces = []
-            if lines:
+            # a deck carries no painted line (the stock deck has none; see the doc)
+            mlines = [] if deck else lines
+            if mlines:
                 centre = LineString([(p["x"], p["z"]) for p in pts])
                 near = [w for r, w in others if r != rno]
                 cont = continuations(centre, near, hw)
-                pieces = road_markings(pts, lines,
+                pieces = road_markings(pts, mlines,
                                        _junction_cuts(centre, near, on_edge=on_edge,
                                                       cont=cont, level=level),
                                        continuation_dirs(centre, near, cont))
-            kinds = "+".join(k for k, *_ in lines)
-            # `width:` goes before `fq:`: the plugin reads the prefab to the line's end
+            kinds = "+".join(k for k, *_ in mlines)
+            # `width:` and the deck mark go before `fq:`: the plugin reads the
+            # prefab to the line's end
             head = (f'{hw or "road"} | prefab: {prefab}'
+                    + (f" | {bridgemod.MARK}" if deck else "")
                     + (f" | width: {gen_width:g}" if gen_width else "")
                     + (f" | fq: {fq}" if fq else ""))
             for part, chunk in enumerate(chunks):
@@ -1151,7 +1190,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 csv_rows.append(f'{idx},{hw},{tag["surface"]},{tag["width"]},'
                                 f'{prefab},{fq},{len(chunk)},'
                                 f'{f"{gen_width:g}" if gen_width else ""},{kinds},{bridge}')
-            if lines:
+            if mlines:
                 report["markings"]["roads"] += 1
             count = {}
             for kind, paint, _off, width, mpts in pieces:
@@ -1177,6 +1216,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     _write_markings(markings_path, marks)
     report["files"][MARKINGS_FILE] = MARKINGS_FILE
     report["markings"]["length_m"] = round(report["markings"]["length_m"], 1)
+    bridgemod.finish(planner, report, out_path, ref_csv_path)
 
     if ref_csv_path:
         os.makedirs(os.path.dirname(os.path.abspath(ref_csv_path)), exist_ok=True)

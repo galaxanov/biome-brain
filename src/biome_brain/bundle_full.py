@@ -282,6 +282,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                density_class=density_class)
         report["features"] = frep
         t["features"] = time.time() - t0
+    if not run_roads:
+        from .bridges import clear_csv
+        clear_csv(odir)
     if run_roads or run_objects:
         # the object export needs the road lines too, roads exported or not:
         # it keeps fences, poles and houses off them
@@ -295,11 +298,13 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
                   "fences, poles and houses are not kept off roads")
         if run_roads:
+            from .bridges import settings as bridges_settings
             from .roadlayer import write_roads_layer
             report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
                                                 ref_csv_path=os.path.join(odir, "roads_reference.csv"),
                                                 debug=debug, guardrails=False,
-                                                stripes=(profile.output or {}).get("road_stripes"))
+                                                stripes=(profile.output or {}).get("road_stripes"),
+                                                bridges=bridges_settings(profile.output))
         from .objects import write_road_lines
         write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0

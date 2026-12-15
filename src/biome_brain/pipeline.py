@@ -29,7 +29,7 @@ def _osm_cache_dir(profile: Profile, dem_path: str) -> str:
     return os.path.join(base, "osm_cache")
 
 
-def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True):
+def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True, roads=True):
     """Populate reg with CALVEG/OSM/exclude rasters. Returns True if any
     vegetation source (CALVEG or OSM) was loaded (-> Phase 2 arbitration).
 
@@ -173,6 +173,10 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
         reg["buildings"] = carve["building"]      # footprint mask, for the preview
     if "road_bed" in carve:
         reg["road_bed"] = carve["road_bed"]       # road surfaces, painted bare ground
+        if roads:                                 # no roads exported: no decks either
+            from . import bridges
+            bridges.clear_beds(reg["road_bed"], feats.get("highway"), reg["dem"], area,
+                               bridges.settings(getattr(profile, "output", None)))
     return has_veg
 
 
@@ -210,7 +214,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         cache_dir = _osm_cache_dir(profile, dem_path)
         has_veg = _load_landcover(reg, area, profile, cache_dir,
                                   ttl_days=(profile.sources.get("osm", {}) or {}).get("cache_days", 30),
-                                  debug=debug, use_osm=use_osm)
+                                  debug=debug, use_osm=use_osm,
+                                  roads=bool(run_roads or (profile.output or {}).get("roads")))
         t["landcover"] = time.time() - t0
     else:
         has_veg = False
@@ -418,12 +423,17 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
                   "fences, poles and houses are not kept off roads")
     if want_roads:
+        from .bridges import settings as _bridge_settings
         from .roadlayer import write_roads_layer
         rrep = write_roads_layer(
             rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
             ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
-            guardrails=False, stripes=(profile.output or {}).get("road_stripes"))
+            guardrails=False, stripes=(profile.output or {}).get("road_stripes"),
+            bridges=_bridge_settings(profile.output))
         report["roads"] = rrep
+    else:
+        from .bridges import clear_csv
+        clear_csv(odir)
     if want_roads or want_objects:
         from .objects import write_road_lines
         write_road_lines(None if want_roads else rgdf, area, odir)
