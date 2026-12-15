@@ -330,3 +330,49 @@ def test_a_small_map_whose_sea_floor_is_a_flat_metre_gets_a_shelf():
     assert hm[(d > 100) & (d < 120)].max() < -2.2
     prof = [hm[(d > a) & (d <= a + 10)].mean() for a in range(0, 200, 10)]
     assert (np.diff(prof) < 0).all()                        # ever deeper: no bar, no flat
+
+
+PS = __import__("shutil").which("powershell")
+
+
+@pytest.mark.skipif(PS is None, reason="needs Windows PowerShell")
+def test_a_crowded_shore_block_keeps_its_beach(tmp_path):
+    """Six grounds, wet sand and the sea bed in one column of blocks: the beach
+    stays, the painted shallows show no sea bed, the sea beyond has it."""
+    import json
+    import subprocess
+    from PIL import Image
+    n, tools = 128, os.path.abspath(os.path.join(ROOT, "enfusion", "tools"))
+    asc = tmp_path / "heightmap.asc"
+    row = [f"{v:.2f}" for v in np.interp(np.arange(n), [0, 70, 80, 127], [-20, -1.0, 0.0, 12.0])]
+    asc.write_text(f"ncols {n}\nnrows {n}\nxllcorner 0\nyllcorner 0\ncellsize 2.0\nNODATA_value -9999\n"
+                   + (" ".join(row) + "\n") * n)
+    hand = tmp_path / "handoff"
+    hand.mkdir()
+    # block column 2 is cells 64-95: sea bed to 66, then wet sand, sand, dune
+    # (the weakest: 3 cells), cut bank, golden grass
+    at = {"wet_sand": (67, 82), "sand": (82, 85), "dune": (85, 88), "cut_bank": (88, 92),
+          "dry_grass": (92, 128)}
+    order = ["grass"] + [s for s in E.SURFACE_PAINT_ORDER if s in at]
+    Image.fromarray(np.zeros((n, n), np.uint8)).save(hand / "surface_grass.png")
+    for s, (a, b) in at.items():
+        m = np.zeros((n, n), np.uint8)
+        m[:, a:b] = 255
+        Image.fromarray(m).save(hand / f"surface_{s}.png")
+    (hand / "surface_layers.json").write_text(json.dumps(E.build_surface_layers(dict.fromkeys(order, 1))))
+    addon, terr = tmp_path / "addon", tmp_path / "addon" / "Terrain"
+    r = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                        f"""$ErrorActionPreference = 'Stop'
+& '{tools}\\New-BiomeBrainAddon.ps1' -AddonDir '{addon}' -Title t -Cells {n} -CellSize 2
+& '{tools}\\Write-TerrainHeights.ps1' -Asc '{asc}' -TerrainDir '{terr}' -NoBackup
+& '{tools}\\Write-SurfaceLayers.ps1' -TerrainDir '{terr}' -Handoff '{hand}'
+"""], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    line = next(ln for ln in r.stdout.splitlines() if ln.startswith("surfaces:"))
+    share = {k: float(v) for k, v in re.findall(r"(\w+) ([0-9.]+)%", line)}
+    assert "max 5 materials in a block" in line and "4 of 16 blocks had more than 5 materials" in line
+    # shares of the map's width: every ground of the crowded blocks is there
+    assert share["BB_Sand_01"] > 1.5 and share["BeachGrass_01"] > 1.5 and share["BB_CutBank_01"] > 2
+    assert share["BB_WetSand_01"] > 13                      # 15 cells, and the 3 of sea bed in its block
+    assert 48 < share["SeaBed_01"] < 51.5                   # only the blocks out at sea (cells 0-63)
+    assert (addon / "Terrains" / "BiomeBrain" / "BB_WetSand_01.emat.meta").exists()
