@@ -259,7 +259,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `barrier=hedge` and `retaining_wall` lines are laid too. Street lamps
    only downtown (commercial lots closed over the streets between them, in
    pieces of 1.5 ha or more): every 30 m on each side of a `median_roads`
-   street, 45 m on the others, none on a median; tall lamps on a 32 m grid in
+   street, 45 m on the others, none on a median, on the sidewalk (2.2 m in
+   front of the lot line where it is 3 m or wider, else 0.6 m; a mapped
+   footway does not keep a lamp off); tall lamps on a 32 m grid in
    parking lots over 800 m2; mapped `highway=street_lamp` anywhere. Benches
    on the median of a `median_roads` street (40 m) and on the sea side of a
    `beach_roads` street (45 m, facing the sea), mapped benches and bins, and
