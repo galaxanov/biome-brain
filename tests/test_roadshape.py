@@ -323,6 +323,17 @@ def test_a_low_bridge_without_a_deck_does_not_dam_the_river(bridges):
     assert np.abs((out - dem)[dem < 99]).max() < 0.05
 
 
+def test_the_ground_at_a_decks_ends_is_levelled():
+    area = _area()
+    dem = _dem(area, lambda x, z: np.where(np.abs(z - 300) < 25, 80.0, 100.0 + 0.2 * (x - 300)))
+    rows = [({"highway": "primary", "bridge": b}, [(300, z0), (300, z1)])
+            for b, z0, z1 in (("F", 20, 255), ("T", 255, 345), ("F", 345, 580))]
+    _sh, out = _laid(area, dem, rows, {"bridges": True})
+    for z in (262.0, 338.0):                                  # on the bridge way, on land
+        a, b = rs.Ground(area, out)(np.array([296.0, 304.0]), np.full(2, z))
+        assert abs(a - b) < 0.1
+
+
 def test_bed_off_returns_the_same_heights():
     area = _area()
     dem = _dem(area, lambda x, z: 100 + 0.3 * x)

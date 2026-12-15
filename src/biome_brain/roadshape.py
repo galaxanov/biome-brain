@@ -708,7 +708,8 @@ class Shaped:
             deck_at[a:b + 1] = True
         # a mapped bridge without a deck lies on the ground as it is: a bed
         # there would dam the water under it
-        low = np.array([self.bridge[w] for w, _r in ch.ways])[ch.of] & ~deck_at
+        low = np.array([self.bridge[w] and not deck_at[ch.of == k].any()
+                        for k, (w, _r) in enumerate(ch.ways)])[ch.of]
         pins.update({int(k): float(g[k]) for k in np.flatnonzero(low)})
         for o in done:                        # the roads it meets that go first
             by = float(o.flat.max() + flat.max())
