@@ -348,7 +348,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - `output.brush: false` gives the old scatter back; a wrong setting stops
      the profile load. `report.json`: `brush` (`gap_ha`, `brush_ha`) and
      `features.brush` (`bushes`, `models`, `shrub_ha`, `shrub_covered`).
-   - Full-size maps get many bushes (about 1.1 million on `point-sur-20k`):
+   - Full-size maps get many bushes (about 1 million on `point-sur-20k`, a third of it with `passes: 1`):
      `passes: 1` or `min_height_m: 1.5` is the lever.
 
    Objects, fences and
