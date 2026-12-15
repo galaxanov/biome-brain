@@ -717,14 +717,18 @@ class Shaped:
                     done.append(ch)
 
     def _decks(self, dem, bridges) -> list:
-        """[(points on the deck, height at its start, at its end)]."""
+        """[(points on the deck, height at its start, at its end, how far each
+        end is lifted over the road: bridges._over_water)]."""
         from . import bridges as bm
         out = []
-        for way, _sp, deck, _nb in bm.fits(bm.road_lines(self.roads, self.area), dem,
-                                           self.area, bridges).values():
+        found = [deck for _w, _sp, deck, _nb in bm.fits(
+            bm.road_lines(self.roads, self.area), dem, self.area, bridges).values()]
+        bm.keep_decks(self.roads, found, self.area.bounds[:2])
+        for deck in found:
             if deck:
+                way = deck["way"]
                 t = np.linspace(deck["a"], deck["b"], max(2, int((deck["b"] - deck["a"]) / 2)))
-                out.append((way.many(t), deck["y0"], deck["y1"]))
+                out.append((way.many(t), deck["y0"], deck["y1"], deck.get("lift", (0.0, 0.0))))
         return out
 
     def _profile(self, ch, ground, decks, done) -> None:
@@ -742,13 +746,15 @@ class Shaped:
         g = np.interp(i, i[ok], g[ok])
         pins, deck_at = {}, np.zeros(len(p), bool)
         flat = half + np.maximum(self._per_station(ch, "shoulder_m"), 0.75 * self.area.cell_m)
-        for line, y0, y1 in decks:
+        lifts = {}                            # per end of a deck: how far the road climbs to it
+        for line, y0, y1, (up0, up1) in decks:
             d, at = tree.query(line[[0, -1]])
             if d.max() > STEP_M * 1.5:
                 continue
             a, b = int(at[0]), int(at[1])
             if a > b:
-                a, b, y0, y1 = b, a, y1, y0
+                a, b, y0, y1, up0, up1 = b, a, y1, y0, up1, up0
+            lifts.update({a: abs(up0), b: abs(up1)})
             for k in range(a, b + 1):
                 g[k] = pins[k] = y0 + (y1 - y0) * (k - a) / max(b - a, 1)
             deck_at[a:b + 1] = True
@@ -778,6 +784,8 @@ class Shaped:
         for k, v in pins.items():
             if not deck_at[k]:
                 ch.extra[k] = abs(v - g[k])
+        for k, up in lifts.items():
+            ch.extra[k] = up
         for k in range(1, len(p)):
             ch.extra[k] = max(ch.extra[k], ch.extra[k - 1] - JOIN_RAMP * STEP_M)
         for k in range(len(p) - 2, -1, -1):
@@ -1127,7 +1135,7 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
         return (not one or a[1] == b[1]) and all(_plain(out.at[a[0], c]) == _plain(out.at[b[0], c])
                                                 for c in ONE_WAY_IF if c in out.columns)
 
-    first, geoms, order = [], [], []
+    first, geoms, order, water = [], [], [], []
     for n, ch in enumerate(chains):
         k = 0
         while k < len(ch.ways):
@@ -1137,11 +1145,16 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
             q = ch.line[ch.cuts[k]:ch.cuts[j] + 1]
             w, rev = ch.ways[k]
             first.append(w)
+            if "over_water" in out.columns:            # the crossings of all its ways
+                over = (out.at[ch.ways[i][0], "over_water"] for i in range(k, j))
+                water.append(";".join(v for v in over if v and isinstance(v, str)))
             geoms.append(LineString((q[::-1] if rev else q) + (left, bottom)))
             order.append(n)
             k = j
     out = out.iloc[first].reset_index(drop=True).set_geometry(geoms, crs=roads.crs)
     out["bb_order"] = order
+    if water:
+        out["over_water"] = water
     sh.roads = out
     sh.report.update(chains=len(chains), ways=len(rows))
     for name, part in (("main", [c for r, c in moved if r <= MAIN_RANK]),

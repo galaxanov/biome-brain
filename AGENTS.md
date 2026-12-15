@@ -703,9 +703,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    trees, fences and houses are kept off its line like any road. Caps:
    `max_pieces` 200, `max_pillars` 400. `report.json` `roads.bridges` lists
    each deck (pieces, pillars, heights, approach grades) and the bridge ways
-   left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
-   Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
-   River, three side roads), 33 pieces and 68 pillars (about 100 entities).
+   left on the ground (`not_decked`, why). Point Sur 20 km: 15 decks (Bixby
+   Creek with its own model, Rocky Creek 117 m, the Little Sur and the Big Sur
+   River, eleven side roads), 38 pieces and 31 pillars (about 70 entities).
    An end of a road on a deck, where the next spline of the same road takes
    over, or where a paved side road stops on another road's asphalt carries
    `| flush: start|end|start+end |` in its `roads.layer` line
@@ -713,6 +713,18 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    asphalt runs up to it instead of fading out over its last 4 m. Road-bed
    paint stays under a deck's ends where the ground is less than 2 m below
    (`bridges.UNDER_CLEAR_M`), or plants stand through the deck.
+   **Bridges over rivers** get a deck whatever the drop: a way mapped as a
+   bridge (roads and tracks, not foot trails) that crosses a mapped
+   `waterway=river` or canal. `load_roads` marks it (column `over_water`; the
+   waterways of the features export, read with or without it). The deck covers
+   the channel and 2 m of each bank, past the mapped way's end by up to 10 m,
+   its underside 0.6 m over the water at least; where the road is lower the
+   deck is lifted (`lift_m`) and the road beds climb to it over 20-40 m; it is
+   never steeper than `max_grade`. A bridge over a creek gets a deck the same
+   way (0.2 m of air) unless it would lift the road over 1 m: then the creek
+   keeps its culvert, as under any road. Point Sur 20 km: 15 decks (6 without
+   this rule), among them both Coast Road bridges over the Little Sur; 4
+   bridge ways of foot trails over a drop stay on the ground. Carmel: none.
    A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
    Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
    `_Arch`, `_North`) take the place of the deck pieces and piers in
