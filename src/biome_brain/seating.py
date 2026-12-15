@@ -61,6 +61,8 @@ def seat_rocks(bundle: str, area) -> dict:
     for r, d, ok, y in zip(mine, sink, fits, g):
         r["fits"] = bool(ok)
         r["y"], r["dy"] = float(y - d), -float(d)
+    for r in rows:
+        r.setdefault("dy", 0.0)      # beach stairs and driftwood: on the ground, also after settling
     write_object_csv([r for r in rows if r.get("fits", True)], path)
     rep = {"rocks": int(fits.sum()), "too_steep": int((~fits).sum())}
     print(f"  rocks  : {rep['rocks']} boulders seated in the ground, {rep['too_steep']} left out on "

@@ -304,7 +304,7 @@ def test_a_stair_flight_goes_where_the_bluff_fits_it():
 def test_the_plugin_sinks_only_the_placeholder_rocks():
     src = open(os.path.join(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain",
                             "BB_Features.c"), encoding="utf-8").read()
-    assert re.search(r'kind == "rocks" && placeholder\)\s*pos\[1\] = pos\[1\] - ROCK_SINK_M', src)
+    assert re.search(r'kind == "rocks" && placeholder && nums\.Count\(\) < 8\)[^\n]*\s*pos\[1\] = pos\[1\] - ROCK_SINK_M', src)
 
 
 def test_beach_props_are_stock_models():

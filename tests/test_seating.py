@@ -47,7 +47,7 @@ def test_the_seated_boulders_keep_their_sink_in_the_csv(tmp_path):
     assert seating.seat_rocks(str(tmp_path), area) == {"rocks": 1, "too_steep": 1}
     rows = _read_csv(tmp_path / "objects" / "rocks.csv")
     assert [r["prefab"] for r in rows] == ["PLACEHOLDER_ROCK_A", "{X}Prefabs/a_stair.et"]
-    assert rows[0]["dy"] == pytest.approx(-0.3, abs=0.02) and "dy" not in rows[1]
+    assert rows[0]["dy"] == pytest.approx(-0.3, abs=0.02) and rows[1]["dy"] == 0
     assert rows[0]["y"] == pytest.approx(18.0 + rows[0]["dy"], abs=0.02)
 
 

@@ -349,7 +349,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
    (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
    holds boulders in and beside the channels (`PLACEHOLDER_ROCK_A/B/C`, mapped
-   by `rock_a/b/c`; denser where the channel falls over 2%).
+   by `rock_a/b/c`; denser where the channel falls over 2%). Each boulder goes
+   into the ground until its low side rests (`seating.py`; the row's 9th
+   number, metres over the ground); one that would be all but buried, on
+   ground too steep for it, is left out. The canyon floors' stones, root
+   plates and branch piles sit the same way.
 
    **Edge paint** (optional, profile keys `output.verge`, `output.cut_bank`,
    `output.creek_fringe`: `true` or a dict of settings; `enabled: false`
@@ -498,12 +502,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - A prefab of Biome Brain's own (`/BiomeBrain/`) is placed only once its
      `.xob` is in `enfusion/addon`; the log names the ones left out. A
      `enfusion/notches/<name>.json` (`notches.py`) also cuts the terrain down
-     to that model's floor, as the last height step: lowering only, on cells of
+     to that model's floor, as the last height step (held again after the bridge
+     banks and the river channels): lowering only, on cells of
      2 m or less, noted in `objects/notches.json`. Move such a row and the map
      must be exported again (a re-pick leaves the model out). The sea cave at
      Bixby Creek beach is the only one so far: `docs/bixby-cave.md`.
    Forest areas in `handoff/vegetation_outlines.txt` are cut back from the
-   roads of `roads.layer` (half the road width plus 1 m), merged per forest
+   roads of `roads.layer` (half the road width plus 1 m) and 8 m back from open
+   beach sand (`enfusion.SAND_CLEAR_M`: the riparian band followed a creek over
+   the beach to the sea), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
    tree type they touch) and carry a density scale that keeps a
    map near 60,000 trees, lone trees included (redwood and riparian are
@@ -1132,7 +1139,7 @@ and rock (`output.shoreline`). A terrain block (32 cells) holds 5 materials. Whe
 meet, the writer keeps the road and river beds, the wet sand and the sea bed first, gives a shore block's sea bed to its wet sand or rock (a straight edge
 in 3-5 m of water, not in the beach), drops the `verge`
 first and the `creek_fringe` next (`DropFirst`), then the others with the
-least paint in the block (beside wet sand, sand and dune
+least paint in the block (beside wet sand, sand, dune and canyon floor
 count 8 times their paint: a beach that went ended at a straight 64 m edge), gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
 `dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,

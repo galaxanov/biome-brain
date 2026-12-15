@@ -31,8 +31,8 @@ A notch file named after a prefab (`enfusion/notches/<name>.json`) turns this on
 - The ground is only ever lowered, at the vertices of the cells the polygon
   touches. The floor starts from the ground at the `sill`, so it follows a beach
   whose height changes.
-- It is the last step on the heights, after the sea floor (and after the shore
-  step, where a build has one). A window and the full map get the same cut.
+- It is the last step on the heights, after the sea floor and the shore step, and
+  is held again after the bridge banks and the river channels are cut. A window and the full map get the same cut.
 - No `.xob` in `enfusion/addon`, no row for that prefab, objects off, or cells
   over 2 m: no cut and no model.
 - `objects/notches.json` in the bundle holds what was cut. `biome-brain objects`

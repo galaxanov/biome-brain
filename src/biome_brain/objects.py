@@ -1967,7 +1967,7 @@ def write_object_csv(instances, path):
     text = "".join(f'"{it["prefab"]}" '
                    f'{it["x"]:.3f} {it["y"]:.3f} {it["z"]:.3f} '
                    f'{it["yaw"]:.3f} 0 0 {it["scale"]:g}'
-                   + (f' {it["dy"]:.2f}' if it.get("dy") else "") + "\n" for it in instances)
+                   + (f' {it["dy"]:.2f}' if it.get("dy") is not None else "") + "\n" for it in instances)
     _write_if_changed(path, text)
     return path
 

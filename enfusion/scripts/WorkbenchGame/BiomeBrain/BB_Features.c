@@ -1923,7 +1923,7 @@ class BB_FeatureImporter
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);
-				if (cm != 0)
+				if (cm != 0 || kind == "rocks")   // _z0: no sink when settling either
 				{
 					pos[1] = pos[1] + cm * 0.01;
 					objName += "_z" + cm.ToString();
