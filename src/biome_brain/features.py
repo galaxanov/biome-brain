@@ -678,13 +678,46 @@ def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3), looks=
              "scale": round(float(scale[i]), 2)} for i in range(px.size)]
 
 
+# On a big map the bush budget spread evenly is no scrub at all: 30,000 on the 60
+# km2 of scrub of the 20 km Point Sur map is one bush per 2,000 m2. Past this
+# widening of the spacing the fill keeps it there and covers the scrub nearest
+# the roads, trails and buildings instead, as far out as the budget reaches,
+# with a ragged far edge. (The 5 km test window widens about 3.5 times.)
+SCRUB_WIDEN_MAX = 4.0
+SCRUB_EDGE_M = 60.0
+
+
+def _distance_to_ways(reg, area, step_m=8.0):
+    """(metres to the nearest road, trail or building on a grid of about
+    `step_m`, cells of the map per cell of it), or None where nothing is mapped."""
+    import numpy as np
+    from scipy.ndimage import distance_transform_edt
+    cell = float(area.cell_m)
+    k = max(1, int(round(step_m / cell)))
+    near = None
+    for name in ("road_bed", "buildings"):
+        m = reg.get(name)
+        if m is None or not m.any():
+            continue
+        rows, cols = m.shape
+        pad = np.zeros((-(-rows // k) * k, -(-cols // k) * k), bool)
+        pad[:rows, :cols] = m
+        small = pad.reshape(pad.shape[0] // k, k, pad.shape[1] // k, k).any((1, 3))
+        near = small if near is None else near | small
+    if near is None:
+        return None
+    return distance_transform_edt(~near, sampling=k * cell).astype("float32"), k
+
+
 def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
                     max_count=SCRUB_MAX_BUSHES):
     """Bushes filling the scrub-biome cells in each biome's style (SCRUB_STYLES:
     looks, spacing by density class, size). `scrub_codes` maps biome code ->
     style (a plain set of codes means 'scrub'). Above max_count bushes every
     spacing grows by the same factor, so the fill thins evenly and density
-    classes and styles keep their contrast. Returns World Editor CSV rows."""
+    classes and styles keep their contrast; past SCRUB_WIDEN_MAX times it stops
+    growing and the scrub nearest the roads, trails and buildings is filled
+    (`reg` road_bed, buildings). Returns World Editor CSV rows."""
     import numpy as np
     if biome_id is None or not scrub_codes:
         return []
@@ -710,10 +743,21 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
     grow = 1.0
     if max_count and expect > max_count:
         grow = math.sqrt(expect / max_count)
+    ways = _distance_to_ways(reg, area) if grow > SCRUB_WIDEN_MAX else None
+    if ways is not None:
+        grow = SCRUB_WIDEN_MAX
     rng = np.random.default_rng(seed)
     out = []
     for m, sp, size, looks in parts:
         out += _scatter(m, sp * grow, area, reg, rng, size=size, looks=looks)
+    if ways is not None and len(out) > max_count:
+        dist, k = ways
+        cell = float(area.cell_m) * k
+        x, z = (np.array([r[a] for r in out]) for a in ("x", "z"))
+        row = ((area.rows * float(area.cell_m) - z) / cell).astype(int).clip(0, dist.shape[0] - 1)
+        col = (x / cell).astype(int).clip(0, dist.shape[1] - 1)
+        far = dist[row, col] + rng.uniform(0, SCRUB_EDGE_M, len(out))
+        out = [out[i] for i in np.sort(np.argsort(far, kind="stable")[:max_count])]
     if max_count and len(out) > max_count:   # jitter/edges can overshoot a little
         keep = np.sort(rng.choice(len(out), max_count, replace=False))
         out = [out[i] for i in keep]
