@@ -245,6 +245,16 @@ def _validate(prof: Profile) -> None:
         town_settings(prof.output)
     except ValueError as e:
         raise ProfileError(f"output.town_green {e}") from None
+    # output.beach and terrain.ocean.sea_to_zero_m (beach.py)
+    from .beach import beach_settings, sea_to_zero_m
+    try:
+        beach_settings(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] output.beach: {e}") from None
+    try:
+        sea_to_zero_m(prof.raw)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
     # sources.imagery.satmap_grade: checked at load, not after a long build
     img = prof.sources.get("imagery") if isinstance(prof.sources, dict) else None
     if isinstance(img, dict) and img.get("satmap_grade"):

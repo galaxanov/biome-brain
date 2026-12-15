@@ -723,22 +723,24 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
 
 
 def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
-                          dune_fields=None):
+                          dune_fields=None, sand=None):
     """A light scatter of low bushes on vegetated dunes (enfusion.dune_mask) and
     of single bushes across grass-kind biomes. Returns (dune rows, grass rows).
     The grass of the profile's dune fields (enfusion.dune_field_masks) takes
     the dune scatter on its dune grass and no grass bushes at all, and the
     dune bushes inside a field are thinned so the two together are no more
-    than the map had without the fields: the bushes move, none are added."""
+    than the map had without the fields: the bushes move, none are added.
+    `sand` (beach.sand_mask, profile output.beach) is open beach: no dune
+    bushes on it."""
     from .enfusion import dune_field_masks
     if biome_id is None:
         return [], []
     field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
                              ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None)
-    dunes, grass = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field)
+    dunes, grass = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field, sand)
     if not field:
         return dunes, grass
-    d0, g0 = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, {})
+    d0, g0 = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, {}, sand)
     cell = float(area.cell_m)
     h_m = area.rows * cell
 
@@ -754,14 +756,14 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
     return outside + _thin(inside, room, seed=seed + 3), grass
 
 
-def _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field):
+def _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field, sand=None):
     """open_ground_instances' two scatters, with the dune-field masks `field`
     ({} for none)."""
     import numpy as np
     from .enfusion import dune_mask
     rng = np.random.default_rng(seed)
     sp, keep, size = DUNE_BUSHES
-    dunes = _scatter(_bush_ground(reg, dune_mask(biome_id, reg, ndvi, field)), sp, area, reg,
+    dunes = _scatter(_bush_ground(reg, dune_mask(biome_id, reg, ndvi, field, sand=sand)), sp, area, reg,
                      rng, keep=keep, size=size)
     grass_codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
     grassland = np.isin(biome_id, grass_codes)
@@ -799,12 +801,13 @@ def _gate_free_biome_id(profile, biome_id, ndvi, area):
     return base if opened.any() else None
 
 
-def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count):
+def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, sand=None):
     """(dune rows, grass rows) of open_ground_instances, thinned to the open
     ground's share of max_count (OPEN_GROUND_MAX_SHARE)."""
     from .profile import dune_fields
     dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi,
-                                         dune_fields=dune_fields(getattr(profile, "output", None)))
+                                         dune_fields=dune_fields(getattr(profile, "output", None)),
+                                         sand=sand)
     open_max = int(max_count * OPEN_GROUND_MAX_SHARE)
     if len(dunes) + len(grass) > open_max:
         n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))
@@ -813,19 +816,26 @@ def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count):
 
 
 def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
-                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES) -> dict:
+                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES, rgb=None) -> dict:
     """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
     the dune and grassland scatter (open_ground_instances), kept clear of the
     trees in `avoid`. At most max_count bushes in all, the scrub fill first.
     The scrub the lidar gate kept (imagery.open_scrub_to_grass) adds no bush:
-    the total stays at what the NDVI rule alone would have given."""
+    the total stays at what the NDVI rule alone would have given. With the
+    profile's output.beach, the bright beach sand gets no dune bushes
+    (beach.sand_mask; `rgb`, the satellite colours on the grid)."""
     scrub, dunes, grass = [], [], []
+    sand = None
     if profile is not None and biome_id is not None:
-        dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count)
+        from .beach import beach_settings, sand_mask
+        cfg = beach_settings(getattr(profile, "output", None))
+        if cfg and ndvi is not None:
+            sand = sand_mask(biome_id, reg, ndvi, cfg, rgb)
+        dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, sand)
         room = max_count - len(dunes) - len(grass)
         base = _gate_free_biome_id(profile, biome_id, ndvi, area)
         if base is not None:
-            d0, g0 = _open_ground_capped(base, area, reg, profile, ndvi, max_count)
+            d0, g0 = _open_ground_capped(base, area, reg, profile, ndvi, max_count, sand)
             s0 = scrub_instances(base, density_class, area, reg, _scrub_codes(profile.biomes),
                                  max_count=max_count - len(d0) - len(g0))
             room = min(room, len(s0) + len(d0) + len(g0) - len(dunes) - len(grass))
@@ -868,7 +878,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
-                         density_class=density_class, ndvi=ndvi,
+                         density_class=density_class, ndvi=ndvi, rgb=rgb,
                          avoid=_read_rows(trees["files"]["trees_csv"]))
     report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"],
                          **scrub["counts"]},

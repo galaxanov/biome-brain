@@ -184,8 +184,10 @@ def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
         epsg = f"EPSG:{area.crs.to_epsg()}"
     except Exception:
         epsg = str(area.crs)
-    ocean_cfg = (profile.raw.get("terrain", {}) or {}).get("ocean", {}) or {}
-    sea_level = float(ocean_cfg.get("sea_level_m", 0.0))
+    # the sea level of the bundle's own heights (0 when terrain.ocean.
+    # sea_to_zero_m moved the sea_level_m line to the game's ocean)
+    from .beach import bundle_sea_level
+    sea_level = bundle_sea_level(profile.raw)
     layers, empty = _layers(report)
 
     manifest = {

@@ -299,12 +299,29 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
         t["seabed"] = time.time() - t0
 
+    # the waterline ramp on sand shores and the game's sea level at 0 m
+    # (output.beach, terrain.ocean.sea_to_zero_m), as bundle-full does; the
+    # sand here is told by the NDVI alone (the colours come later)
+    from .beach import shore_heights
+    beach_rep = {}
+    for key in ("dem", "heightmap"):
+        arr = reg["dem"] if key == "dem" else heightmap_dem
+        if arr is None:
+            continue
+        zs, rep = shore_heights(arr, reg["land"], reg["ocean"], area.cell_m, profile,
+                                biome_id=biome_id, reg=reg, ndvi=ndvi,
+                                log=print if key == "dem" else (lambda *a: None))
+        if rep:
+            arr[...] = zs
+            beach_rep = beach_rep or rep
     t0 = time.time()
     report = export_phase1(reg, biome_id, zone, area, profile, out_root,
                            density=density, density_class=density_class,
                            heightmap_dem=heightmap_dem)
     if has_veg:
         report["confusion"] = confusion_table(reg, profile)
+    if beach_rep:
+        report["beach"] = beach_rep
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
     rgb_grid = None          # the same colours on the terrain grid (tree finder)
@@ -337,8 +354,10 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                       "cell_m": round(sat_area.cell_m, 3)}
         if sm:
             from .imagery import clean_satellite_png
+            from .beach import beach_settings, bundle_sea_level
             _sc = clean_satellite_png(os.path.join(out_root, profile.name),
-                                      sea_level_m=TerrainParams.from_profile(profile.raw).sea_level_m)
+                                      sea_level_m=bundle_sea_level(profile.raw),
+                                      beach=beach_settings(profile.output))
             report["satellite_map"] = {**sm, **(_sc or {})}
             # dry-season colour on the grass (sources.imagery.satmap_grade);
             # rgb_grid above stays ungraded for the tree finder
@@ -363,7 +382,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         # and roads are cut in, and the lone trees share their tree total
         hoff = export_enfusion(reg, biome_id, density_class, area, profile,
                                os.path.join(out_root, profile.name, "handoff"),
-                               ndvi=ndvi, outlines=False)
+                               ndvi=ndvi, outlines=False, rgb=rgb_grid)
         report["handoff"] = hoff
     # Optional: man-made object export (building footprints -> World Editor CSV).
     # Off by default; enable with output.objects (true, or a settings dict
@@ -425,6 +444,14 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     if want_roads or want_objects:
         from .objects import write_road_lines
         write_road_lines(None if want_roads else rgdf, area, odir)
+    from .beach import beach_settings, write_beach_props
+    if beach_settings(profile.output):
+        # stairs, driftwood and granite stones (output.beach.props) into
+        # rocks.csv, and the river boulders off the open sand
+        brep = write_beach_props(bundle, area, profile, biome_id=biome_id, reg=reg,
+                                 ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
+        if brep:
+            report["beach"] = {**report.get("beach", {}), "props": brep}
     roadside = streets = None
     if want_objects:
         # the fences the imagery shows beside main roads, as lines beside

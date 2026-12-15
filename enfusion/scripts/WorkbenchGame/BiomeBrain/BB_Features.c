@@ -23,7 +23,7 @@
 
 class BB_FeatureImporter
 {
-	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
+	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders (PLACEHOLDER_ROCK_*) sit this deep in the ground
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
@@ -1530,7 +1530,10 @@ class BB_FeatureImporter
 				continue;
 
 			float yaw = nums[3];
-			if (prefab.StartsWith("PLACEHOLDER_"))
+			// a named model (beach stairs, driftwood: beach.py) stands on the
+			// ground as it is; only the placeholder boulders sink in
+			bool placeholder = prefab.StartsWith("PLACEHOLDER_");
+			if (placeholder)
 			{
 				string key = prefab.Substring(12, prefab.Length() - 12);
 				key.ToLower();
@@ -1560,7 +1563,7 @@ class BB_FeatureImporter
 				continue;
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
-			if (kind == "rocks")
+			if (kind == "rocks" && placeholder)
 				pos[1] = pos[1] - ROCK_SINK_M;
 			serial++;
 			IEntitySource e = m_API.CreateEntity(prefab, Tagged("BB_Obj_" + kind + "_" + serial.ToString()), layerId, null, pos, Vector(0, yaw, 0));

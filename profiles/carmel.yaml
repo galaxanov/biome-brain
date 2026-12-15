@@ -128,7 +128,13 @@ terrain:
   # The DEM has no nodata: the sea is the ocean-connected ground at or under
   # 1 m (CoNED sea floor). flat_water_max_m catches any dead-flat 1.143 m lidar
   # water fill left at the shore; the restored beach slopes, so it stays land.
-  ocean: {from_nodata: true, min_area_m2: 20000, sea_level_m: 1.0, flat_water_max_m: 1.6}
+  # sea_to_zero_m: the game's ocean is at 0 m, this DEM's sea level at 1.0 m
+  # (NAVD88, about mean sea level at Monterey). Without a seabed step the 0-1 m
+  # sea floor and lower beach stood dry and unpainted in the game (13 ha). The
+  # heightmap moves the 1.0 m line to 0 m: the sea drops 1 m, land from 1 to
+  # 4 m less and less (the beach a little steeper), ground over 4 m stays.
+  ocean: {from_nodata: true, min_area_m2: 20000, sea_level_m: 1.0, flat_water_max_m: 1.6,
+          sea_to_zero_m: 4.0}
   fog: {top_m: 450, fade_m: 150, reach_m: 6000}
   moisture: {fog: 0.4, canyon: 0.3, shade: 0.2, stream: 0.1}
   insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
@@ -273,6 +279,14 @@ output:
   # The heightmap keeps the DEM's own 1 m CoNED sea floor: the seabed step
   # would overwrite it with the coarser CUDEM (about 3.4 m) it fetches.
   seabed: false
+  # Carmel Beach is white sand (NAIP RGB 235-245, NDVI about -0.02), which the
+  # coast rule painted as dune grass: the no-biome coast that the satellite
+  # shows bare and bright is sand, the satellite's shore clean-up no longer
+  # takes the sand for surf, and the sea floor meets the sand without the
+  # lidar/CoNED step (src/biome_brain/beach.py). Defaults shown.
+  beach:
+    sand_ndvi_max: 0.05
+    sand_bright_min: 170
   # Water, rivers, place names, lone trees, scrub (--features) and roads.layer
   # (--roads) on by default for this map.
   features: true
