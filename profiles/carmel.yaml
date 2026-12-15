@@ -300,8 +300,8 @@ output:
     unclassified: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
   # No count limits (output.limits, output.scattered_trees): every crown the
   # lidar shows is a tree, in town and out, and the forests stand at their
-  # canopy cover. The noroofs canopy has 186,900 crown tops of 5 m+ (4 m
-  # apart) in the window, 60,600 of them outside the CALVEG forest polygons.
+  # canopy cover (500 trees per ha where it is closed). The tree step finds
+  # 34,751 crown tops in the window, 18,607 of them in town.
   # Object export on for `run` (a dict without enabled: false). Road-side
   # fences as in big-sur (grassland only, NAIP confirmed: expect few in town).
   # The building source is left to the build (--objects-source, or the GUI's

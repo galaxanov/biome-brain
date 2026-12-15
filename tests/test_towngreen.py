@@ -310,3 +310,32 @@ def test_the_step_runs_the_same_every_time(tmp_path):
     first = ST._snapshot(bundle)
     E.write_bundle_vegetation_outlines(bundle)          # `enfusion --write`: from the bundle alone
     assert ST._snapshot(bundle) == first
+
+
+def test_no_tree_bush_or_forest_in_a_pool_or_a_house_outside_the_town(tmp_path):
+    from shapely import affinity, union_all
+    plain, _chm = _town_bundle(tmp_path / "a")
+    out = box(*TOWN_BOX)
+    # a pool over half the garden, a pitch on a town pine, another in the forest
+    tree = next(t for t in _tree_rows(plain) if 110 < t[1] < 150 and out.contains(Point(t[1], t[2])))
+    wood = max((p for ft, _b, _s, p in ST._areas(plain) if ft != "scrub"), key=lambda p: p.area)
+    spot = wood.representative_point().buffer(6)
+    pools = [box(270, 280, 278, 290), Point(tree[1], tree[2]).buffer(4), spot]
+    f = tmp_path / "osm.gpkg"
+    gpd.GeoDataFrame({"leisure": ["swimming_pool", "pitch", "pitch"]},
+                     geometry=[affinity.translate(p, ST.LEFT, ST.BOTTOM) for p in pools],
+                     crs=ST.CRS).to_file(f, layer="leisure", driver="GPKG")
+    bundle, _chm = _town_bundle(tmp_path / "b", cfg={"paved": {"path": str(f)}})
+    pool = union_all(pools)
+    rows = _tree_rows(bundle) + _tree_rows(bundle, "scrub.csv")
+    assert rows and not any(pool.contains(Point(r[1], r[2])) for r in rows)
+    assert any(pool.contains(Point(r[1], r[2])) for r in _tree_rows(plain, "scrub.csv"))
+    assert all(p.intersection(spot).area < 0.1 * spot.area for ft, _b, _s, p in ST._areas(bundle) if ft != "scrub")
+
+    # a building only the object export knows, in the forest outside the town
+    path = os.path.join(plain, "objects", "buildings.geojson")
+    g = gpd.read_file(path).to_crs(ST.CRS)
+    g.loc[len(g)] = {"geometry": affinity.translate(spot, ST.LEFT, ST.BOTTOM)}
+    g.to_file(path, driver="GeoJSON")
+    E.write_bundle_vegetation_outlines(plain)
+    assert all(p.intersection(spot).area < 0.1 * spot.area for ft, _b, _s, p in ST._areas(plain) if ft != "scrub")

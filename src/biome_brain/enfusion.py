@@ -1560,6 +1560,9 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if tshape is not None:
             clear = tshape if clear is None or clear.is_empty else clear.union(tshape)
             print(f"  town   : {tshape.area / 1e4:,.0f} ha cut out of the forest areas")
+        keep = towngreen.forest_keepout(bundle_dir, area, tset, bundle_trees.LONE_BUILDING_M)
+        if keep is not None:
+            clear = keep if clear is None or clear.is_empty else clear.union(keep)
     if lidar:
         # where no tree can stand: once, for the groves and the lone trees
         ground = bundle_trees.tree_ground(bundle_dir, area, inputs.get("sea_level_m"))

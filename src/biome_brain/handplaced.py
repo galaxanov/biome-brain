@@ -540,7 +540,9 @@ def nested(prefab) -> int:
     """The doors, windows and furniture a stock building carries as entities
     (0 for any other model)."""
     kind, val = KNOWN.get(prefab, (None, None))
-    return int(val.get("nested", 0)) if kind == "building" else 0
+    if kind != "building":                      # a model of the town pick (town.py)
+        val = stockmodels.TOWN_MODELS.get(prefab) or {}
+    return int(val.get("nested", 0))
 
 
 def write_rows(rows, path) -> None:

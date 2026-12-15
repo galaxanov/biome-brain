@@ -565,6 +565,12 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     if houses:
         house_m = towngreen.distance_to(houses, x, z)
         drop("in or against a house in town", in_town & (house_m < towngreen.TOWN_TRUNK_CLEAR_M))
+    pools: list = []
+    if town_cfg is not None and town is not None and town.shape == area.shape:
+        pools = towngreen.no_tree_shapes(town_cfg, area)
+        if pools:
+            drop("in a pool or on a sports pitch",
+                 towngreen.distance_to(pools, x, z) < towngreen.TOWN_TRUNK_CLEAR_M)
     if len(keep_out["lines"]) or len(keep_out["hedges"]):
         wall_m, hedge_m = towngreen.keepout_distances(keep_out, x, z)
         drop("in a garden wall, fence or hedge in town",
@@ -650,6 +656,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
                 wall_m, hedge_m = towngreen.keepout_distances(keep_out, fx, fz)
                 far = (wall_m >= towngreen.TREE_WALL_CLEAR_M) & (hedge_m >= towngreen.TREE_HEDGE_CLEAR_M)
                 fx, fz, fh = fx[far], fz[far], fh[far]
+            if len(fx) and pools:
+                far = towngreen.distance_to(pools, fx, fz) >= towngreen.TOWN_TRUNK_CLEAR_M
+                fx, fz, fh = fx[far], fz[far], fh[far]
             n_fill = len(fx)
             tx, tz, th = np.r_[tx, fx], np.r_[tz, fz], np.r_[th, fh]
             t_town = np.r_[t_town, np.ones(n_fill, bool)]
@@ -699,6 +708,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
                                      hedge_spacing_m=town_cfg["hedge_spacing_m"])
         if gb and houses:
             d = towngreen.distance_to(houses, [b[0] for b in gb], [b[1] for b in gb])
+            gb = [b for b, di in zip(gb, d) if di >= towngreen.BUSH_HOUSE_CLEAR_M]
+        if gb and pools:
+            d = towngreen.distance_to(pools, [b[0] for b in gb], [b[1] for b in gb])
             gb = [b for b, di in zip(gb, d) if di >= towngreen.BUSH_HOUSE_CLEAR_M]
         if gb and (len(keep_out["lines"]) or len(keep_out["hedges"])):
             wall_m, hedge_m = towngreen.keepout_distances(

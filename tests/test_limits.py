@@ -158,3 +158,10 @@ def test_the_totals_of_a_bundle(tmp_path):
     assert json.load(open(tmp_path / "report.json"))["totals"] == t
     line = counts.summary_line(t)
     assert "no count limits" in line and "\n" not in line and "50 bushes" in line
+
+
+def test_the_entities_inside_town_models_are_counted():
+    from biome_brain import stockmodels
+    from biome_brain.handplaced import nested
+    for prefab, info in {**stockmodels.TOWN_MODELS, **stockmodels.BUILDING_MODELS}.items():
+        assert nested(prefab) == info["nested"]

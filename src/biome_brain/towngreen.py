@@ -69,6 +69,7 @@ TOWN_SURFACES = {"canopy": "pine_floor", "green": "grass", "bare": "dirt",
 # OpenStreetMap paved ground (output.town_green.paved): parking lots and the shopping streets
 PAVED_AMENITY = ("parking", "parking_space", "fuel", "marketplace")
 PAVED_LANDUSE = ("commercial", "retail")
+NO_TREE_LEISURE = ("swimming_pool", "pitch")     # same file: no tree or bush in these
 
 # Canopy fill: tall canopy (CANOPY_FILL_MIN_M, smoothed) that the satellite
 # shows green, off houses, roads and water.
@@ -491,6 +492,39 @@ def paved_mask(spec: dict | None, area) -> np.ndarray | None:
         return np.zeros(area.shape, bool)
     return rasterio.features.rasterize(shapes, out_shape=area.shape, transform=area.transform,
                                        dtype="uint8").astype(bool)
+
+
+def no_tree_shapes(cfg: dict | None, area) -> list:
+    """Swimming pools and sports pitches (OpenStreetMap leisure=swimming_pool
+    and pitch polygons of the town_green.paved file) in local metres: no tree,
+    garden shrub or forest area stands in one. [] without a file."""
+    spec = (cfg or {}).get("paved")
+    if not spec:
+        return []
+    from shapely import affinity
+    left, bottom, _r, _t = area.bounds
+    out = []
+    for _name, g in _read_vectors(spec, area.crs, ["leisure"]):
+        if "leisure" not in g:
+            continue
+        for geom in g.geometry[g["leisure"].isin(NO_TREE_LEISURE).to_numpy()]:
+            if geom is not None and geom.geom_type in ("Polygon", "MultiPolygon"):
+                out.append(affinity.translate(geom, xoff=-left, yoff=-bottom))
+    return out
+
+
+def forest_keepout(bundle: str, area, cfg: dict | None, margin_m: float):
+    """What the forest areas of a town profile are cut by beside the town
+    itself: every building outline and placed model grown margin_m (the town
+    mask is drawn from the land cover's buildings; the object export's source
+    may hold a few more) and the pools and pitches. One geometry or None."""
+    import shapely
+    from .objects import read_town_keepout
+    houses = building_outlines_local(bundle, area) \
+        + read_town_keepout(os.path.join(bundle, "objects"))["models"]
+    parts = [g.buffer(margin_m) for g in houses] + no_tree_shapes(cfg, area)
+    return shapely.union_all([g if g.is_valid else shapely.make_valid(g) for g in parts]) \
+        if parts else None
 
 
 def satellite_brightness(bundle: str, shape) -> np.ndarray | None:

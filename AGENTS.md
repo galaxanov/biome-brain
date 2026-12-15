@@ -312,7 +312,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    a wall or fence and 1.0 m off a hedge bush, a garden shrub 0.6 m and 1.2 m
    (no second hedge on a hedge), and bare soil or gravel under a hedge bush
    becomes lawn (`towngreen.hedge_ground`; `tree_budget.json`
-   `lone.town.bushes_off_garden_lines`, `hedge_ground_cells`). The beach's
+   `lone.town.bushes_off_garden_lines`, `hedge_ground_cells`). No tree, garden
+   shrub or forest area stands in a swimming pool or on a sports pitch of the
+   `town_green.paved` file, and the forest areas are also cut 2.5 m around
+   every building outline and placed model outside the town. The beach's
    open sand stays sand inside the town.
 
    **Feature export** (optional). Add `--features` to also write these files
