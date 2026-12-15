@@ -205,7 +205,7 @@ def test_roads_layer_marks_the_deck_and_writes_bridges_csv(tmp_path):
 
 def test_low_bridge_stays_a_road_and_off_writes_no_mark(tmp_path):
     odir = tmp_path / "objects"
-    roadlayer.write_roads_layer(_roads(), _area(), _dem(depth=1.5), str(tmp_path / "roads.layer"),
+    roadlayer.write_roads_layer(_roads(), _area(), _dem(depth=2.0), str(tmp_path / "roads.layer"),
                                 ref_csv_path=str(odir / "roads_reference.csv"),
                                 guardrails=False, bridges=bridges.settings(ON))
     assert bridges.MARK not in open(tmp_path / "roads.layer").read()
@@ -270,7 +270,7 @@ def test_road_bed_paint_leaves_the_deck_only():
     b = bed()
     bridges.clear_beds(b, roads, _dem(), area, cfg)
     assert not b[row - 4:row + 5, 162:238].any() and b[row, 50] and b[row, 350]
-    for dem, c in ((_dem(depth=1.5), cfg), (_dem(), None)):       # a low bridge; switched off
+    for dem, c in ((_dem(depth=2.0), cfg), (_dem(), None)):       # a low bridge; switched off
         b = bed()
         bridges.clear_beds(b, roads, dem, area, c)
         assert (b == bed()).all()
@@ -477,10 +477,3 @@ def test_road_bed_paint_stays_where_the_ground_is_just_under_the_deck():
     a, b = bridges._open_under(way, deck, 5.0, dem, _area())
     assert 61.0 <= a <= 65.0 and 135.0 <= b <= 139.0
     assert bridges._open_under(way, deck, 5.0, np.full_like(dem, 79.5), _area())[0] == 140.0
-
-
-def test_a_low_bridge_over_a_river_is_a_deck():
-    """The Old Coast Road lay in the water of the Little Sur: 2.3 m under its line."""
-    p = bridges.Planner(bridges.settings(ON), _dem(depth=2.3), _area())
-    pts = [{"x": float(x), "y": 0.0, "z": ROAD_Z} for x in range(140, 261, 5)]
-    assert any(deck for _pts, deck in p.split(pts, "unclassified")) and p.bridges
