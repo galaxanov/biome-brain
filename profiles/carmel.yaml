@@ -322,14 +322,15 @@ output:
     residential: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
     unclassified: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
   # No count limits (output.limits, output.scattered_trees): every crown the
-  # lidar shows is a tree, in town and out, and the forests stand at their
-  # canopy cover (500 trees per ha where it is closed). The tree step finds
-  # 34,751 crown tops in the window, 18,607 of them in town.
-  # An option for the forests round the town: trees for every lidar crown top
-  # instead of canopy cover. Cover plants about 410 trees per ha where the
-  # lidar shows 46 wide crowns; 5 per crown (about 230 per ha) comes nearer to
-  # the satellite's stands with their glades. Off: the cover rule.
-  # trees_per_crown: 5
+  # lidar shows outside the forests is a tree, in town and out.
+  # The forests round the town plant 8 trees for every lidar crown top (no
+  # limit on the count), and the lidar's clearings of 100 m2 or more stay open.
+  # 8 was chosen by cover: the stock trees' own crowns (measured on their game
+  # models, planted as in our built worlds) against the lidar canopy over 5 m,
+  # patch by patch. Mean error 5: 0.23, 6: 0.21, 7: 0.19, 8: 0.17. The pines
+  # still stand thinner than the lidar (0.64 against 0.82: the game's pines
+  # are slim), the oaks and creek woods a little fuller (0.94 against 0.81).
+  trees_per_crown: 8
   # Object export on for `run` (a dict without enabled: false). Road-side
   # fences as in big-sur (grassland only, NAIP confirmed: expect few in town).
   # The building source is left to the build (--objects-source, or the GUI's

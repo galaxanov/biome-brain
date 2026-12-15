@@ -361,6 +361,31 @@ def test_trees_per_crown_plants_by_the_crown_tops_not_the_cover(tmp_path):
     assert 0 < _planted(bundle) < cover
 
 
+def test_the_lidar_clearings_are_cut_out_of_the_forest_not_of_the_scrub(tmp_path):
+    import geopandas as gpd
+    import rasterio
+    from rasterio.transform import from_origin
+    a = np.full((200, 200), 30, "uint8")                        # 15 m canopy, 1 m cells
+    a[40:56, 40:56] = 2                                         # a clearing of 256 m2
+    a[100:104, 20:180] = 0                                      # a gap 4 m wide: too narrow
+    a[140:148, 60:68] = 0                                       # 64 m2: too small
+    a[140:160, 140:160] = 255                                   # not surveyed
+    chm = str(tmp_path / "chm.tif")
+    with rasterio.open(chm, "w", driver="GTiff", width=200, height=200, count=1, dtype="uint8",
+                       crs=CRS, transform=from_origin(0, 200, 1, 1), nodata=255) as d:
+        d.write(a, 1)
+    bounds = (0.0, 0.0, 200.0, 200.0)
+    gaps = E.canopy_gaps(chm, bounds)
+    assert len(gaps) == 1 and abs(gaps[0].area - 256) < 30 and gaps[0].contains(Point(48, 152))
+    for kind, cut in (("coniferous", True), ("scrub", False)):
+        veg = gpd.GeoDataFrame({"forest_type": [kind], "density_class": [4], "biome": ["b"]},
+                               geometry=[box(5, 5, 195, 195)], crs=CRS)
+        whole = sum(b["area"] for b in E.forest_blocks(veg, CRS, bounds))
+        blocks = E.forest_blocks(veg, CRS, bounds, gaps=gaps)
+        assert any(b["poly"].contains(Point(48, 152)) for b in blocks) != cut
+        assert abs(whole - sum(b["area"] for b in blocks) - (256 if cut else 0)) < 40
+
+
 @pytest.mark.parametrize("bad", [0, -1, True, "3", 51, [2]])
 def test_a_wrong_trees_per_crown_is_refused(bad):
     with pytest.raises(ValueError):

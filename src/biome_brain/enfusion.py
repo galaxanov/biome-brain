@@ -1259,6 +1259,35 @@ def canopy_mask(chm_path: str, bounds, cell_m: float = 2.0,
     return out
 
 
+# with output.trees_per_crown, ground inside a forest where the lidar sees
+# nothing this tall, at least this wide and this big, is left unplanted
+GAP_MAX_HEIGHT_M = 5.0
+GAP_MIN_WIDTH_M = 6.0
+GAP_MIN_M2 = 100.0
+
+
+def canopy_gaps(chm_path: str, bounds, cell_m: float = 2.0) -> list:
+    """The clearings the lidar canopy shows, as polygons in map metres: no crown
+    of GAP_MAX_HEIGHT_M, GAP_MIN_WIDTH_M wide and GAP_MIN_M2 or more. Ground the
+    raster does not survey is none."""
+    import shapely
+    from affine import Affine
+    from rasterio.features import shapes
+    from scipy import ndimage
+    from shapely.geometry import shape
+    open_ = canopy_mask(chm_path, bounds, cell_m, min_height_m=0.0)          # surveyed
+    open_ &= ~canopy_mask(chm_path, bounds, cell_m, min_height_m=GAP_MAX_HEIGHT_M)
+    k = max(1, int(round(GAP_MIN_WIDTH_M / cell_m)))
+    open_ = ndimage.binary_opening(open_, np.ones((k, k), bool))
+    lab, n = ndimage.label(open_)
+    small = np.bincount(lab.ravel(), minlength=n + 1) * cell_m ** 2 < GAP_MIN_M2
+    open_[small[lab]] = False
+    del lab
+    grid = Affine(cell_m, 0.0, bounds[0], 0.0, -cell_m, bounds[1] + open_.shape[0] * cell_m)
+    return [shapely.make_valid(shape(g).simplify(cell_m * 0.75)) for g, _ in
+            shapes(open_.astype("uint8"), mask=open_, transform=grid)]
+
+
 def expected_forest_trees(areas, scales) -> float:
     """Trees the forest generators are expected to plant at these scales."""
     return sum(a / 10_000.0 * FOREST_TREES_PER_HA * s
@@ -1318,14 +1347,16 @@ def forest_budget(total: float | None, lone_trees: int = 0) -> float | None:
 
 
 def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict | None = None,
-                  clear=None, riparian=None, roads=None, groves=None) -> list[dict]:
+                  clear=None, riparian=None, roads=None, groves=None,
+                  gaps: list | None = None) -> list[dict]:
     """The forest generator areas of a map, before any density is chosen: one
     dict per outline with `type`, `dc` (density class), `share` (class share),
     `biome`, `prefab`, `area` (m2), `pts` and `local` (the outline, local
     metres), `poly` (the same in map metres) and `grove` (the share of it that
-    came from `groves`). Arguments as write_vegetation_outlines."""
+    came from `groves`). Arguments as write_vegetation_outlines; `gaps`
+    (canopy_gaps) is cut out of the tree areas, not of the scrub."""
     from shapely import affinity
-    from .forestmerge import merge_forests
+    from .forestmerge import cut_out, merge_forests
 
     left, bottom, right, top = bounds
 
@@ -1335,13 +1366,19 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
     if veg is not None and len(veg):
         veg = veg.to_crs(crs) if veg.crs is not None else veg.set_crs(4326).to_crs(crs)
     grove_share: list = []
-    blocks = []
+    blocks, pieces = [], []
     for (ft, dc, share, biome, piece), grove in zip(merge_forests(
             veg, bounds, class_scale=DENSITY_CLASS_SCALE, tree_types=TREE_FOREST_TYPES,
             fold_m2=VEG_FOLD_M2, min_area_m2=VEG_MIN_AREA_M2,
             min_clearing_m2=VEG_MIN_CLEARING_M2, simplify_m=simplify_m,
             clear=to_map(clear), riparian=to_map(riparian), roads=to_map(roads),
             groves=groves, grove_min_m2=GROVE_MIN_M2, grove_share=grove_share), grove_share):
+        pieces.append(((ft, dc, share, biome, grove), piece))
+    if gaps:
+        trees = [p for p in pieces if p[0][0] != "scrub"]
+        pieces = [p for p in pieces if p[0][0] == "scrub"] \
+            + cut_out(trees, gaps, VEG_MIN_AREA_M2)
+    for (ft, dc, share, biome, grove), piece in pieces:
         # the outline is already simplified: this only drops the cuts' extra points
         # (snapped to the written precision in local metres, see _snapped_rings)
         for local in _snapped_rings(piece.exterior.simplify(0.5), left, bottom):
@@ -1666,7 +1703,9 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                            clear=clear,
                            riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
                            roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
-                           groves=groves)
+                           groves=groves,
+                           gaps=canopy_gaps(canopy, bounds)
+                           if lidar and inputs.get("trees_per_crown") else None)
     del veg, groves
     areas, weights = forest_shares(blocks, canopy if lidar else None,
                                    inputs.get("trees_per_crown"))

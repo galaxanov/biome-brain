@@ -332,7 +332,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    lidar forest follow its crowns instead: k trees for every crown top the
    lidar shows in the area (the tops the lone trees stand on), at most 500 per
    hectare. Cover alone plants 420 trees per hectare under wide old crowns
-   (Carmel's pines: 49 crown tops per hectare). `trees_per_crown` in
+   (Carmel's pines: 49 crown tops per hectare). It also leaves the clearings
+   of the lidar open (`enfusion.canopy_gaps`: no crown of 5 m, 6 m wide and
+   100 m2 or more): they are cut out of the tree areas, not of the scrub.
+   `trees_per_crown` in
    `handoff/forest_inputs.json`, then `enfusion --write`, changes a built bundle.
    `output.scattered_trees: <N>` is the most trees that may stand outside the
    mapped forests (a count for the whole map, not a share: 0.1 is refused;
