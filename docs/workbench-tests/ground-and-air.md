@@ -314,10 +314,16 @@ candidate skies put into unused states so one launch compared them.
   is not 0 at fog amount 0. 0.25 and 0.4: nothing to see. 0.6: rock at 1.3 km a
   ghost. 0.6 rising to 1 with the amount: the rock gone. 2 with no height
   pattern: a white-out on the beach, the rock standing out of a low bank.
-- **Exposure**: `TargetEV` -0.5 at a high sun gives a grey noon (ground mean
-  120-129); `TargetBrightness` -0.5 burns the ground out. With a break in the
-  deck the noon ground still burnt out (191-208), so the sun under the deck is
-  1.5 stops weaker from 50 degrees up (`MARINE_LIGHT`).
+- **Exposure**: a grey noon needs the exposure held down, or a shaft of sun
+  through the deck burns the ground out (ground mean 191-208). A higher
+  `TargetEVLimitBright` (-4.25 at 80 degrees) and `TargetEV` -0.5 do that:
+  88-95 on the road and the pasture at 12:00 and 14:00, stock overcast 136-138,
+  no burnt pixel. Wrong ways: a weaker sun (223) and `TargetBrightness` -0.5
+  (236), both open the exposure more.
+- **20 km world** (`point sur 20k c`, after `Update-Atmosphere.ps1 -ShoreMap`,
+  73 s in all, Workbench peak 6.0 GB): swell to 133.5 degrees, forward share
+  1.00; breakers run onto both Point Sur beaches, foam lines parallel to the
+  sand. At 07:30 the 970 m ridge stands inside the cloud, not above it.
 - **One game day** (240 s, a shot every half hour): cloud 09:36-13:30, thinning,
   clear 15:00, sun glow 17:30, high cloud and gold 19:00-20:00, pink 20:30,
   marine layer 02:00, mist thinning 07:30, cloud 08:30. No bad blend.
@@ -442,8 +448,8 @@ against the ridges on the 20 km map only.**
 |---|---|---|---|
 | MarineLayer 07:00, road | a flat grey ceiling, no sun disc, the rock soft, the horizon gone; 500 m to 2 km of sight | white-out under 200 m; a blue sky | `MARINE_MIST` 0.5 or 0.7; a blue sky: item 56 nearer grey |
 | MarineLayer 07:00, hills from the road | the hill tops fade into the grey | cloud pieces standing in the valley; a hard flat cut | base 600 |
-| MarineLayer 07:00, 970 m summit | above the deck: a white floor over the sea, sun, clear air | inside thick fog, or no cloud below | fog falls off with height: see E7 |
-| MarineLayer 12:00 (forced: the summer machine never has it at noon) | a grey ceiling, the ground no brighter than in full sun | blue sky; pale burnt-out grass | `MARINE_CAMERA` TargetEV -0.8 |
+| MarineLayer 07:00, 970 m summit | grey cloud round the ridge, the near trees clear (seen 15 December; a white floor below is not possible, the deck reaches 1400 m) | white-out at arm's length | `MARINE_DECK` top |
+| MarineLayer 12:00 (forced: the summer machine never has it at noon) | a grey ceiling, the ground no brighter than in full sun | blue sky; pale burnt-out grass | `MARINE_CAMERA`: `TargetEVLimitBright` higher |
 | Clear 12:00, road | deep blue sky as stock, near ridges sharp, far ones blue-white one behind the other | milky sky everywhere; grey hills 1 km away | `haze` None, `COAST_HAZE` False |
 | Clear 18:15 | gold on the west slopes, a warm low sky to the west, thin streaks of high cloud | orange everything; a painted ring or seam in the sky; no streaks | `CLEAR_LIGHT_COAST` nearer 1; `cirrus` opacity 0 |
 | Overcast 12:00 (winter) | a high grey sky, wind from the south, clear sight to the far hills | the same picture as the marine layer | |
