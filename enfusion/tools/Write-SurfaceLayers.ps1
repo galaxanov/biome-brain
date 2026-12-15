@@ -68,6 +68,9 @@ $defaults = @{
     # sand: pale dry sand (Dirt_03 tinted; the game ships no sand texture),
     # sand footsteps, nothing growing. SeaBed_01 grew seaweed on the beach.
     sand         = '{C32430231559C6CC}Terrains/BiomeBrain/BB_Sand_01.emat'
+    # wet_sand: the same sand, dark: the swash and the shallow sea floor off a
+    # beach (shoreline.py)
+    wet_sand     = '{C77627BF5454F58D}Terrains/BiomeBrain/BB_WetSand_01.emat'
     rock         = '{F606AF5AE35A6C4C}Terrains/Common/Surfaces/Rock_01.emat'
     water_edge   = '{C46E7B12213D58DE}Terrains/Common/Surfaces/Grass_03_coastal.emat'
     crop         = '{07FC277559849F54}Terrains/Common/Surfaces/Crop_Field_01.emat'
@@ -179,7 +182,7 @@ public static class BBSurfaceWriter
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
-        new[] { "sand", "dune" },
+        new[] { "sand", "wet_sand", "dune" },
         new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
     // cut_bank is in no family: a dropped cut bank falls to the ground around
     // it (grass or scrub), never to the always-kept pebble riverbed or road bed
@@ -464,6 +467,11 @@ public static class BBSurfaceWriter
                         double fx = u - x0, fz = v - z0;
                         double hh = (hgt[z0, x0] * (1 - fx) + hgt[z0, x0 + 1] * fx) * (1 - fz) + (hgt[z0 + 1, x0] * (1 - fx) + hgt[z0 + 1, x0 + 1] * fx) * fz;
                         float sea = (float)Math.Max(0, Math.Min(1, (seaLevel - hh) / 1.0 + 0.5));
+                        // ...but not on ground a layer paints: the beach at the water and
+                        // the shallow floor off it (wet_sand, rock) keep their own paint.
+                        // SeaBed_01 is dark weedy rock: in a wave's trough the shallows
+                        // showed it as black patches, and it was the black edge of the sand
+                        sea = Math.Min(sea, open);
                         if (sea > 0) { for (int k = 0; k < M; k++) w8[k] *= 1 - sea; w8[seaMat] += sea; }
                         int p = py * TexSize + px;
                         for (int k = 0; k < M; k++) W[p, k] = w8[k];

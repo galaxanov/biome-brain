@@ -92,7 +92,7 @@ SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "scrub",
 # Grayscale value per surface class for the combined preview (generator values).
 SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
-                "rock": 200, "sand": 220, "water_edge": 180,
+                "rock": 200, "sand": 220, "wet_sand": 215, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75, "rocky_grass": 120,
                 "redwood_floor": 60, "sage_scrub": 95,
@@ -819,7 +819,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     # beach showed the base layer's grass.
     dc = reg.get("dist_coast_m")
     if dc is not None:
-        sand = land & (dc <= max(area.cell_m, 2.0) * 3)
+        # (with the shore step, shoreline.paint_shore lays the fringe: sand
+        # only where the shore is sand)
+        sand = land & (dc <= max(area.cell_m, 2.0) * 3) if reg.get("shore") is None \
+            else np.zeros(land.shape, bool)
         bare = land & (biome_id == 0) & (dc <= DUNE_MAX_COAST_M) & ~dune & ~built
         elev = reg.get("elev", reg.get("dem"))
         if elev is not None:
@@ -831,6 +834,9 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         _add("sand", sand | bare)
     if beach_sand is not None:
         _add("sand", beach_sand)
+    if reg.get("shore") is not None:
+        from .shoreline import paint_shore
+        paint_shore(masks, reg, area, rgb=rgb)
 
     # road beds: bare ground under every road and trail, over whatever ground
     # class sat there, so the terrain's grass clutter does not grow through
@@ -894,7 +900,9 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "crop", "dirt",
                        "scrub", "sage_scrub", "chaparral", "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "verge", "creek_fringe",          # late edge layers (groundedges.py)
-                       "dune", "water_edge", "gravel", "asphalt", "sand", "cut_bank", "rock",
+                       "dune", "water_edge", "gravel", "asphalt", "sand",
+                       "wet_sand",                       # the swash and the shallows (shoreline.py)
+                       "cut_bank", "rock",
                        "riverbed", "road_bed"]
 
 

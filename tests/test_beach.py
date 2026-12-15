@@ -73,7 +73,9 @@ def test_settings_are_off_unless_set():
 
 def test_sea_to_zero_setting():
     raw = {"terrain": {"ocean": {"sea_level_m": 1.0}}}
-    assert BE.sea_to_zero_m(raw) == 0 and BE.bundle_sea_level(raw) == 1.0
+    assert BE.sea_to_zero_m(raw) == 0 and BE.bundle_sea_level(raw) == 0.0    # the shore step is on
+    raw["output"] = {"shoreline": False}
+    assert BE.bundle_sea_level(raw) == 1.0
     raw["terrain"]["ocean"]["sea_to_zero_m"] = 4.0
     assert BE.sea_to_zero_m(raw) == 4.0 and BE.bundle_sea_level(raw) == 0.0
     raw["terrain"]["ocean"]["sea_to_zero_m"] = 0.5          # under the sea level
@@ -82,12 +84,12 @@ def test_sea_to_zero_setting():
 
 
 @pytest.mark.parametrize("name", ["point-sur-20k", "big-sur", "ca-central-coast"])
-def test_other_profiles_have_no_beach_and_keep_their_sea_level(name):
+def test_other_profiles_have_no_beach_and_the_shore_step(name):
     p = load_profile(os.path.join(ROOT, "profiles", f"{name}.yaml"))
     assert BE.beach_settings(p.output) is None
     assert BE.sea_to_zero_m(p.raw) == 0
+    assert BE.bundle_sea_level(p.raw) == 0.0              # output.shoreline is on by default
     sea = float(p.raw["terrain"]["ocean"].get("sea_level_m", 0.0))
-    assert BE.bundle_sea_level(p.raw) == sea
     # the heights come back untouched
     z = np.linspace(-5, 10, 64, dtype="float32").reshape(8, 8)
     ocean = z < sea

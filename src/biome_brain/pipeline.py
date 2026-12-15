@@ -299,12 +299,17 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
         t["seabed"] = time.time() - t0
 
-    # the waterline ramp on sand shores and the game's sea level at 0 m
-    # (output.beach, terrain.ocean.sea_to_zero_m), as bundle-full does; the
-    # sand here is told by the NDVI alone (the colours come later)
+    # the land runs into the sea at the game's 0 m without a step
+    # (shoreline.py, output.shoreline), as bundle-full does; without it, the
+    # older waterline ramp of output.beach and terrain.ocean.sea_to_zero_m
+    # (the sand here is told by the NDVI alone: the colours come later)
     from .beach import shore_heights
+    from .shoreline import apply_shore
+    heightmap_dem, shore_rep = apply_shore(
+        reg, area, profile, void=~np.isfinite(dem_raw) | (dem_raw == nodata),
+        heightmap=heightmap_dem, sea_level_m=params.sea_level_m)
     beach_rep = {}
-    for key in ("dem", "heightmap"):
+    for key in ("dem", "heightmap") if shore_rep is None else ():
         arr = reg["dem"] if key == "dem" else heightmap_dem
         if arr is None:
             continue
@@ -322,6 +327,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         report["confusion"] = confusion_table(reg, profile)
     if beach_rep:
         report["beach"] = beach_rep
+    if shore_rep:
+        report["shoreline"] = shore_rep
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
     rgb_grid = None          # the same colours on the terrain grid (tree finder)

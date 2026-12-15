@@ -202,6 +202,8 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
     if lines is not None and len(lines):
         lines = lines.copy()
         lines["kind"] = _col(lines, "waterway")
+        from .shoreline import lines_to_sea
+        lines = lines_to_sea(lines, area, dem)
     rep["counts"]["waterways"] = 0 if lines is None else len(lines)
     rep["files"]["rivers_geojson"] = _write_geojson(
         lines, ["name", "kind"], os.path.join(out_dir, "rivers.geojson"))
