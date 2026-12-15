@@ -48,6 +48,7 @@ PLUGIN_TABLE = os.path.normpath(os.path.join(
     ADDON, "..", "scripts", "WorkbenchGame", "BiomeBrain", "BB_ModelFeet.c"))
 TOLERANCE_M = 0.10       # a gap up to this is not seen
 WARN_M = 0.25            # one over this is reported as floating
+BRUSH_LEAN_DEG = 40.0    # closed brush (a bush whose row has a sink, brush.py) leans up to this
 BURY_M = 0.3             # the ground stands this high against a building's high side...
 BURIED_SHARE = 0.2       # less than this of its height showing: buried
 BURY_MOST_M = 1.2        # ...and at most this high, where that makes a door usable
@@ -84,6 +85,8 @@ def kind_of(resource: str, bounds) -> str:
     """The kind of a model, from its place in the game's files and its box."""
     name = resource.rsplit("/", 1)[-1]
     size = np.asarray(bounds[3:], float) - np.asarray(bounds[:3], float)
+    if "/BiomeBrain/ShoreRocks/" in resource:
+        return "rock"
     if "/BiomeBrain/" in resource or "Stairs" in name:
         return "own"
     if "/Rocks/" in resource:
@@ -170,9 +173,9 @@ def _points(axes, scale, pts):
     return p[..., :1] * right[:, None] + p[..., 2:] * up[:, None] + p[..., 1:2] * fwd[:, None]
 
 
-def lean(kind, span, feet, ground, x, z, yaw, scale):
+def lean(kind, span, feet, ground, x, z, yaw, scale, most_deg=None):
     """(n, 2): how the ground rises along the model's X and Z, as far as the
-    kind leans."""
+    kind leans (or most_deg)."""
     k = KINDS[kind]
     out = np.zeros((len(x), 2))
     if not k.lean:
@@ -192,7 +195,7 @@ def lean(kind, span, feet, ground, x, z, yaw, scale):
         for axis, h in enumerate(half):
             e = (h, 0.0) if axis == 0 else (0.0, h)
             out[:, axis] = (at(*e) - at(-e[0], -e[1])) / (2 * h * scale)
-    most = np.tan(np.radians(k.most))
+    most = np.tan(np.radians(k.most if most_deg is None else most_deg))
     much = np.hypot(out[:, 0], out[:, 1])
     return out * np.where(much > most, most / np.maximum(much, 1e-9), 1.0)[:, None]
 
@@ -202,7 +205,10 @@ def seat(kind, height, span, feet, doors, ground, x, z, yaw, scale, *, hand=Fals
     sink: the least each goes down under the ground at its pivot (a rock's)."""
     x, z, yaw, scale = (np.asarray(v, float) for v in (x, z, yaw, scale))
     k = KINDS[kind]
-    up = lean(kind, span, feet, ground, x, z, yaw, scale)
+    most_deg = None
+    if sink is not None and kind in ("bush", "mat"):
+        most_deg = np.where(np.asarray(sink, float) > 0, BRUSH_LEAN_DEG, k.most)
+    up = lean(kind, span, feet, ground, x, z, yaw, scale, most_deg)
     p = _points(_axes(yaw, up), scale, feet)
     g = ground((x[:, None] + p[..., 0]).ravel(), (z[:, None] + p[..., 2]).ravel()).reshape(p.shape[:2])
     g0 = ground(x, z)
@@ -332,9 +338,11 @@ PLACEHOLDERS = {
     "TREE": "{C1F4CA4F9D788CE5}", "BUSH_A": "{124518D13290A687}", "BUSH_B": "{1F1980176A5052DC}",
     "BUSH_C": "{5D1A7A4A41161E8A}", "CHAPARRAL_A": "{23C0BE9D80929DBD}",
     "CHAPARRAL_B": "{A43BE7E364B5CD67}", "CHAPARRAL_C": "{C98A6C1C2372354E}",
+    "BRUSH_MAT": "{A43BE7E364B5CD67}", "BRUSH_LOW": "{B9D966CCC7F6DF22}",
+    "BRUSH_MOUND": "{23C0BE9D80929DBD}", "BRUSH_TALL": "{BA785041AC632123}",
     "ROCK_A": "{07FBB9A2F51332E4}", "ROCK_B": "{6BAF8D4249D7BDCA}", "ROCK_C": "{735E970ACBB1B473}"}
 FILES = ("buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "canyon",
-         "powerlines", "powertowers", "guardrails", "sites", "handplaced")
+         "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced")
 ROCK_SINK_M = 0.25       # rocks.csv placeholders without a sink (BB_Features.c)
 _ROW = re.compile(r'"([^"]+)" (.+)')
 
@@ -409,6 +417,26 @@ def too_steep(rows, ground, *, file="") -> np.ndarray:
     return np.nan_to_num(got["gap"], nan=-1.0) > WARN_M - 0.02      # (a CSV rounds to the cm)
 
 
+def _standing(names, v, ground) -> dict:
+    """outcrops.csv: rows that bring their own lean and sink (outcrops.seat),
+    measured as they stand, in the form of seat_rows."""
+    n = len(names)
+    out = {"gap": np.full(n, np.nan), "buried": np.zeros(n, bool), "held": np.zeros(n, bool),
+           "no_door": np.zeros(n, bool), "known": np.zeros(n, bool)}
+    which = np.array(names, dtype=object)
+    for name in set(names):
+        k, m = np.nonzero(which == name)[0], model(name)
+        if m is None:
+            continue
+        out["known"][k] = True
+        x, z, scale = v[k, 0], v[k, 2], v[k, 6]
+        s = measure(m[3], ground, x, z, v[k, 3], scale, v[k, 1],
+                    np.tan(np.radians(v[k][:, [5, 4]])), m[0])
+        out["gap"][k] = s.gap
+        out["buried"][k] = s.y + m[1] * scale - s.ground < BURIED_SHARE * m[1] * scale
+    return out
+
+
 def check_bundle(bundle: str, area, *, log=print) -> dict:
     """The floating check: every row of the bundle's object CSVs seated on its
     final heights as the plugin will do it. Per file the count, the worst gap,
@@ -436,8 +464,9 @@ def check_bundle(bundle: str, area, *, log=print) -> dict:
         if not names:
             continue
         v = np.array(vals, float)
-        got = seat_rows(names, v[:, 0], v[:, 2], v[:, 3], v[:, 6], ground, offset=v[:, 7],
-                        file=file, mapped=mapped)
+        got = _standing(names, v, ground) if file == "outcrops" else \
+            seat_rows(names, v[:, 0], v[:, 2], v[:, 3], v[:, 6], ground, offset=v[:, 7],
+                      file=file, mapped=mapped)
         for i in np.nonzero(~got["known"])[0]:
             unknown[names[i]] = unknown.get(names[i], 0) + 1
         gap = np.nan_to_num(got["gap"], nan=-np.inf)

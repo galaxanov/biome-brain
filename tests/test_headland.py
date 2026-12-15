@@ -214,11 +214,11 @@ def test_rocky_grass_has_a_place_a_material_and_a_family():
     assert "BB_c_stones_sharp_01.conf" in col and "BB_c_rock_debris_01.conf" in col
 
 
-def test_rock_material_keeps_its_buff_tint_no_loose_stones_and_a_little_satellite():
+def test_rock_material_takes_half_the_photo_and_grows_no_loose_stones():
     mat = open(os.path.join(ADDON, "Terrains", "BiomeBrain", "BB_Rock_01.emat"), encoding="utf-8").read()
     blend = float(re.search(r"^ SatMapBlend (\S+)", mat, re.M).group(1))
-    assert 0.2 <= blend <= 0.4
-    assert "ClutterConfig" not in mat and re.search(r"^ Color 1\.7 1\.45 1\.1 1", mat, re.M)
+    assert blend == 0.5 and re.search(r"^ SatMapBrightness 0\.33", mat, re.M)
+    assert "ClutterConfig" not in mat
 
 
 def test_point_sur_profile_names_its_headland():
@@ -230,17 +230,17 @@ def test_point_sur_profile_names_its_headland():
 # --------------------------------------------------------------------------- #
 # outcrops
 # --------------------------------------------------------------------------- #
-def test_outcrops_are_off_in_every_shipped_profile():
+def test_outcrops_are_on_at_point_sur_only():
     for path in glob.glob(os.path.join(ROOT, "profiles", "*.yaml")):
-        assert O.outcrop_setting(load_profile(path)) is None, os.path.basename(path)
+        on = O.outcrop_setting(load_profile(path)) is not None
+        assert on == (os.path.basename(path) == "point-sur-20k.yaml"), os.path.basename(path)
 
 
-def test_outcrop_models_are_the_games_granite_with_the_right_guids():
+def test_outcrop_tables_name_known_models():
     for key, (res, rad, ymin, ymax) in O.OUTCROP_MODELS.items():
-        m = re.fullmatch(r"\{([0-9A-F]{16})\}(Prefabs/Rocks/Granite/\w+\.et)", res)
-        assert m and STOCK.get(m.group(2)) == m.group(1), res
-        assert rad > 0 and ymin <= 0 < ymax
-    for table in (O.HEAD_BIG, O.HEAD_CLIFF, O.HEAD_SMALLS, O.SHORE_ROCKS, O.SHORE_ANCHOR):
+        assert rad > 0 and ymin <= 0 < ymax          # the files: tests/test_bluffcolor.py
+    for table in (O.HEAD_BIG, O.HEAD_CLIFF, O.HEAD_SMALLS, O.SHORE_ROCKS, O.SHORE_ANCHOR,
+                  O.FACE_ROCKS, O.SURF_ROCKS):
         assert all(k in O.OUTCROP_MODELS for k, _w, _s in table)
 
 
@@ -250,7 +250,7 @@ def test_outcrop_settings_are_written_when_on_and_removed_when_off(tmp_path):
     odir = str(tmp_path / "objects")
     assert O.write_outcrop_settings(odir, on)
     s = json.load(open(os.path.join(odir, O.SETTINGS_FILE)))
-    assert s["max"] == O.OUTCROP_MAX and s["headlands"][0]["radius_m"] == 160
+    assert s["max"] == 99999 and s["headlands"][0]["radius_m"] == 160
     assert not O.write_outcrop_settings(odir, off)
     assert not os.path.exists(os.path.join(odir, O.SETTINGS_FILE))
     assert O.outcrop_setting(B(output={})) is None and O.outcrop_setting(B(output=None)) is None
@@ -296,13 +296,51 @@ def _coast(n=200):
 def test_shore_groups_sit_at_the_foot_of_the_bluff_out_of_the_swash():
     area, dem = _coast()
     rows, rep = O.place_outcrops(dem, area, sea_level=0.0)
+    assert rep["pieces_by_place"]["cliff"] == 0              # no rock paint
+    rows = [r for r in rows if r["kind"] == "shore"]
     assert rows and rep["pieces_by_place"]["shore"] == len(rows) and rep["groups"]["headland"] == 0
+    # the sea within 40 m of a bluff has rocks; those in 2 m of water stand out of it
+    x, _y = _xy(area)
+    near = np.where(x - X0 > 80, 3.0 + (x - X0 - 80), dem).astype("float32")
+    surf = [r for r in O.place_outcrops(near, area, sea_level=0.0)[0] if r["kind"] == "surf"]
+    assert surf and max(r["x"] for r in surf) < 61
+    assert all(r["y"] + O.OUTCROP_MODELS[r["key"]][3] * r["scale"] >= O.SURF_MIN_OUT_M for r in surf)
     xs = np.array([r["x"] for r in rows])
     assert xs.min() > 60 and xs.max() < 112            # on the beach by the bluff (rocks spread 10 m)
     for r in rows:
         assert r["prefab"] in {v[0] for v in O.OUTCROP_MODELS.values()}
     # groups are SHORE_GROUP_SPACING_M apart along the 400 m of coast
-    assert 4 <= rep["groups"]["shore"] <= 8
+    assert 10 <= rep["groups"]["shore"] <= 400 / O.SHORE_GROUP_SPACING_M * 2
+    # on sand paint most groups stay out
+    few, _r = O.place_outcrops(dem, area, sea_level=0.0, sand=np.ones(area.shape, bool))
+    assert 0 < sum(r["kind"] == "shore" for r in few) < 0.6 * len(rows)
+
+
+def test_cliff_pieces_stand_on_rock_faces_by_the_sea_off_soil_and_roads():
+    area, dem = _coast()
+    dem = np.where(dem > 3, 3 + (dem - 3) * 1.2, dem).astype("float32")      # a 50-degree face
+    rock = dem > 3
+    x, _y = _xy(area)
+    rows, rep = O.place_outcrops(dem, area, rock=rock, sea_level=0.0,
+                                 soil=lambda where: where & (x - X0 > 140))
+    face = [r for r in rows if r["kind"] == "cliff"]
+    assert rep["groups"]["cliff"] > 10 and any(r["key"].startswith("cliff") for r in face)
+    anchors = [r["x"] for r in face if r["key"].startswith(O.BIG)]
+    assert 100 < min(anchors) and max(anchors) < 141            # none on the red soil above
+    for r in face:
+        if r["key"].startswith("cliff"):
+            assert r["pitch"] == 0 and (r["yaw"] + 26) % 360 > 180       # faces the sea (west)
+
+    class Roads:                                      # a road at x = 130 m
+        def __len__(self):
+            return 1
+
+        def clear(self, e, n, gap):
+            return abs(e - X0 - 130) >= gap
+    off, _ = O.place_outcrops(dem, area, rock=rock, sea_level=0.0, roads=Roads())
+    for r in off:
+        rad = O.OUTCROP_MODELS[r["key"]][1] * r["scale"]
+        assert abs(r["x"] - 130) >= O.ROAD_GAP_M + rad           # no part of it over the road
 
 
 def test_headland_groups_have_an_outcrop_and_boulders_and_the_cap_takes_whole_groups():
@@ -319,13 +357,11 @@ def test_headland_groups_have_an_outcrop_and_boulders_and_the_cap_takes_whole_gr
     assert len(head) > 2 * rep["groups"]["headland"]
     lean = np.array([math.hypot(r["pitch"], r["roll"]) for r in head])
     assert lean.max() > 5                               # they lean with the cone
-    # the cap: whole groups, and never past OUTCROP_MAX
+    # a cap leaves out whole groups; without one nothing is left out
     few, rep2 = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
                                  sea_level=0.0, cap=20)
     assert len(few) <= 20 and rep2["left_out_cap"] == len(rows) - len(few)
-    _r, rep3 = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
-                                sea_level=0.0, cap=10 ** 6)
-    assert rep3["cap"] == O.OUTCROP_MAX
+    assert rep["cap"] is None and rep["left_out_cap"] == 0
     # the same rows every time (a build and `biome-brain objects` agree)
     again, _ = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
                                 sea_level=0.0)
@@ -361,7 +397,7 @@ def test_bundle_outcrops_follow_the_switch_file(tmp_path):
     lines = csv.read_text().splitlines()
     assert rep["pieces"] == len(lines) > 0
     for ln in lines:
-        m = re.fullmatch(r'"\{[0-9A-F]{16}\}Prefabs/Rocks/Granite/\w+\.et"( -?[\d.]+){7}', ln)
+        m = re.fullmatch(r'"\{[0-9A-F]{16}\}Prefabs/Rocks/BiomeBrain/ShoreRocks/\w+\.et"( -?[\d.]+){7}', ln)
         assert m, ln
     assert any(float(ln.split()[5]) != 0 for ln in lines)          # pitch filled in
     os.remove(tmp_path / "objects" / O.SETTINGS_FILE)
@@ -521,11 +557,11 @@ def test_a_groups_small_rocks_do_not_stand_inside_each_other_or_the_outcrop():
 def test_the_import_guide_lists_outcrops(tmp_path):
     from biome_brain.enfusion_import import _present
     (tmp_path / "objects").mkdir()
-    assert not any(lbl == "Granite outcrops" for lbl, _p, _d in _present(str(tmp_path)))
+    assert not any(lbl == "Coast rocks" for lbl, _p, _d in _present(str(tmp_path)))
     (tmp_path / "objects" / O.CSV_FILE).write_text("")
     (tmp_path / "report.json").write_text(json.dumps({"objects": {"outcrops": {"pieces": 855}}}))
     got = {lbl: d for lbl, _p, d in _present(str(tmp_path))}
-    assert got["Granite outcrops"] == "objects/outcrops.csv (855 static rocks)"
+    assert got["Coast rocks"] == "objects/outcrops.csv (855 static rocks)"
 
 
 def test_a_repick_with_outcrops_off_drops_their_report_and_manifest_row(tmp_path):

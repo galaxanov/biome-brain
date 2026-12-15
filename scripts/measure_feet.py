@@ -158,6 +158,13 @@ def _doors(xob, feet):
     return out
 
 
+def _own_mesh(res):
+    """The game's mesh one of our own prefabs shows (the shore rocks)."""
+    with open(os.path.join(ROOT, "enfusion", "addon", *res.split("}")[1].split("/")), encoding="utf-8") as f:
+        m = re.search(r'Object "\{[0-9A-F]+\}(Assets/[^"]+\.xob)"', f.read())
+    return m[1] if m and "/BiomeBrain/" not in m[1] else None
+
+
 def wanted(args):
     names = {}
 
@@ -192,7 +199,7 @@ def main(argv):
     rows, gone = [], []
     for res in wanted(argv):
         try:
-            xob = P.mesh_of(res)
+            xob = P.mesh_of(res) if "/BiomeBrain/" not in res else _own_mesh(res)
             if not xob or xob.endswith("Default.xob"):
                 raise KeyError("no mesh of its own")
             tris, bounds, got, of = meshread.read(xob)

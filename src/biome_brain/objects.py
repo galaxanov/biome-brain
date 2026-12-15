@@ -164,7 +164,7 @@ MAPPING_NOTES = {
                      "or a list to choose from for buildings, fences, walls, guard "
                      "rails, power poles and sites. yaw_offset is added to the "
                      "bearing, in degrees."),
-    "_note_one_name": ("The bush_, chaparral_, rock_ and tree keys take one name, "
+    "_note_one_name": ("The bush_, brush_, chaparral_, rock_ and tree keys take one name, "
                        "not a list: the Workbench plugin reads them at import and "
                        "uses the first name. They need no biome-brain objects run."),
     "_note_buildings": ("Buildings: the list of a size bucket (shed, small, medium, "
@@ -235,6 +235,10 @@ def default_mapping() -> dict:
     for key in ("bush_a", "bush_b", "bush_c", "chaparral_a", "chaparral_b",
                 "chaparral_c", "rock_a", "rock_b", "rock_c"):
         m[key] = {"prefab": f"PLACEHOLDER_{key.upper()}", "yaw_offset": 0.0, "scale": 1.0}
+    # Closed scrub on a lidar canopy (brush.py): wide mounds and mats.
+    from .brush import MODELS
+    for key, (prefab, *_size) in MODELS.items():
+        m[key] = {"prefab": prefab, "yaw_offset": 0.0, "scale": 1.0}
     return m
 
 
@@ -2738,8 +2742,7 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
         if orep is not None:
             report["outcrops"] = orep
             print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
-                  f"(headland {orep['pieces_by_place']['headland']}, shore "
-                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
+                  f"({', '.join(f'{k} {n}' for k, n in orep['pieces_by_place'].items())})")
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails

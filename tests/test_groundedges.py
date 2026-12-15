@@ -266,7 +266,7 @@ def test_layers_take_their_place_in_the_paint_order_and_go_when_turned_off(tmp_p
     doc = json.loads((bundle / "handoff" / "surface_layers.json").read_text())
     order = [lyr["surface"] for lyr in doc["layers"]]
     assert order == ["grass", "dry_grass", "sage_scrub", "verge", "creek_fringe", "dune",
-                     "cut_bank", "rock", "riverbed", "road_bed"]
+                     "rock", "cut_bank", "riverbed", "road_bed"]
     assert [lyr["order"] for lyr in doc["layers"]] == list(range(len(order)))
     assert doc["layers"][3]["material_prefab"] == mats["verge"]
     first = {n: _mask(bundle, n) for n in GE.EDGE_SURFACES}
@@ -288,7 +288,7 @@ def test_the_paint_order_puts_the_edges_between_ground_and_hard_surfaces():
     o = E.SURFACE_PAINT_ORDER
     for s in ("verge", "creek_fringe"):
         assert o.index("dry_grass") < o.index(s) < o.index("dune")
-    assert o.index("sand") < o.index("cut_bank") < o.index("rock") < o.index("riverbed")
+    assert o.index("sand") < o.index("rock") < o.index("cut_bank") < o.index("riverbed")
     assert all(s in E.SURFACE_GRAY for s in GE.EDGE_SURFACES)
 
 
@@ -555,12 +555,12 @@ def test_a_slope_the_profile_names_is_cut_bank_though_green(tmp_path):
     zone = {"x": LEFT + 2 * 75, "y": TOP - 2 * 66, "r_m": 12.0}      # steep, NDVI 0.30
     GE.write_ground_edges(str(bundle), area, {"cut_bank": True})
     before = _mask(bundle, "cut_bank")
-    _save(bundle / "handoff" / "surface_rock.png", (rows >= 64) & (cols > 70))      # painted over the cut bank
+    _save(bundle / "handoff" / "surface_rock.png", (rows >= 64) & (cols > 70))      # rock under it
     GE.write_ground_edges(str(bundle), area, {"cut_bank": {"include": [zone]}})
     after = _mask(bundle, "cut_bank")
     near = np.hypot(LEFT + (cols + .5) * CELL - zone["x"], TOP - (rows + .5) * CELL - zone["y"]) <= 8
     assert not before[near].all() and after[near].all()
-    rock = _mask(bundle, "rock")
-    assert not (rock & after).any() and rock[90:, 90:].all()
+    order = [x["surface"] for x in json.loads((bundle / "handoff" / "surface_layers.json").read_text())["layers"]]
+    assert order.index("rock") < order.index("cut_bank")                # over the rock paint there
     far = np.hypot(LEFT + cols * CELL - zone["x"], TOP - rows * CELL - zone["y"]) > 16
     assert (before[far] == after[far]).all()

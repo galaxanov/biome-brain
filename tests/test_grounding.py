@@ -132,6 +132,8 @@ def test_the_plugins_table_is_the_python_one():
 def test_every_model_the_exporter_names_has_feet():
     from biome_brain import canyonplants, stockmodels
     names = list(stockmodels.all_resources()) + list(canyonplants.PREFABS.values())
+    from biome_brain import outcrops
+    names += [v[0] for v in outcrops.OUTCROP_MODELS.values()]
     names += re.findall(r"\{[0-9A-F]{16}\}Prefabs/(?:Vegetation|Rocks)[^\"]+\.et",
                         _read("BB_Features.c").split("DefaultObjectPrefab(string")[1].split("\n\t}\n")[0])
     missing = [n for n in names if G.model(n) is None and "/WEGenerators/" not in n]
@@ -196,7 +198,7 @@ def test_the_plugins_rule_gives_the_same_numbers(tmp_path):
         return 50 + 0.3 * x - 0.2 * z + 3 * np.sin(x / 5) + 2 * np.cos(z / 4)
     for guid, (kind, h, span, feet, doors) in G.feet_table().items():
         x, z, yaw, k = rng.uniform(-40, 40), rng.uniform(-40, 40), rng.uniform(0, 360), rng.uniform(0.6, 1.4)
-        hand, sink = int(rng.random() < 0.3), 0.3 if kind == "rock" else 0.0
+        hand, sink = int(rng.random() < 0.3), 0.3 if kind in ("rock", "bush") else 0.0
         ask.append(f"{table[guid]}|{x!r} {z!r} {yaw!r} {k!r} {hand} {sink}".replace("np.float64(", "").replace(")", ""))
         s = G.seat(kind, h, span, feet, doors, ground, [x], [z], [yaw], [k], hand=bool(hand), sink=sink)
         want.append([s.y[0], *G._axes(np.array([yaw]), s.up)[1][0], s.gap[0]])

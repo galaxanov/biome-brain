@@ -117,7 +117,7 @@ def _layers(report: dict) -> tuple[list, dict]:
         if isinstance(obj.get("outcrops"), dict):   # output.objects.outcrops
             layers.append({"layer": "outcrops", "file": "objects/outcrops.csv",
                            "count": int(obj["outcrops"].get("pieces", 0) or 0),
-                           "source": "granite outcrops on headland rock paint and bluff toes"})
+                           "source": "coast rocks on headlands, sea cliffs, bluff toes and in the surf"})
     else:
         empty["objects"] = "object export not run (enable Export objects)"
 
