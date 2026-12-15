@@ -337,3 +337,21 @@ def test_side_roads_are_drawn_narrower_than_highway_one():
     for hw in ("secondary", "tertiary", "residential", "unclassified"):
         assert roadlayer.drawn_half_width(hw) < hw1, hw
         assert roadlayer.drawn_half_width(hw) >= roadlayer.tag_for_highway(hw)["width"] / 2
+
+
+def test_a_dashed_side_road_stops_at_the_highways_asphalt_edge(tmp_path):
+    # E_01_DashedLine carries its own white lines: run on to the highway's
+    # centreline they were painted across its lane
+    rows = [("primary", STRAIGHT),
+            ("residential", [(150.0, 200.0), (150.0, 300.0)]),            # square on
+            ("unclassified", [(60.0, 200.0), (60.0 - 60.0, 260.0)]),       # 45 degrees
+            ("tertiary", [(220.0, 200.0), (220.0, 120.0)])]                # plain E_01: runs on
+    _rep, text, _lines = _write(tmp_path, rows)
+    roads = {h.split()[1]: p for h, p in roadlayer._layer_splines(str(tmp_path / "roads.layer"))}
+    edge = roadlayer.drawn_half_width("primary") - roadlayer.SIDE_END_OVERLAP_M
+    res = roads["Road_2"]
+    assert min(z for _x, z in res) == pytest.approx(200 + edge, abs=0.05)
+    unc = roads["Road_3"]
+    near = min(unc, key=lambda p: p[1])
+    assert near[1] - 200 == pytest.approx(edge, abs=0.3)        # the edge, along a 45 degree road
+    assert max(z for _x, z in roads["Road_4"]) == pytest.approx(200.0, abs=0.05)

@@ -250,6 +250,13 @@ JUNCTION_SIDE_REACH_M = (8.0, 15.0)
 # straight on is the same road going on (its lines join); any other road is
 # a junction
 CONTINUE_MAX_DEG = 45.0
+# A road whose texture carries its own lines (E_01_DashedLine: white edges
+# and a dashed centre) and that ends on a striped road stops at that road's
+# asphalt edge, overlapping it by this much: run on to the centreline, its
+# lines were painted across the main road's lane. Its spline end moves back
+# (half - this) / sin(angle) from the junction, at most a third of the road.
+BAKED_LINE_PREFABS = frozenset({"RG_Road_Asphalt_E_01_DashedLine"})
+SIDE_END_OVERLAP_M = 0.3
 NO_JUNCTION = FOOT_TRAILS | {"track", "cycleway"}
 END_TRIM_M = 2.0
 MIN_LINE_M = SPLINE_SEG_MIN_M
@@ -542,6 +549,45 @@ def _junction_cuts(line, others, *, on_edge, cont=(None, None),
             continue
         cuts.append({"s": s_end, "end": True})
     return cuts
+
+
+def trim_at_striped(line, ways):
+    """`line` (a LineString, local metres) with each end that touches a
+    striped road (ways: [Way], .cls set) moved back to that road's asphalt
+    edge (drawn half width less SIDE_END_OVERLAP_M, along the line, by the
+    angle it meets it at), never more than a third of the line."""
+    from shapely.geometry import Point
+    from shapely.ops import substring
+    L = line.length
+    cut = [0.0, 0.0]
+    for k, (end, inner) in enumerate(((line.coords[0], min(5.0, L)),
+                                      (line.coords[-1], max(0.0, L - 5.0)))):
+        pe = Point(end)
+        best = None
+        for w in ways:
+            if w.cls is None:
+                continue
+            d = w.line.distance(pe)
+            if d <= JUNCTION_TOUCH_M and (best is None or d < best[0]):
+                best = (d, w)
+        if best is None:
+            continue
+        w = best[1]
+        t0 = w.line.project(pe)
+        p0 = w.line.interpolate(max(0.0, t0 - 2.0))
+        p1 = w.line.interpolate(min(w.line.length, t0 + 2.0))
+        tx, tz = p1.x - p0.x, p1.y - p0.y
+        q = line.interpolate(inner)
+        ux, uz = q.x - end[0], q.y - end[1]
+        nt, nu = math.hypot(tx, tz), math.hypot(ux, uz)
+        if nt < 1e-6 or nu < 1e-6:
+            continue
+        sin = abs(tx * uz - tz * ux) / (nt * nu)
+        reach = max(0.0, w.half - SIDE_END_OVERLAP_M) / max(sin, JUNCTION_MIN_SIN)
+        cut[k] = min(reach, L / 3)
+    if cut == [0.0, 0.0]:
+        return line
+    return substring(line, cut[0], L - cut[1])
 
 
 def _gap(cut, side, off):
@@ -1051,7 +1097,16 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         geom = row.geometry
         if geom is None or geom.is_empty:
             continue
-        geom = shapely.segmentize(geom.intersection(inside), DENSIFY_M)
+        geom = geom.intersection(inside)
+        if prefab in BAKED_LINE_PREFABS and others:
+            # its own painted lines stop at a striped road's asphalt edge
+            striped = [w for r, w in others if r != rno and w.cls is not None]
+            if striped:
+                parts = [trim_at_striped(LineString([(x - left, z - bottom) for x, z, *_ in c]),
+                                         striped) for c in _iter_lines(geom) if len(c) >= 2]
+                geom = affinity.translate(shapely.MultiLineString(parts) if len(parts) > 1
+                                          else parts[0], left, bottom) if parts else geom
+        geom = shapely.segmentize(geom, DENSIFY_M)
         for coords in _iter_lines(geom):
             if len(coords) < 2:
                 continue
