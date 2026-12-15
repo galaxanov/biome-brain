@@ -2395,6 +2395,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
             roads=roads, waters=waters, notes=snotes)
         if snotes:
             notes["sites"] = snotes
+        # the keys in the report's order of old (the count is set again below)
+        c["sites"] = len(site_rows)
+        report["files"]["sites_csv"] = path("sites.csv")
+    else:
+        c["sites"] = keep("site", "sites.csv")
     all_inst = []
 
     # --- buildings ---
@@ -2444,8 +2449,6 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
         c["sites"] = len(rows)
         report["files"]["sites_csv"] = write_object_csv(rows, path("sites.csv"))
         all_inst += rows
-    else:
-        c["sites"] = keep("site", "sites.csv")
 
     # --- fences + walls ---
     near = [it["centre"] for it in binst]
