@@ -100,6 +100,7 @@ CUT_BANK_MIN_M2 = 100.0
 # a road cut stands above the road: the bank must rise this much over the
 # nearest road-bed cell (a fill slope below the road is grassed over)
 ROAD_CUT_UP_M = 1.0
+INCLUDE_DEG = 24.0                # a slope the profile names is soil from this steep
 
 # --- creek fringe -------------------------------------------------------------
 # Rush, blackberry and nettle 2-6 m beside the terrace creeks, NDVI about
@@ -117,9 +118,11 @@ DEFAULTS = {
             "building_m": VERGE_BUILDING_M},
     # exclude: [{x, y, r_m}, ...] circles in the map's CRS that get no cut
     # bank; the profile's output.headlands never get one either
+    # include: circles where every slope of INCLUDE_DEG is cut bank, whatever the
+    # imagery says: a raw slope somebody has seen (NAIP's spring green hides it)
     CUT_BANK: {"rules": CUT_BANK_RULES, "canopy_m": CUT_BANK_CANOPY_M,
                "min_m2": CUT_BANK_MIN_M2,
-               "road_up_m": ROAD_CUT_UP_M, "exclude": (), "photo": True},
+               "road_up_m": ROAD_CUT_UP_M, "exclude": (), "include": (), "photo": True},
     CREEK_FRINGE: {"near_m": FRINGE_NEAR_M, "far_m": FRINGE_FAR_M,
                    "ndvi_min": FRINGE_NDVI_MIN, "kinds": FRINGE_KINDS},
 }
@@ -156,8 +159,8 @@ def validate_edges(output: dict | None) -> None:
                     raise ValueError(f"{where}.{k} must be true or false, not {x!r}")
             elif k == "rules":
                 _validate_rules(x, f"{where}.rules")
-            elif k == "exclude":
-                _validate_exclude(x, f"{where}.exclude")
+            elif k in ("exclude", "include"):
+                _validate_exclude(x, f"{where}.{k}")
             elif k == "kinds":
                 if not isinstance(x, (list, tuple)) or not all(isinstance(i, str) for i in x):
                     raise ValueError(f"{where}.kinds must be a list of waterway kinds, not {x!r}")
@@ -377,15 +380,14 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     scrub_ix = [i for i, n in enumerate(names) if is_scrub(n)]
     grass = np.isin(top, grass_ix)
     scrub = np.isin(top, scrub_ix)
-    photo = rock = None
+    photo = None
+    rock = np.isin(top, [i for i, n in enumerate(names) if n == "rock"])      # photo and include go over it
     if CUT_BANK in settings and settings[CUT_BANK].get("photo"):
         from .grasscolor import photo_grid
         from .season import PHOTO
         photo = photo_grid(bundle, area, PHOTO)           # the photo before a season moved its grass
         if photo is None:
             photo = photo_grid(bundle, area)
-        if photo is not None and "rock" in names:
-            rock = top == names.index("rock")
     del top
     # the dune fields (enfusion.DUNE_FIELD_PNG): their swale and green dune
     # grass are painted the olive grass, yet no verge, fringe or cut bank
@@ -467,6 +469,12 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                  for z in settings[CUT_BANK].get("exclude") or ()]
         zones += [_zone_geom(z) for z in settings[CUT_BANK].get("headlands") or ()]
         keep_out = rio.rasterize_mask(zones, area)
+    put_in = None
+    if cut is not None and settings[CUT_BANK].get("include"):
+        from shapely.geometry import Point
+        put_in = rio.rasterize_mask([Point(float(z["x"]), float(z["y"])).buffer(float(z["r_m"]))
+                                     for z in settings[CUT_BANK]["include"]], area)
+        rules_ix["include"], rule_cells["include"] = len(rules_ix) + 1, 0
     sea_all = np.zeros(shape, bool)               # the sea, for every layer
     if settings:
         import rasterio
@@ -565,7 +573,7 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                         rule_of[r0:r1][new] = rules_ix[name]
                         cut[r0:r1] |= hit
                     if photo is not None and nd is not None:
-                        ground = land & known & (gr | sc | (rock[r0:r1] if rock is not None else False))
+                        ground = land & known & (gr | sc | rock[r0:r1])
                         if (ground & (slope >= bc.CUT_SLOPE_DEG)).any():
                             hit = bc.red_soil(photo[a0:a1], slope_wide, ndvi8[a0:a1], ~sea, cell,
                                               to_road=road_cut(bc.CUT_UP_M), inner=inner) & ground
@@ -573,6 +581,11 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                             rule_cells["photo"] += int(new.sum())
                             rule_of[r0:r1][new] = rules_ix["photo"]
                             cut[r0:r1] |= hit
+                    if put_in is not None:
+                        new = put_in[r0:r1] & land & (gr | sc | rock[r0:r1]) & (slope >= INCLUDE_DEG) & ~cut[r0:r1]
+                        rule_cells["include"] += int(new.sum())
+                        rule_of[r0:r1][new] = rules_ix["include"]
+                        cut[r0:r1] |= new
                 if fringe is not None and stream_channel is not None and stream_channel.any():
                     s = settings[CREEK_FRINGE]
                     d = dist(stream_channel[a0:a1])

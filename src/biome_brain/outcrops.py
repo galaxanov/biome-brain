@@ -210,7 +210,9 @@ def write_outcrop_settings(odir: str, profile) -> bool:
     zones = headland_zones(getattr(profile, "output", None))
     os.makedirs(odir, exist_ok=True)
     from .objects import _write_if_changed
-    _write_if_changed(path, json.dumps({"max": cap, "headlands": zones}, indent=2))
+    cut = (getattr(profile, "output", None) or {}).get("cut_bank")
+    named = [z for z in (cut.get("include") if isinstance(cut, dict) else None) or ()]   # named raw slopes
+    _write_if_changed(path, json.dumps({"max": cap, "headlands": zones, "soil": named}, indent=2))
     return True
 
 
@@ -624,11 +626,21 @@ def write_bundle_outcrops(bundle, area, dem, roads=None) -> dict | None:
         if m is not None:
             sand |= m > 0
     from .bluffcolor import bundle_soil
+    named = [(float(z["x"]), float(z["y"]), float(z["r_m"])) for z in s.get("soil") or ()]
+
+    def soil(where):
+        out = bundle_soil(bundle, area, dem, where)
+        r, c = np.nonzero(where)
+        x, y = area.transform * (c + 0.5, r + 0.5)
+        for e, n, rad in named:
+            near = np.hypot(x - e, y - n) <= rad
+            out[r[near], c[near]] = True
+        return out
     from .handplaced import load_clearance
     rows, rep = place_outcrops(dem, area, rock=None if rock is None else rock > 0, zones=zones,
                                sea_level=bundle_sea_level(bundle),
                                blocked=_blocked(bundle, area), roads=roads,
-                               cap=s.get("max"), soil=lambda where: bundle_soil(bundle, area, dem, where),
+                               cap=s.get("max"), soil=soil,
                                clear=load_clearance(odir, area), sand=sand)
     write_outcrops_csv(rows, cpath)
     rep["file"] = CSV_FILE
