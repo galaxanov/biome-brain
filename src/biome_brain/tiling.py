@@ -20,6 +20,7 @@ import time
 
 import numpy as np
 
+from . import downloads
 from .area import TerrainArea
 from .terrain import (TerrainParams, build_terrain, ocean_land_masks,
                       fill_nodata)
@@ -76,6 +77,11 @@ def tile_specs(area: TerrainArea, core_px: int, margin_px: int):
             c1 = min(c0 + core_px, C)
             cc0, cc1 = max(0, c0 - margin_px), min(C, c1 + margin_px)
             yield TileSpec(r0, c0, r1, c1, rr0, cc0, rr1, cc1)
+
+
+def _has_heights(dem, area) -> bool:
+    """False for a piece with no height at all: open sea, nothing to build."""
+    return bool(np.isfinite(dem).any() and not (dem == area.nodata).all())
 
 
 def _sub_area(area: TerrainArea, rr0, cc0, rr1, cc1) -> TerrainArea:
@@ -422,6 +428,20 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
     print(f"  vectors : fetched AOI layers ({time.time()-t0:.1f}s)")
 
     # --- output BigTIFF writers --------------------------------------------
+    specs = list(tile_specs(area, core_px, margin_px))
+    n_all = len(specs)
+    if limit_tiles:
+        specs = specs[:limit_tiles]
+    img = profile.sources.get("imagery") or {}
+    imagery_on = bool(img.get("enabled"))
+    icache = img.get("cache_dir") or os.path.join("data", "naip_cache")
+    if imagery_on and not downloads.allowed():
+        # all pieces at once, before the last map's files are written over
+        from .imagery import ask_naip_pieces
+        ask_naip_pieces([_sub_area(area, sp.rr0, sp.cc0, sp.rr1, sp.cc1) for sp in specs],
+                        icache, year=img.get("year"),
+                        wanted=lambda a: _has_heights(read_window(sources, a, area.nodata), area))
+
     out_dir = os.path.join(out_root, f"{profile.name}_full")
     os.makedirs(out_dir, exist_ok=True)
     writers = {
@@ -439,19 +459,12 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
                                    **rio.base_profile(area, "float32", nodata=area.nodata)),
     }
 
-    specs = list(tile_specs(area, core_px, margin_px))
-    n_all = len(specs)
-    if limit_tiles:
-        specs = specs[:limit_tiles]
     from . import fullrecord           # what the masks are made from, for bundle-full
     fullrecord.write(out_dir, profile, tiles=len(specs), of=n_all, finished=False)
     forest_parts = []
     halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
     min_area_m2 = ((profile.output or {}).get("splines", {}) or {}).get("min_area_m2", 200)
     simplify_m = ((profile.output or {}).get("splines", {}) or {}).get("simplify_m", 1.5)
-    img = profile.sources.get("imagery") or {}
-    imagery_on = bool(img.get("enabled"))
-    icache = img.get("cache_dir") or os.path.join("data", "naip_cache")
 
     print(f"  tiles  : {len(specs)} ({core_px}px core + {margin_px}px margin)"
           f"{'  +NDVI' if imagery_on else ''}")
@@ -460,7 +473,7 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
         for i, sp in enumerate(specs):
             ta = _sub_area(area, sp.rr0, sp.cc0, sp.rr1, sp.cc1)
             dem_raw = read_window(sources, ta, area.nodata)
-            if not np.isfinite(dem_raw).any() or (dem_raw == area.nodata).all():
+            if not _has_heights(dem_raw, area):
                 # all-ocean tile: write zeros for the core, skip the heavy work.
                 _write_cores(writers, sp, None, None, None, None, cell, dem=dem_raw)
                 if debug:

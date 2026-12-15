@@ -19,6 +19,35 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
 
 ## The scriptable path (no prompts)
 
+0. **Big downloads need consent.** Over 20 MB in all, a command does not
+   start to download by itself. It prints the file, its source, its size, the
+   target folder and the command to allow it, and exits with code **77**. Ask
+   the person, then run the same command with `--allow-downloads` (on `run`,
+   `run-full`, `bundle-full`, `fetch`, `trees`, `lidar-canopy`, `wizard`).
+   - What is on the PC is never asked about. A Geofabrik extract older than
+     `cache_days` is used as it is, with a note; the flag fetches a new one.
+   - `BIOME_BRAIN_NO_DOWNLOADS=1` always refuses, also with the flag and in
+     the web page, and refuses small files too. Small queries of the map
+     window (Overpass, Overture, up to 20 MB of a photo or height raster) still
+     run. Set it in tests and when you must not download. The test suite does.
+   - `fetch --dry-run` lists tiles and sizes and never needs consent.
+   - A refusal is not a failed source: the build stops, it does not go on
+     without the data. In Python: `biome_brain.downloads.allow()`.
+
+   | Source | What is fetched | Size |
+   |---|---|---|
+   | Geofabrik (`geofabrik`) | a whole region, once | norcal 1.1 GB, Upper Bavaria 408 MB, list of regions 3.5 MB |
+   | ESA WorldCover (a place) | whole 3 x 3 degree tiles, once | 85-110 MB each |
+   | `fetch`: USGS 1 m, CUDEM | whole tiles, once | 70-370 MB each |
+   | USGS 3DEP heights (a place) | the part under the map, each build | about 3.5 MB per km2 at 1 m, 0.04 at 10 m |
+   | NAIP photos (`imagery`) | the part under the map, cached | about 8 MB per km2 for each flight year, read once for NDVI and once for the satellite map |
+   | `lidar-canopy` | points under the map | about 6 bytes a point, often GB |
+   | CUDEM sea floor (US coast) | the part under the map, cached | about 0.3 MB per km2 |
+   | TIGER roads | whole counties, once | 3-21 MB each |
+   | Terrain tiles (30 m, sea floor) | up to 36 tiles, once | about 0.5 MB each |
+   | DuckDB extensions (Overture) | once per PC | 20 + 10 MB |
+   | Overpass, OSM API, Overture | queries of the map window | small, not asked |
+
 1. **Discover presets**. Machine-readable, no YAML reading:
    ```bash
    biome-brain profiles --json
@@ -1000,7 +1029,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    it died: killed, a crash, a reboot); `state_dir`. `busy: true` with
    `run: null` means a build is just starting: ask again.
    Exit codes of a build: 0 done, 1 failed (also: stopped from the GUI),
-   2 bad arguments, **75** another build is running, 130 Ctrl+C (`biome-brain`
+   2 bad arguments, **75** another build is running, **77** a big download
+   needs `--allow-downloads` (step 0), 130 Ctrl+C (`biome-brain`
    commands; a `.ps1` build stopped with Ctrl+C is recorded as stopped).
    Every build writes its output, as it runs, to `<state>/logs/<run_id>.log`
    (UTF-8, newest 30 kept; a `.ps1` build's log is a PowerShell transcript).
@@ -1045,7 +1075,14 @@ under the button):
 - **Bundle used again** when the same request made it and its Workbench build
   stopped, or never ran and the program has not changed since
   (`gui_build.json` in the bundle).
-- **A yes first** (HTTP 428 until `confirmed: true`): updating a world, and
+- **Download size**: the line under the button says how much is downloaded
+  first when it is over 20 MB (`webgui/sizes.py` adds up what is not on the PC;
+  `download: {checking, bytes, items, says}` in the plan; `checking` while the
+  sizes are looked up, `wait: true` in the request waits for them). `confirmed:
+  true` is the consent and goes into the job as `allow_downloads`. A step that
+  ends with code 77 is offered again after a yes (`allow_downloads: true` in
+  `/api/task` and `/api/build`).
+- **A yes first** (HTTP 428 until `confirmed: true`): a big download, updating a world, and
   replacing another map's files of the same name.
 
 The status card shows every map build in four stages, read from its log

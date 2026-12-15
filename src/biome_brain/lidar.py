@@ -26,6 +26,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
 
+from . import downloads
+
 EPT_ROOT = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/"
 GROUND = 2
 # Not canopy: ground, low noise, building, water, bridge deck, high noise.
@@ -37,6 +39,9 @@ COVERAGE_BLOCK_M = 8.0    # land with no return of any kind in a block this size
 
 
 RETRIES = 6               # a long run meets the odd reset connection or throttle
+
+
+LAZ_BYTES_PER_POINT = 6
 
 
 def _get(url: str) -> bytes:
@@ -155,6 +160,10 @@ def canopy_height(dem: np.ndarray, area, projects, *, max_depth: int = 10,
         jobs += [(p, k) for k, _ in nodes]
     progress(f"  lidar  : {len(jobs)} nodes, "
              f"{sum(v['points'] for v in report['projects'].values()) / 1e6:.0f}M points")
+    if fetch_node is _get:
+        downloads.ask(f"lidar points of {', '.join(report['projects'])}", EPT_ROOT, None,
+                      sum(v["points"] for v in report["projects"].values()) * LAZ_BYTES_PER_POINT,
+                      about=True)
     done = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = [pool.submit(_read_node, p, k, to_grid, e0, n1, cols, rows, i, fetch_node,

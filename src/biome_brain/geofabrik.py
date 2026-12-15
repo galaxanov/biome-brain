@@ -10,7 +10,8 @@ This is the *bulk / offline* OSM path, complementary to live Overpass:
   - ``overpass``  : fetches only the AOI window, nothing to store. Best for one
                     small map. Throttled; slow for big or repeated builds.
   - ``geofabrik`` : downloads a whole region once (a US state is ~hundreds of MB),
-                    caches it, then every build reads it offline and fast.
+                    caches it, then every build reads it offline and fast. The
+                    download needs consent (downloads.py): norcal is 1.1 GB.
 
 Region pick: the smallest Geofabrik region whose polygon covers the AOI *and*
 offers a shapefile download, found from Geofabrik's public ``index-v1.json``.
@@ -29,12 +30,13 @@ import shutil
 import time
 import urllib.request
 
-from . import net
+from . import downloads, net
 import zipfile
 
 from .area import TerrainArea
 
 INDEX_URL = "https://download.geofabrik.de/index-v1.json"
+INDEX_BYTES = 3_500_000
 _UA = {"User-Agent": "biome-brain"}            # never the user's identity
 
 # Our layer name -> Geofabrik free-shapefile glob (thematic, pre-split).
@@ -73,7 +75,8 @@ def load_index(cache_dir: str, *, ttl_days: float = 30.0, debug: bool = False) -
     base = os.path.join(cache_dir or "data", "geofabrik")
     os.makedirs(base, exist_ok=True)
     path = os.path.join(base, "index-v1.json")
-    if not _fresh(path, ttl_days):
+    if not _fresh(path, ttl_days) and not (downloads.never() and os.path.exists(path)):
+        downloads.ask("Geofabrik's list of regions", INDEX_URL, base, INDEX_BYTES, about=True)
         _download(INDEX_URL, path, debug=debug)
     with open(path, encoding="utf-8") as f:     # Windows would default to cp1252
         return json.load(f)
@@ -141,18 +144,36 @@ def _safe_extract(zf: zipfile.ZipFile, dest: str):
     zf.extractall(dest)
 
 
+def region_of(area: TerrainArea, cache_dir: str | None, *, ttl_days: float = 30.0,
+              debug: bool = False) -> tuple[str, str, str]:
+    """(region, url, folder) of the extract a map needs. Downloads nothing but
+    the list of regions."""
+    index = load_index(cache_dir, ttl_days=ttl_days, debug=debug)
+    region_id, url = resolve_region(tuple(area.wgs84_bbox()), index, need="shp")
+    return region_id, url, os.path.join(cache_dir or "data", "geofabrik", region_id)
+
+
+def extracted(shp_dir: str) -> bool:
+    """Whether an extract is on this PC, however old."""
+    return os.path.exists(os.path.join(shp_dir, ".extracted")) \
+        and bool(glob.glob(os.path.join(shp_dir, "gis_osm_*.shp")))
+
+
 def ensure_extract(area: TerrainArea, *, cache_dir: str | None = None,
                    ttl_days: float = 30.0, debug: bool = False) -> str:
     """Resolve, download (once) and extract the Geofabrik shapefile zip covering
     `area`. Returns the directory holding the ``gis_osm_*.shp`` layers. Cached."""
-    bbox = tuple(area.wgs84_bbox())
-    index = load_index(cache_dir, ttl_days=ttl_days, debug=debug)
-    region_id, url = resolve_region(bbox, index, need="shp")
-    base = os.path.join(cache_dir or "data", "geofabrik")
-    shp_dir = os.path.join(base, region_id)
+    region_id, url, shp_dir = region_of(area, cache_dir, ttl_days=ttl_days, debug=debug)
     done = os.path.join(shp_dir, ".extracted")
-    if _fresh(done, ttl_days) and glob.glob(os.path.join(shp_dir, "gis_osm_*.shp")):
+    have = extracted(shp_dir)
+    if have and _fresh(done, ttl_days):
         return shp_dir
+    if have and not downloads.allowed():
+        # what is on this PC never asks: an old extract is still a good map
+        print(f"  NOTE   : the OpenStreetMap extract of {region_id} is over {ttl_days:g} days "
+              "old and is used as it is (--allow-downloads fetches a new one)")
+        return shp_dir
+    downloads.ask_file(f"OpenStreetMap extract of {region_id}", url, shp_dir)
     os.makedirs(shp_dir, exist_ok=True)
     zpath = os.path.join(shp_dir, "extract.shp.zip")
     _download(url, zpath, debug=debug)

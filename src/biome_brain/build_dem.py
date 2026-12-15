@@ -21,7 +21,7 @@ import os
 
 import numpy as np
 
-from . import rio
+from . import downloads, rio
 from .area import TerrainArea
 
 # NOAA NCEI CUDEM 1/9 arc-second (~3.4 m) bathymetric-topographic mosaic for
@@ -48,6 +48,20 @@ def _grid_key(area: TerrainArea) -> str:
     return hashlib.sha1(k.encode()).hexdigest()[:12]
 
 
+CUDEM_BYTES_KM2 = 300_000       # what a window read moves: 3.4 m float cells, compressed
+
+
+def _ask_cudem(area, src, vrt, cache_dir) -> None:
+    """Consent for the part of the remote grid under the map (downloads.py)."""
+    w, s, e, n = area.wgs84_bbox()
+    b = src.bounds
+    if not str(vrt).startswith("/vsicurl") or w > b[2] or e < b[0] or s > b[3] or n < b[1]:
+        return
+    km2 = area.rows * area.cols * area.cell_m ** 2 / 1e6
+    downloads.ask("sea floor and shore heights (NOAA CUDEM)", vrt.replace("/vsicurl/", ""),
+                  cache_dir, int(km2 * CUDEM_BYTES_KM2), window=True, about=True)
+
+
 def fetch_cudem_grid(area: TerrainArea, *, cache_dir: str, vrt: str = CUDEM_NINTH_VRT,
                      log=print):
     """CUDEM 1/9 arc-sec topobathy (NAVD88 metres) warped to the area grid.
@@ -70,6 +84,7 @@ def fetch_cudem_grid(area: TerrainArea, *, cache_dir: str, vrt: str = CUDEM_NINT
     try:
         with rasterio.Env(**_CUDEM_ENV):
             with rasterio.open(vrt) as src:
+                _ask_cudem(area, src, vrt, cache_dir)
                 reproject(source=rasterio.band(src, 1), destination=dst,
                           src_transform=src.transform, src_crs=src.crs,
                           dst_transform=area.transform, dst_crs=area.crs,

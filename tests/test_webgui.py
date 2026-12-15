@@ -174,6 +174,7 @@ def gui(tmp_path, monkeypatch):
     app.tools_found = lambda: True
     app.memory_gb = lambda: 32.0
     app.bundle_signature = lambda *a: "sig"
+    app.sizes_of = lambda job: []                # nothing to download
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     th = threading.Thread(target=httpd.serve_forever, daemon=True)

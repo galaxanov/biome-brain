@@ -50,7 +50,7 @@ An agent loop is just: run `doctor --json` → run `next_command` → repeat unt
 | Command | Tokens | What it does |
 |---|---|---|
 | `doctor <profile> [--json]` | 0 | Inventory + `next_command`. |
-| `fetch <profile> --dest DIR` | 0 | Download DEM / bathy tiles for the AOI. |
+| `fetch <profile> --dest DIR` | 0 | Download DEM / bathy tiles for the AOI (over 20 MB: needs `--allow-downloads`, else exit 77; `--dry-run` lists sizes). |
 | `build-dem --land .. --bathy .. --out ..` | 0 | Fuse land + seabed into one DEM. |
 | `run <profile>` | 0 | Window pipeline (one DEM). |
 | `run-full <profile>` | 0 | Tiled full-map run over the AOI (`--bundle` also writes the bundle). |

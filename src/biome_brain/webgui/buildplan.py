@@ -24,6 +24,7 @@ import re
 import subprocess
 import time
 
+from .. import downloads
 from . import choices
 from .choices import about, km
 
@@ -290,7 +291,7 @@ def _keys(job: dict) -> tuple[str, str]:
     profile and the dropped files were last changed; not what the server adds
     to every job."""
     job = {k: v for k, v in job.items()
-           if k not in ("out_root", "project_root", "profiles_dir", "debug")}
+           if k not in ("out_root", "project_root", "profiles_dir", "debug", "allow_downloads")}
 
     def stamp(p) -> int:
         try:
@@ -483,6 +484,39 @@ def workbench_request(name: str, step: dict, wb: dict) -> dict:
 
 
 # -------------------------------------------------------------------------
+# What has to be downloaded first
+# -------------------------------------------------------------------------
+def download_step(app, job: dict, wait: float) -> dict:
+    """{checking, bytes, about, items, says, confirm, problem}: what the map
+    files need that is not on this PC (sizes.py). Over downloads.LIMIT_BYTES in
+    all, or when a size cannot be found out, the person has to say yes."""
+    out = {"checking": False, "bytes": 0, "items": [], "says": "", "confirm": "", "problem": ""}
+    items = app.download_sizes(job, wait)
+    if items is None:
+        return {**out, "checking": True, "says": "Checking how much has to be downloaded."}
+    unknown = [i for i in items if i["bytes"] is None]
+    out["items"] = items
+    out["bytes"] = total = sum(i["bytes"] or 0 for i in items)
+    if not unknown and total <= downloads.LIMIT_BYTES:
+        return out
+    guess = any(i["about"] for i in items)
+    size = downloads.size_text(total, guess)
+    if not total:
+        amount = "data of a size that could not be checked"
+    else:
+        amount = size + (" or more (not every size could be checked)" if unknown else "")
+    out["says"] = f"It downloads {amount} first."
+    parts = [f"{i['what']}: {downloads.size_text(i['bytes'], i['about'])}"
+             for i in sorted(items, key=lambda i: -(i["bytes"] or 0))]
+    out["confirm"] = (f"This map needs a download of {amount} that is not on this PC yet. "
+                      + "; ".join(parts) + ". Download it?")
+    if downloads.never():
+        out["problem"] = (f"This map needs a download of {amount}, and {downloads.ENV} is set "
+                          "on this PC, so nothing may be downloaded.")
+    return out
+
+
+# -------------------------------------------------------------------------
 # Plan and build
 # -------------------------------------------------------------------------
 def _when(t: float) -> str:
@@ -497,17 +531,19 @@ def plan(app, req: dict) -> dict:
     """What "Build my map" would do with this request. Changes nothing."""
     from .server import BadRequest
     try:
-        return _public(_plan(app, req, read_request(app, req)))
+        return _public(_plan(app, req, read_request(app, req),
+                             wait=60.0 if _flag(req, "wait") else 0.3))
     except BadRequest as e:
         return {**_empty(), "problems": [str(e)]}
 
 
 def _empty() -> dict:
     return {"name": "", "grid": None, "pieces": None, "files": None, "workbench": None,
-            "minutes": None, "about": "", "says": "", "title": "", "problems": [], "confirm": [], "notes": []}
+            "minutes": None, "about": "", "says": "", "title": "", "download": None,
+            "problems": [], "confirm": [], "notes": []}
 
 
-def _plan(app, req: dict, r: dict) -> dict:
+def _plan(app, req: dict, r: dict, wait: float = 60.0) -> dict:
     from .server import BadRequest
     out, name, grid, job = _empty(), r["name"], r["grid"], r["job"]
     wb = req.get("workbench") if isinstance(req.get("workbench"), dict) else {}
@@ -557,6 +593,13 @@ def _plan(app, req: dict, r: dict) -> dict:
                 f"There is already a map called \"{name}\" (made "
                 f"{_when(os.path.getmtime(old))}). Its files are replaced. To keep them, give "
                 "this map another name (Options).")
+        if not ready:
+            get = download_step(app, job, wait)
+            if get["problem"]:
+                out["problems"].append(get["problem"])
+            elif get["confirm"]:
+                out["confirm"].append(get["confirm"])
+            out["download"] = {k: get[k] for k in ("checking", "bytes", "items", "says")}
         need = 60 * grid["cols"] * grid["rows"] / 1024 ** 3 if grid else 0
         ram = app.memory_gb() if need else None
         if ram and need > 0.8 * ram and not r["limit"]:
@@ -574,7 +617,8 @@ def _plan(app, req: dict, r: dict) -> dict:
     out["minutes"], out["about"] = total, about(total)
     size = grid["size_m"] if grid else None
     out["title"] = name.replace("_", " ") + (f", {km(size)}" if size else "")
-    out["says"] = choices.says(size, out["pieces"], out["files"], out["workbench"], out["about"])
+    out["says"] = choices.says(size, out["pieces"], out["files"], out["workbench"], out["about"],
+                               (out["download"] or {}).get("says", ""))
     out.update(_step=step, _ready=ready, _job=job, _wb=wb)
     return out
 
@@ -597,7 +641,10 @@ def build(app, req: dict):
         # The project and world the page showed are the ones built.
         pin = {"addon": step["addon"], "world": step["world"]} if p["grid"] else {}
         nxt = {"wb": {**wb, **pin}, "update_ok": step["mode"] == "update"}
-    return app.start_files(name, p["_job"], nxt, p["title"])
+    job = p["_job"]
+    if (p["download"] or {}).get("says") or _flag(req, "allow_downloads"):
+        job = {**job, "allow_downloads": True}       # the yes above covers it
+    return app.start_files(name, job, nxt, p["title"])
 
 
 def go_on(app, run) -> None:

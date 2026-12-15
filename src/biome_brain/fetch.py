@@ -26,7 +26,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from . import net
+from . import downloads, net
 from dataclasses import dataclass
 
 
@@ -190,10 +190,13 @@ BATHY_RECIPES = {
 
 
 def _pull(items, dest: str, dry: bool, label: str) -> tuple[int, int]:
-    """items: list of (name, url). Returns (downloaded, skipped_existing)."""
+    """items: list of (name, url). Returns (downloaded, skipped_existing).
+    Over 20 MB in all it needs consent (downloads.py), asked once, before the
+    first file."""
     os.makedirs(dest, exist_ok=True)
     got = skip = 0
     total = 0
+    todo = []
     for name, url in items:
         out = os.path.join(dest, name)
         if os.path.exists(out):
@@ -204,13 +207,18 @@ def _pull(items, dest: str, dry: bool, label: str) -> tuple[int, int]:
         if status != 200:
             continue  # ocean / out-of-coverage tile — silently dropped
         total += size or 0
+        todo.append((name, url, size))
         if dry:
             print(f"  would {name:<52} {_mb(size)}")
             got += 1
-            continue
-        print(f"  get   {name:<52} {_mb(size)}")
-        if download(url, out):
-            got += 1
+    if todo and not dry:
+        known = all(size for _, _, size in todo)
+        downloads.ask(f"{len(todo)} {label} tiles ({todo[0][0]}{', ...' if len(todo) > 1 else ''})",
+                      todo[0][1].rsplit("/", 1)[0], dest, total if known else None)
+        for name, url, size in todo:
+            print(f"  get   {name:<52} {_mb(size)}")
+            if download(url, os.path.join(dest, name)):
+                got += 1
     verb = "would fetch" if dry else "fetched"
     print(f"  --- {label}: {verb} {got}, already had {skip}"
           + (f", ~{_mb(total)}" if dry else "") + " ---")

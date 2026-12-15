@@ -28,7 +28,7 @@ import os
 import socket
 import zipfile
 
-from . import net
+from . import downloads, net
 from .area import TerrainArea
 
 TIGER_URL = ("https://www2.census.gov/geo/tiger/TIGER{year}/ROADS/"
@@ -132,6 +132,7 @@ def _tiger_fetch(base, year, fips, debug):
     if found:
         return found[0]
     url = TIGER_URL.format(year=year, fips=fips)
+    downloads.ask_file(f"TIGER roads of county {fips}", url, d)
     zpath = os.path.join(d, "roads.zip")
     if debug:
         print(f"    tiger: downloading {url}")

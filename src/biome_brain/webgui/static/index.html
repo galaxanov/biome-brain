@@ -1927,6 +1927,7 @@
   // lostRaceId: a build of this window that just ended that way, until
   // something else is put in the box.
   const BUSY_RC = 75;
+  const DOWNLOAD_RC = 77;      // it stopped: a big download needs a yes (downloads.py)
   const LOST_RACE_NOTE = "Another build started first, so yours did not start. Showing it.";
   let lostRaceId = null;
   // A build the server did not start itself (it found it running on this PC,
@@ -1991,6 +1992,7 @@
   const getMeta = id => (LS.get("bbRunMeta", {})[id] || {});
 
   // Start any job. 409 = something else is running: show that instead.
+  let lastStart = null;         // to start it again after a yes to its download
   async function startTask(url, body, meta) {
     clearNotice();
     let res;
@@ -2013,6 +2015,7 @@
                   label: res.data.label || meta.label, started: Date.now() / 1000,
                   done: false, rc: null, cancelled: false, log_path: res.data.log_path || "" };
     runsById[run.id] = run;
+    lastStart = { id: run.id, url, body, meta };
     run.title = res.data.title || (meta.store || {}).title || "";
     saveMeta(run.id, { ...(meta.store || {}), out_dir: res.data.out_dir || (meta.store || {}).out_dir || "" });
     if (run.kind !== "doctor") setBusy(run.id);
@@ -2132,6 +2135,7 @@
     else if (rc === 0) setStatus("ok", "Done");
     else if (unknown) setStatus("", "Ended");
     else if (lostRace) setStatus("", "Did not start");
+    else if (rc === DOWNLOAD_RC) setStatus("err", "Stopped: needs a download");
     else setStatus("err", `Failed (exit ${rc})`);
     el.logCopy.disabled = el.logDownload.disabled = !view.lines.length;
     if (runsById[view.id]) Object.assign(runsById[view.id], { done: true, rc, cancelled });
@@ -2149,6 +2153,7 @@
     else showTaskResult(id, kind, ok, cancelled, unknown, lostRace);
     if (kind === "workbench_build") { refreshAddons(); refreshWorkbench(); }
     if ((runsById[id] || {}).next !== "waiting") planSoon();
+    if (rc === DOWNLOAD_RC && lastStart && lastStart.id === id) askDownload(lastStart);
     // Show the build that won. refreshRuns does it (it puts any build that
     // started elsewhere in the box) and, because of lostRaceId, says that
     // ours did not start; the lines after it cover a History menu left open.
@@ -2163,12 +2168,24 @@
     });
   }
 
+  // A build stopped because it needs a big download the plan did not foresee,
+  // or a step that has no plan (single trees, map files only): show what the
+  // build said and start it again after a yes.
+  async function askDownload(s) {
+    const at = view.lines.findIndex(l => l.startsWith("Stopped: this needs a big download"));
+    const said = at < 0 ? [] : view.lines.slice(at + 1).filter(l => /^ {2}(File|From|Size|To) *:/.test(l));
+    if (s.body.allow_downloads || view.lines.some(l => l.startsWith("BIOME_BRAIN_NO_DOWNLOADS"))) return;
+    if (await askFirst(["This step stopped because it needs a big download. Download it and start again?", ...said]))
+      startTask(s.url, { ...s.body, allow_downloads: true }, s.meta);
+  }
+
   // ---- Runs list (GET /api/runs), polled -------------------------------
   function runState(r) {
     if (!r.done) return ["live", "running"];
     if (r.cancelled) return ["", "stopped"];
     if (r.rc === 0) return ["ok", "done"];
     if (r.rc === BUSY_RC) return ["", "did not start"];     // another build had the PC
+    if (r.rc === DOWNLOAD_RC) return ["err", "stopped: needs a download"];
     return r.rc == null ? ["", "ended"] : ["err", `failed (exit ${r.rc})`];
   }
   // The running build this page has already put in the status box once (so a
@@ -2382,6 +2399,8 @@
     if (seq !== planSeq) return;
     plan = res.ok ? res.data : null;
     renderPlan(res.ok ? "" : res.data.error);
+    if (plan && plan.download && plan.download.checking)      // sizes are still being looked up
+      setTimeout(() => { if (seq === planSeq) planSoon(); }, 1500);
   }
   function renderPlan(gap) {
     const p = plan, bad = !!(p && p.problems.length);
@@ -2471,7 +2490,8 @@
   async function build(req, store) {
     if (busyId) { notify("A build is already running. Wait for it, or press Stop."); return; }
     let res;
-    try { res = await api("/api/plan", { body: req }); }
+    if (plan && plan.download && plan.download.checking) el.planLine.textContent = plan.says;
+    try { res = await api("/api/plan", { body: { ...req, wait: true } }); }
     catch (e) { notify(e.message); return; }
     if (!res.ok) { notify(res.data.error); return; }
     const p = res.data;

@@ -24,10 +24,11 @@ import hashlib
 import math
 import json
 import os
+import re
 import urllib.parse
 import urllib.request
 
-from . import net
+from . import downloads, net
 
 import numpy as np
 
@@ -117,6 +118,10 @@ def _ndvi_cache_path(cache_dir: str, area: TerrainArea) -> str:
     return os.path.join(cache_dir, f"ndvi_{_grid_hash(area)}.tif")
 
 
+def _sat_cache_path(cache_dir: str, area: TerrainArea) -> str:
+    return os.path.join(cache_dir, f"sat_{_grid_hash(area)}.tif")
+
+
 NAIP_GSD_M = 0.6          # NAIP nominal ground sample distance (metres/pixel)
 # The satellite map's pixel. Workbench stores the map per terrain tile
 # (Write-SatelliteMap.ps1 takes its pixels per tile from the image size): at
@@ -125,6 +130,39 @@ NAIP_GSD_M = 0.6          # NAIP nominal ground sample distance (metres/pixel)
 # halving. Set sources.imagery.satmap_m_per_px to change it.
 SATMAP_M_PER_PX = 1.0
 SATMAP_MAX_PX = 20480     # 20.48 km at 1 m; a bigger map gets coarser pixels
+
+
+NAIP_BYTES_KM2 = 8_000_000     # what reading 1 km2 of one flight at 0.6 m moves, about
+
+
+def naip_bytes(km2: float, hrefs) -> int:
+    """About how much reading `km2` of these photos moves: the flights of
+    several years cover the same ground, and each is read."""
+    years = {m[0] for m in (re.findall(r"/((?:19|20)\d\d)/", h) for h in hrefs) if m}
+    return int(km2 * NAIP_BYTES_KM2 * max(1, len(years)))
+
+
+def ask_naip(area: TerrainArea, hrefs, cache_dir: str | None) -> None:
+    """Consent for reading the photos under the map (downloads.py)."""
+    km2 = area.rows * area.cols * area.cell_m ** 2 / 1e6
+    downloads.ask(f"aerial photos (NAIP) of {km2:,.0f} km2", "https://planetarycomputer.microsoft.com",
+                  cache_dir, naip_bytes(km2, hrefs), window=True, about=True)
+
+
+def ask_naip_pieces(areas, cache_dir: str | None, year=None, wanted=lambda a: True) -> None:
+    """The same for a map read in pieces: the pieces not cached yet that will
+    be read (`wanted`) and have photos, together, before the first one."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [a for a in areas if not (cache_dir and os.path.exists(_ndvi_cache_path(cache_dir, a)))
+            and wanted(a)]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        hrefs = list(pool.map(
+            lambda a: stac_search_naip(a.wgs84_bbox(), limit=24, year=year), todo))
+    km2 = [(a.rows * a.cols * a.cell_m ** 2 / 1e6, h) for a, h in zip(todo, hrefs) if h]
+    if km2:
+        downloads.ask(f"aerial photos (NAIP) of {len(km2)} map pieces",
+                      "https://planetarycomputer.microsoft.com", cache_dir,
+                      sum(naip_bytes(k, h) for k, h in km2), window=True, about=True, count=False)
 
 
 def satmap_grid(area: TerrainArea, *, gsd_m: float = NAIP_GSD_M,
@@ -174,7 +212,7 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
     from . import rio as _rio  # noqa: F401
 
     if cache_dir:
-        cpath = os.path.join(cache_dir, f"sat_{_grid_hash(area)}.tif")
+        cpath = _sat_cache_path(cache_dir, area)
         if os.path.exists(cpath):
             try:
                 with rasterio.open(cpath) as ds:
@@ -186,6 +224,7 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
     hrefs = stac_search_naip(area.wgs84_bbox(), limit=max_tiles, year=year)
     if not hrefs:
         return None
+    ask_naip(area, hrefs, cache_dir)
     env = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                GDAL_HTTP_MAX_RETRY="2", GDAL_HTTP_RETRY_DELAY="1")
@@ -234,7 +273,7 @@ def satellite_rgb(area: TerrainArea, *, cache_dir: str | None = None,
         try:
             os.makedirs(cache_dir, exist_ok=True)
             prof = _rio.base_profile(area, "uint8", nodata=None, count=3)
-            with rasterio.open(os.path.join(cache_dir, f"sat_{_grid_hash(area)}.tif"),
+            with rasterio.open(_sat_cache_path(cache_dir, area),
                                "w", **prof) as ds:
                 for bi in range(3):
                     ds.write(rgb[:, :, bi], bi + 1)
@@ -320,6 +359,7 @@ def ndvi_grid(area: TerrainArea, *, cache_dir: str | None = None,
     hrefs = stac_search_naip(area.wgs84_bbox(), limit=max_tiles, year=year)
     if not hrefs:
         return None
+    ask_naip(area, hrefs, cache_dir)
 
     # Accumulate R and NIR mosaics on the grid; newest-first so first valid wins.
     red = np.full(area.shape, np.nan, "float32")

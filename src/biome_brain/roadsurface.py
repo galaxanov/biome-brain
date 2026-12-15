@@ -42,7 +42,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import net
+from . import downloads, net
 
 TAG_KEYS = ("surface", "tracktype", "smoothness", "width", "est_width", "lanes", "lane_markings")
 CACHE_FILE = "osm_road_tags.json"
@@ -197,6 +197,7 @@ def _overture_rows(bbox) -> list:
     stop.daemon = True
     stop.start()
     try:
+        downloads.ask_duckdb(con, ("httpfs",))
         con.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2';")
         return con.execute(
             "SELECT road_surface, sources FROM read_parquet(?, hive_partitioning=1) "

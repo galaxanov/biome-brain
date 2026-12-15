@@ -42,6 +42,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -918,6 +919,8 @@ class App:
         self.tools_found = buildplan.tools_found     # is Arma Reforger Tools installed
         self.memory_gb = buildplan.memory_gb
         self.bundle_signature = buildplan.bundle_signature
+        self.sizes_of = self._sizes_of               # job -> what it would download
+        self._sizes: dict[str, dict] = {}
         self._dem_cache: dict[tuple, str] = {}
         self.allowed_hosts = set(LOCAL_HOSTS)
 
@@ -983,6 +986,40 @@ class App:
             return {"error": (r.stderr or "info failed").strip()[:400]}
         except Exception as e:
             return {"error": f"{type(e).__name__}: {e}"}
+
+    def _sizes_of(self, job: dict) -> list[dict]:
+        """What a map-files job would download (sizes.py), asked of the engine."""
+        with tempfile.TemporaryDirectory(prefix="bb-sizes-") as d:
+            p = os.path.join(d, "job.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(job, f)
+            r = subprocess.run([self.engine_python, "-m", "biome_brain.webgui.jobs", "sizes", p],
+                               cwd=self.project_root, capture_output=True, text=True,
+                               timeout=90, env=self._env(), encoding="utf-8", errors="replace")
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def download_sizes(self, job: dict, wait: float) -> list[dict] | None:
+        """What `job` would download, or None while that is still being looked
+        up (it asks servers for sizes). Remembered for ten minutes, or until a
+        build ends."""
+        job = {**job, "out_root": self.out_root, "project_root": self.project_root,
+               "profiles_dir": self.profiles_dir}
+        key = json.dumps(job, sort_keys=True, default=str)
+        with self._lock:
+            e = self._sizes.get(key)
+            if e is None or time.time() - e["at"] > 600:
+                e = self._sizes[key] = {"at": time.time(), "done": threading.Event(),
+                                        "items": None}
+
+                def look():
+                    try:
+                        e["items"] = self.sizes_of(job)
+                    except Exception:
+                        e["items"] = [{"what": "map data", "bytes": None, "about": False}]
+                    e["done"].set()
+                threading.Thread(target=look, daemon=True).start()
+        e["done"].wait(wait)
+        return e["items"]
 
     def profile_dem(self, path: str) -> str:
         """The terrain file a profile names itself, when it is on this PC."""
@@ -1519,6 +1556,8 @@ class App:
     def _after(self, run: Run) -> None:
         """Attach the run's report: report.json (only if this run wrote it),
         or doctor's JSON output."""
+        with self._lock:
+            self._sizes.clear()            # it may have downloaded some of them
         if run.kind == "doctor":
             lines = run.snapshot(0)
             start = next((i for i, ln in enumerate(lines) if ln.startswith("{")), None)
@@ -1626,6 +1665,11 @@ class App:
                                   profile_name=prof_name, job=job, run_id=run_id, **kw)
 
     # /api/task ------------------------------------------------------------
+    @staticmethod
+    def _consent(req: dict) -> list[str]:
+        """The person said yes to the download a first try stopped at."""
+        return ["--allow-downloads"] if _flag(req, "allow_downloads") else []
+
     def start_task(self, req: dict) -> Run:
         if not isinstance(req, dict):
             raise BadRequest("Bad request.")
@@ -1644,6 +1688,7 @@ class App:
             lim = _int_field(req, "limit_tiles", "Tile limit", 1, 100000)
             if lim:
                 args += ["--limit-tiles", str(lim)]
+            args += self._consent(req)
             bundle = _flag(req, "bundle")
             if bundle:
                 args.append("--bundle")
@@ -1673,6 +1718,7 @@ class App:
                 if osm not in ("overpass", "file", "geofabrik"):
                     raise BadRequest("OSM source must be overpass, file or geofabrik.")
                 args += ["--osm-source", osm]
+            args += self._consent(req)
             self.check_idle()
             run = self.start_process("bundle_full", f"Bundle: {name}",
                                      self._engine_cmd(*args),
@@ -1696,6 +1742,7 @@ class App:
             y = _year_field(req.get("year"), "Satellite year")
             if y:
                 args += ["--year", str(y)]
+            args += self._consent(req)
             self.check_idle()
             run = self.start_process("trees", f"Re-place trees: {req['bundle']}",
                                      self._engine_cmd(*args), out_dir=bp)

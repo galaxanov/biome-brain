@@ -53,7 +53,9 @@ No DEM yet? See **[Finding the open data](#finding-the-open-data)** below.
 
 > Set the profile's `sources.osm.source` (and `sources.roads.source`) to
 > `geofabrik`. This auto-downloads the smallest Geofabrik extract covering the
-> area, caches it, and reads it offline. Then build. Re-runs must not re-download.
+> area, caches it, and reads it offline. Then build. The first build stops with
+> exit code 77 and the size of the extract: show it to me, and add
+> `--allow-downloads` after I say go. Re-runs must not re-download.
 
 ## 6. Author a profile for a new region (the one task worth LLM tokens)
 
@@ -132,7 +134,8 @@ The same idea applies to land cover. ESA WorldCover is "10 m" (one pixel = a
 > (apps.nationalmap.gov/downloader) or its TNM Access API. Find the USGS 3DEP 1 m
 > lidar *project* covering that area. Set the profile's `sources.dem` to that
 > project with my AOI. Then run `biome-brain fetch <profile> --dry-run` to list
-> the tiles and sizes. Show me the total. Download only after I say go.
+> the tiles and sizes. Show me the total. Download only after I say go (the same
+> command without `--dry-run` and with `--allow-downloads`).
 
 **Find a DEM anywhere in the world**
 

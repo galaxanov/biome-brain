@@ -29,7 +29,7 @@ import os
 import shutil
 import urllib.request
 
-from . import net
+from . import downloads, net
 
 UA = "biome-brain"
 TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/geotiff/{z}/{x}/{y}.tif"
@@ -63,6 +63,50 @@ def _download(url: str, dest: str, timeout: int = 90) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with net.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
         shutil.copyfileobj(r, f)
+
+
+def _have(path: str) -> bool:
+    return os.path.exists(path) and os.path.getsize(path) > 0
+
+
+TERRAIN_TILE_BYTES = 500_000                    # one at z13, about
+DEM_BYTES_KM2 = {1: 3_500_000, 10: 40_000}      # 3DEP, what a window read moves, about
+
+
+def dem_bytes(urls, utm_bounds, res: int) -> int:
+    """About how much reading `utm_bounds` from these 3DEP tiles moves. A 1 m
+    tile is named after its 10 km square; surveys overlap."""
+    import re
+    e0, n0, e1, n1 = utm_bounds
+    km2 = 0.0
+    for u in urls:
+        m = re.search(r"_x(\d+)y(\d+)_", u) if res == 1 else None
+        if m:
+            x, y = int(m[1]) * 1e4, int(m[2]) * 1e4          # its west and north edge
+            km2 += max(0.0, min(e1, x + 1e4) - max(e0, x)) \
+                * max(0.0, min(n1, y) - max(n0, y - 1e4)) / 1e6
+        else:
+            km2 += (e1 - e0) * (n1 - n0) / 1e6
+    return int(km2 * DEM_BYTES_KM2.get(res, 0))
+
+
+def terrain_tiles(geo):
+    """(zoom, [(zoom, x, y), ...]) of the terrain tiles over a lon/lat box: the
+    finest zoom whose tile count stays within budget (SRTM detail caps out
+    ~z13 anyway)."""
+    w, s, e, n = geo
+    z, x0, y0, x1, y1 = 13, 0, 0, 0, 0
+    for zz in range(13, 7, -1):
+        x0, y0 = _deg2tile(w, n, zz)        # top-left (NW)
+        x1, y1 = _deg2tile(e, s, zz)        # bottom-right (SE)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) <= 36:
+            z = zz
+            break
+    return z, [(z, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+
+def terrain_name(z: int, x: int, y: int) -> str:
+    return f"terr_{z}_{x}_{y}.tif"
 
 
 def _geographic_bbox(lon: float, lat: float, size_m: float, epsg: int):
@@ -111,24 +155,19 @@ def fetch_dem(lat: float, lon: float, size_m: float, cell_m: float,
     epsg = utm_epsg(lon, lat)
     ub, (w, s, e, n) = _geographic_bbox(lon, lat, size_m, epsg)
 
-    # Pick the finest zoom whose tile count stays within budget (SRTM detail
-    # caps out ~z13 anyway).
     os.makedirs(cache_dir, exist_ok=True)
-    z, x0, y0, x1, y1 = 13, 0, 0, 0, 0
-    for zz in range(13, 7, -1):
-        x0, y0 = _deg2tile(w, n, zz)        # top-left (NW)
-        x1, y1 = _deg2tile(e, s, zz)        # bottom-right (SE)
-        if (x1 - x0 + 1) * (y1 - y0 + 1) <= 36:
-            z = zz
-            break
-    tiles = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    z, tiles = terrain_tiles((w, s, e, n))
     log(f"  fetch  : SRTM elevation, {len(tiles)} tiles @ z{z} "
         f"(UTM {epsg}, {int(size_m)} m @ {cell_m:g} m)")
 
     paths = []
-    for (x, y) in tiles:
-        dest = os.path.join(cache_dir, f"terr_{z}_{x}_{y}.tif")
-        if not os.path.exists(dest) or os.path.getsize(dest) == 0:
+    need = sum(not _have(os.path.join(cache_dir, f"terr_{z}_{x}_{y}.tif")) for z, x, y in tiles)
+    if need:
+        downloads.ask(f"{need} terrain tiles (30 m heights)", TERRAIN_TILES.split("/{z}")[0],
+                      cache_dir, need * TERRAIN_TILE_BYTES, about=True)
+    for (_z, x, y) in tiles:
+        dest = os.path.join(cache_dir, terrain_name(z, x, y))
+        if not _have(dest):
             _download(TERRAIN_TILES.format(z=z, x=x, y=y), dest)
         paths.append(dest)
 
@@ -214,6 +253,9 @@ def fetch_dem_3dep(lat: float, lon: float, size_m: float, cell_m: float,
         urls = urls[:MAXT]
     log(f"  fetch  : USGS 3DEP {res} m lidar, {len(urls)} tile(s) "
         f"(UTM {epsg}, {int(size_m)} m @ {cell_m:g} m)")
+
+    downloads.ask(f"ground heights (USGS lidar, {res} m)", urls[0].rsplit("/", 1)[0],
+                  os.path.dirname(out_path), dem_bytes(urls, ub, res), window=True, about=True)
 
     width = height = max(1, round(size_m / cell_m))
     dst_tf = Affine.translation(ub[0], ub[3]) * Affine.scale(cell_m, -cell_m)
@@ -324,33 +366,36 @@ def _wc_tile_name(lat_sw: int, lon_sw: int) -> str:
     return ns + ew
 
 
+def worldcover_tiles(lat: float, lon: float, size_m: float) -> list[str]:
+    """Names of the 3 x 3 degree WorldCover tiles a map lies on."""
+    _, (w, s, e, n) = _geographic_bbox(lon, lat, size_m, utm_epsg(lon, lat))
+
+    def steps(a, b):
+        return range(int(math.floor(a / 3.0) * 3), int(math.floor(b / 3.0) * 3) + 1, 3)
+    return [_wc_tile_name(la, lo) for la in steps(s, n) for lo in steps(w, e)]
+
+
 def fetch_worldcover(lat: float, lon: float, size_m: float, out_path: str, *,
                      cache_dir: str, log=print) -> str | None:
     """Fetch ESA WorldCover 10 m tiles (3°x3°) covering the AOI and mosaic them.
     Returns the mosaic path (native EPSG:4326), or None on failure. The existing
     WorldCover slot warps/remaps it onto the build grid."""
     try:
-        epsg = utm_epsg(lon, lat)
-        _, (w, s, e, n) = _geographic_bbox(lon, lat, size_m, epsg)
         os.makedirs(cache_dir, exist_ok=True)
-        lat0 = int(math.floor(s / 3.0) * 3)
-        lat1 = int(math.floor(n / 3.0) * 3)
-        lon0 = int(math.floor(w / 3.0) * 3)
-        lon1 = int(math.floor(e / 3.0) * 3)
         paths = []
-        for la in range(lat0, lat1 + 1, 3):
-            for lo in range(lon0, lon1 + 1, 3):
-                name = _wc_tile_name(la, lo)
-                dest = os.path.join(cache_dir, f"wc_{name}.tif")
-                if not os.path.exists(dest) or os.path.getsize(dest) == 0:
-                    try:
-                        _download(WORLDCOVER.format(tile=name), dest)
-                    except Exception:
-                        # ocean-only tiles are absent; skip them
-                        if os.path.exists(dest):
-                            os.remove(dest)
-                        continue
-                paths.append(dest)
+        for name in worldcover_tiles(lat, lon, size_m):
+            dest = os.path.join(cache_dir, f"wc_{name}.tif")
+            if not _have(dest):
+                try:
+                    downloads.ask_file(f"land cover tile {name} (ESA WorldCover)",
+                                       WORLDCOVER.format(tile=name), cache_dir)
+                    _download(WORLDCOVER.format(tile=name), dest)
+                except Exception:
+                    # ocean-only tiles are absent; skip them
+                    if os.path.exists(dest):
+                        os.remove(dest)
+                    continue
+            paths.append(dest)
         if not paths:
             log("  fetch  : WorldCover: no land tiles for this area")
             return None

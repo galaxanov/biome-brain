@@ -5,6 +5,7 @@ module under the project's own interpreter instead:
 
     python -m biome_brain.webgui.jobs info <profile.yaml>
     python -m biome_brain.webgui.jobs run  <job.json>
+    python -m biome_brain.webgui.jobs sizes <job.json>
 
 `info` prints the profile's current data-source defaults as JSON, to pre-fill
 the form. `run` combines any dropped DEM/bathy tiles, applies the chosen source
@@ -566,6 +567,18 @@ def _run_fetch(job: dict, out_root: str) -> int:
                   dem_source=dem_info.get("source", "fetch"))
 
 
+def cmd_sizes(job_path: str) -> int:
+    """What this job would download that is not on this PC (sizes.py), as JSON."""
+    import contextlib
+    from .sizes import needs
+    with open(job_path, encoding="utf-8") as f:
+        job = json.load(f)
+    with contextlib.redirect_stdout(sys.stderr):
+        got = needs(job)
+    print(json.dumps(got))
+    return 0
+
+
 def _note_run(prof, out_root: str) -> None:
     """Put the profile and output folder in this run's record (runlock), for
     `biome-brain status` and for a GUI that finds the run later."""
@@ -580,6 +593,8 @@ def cmd_run(job_path: str) -> int:
     with open(job_path) as f:
         job = json.load(f)
     out_root = job["out_root"]
+    from .. import downloads
+    downloads.begin(bool(job.get("allow_downloads")), downloads.IN_THE_PAGE)
 
     # Fetch mode: build anywhere from SRTM elevation + ESA WorldCover + OSM,
     # GRM-style. Overrides the supplied-data path entirely.
@@ -676,6 +691,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_info(arg)
     if cmd == "preview":
         return cmd_preview(arg)
+    if cmd == "sizes":
+        return cmd_sizes(arg)
     if cmd == "run":
         def build() -> int:
             try:

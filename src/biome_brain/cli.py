@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 
 from . import __version__
@@ -257,7 +258,21 @@ def main(argv: list[str] | None = None) -> int:
     p_stat.add_argument("--json", action="store_true",
                         help="emit the state as JSON (for agents)")
 
+    # A download over 20 MB never starts by itself (downloads.py).
+    for p in (p_fetch, p_run, p_full, p_bf, p_wiz, p_trees, p_lid):
+        p.add_argument("--allow-downloads", action="store_true",
+                       help="allow downloads of over 20 MB in all (map extracts, height, photo "
+                            "and lidar data). Without it the command stops and says what it "
+                            "needs, how big it is and where it goes. Data already on this PC "
+                            "never needs it")
+
     args = parser.parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    from . import downloads
+    downloads.begin(getattr(args, "allow_downloads", False),
+                    "To allow it, run the same command with --allow-downloads:\n  "
+                    + subprocess.list2cmdline(["biome-brain", *(g for g in given if g != "--allow-downloads"),
+                                             "--allow-downloads"]))
 
     # Checked before the build lock is taken: a typing mistake is not a build.
     if args.cmd == "build-dem" and not args.bathy:
@@ -281,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import runlock
     kind, label, fields = plan
     return runlock.locked_run(kind, label, lambda: _dispatch(args, parser),
-                              cmd=["biome-brain", *(sys.argv[1:] if argv is None else argv)],
+                              cmd=["biome-brain", *given],
                               **fields)
 
 

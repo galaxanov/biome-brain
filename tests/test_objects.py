@@ -764,6 +764,8 @@ def test_overture_buildings_carry_their_class(monkeypatch):
             return self
 
         def fetchall(self):
+            if "duckdb_extensions" in asked[-1]:
+                return [("spatial",), ("httpfs",)]      # installed: nothing to download
             return [(g.wkb, c) for g, c in zip(polys, ["house", None, "garage"])]
     monkeypatch.setitem(sys.modules, "duckdb", types.SimpleNamespace(connect=lambda: _Con()))
     g = objects._load_overture_buildings(area)

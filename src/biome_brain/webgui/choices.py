@@ -143,9 +143,11 @@ def km(size_m) -> str:
     return f"{v:g} km"
 
 
-def says(size_m, pieces, files: dict | None, workbench: dict | None, time: str) -> str:
+def says(size_m, pieces, files: dict | None, workbench: dict | None, time: str,
+         download: str = "") -> str:
     """What "Build my map" will do, as the one line under the button.
-    `files` and `workbench` as in buildplan._plan; `time` from `about`."""
+    `files` and `workbench` as in buildplan._plan; `time` from `about`;
+    `download` is a sentence of its own."""
     what = f"A {km(size_m)} map" if size_m else "Your map"
     world = f'your world "{workbench["world"]}"' if workbench else ""
     mode = workbench["mode"] if workbench else ""
@@ -165,6 +167,8 @@ def says(size_m, pieces, files: dict | None, workbench: dict | None, time: str) 
                 else ", then opened in Workbench." if workbench["new_project"]
                 else f', then opened in Workbench, in your project "{workbench["addon"]}".')
         text = what + how + then
+    if download:
+        text += f" {download}"
     return f"{text} {time[0].upper() + time[1:]}." if time else text
 
 

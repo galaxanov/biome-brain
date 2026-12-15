@@ -50,7 +50,7 @@ import math
 import os
 import zlib
 
-from . import stockmodels
+from . import downloads, stockmodels
 from .limits import OBJECT_LIMITS, check_limits, count_limit
 from .objectrows import ObjectRows
 
@@ -616,6 +616,7 @@ def _load_overture_buildings(area, *, release=OVERTURE_RELEASE, debug=False):
 
         w, s, e, n = area.wgs84_bbox()
         con = duckdb.connect()
+        downloads.ask_duckdb(con, ("spatial", "httpfs"))
         con.execute("INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;")
         con.execute("SET s3_region='us-west-2';")
         path = (f"s3://overturemaps-us-west-2/release/{release}/"

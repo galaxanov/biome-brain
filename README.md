@@ -82,7 +82,9 @@ Three choices and one button:
 2. **Look.** What grows there (a profile). "General" works anywhere;
    the California looks know that state's plants.
 3. **Build my map.** One line under the button says what will happen and roughly
-   how long it takes. The button makes the map files (the bundle), then builds
+   how long it takes. If over 20 MB has to be downloaded first, the line says how
+   much, and the button asks you before it starts. Data you already have is not
+   downloaded again. The button makes the map files (the bundle), then builds
    the world in Workbench, by itself. Tick **Stop before Workbench** to end
    there. Everything else sits under **Options**, closed, with sensible
    choices already made.
@@ -115,7 +117,7 @@ recommends 2 m: a quarter of the data, plenty for most terrain).
 *Overpass* is live OSM, bounded to the area, best for a small map. *File* uses a
 Geofabrik `.gpkg`/`.shp` you already have. **Geofabrik** auto-downloads the
 smallest Geofabrik region extract covering your area, caches it, then reads it
-offline. Roads add *TIGER/Line* (US Census, per county).
+offline (it asks first: Northern California is 1.1 GB). Roads add *TIGER/Line* (US Census, per county).
 
 **Object export (optional).** *Buildings, fences and power lines* (on in the GUI; `--objects`) writes per-class
 CSVs under `objects/`. `Build-EnfusionMap.ps1` (see *Building the world in
@@ -573,6 +575,12 @@ biome-brain status                                     # what is building on thi
 Only one build runs at a time on a PC. A command that would start a second
 one prints what is running and exits with code 75; run it again when the first
 has finished. `biome-brain status --json` is the same answer for scripts.
+
+A command never starts a big download by itself. If it needs more than 20 MB
+that is not on your PC, it stops (exit code 77) and prints the file, where it
+comes from, its size and the folder it goes to. Run the same command again with
+`--allow-downloads` to allow it. Set `BIOME_BRAIN_NO_DOWNLOADS=1` to refuse
+every download, for tests and agents.
 
 Agents: see **`AGENTS.md`** for the headless, no-prompt path (discover presets,
 run, export objects, check results, all machine-readable). To make your own
