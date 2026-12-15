@@ -608,11 +608,11 @@ class BB_FeatureImporter
 	//! upright model of this yaw to `up`.
 	protected vector BrushAngles(vector up, float yaw, int pitchSign, int rollSign)
 	{
-		float a = yaw * Math.DEG2RAD;
+		float a = yaw * Math.PI / 180;
 		float right = up[0] * Math.Cos(a) - up[2] * Math.Sin(a);
 		float ahead = up[0] * Math.Sin(a) + up[2] * Math.Cos(a);
 		float pitch = Math.Atan2(ahead, up[1]) * Math.RAD2DEG;
-		float roll = Math.Asin(Math.Clamp(right, -1, 1)) * Math.RAD2DEG;
+		float roll = Math.Atan2(right, Math.Sqrt(Math.Max(0, 1 - right * right))) * Math.RAD2DEG;
 		return Vector(pitchSign * pitch, yaw, rollSign * roll);
 	}
 
