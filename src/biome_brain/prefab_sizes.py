@@ -257,6 +257,8 @@ MEASURED = {
         (12.36, 16.76, 0.04, -0.33, 15.12),
     "{F51B9B9BD15BBE64}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_householdwares.et":
         (12.36, 16.76, 0.04, -0.33, 15.12),
+    "{7A1C57051B31036D}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_shoestore.et":
+        (12.36, 16.76, 0.04, -0.33, 15.12),
     "{034A45B0D41025B9}Prefabs/Structures/Cultural/Castles/Castle_01_OuterWall_01_Corner.et":
         (4.58, 4.55, 2.2, 0.66, 8.66),
     "{0FD764569422DBA7}Prefabs/Structures/Cultural/Churches/ChurchSmall_E_01/ChurchSmall_E_01.et":

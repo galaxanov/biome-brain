@@ -148,7 +148,9 @@ def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
     """Cells no tree may stand on: the painted road bed
     (handoff/surface_road_bed.png) grown by one cell, as features.py's
     detect_canopy_trees does, plus every road and trail of roads.layer at its
-    highway width (roadlayer.road_corridors), in case the paint is missing."""
+    highway width (roadlayer.road_corridors), in case the paint is missing; in
+    a town bundle, whose paved streets have no painted bed, at the width the
+    game draws plus a metre."""
     from scipy import ndimage
     mask = None
     bed_png = os.path.join(bundle, "handoff", "surface_road_bed.png")
@@ -161,6 +163,9 @@ def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
         from rasterio.transform import from_origin
         from .roadlayer import road_corridors
         roads = road_corridors(layer, margin_m=0.0)
+        if os.path.exists(os.path.join(bundle, "handoff", "town_mask.png")):
+            from .roadtrees import drawn_corridors
+            roads = drawn_corridors(layer, margin_m=1.0)
         if roads is not None and not roads.is_empty:
             # roads.layer is in local metres: SW corner = 0,0, Z north
             local = from_origin(0.0, area.rows * area.cell_m, area.cell_m, area.cell_m)
@@ -500,6 +505,16 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     x, z, score, height, crown = lidar_tree_tops(chm_path, area.bounds, crowns=True)
     sure = (height >= LONE_SURE_HEIGHT_M) & (crown >= LONE_SURE_CROWN_M2)
     row, col = cells(x, z)
+    tops_xz = np.c_[x, z]                  # where the lidar has them
+    # in town a trunk stands at the edge of the drawn road, not off its painted
+    # bed, and one under a crown over the road moves there (roadtrees.py)
+    streets = moved = on_street = None
+    if town_cfg is not None and town is not None and town.shape == area.shape:
+        from .roadtrees import to_road_edge, town_roads
+        streets = town_roads(bundle)
+        by_street = town[row, col]
+        x, z, moved, on_street = to_road_edge(streets, x, z, by_street)
+        row, col = cells(x, z)
     keep = np.ones(len(x), bool)
     dropped: dict = {}
 
@@ -526,7 +541,10 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     del forest
     roads = _road_mask(bundle, area)
     if roads is not None:
-        drop("on a road", roads[row, col])
+        hit = roads[row, col]
+        if streets is not None:
+            hit = np.where(by_street, on_street, hit)
+        drop("on a road", hit)
     del roads
     water = _water_grid(bundle, area, grid)
     drop("in water", water[row, col])
@@ -647,7 +665,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
             fx, fz, fh = towngreen.canopy_fill(chm_path, area.bounds, okg, cell,
                                                # every crown top found (a dropped one
                                                # over a road or roof stays dropped)
-                                               np.r_[np.c_[x, z], mapped_xz].reshape(-1, 2),
+                                               np.r_[tops_xz, mapped_xz].reshape(-1, 2),
                                                town_cfg["canopy_fill_m"])
             if len(fx) and houses:
                 far = towngreen.distance_to(houses, fx, fz) >= towngreen.TOWN_TRUNK_CLEAR_M
@@ -664,6 +682,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
             t_town = np.r_[t_town, np.ones(n_fill, bool)]
         town_rep = {"crown_tops_in_town": int(in_town.sum()), "trees_on_crowns": int(len(town_idx)),
                     "canopy_fill": n_fill}
+        if moved is not None:
+            town_rep["moved_to_road_edge"] = int(moved[chosen].sum())
     y = _sample_heights(os.path.join(bundle, "heightmap.tif"),
                         (height_m - tz) / cell - 0.5, tx / cell - 0.5)
     yaw = np.random.default_rng(0).uniform(0, 360, len(tx))

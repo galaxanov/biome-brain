@@ -45,6 +45,7 @@ import urllib.request
 from . import downloads, net
 
 TAG_KEYS = ("surface", "tracktype", "smoothness", "width", "est_width", "lanes", "lane_markings")
+WALK_KEY = "footway"          # sidewalk, crossing: read from files, never asked for
 CACHE_FILE = "osm_road_tags.json"
 _UA = {"User-Agent": "biome-brain"}            # never the user's identity
 
@@ -113,7 +114,7 @@ def _id(v) -> str:
 
 
 def _tags_in(row) -> dict:
-    return {k: _word(row[k]) for k in TAG_KEYS if k in row and _word(row[k])}
+    return {k: _word(row[k]) for k in TAG_KEYS + (WALK_KEY,) if k in row and _word(row[k])}
 
 
 def _fetch_json(url: str, *, data: bytes | None = None, timeout: float) -> dict:
@@ -407,7 +408,7 @@ def resolve(roads, area, cfg: dict | None = None, *, cache_dir: str | None = Non
     geoms = list(roads.geometry)
     drive = [bool(h) and h not in FOOT_TRAILS and h != "cycleway" and g is not None and not g.is_empty
              for h, g in zip(classes, geoms)]
-    cols = [c for c in TAG_KEYS if c in roads.columns]
+    cols = [c for c in TAG_KEYS + (WALK_KEY,) if c in roads.columns]
     recs = roads[cols].to_dict("records") if cols else [{}] * n
     tags = [_tags_in(r) for r in recs]
     origin = ["source" if t else "class" for t in tags]
@@ -490,4 +491,6 @@ def resolve(roads, area, cfg: dict | None = None, *, cache_dir: str | None = Non
     roads["highway"] = classes
     roads["surface_tag"] = [t.get("surface") or t.get("tracktype") or "" for t in tags]
     roads["surface_from"] = origin
+    if any(WALK_KEY in t for t in tags):
+        roads["walk_tag"] = [t.get(WALK_KEY, "") for t in tags]
     return roads
