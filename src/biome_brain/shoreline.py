@@ -233,7 +233,8 @@ def shore_heights(dem, base, ocean, void, area, *, sea_level_m: float, cfg: dict
     return base, {"rock": rock, "shallow": shallow, "report": rep}
 
 
-NO_FLOOR_M = 8.0        # the sea's depth where the build has no sea floor at all
+NO_FLOOR_M = 12.0       # the sea's depth offshore where the build has no sea floor...
+STUB_FLOOR_M = 3.0      # ...or one that is nowhere deeper than this (GEBCO's 450 m cells on a small map)
 REG_SEA_M = 0.5         # reg["dem"]'s sea cells: no deeper than this (rivers do not dive into the bay)
 
 
@@ -258,13 +259,18 @@ def apply_shore(reg, area, profile, *, void, sea_level_m: float, heightmap=None,
         cfg = {**cfg, "top_over_m": top - sea_level_m}
     base = np.array(dem, "float32") if heightmap is None else heightmap
     bad = ocean & ~(base < -SEA_UNDER_M)
+    if np.percentile(base[ocean], 1) > -STUB_FLOOR_M:
+        bad = ocean                       # a small map: the sea floor found for it is 1 m deep all over
     if bad.any():                         # a sea cell the sea-floor step left dry, or no such step
         from scipy import ndimage as nd
         z = np.where(void | ~np.isfinite(dem), 1e6, dem).astype("float32")
         flat = (nd.maximum_filter(z, 3) - nd.minimum_filter(z, 3)) < 0.02
-        own = np.where(flat | void, -NO_FLOOR_M, np.minimum(dem - sea_level_m, -LAND_OVER_M))
+        surveyed = ~flat & ~void & (dem < sea_level_m - 1.0)          # the DEM's own sea floor
+        shelf = (nd.distance_transform_edt(ocean) * area.cell_m).astype("float32")
+        shelf = -NO_FLOOR_M * -np.expm1(-shelf * FLOOR_SLOPE_FAR[0] / NO_FLOOR_M)
+        own = np.where(surveyed, dem - sea_level_m, shelf)
         base[bad] = own[bad]
-        del z, flat, own
+        del z, flat, own, shelf
     protect = None
     for key in ("road_bed", "buildings"):
         m = reg.get(key)

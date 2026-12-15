@@ -295,3 +295,15 @@ def test_a_creek_that_stops_on_the_beach_is_led_to_the_sea():
     assert end(1)[0] == 450 and end(2) == (340, y - 60)          # too far; runs on as another line
     assert end(3)[0] < 300
     assert S.lines_to_sea(g, area, raw) is g                     # no sea under 0 m (shoreline: false)
+
+
+def test_a_small_map_whose_sea_floor_is_a_flat_metre_gets_a_shelf():
+    raw, ocean, base = _coast(0.06)
+    reg = _reg(raw, ocean)
+    hm, _ = S.apply_shore(reg, _area(*raw.shape), NS(output={}, raw={}), void=np.zeros(raw.shape, bool),
+                          sea_level_m=SEA, heightmap=np.where(ocean, -1.0, raw).astype("float32"),
+                          log=lambda *a: None)
+    d = nd.distance_transform_edt(ocean) * 2.0
+    assert hm[(d > 100) & (d < 120)].max() < -2.2
+    prof = [hm[(d > a) & (d <= a + 10)].mean() for a in range(0, 200, 10)]
+    assert (np.diff(prof) < 0).all()                        # ever deeper: no bar, no flat

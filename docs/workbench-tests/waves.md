@@ -110,8 +110,13 @@ should not turn (its angle is in a file, not in the weather); if it does, say so
 
 - The sea floor is not the cause. In the Point Sur window it falls steadily
   from the shore (7% at first, 31 m deep 800 m out), with no bar and no shelf.
-- The waterline is a step: the land ends 1 m or more above the sea (the
-  profile's `sea_level_m: 1.0`) and the sea floor starts 0.65 m under it, 1.8 m
-  within one cell. Breakers may look cut off at the sand.
+- The waterline was a step of 2.0-2.6 m over one cell in bundles made before
+  `output.shoreline`. Maps built since run through 0 m at about 1:10 to 1:20,
+  and the sea floor is 1-3 m shallower in the first 80 m. The shore map must be
+  built again after the new terrain is in (`Build-EnfusionMap.ps1` does it
+  last; `Update-Atmosphere.ps1 -ShoreMap` alone keeps the old terrain). To
+  look at: breakers still form off both Point Sur beaches and at Bixby, the
+  wash runs up the sand and back, and no strip of sea bed shows black in a
+  wave's trough. Not seen in the game yet.
 - `DeepMapCoord 0 0 4096 4096` places a `DeepMap` picture. Neither the stock
   ocean nor ours has one, so it does nothing.
