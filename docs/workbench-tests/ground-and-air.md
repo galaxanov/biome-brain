@@ -178,9 +178,9 @@ too small to read: `MaxScale 1.7` to `2.2`.
 Where: x 1163, z 4955 (the beach north of the river mouth), and the strand
 below Point Sur.
 
-- Pass: pale grey-buff sand (about 205/194/165 in sun; it was 217/195/154,
-  too yellow), a darker band at the water (`BB_WetSand_01`, about 166/152/123,
-  up to about 0.6 m over the sea, its upper edge uneven) that goes on under
+- Pass: pale grey-buff sand (about 203/194/169 in sun; it was 217/195/154,
+  too yellow), a darker band at the water (`BB_WetSand_01`, about 163/153/128,
+  up to about 0.8 m over the sea, its upper edge uneven) that goes on under
   the shallows, nothing growing, sand footsteps. Same colour near and far.
 - Fail signs: seaweed or grass on the beach (the old `SeaBed_01`); brown
   dirt colour; a white glare at noon; a visible repeat of the dirt texture's

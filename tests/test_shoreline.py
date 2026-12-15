@@ -229,7 +229,7 @@ def test_the_swash_and_the_shallows_are_wet_sand():
     m, reg, ocean = _paint(0.06, sand=d < 175, dry_grass=d >= 175)
     h = reg["dem"]
     wet = m["wet_sand"]
-    assert wet[(h > 0) & (h < 0.2)].mean() > 0.95 and not wet[h > 1.0].any()
+    assert wet[(h > 0) & (h < 0.2)].mean() > 0.95 and not wet[h > 1.3].any()
     first = ocean & nd.binary_dilation(~ocean, iterations=5)
     assert wet[first].mean() > 0.97                         # no dark weedy sea bed at the beach
     assert m["sand"].any() and not (m["sand"] & wet).any()  # one paint per cell

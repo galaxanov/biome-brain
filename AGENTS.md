@@ -817,7 +817,7 @@ cell along every coast, with the square outline of the grid. Now:
   the floor goes down with the cliff's slope, rough, and offshore rocks of the
   lidar stay. Under 0.22 it is sand; between, a mix, and the photo's pale sand
   or grey rock tips it.
-- Paint: `wet_sand` in the swash (up to `wet_up_m`, 0.6 m, give or take 0.4 m
+- Paint: `wet_sand` in the swash (up to `wet_up_m`, 0.8 m, give or take 0.4 m
   of world-fixed noise) and on the shallow floor off sand, `rock` on a rocky
   shore and the shallow floor off it, down to 3-5.5 m. `sand` is no longer laid
   as a 6 m strip under cliffs. `Write-SurfaceLayers.ps1` paints `SeaBed_01`
