@@ -8,10 +8,11 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 import pytest
 
-from biome_brain import manifest, runlock
+from biome_brain import manifest, ocean, runlock
 
 PS = shutil.which("powershell") or shutil.which("pwsh")
 pytestmark = pytest.mark.skipif(PS is None, reason="needs PowerShell")
@@ -118,10 +119,25 @@ def test_fog_keys_and_no_ocean(world):
 def test_the_maps_own_swell_angle_stays(world):
     addon = world.parent.parent
     (addon / "source" / "b").mkdir(parents=True)
-    (addon / "source" / "b" / "manifest.json").write_text('{"ocean": {"wind_angle": 212.5}}')
+    # the angle comes from where the swell comes from, under today's convention,
+    # not from the angle the bundle stored (made under another one)
+    (addon / "source" / "b" / "manifest.json").write_text(
+        '{"ocean": {"swell_from_deg": 32.5, "swell_source": "coast", "wind_angle": 999}}')
     assert _run(addon, "-NoBackup").returncode == 0
     sim = open(addon / "Terrains" / "BiomeBrain" / "BB_OceanSimSwell_01.emat").read()
-    assert re.search(r"^\s*OceanWindAngle 212\.5$", sim, re.M)
+    want = ocean.wind_angle(32.5)
+    assert re.search(r"^\s*OceanWindAngle %s$" % re.escape(f"{want:g}"), sim, re.M), sim
+
+
+def test_backups_keep_the_first_and_the_newest(world, tmp_path):
+    addon, bak = world.parent.parent, tmp_path / "bak"
+    for w in ("ca-coast-summer", "ca-coast-winter", "stock", "ca-coast-shoulder", "ca-coast-summer"):
+        assert _run(addon, "-Weather", w, "-BackupRoot", str(bak), "-KeepBackups", "2").returncode == 0
+        time.sleep(1.1)                                     # backups are named by the second
+    names = sorted(p.name for p in bak.iterdir())
+    assert len(names) == 3
+    first = (bak / names[0] / "w_Layers" / "default.layer").read_text()
+    assert "nested.conf" in first                           # the world before the first change
 
 
 def test_whatif_wrong_names_and_broken_layers_change_nothing(world):

@@ -23,8 +23,9 @@ tables of the Workbench program (14 Dec 2026), e.g. item 44 is
 CloudHeightRange, cloud base and top in metres. One line here is
 `id Name x:value x:value ... | next component`. x is, per list:
   light, camera, air   sun angle in degrees (0 = horizon, 90 = overhead)
-  clouds               sun angle as 0..1: 0.5 = horizon, 1 = overhead,
-                       0.5 + degrees / 180
+  clouds               believed the sun angle as 0..1: 0.5 = horizon, 1 =
+                       overhead (the stock night keys sit under 0.5); a curve
+                       on it did not behave so in the game (MARINE_CLOUDS)
   high clouds          time of day as 0..1: 0.75 = 18:00
   fog                  the fog amount of the weather, 0..1
 A list given in a sky replaces the whole stock list, so each is written whole.
@@ -44,21 +45,27 @@ STOCK = "Terrains/Common/WeatherPresets/StateMachine/Items/"
 # The numbers to tune
 # --------------------------------------------------------------------------- #
 # Wind: speed in m/s and the compass heading it blows TOWARD (135 = a
-# north-west wind). The config counts east 0, north 0.25, west 0.5, south 0.75.
-# Read off the editor's help text as the direction blown toward; if the game
-# reports the opposite heading (GetWindDirection near 315 in clear weather),
-# set this to True.
-ANGLE_IS_FROM = False
+# north-west wind). The config counts the same way, as a share of a turn: north
+# 0, east 0.25, south 0.5, west 0.75. Measured in the game (14 December 2026):
+# GetWindDirection returns the config value x 360, and the shore breakers (which
+# grow with an onshore wind) came up on the west-facing beach at 140 and on the
+# south-facing one at 315, so that is the heading blown toward. The first
+# version counted east 0, north 0.25, which put the everyday wind in from the
+# south-east and the winter storms in from the west.
 NW = (126, 144)             # the coast's everyday wind, with the swell
-SOUTHERLY = (340, 360)      # a winter storm comes up the coast from the south
+SOUTHERLY = (340, 359)      # a winter storm comes up the coast from the south (no wrap past 0)
 
 # Fog: amount 0..1, low and high. Height density 1 as in every stock state (a
 # density, not metres).
+# In the game (14 December 2026) GetFogAmount stayed 0 in every forced state,
+# stock Rainy too, and even a forced amount of 0.9 only hazed the far headland
+# from the hilltop: no fog bank to look down on. Kept for the engine's sake.
 MARINE_FOG = (0.25, 0.45)
 MARINE_WIND = (1, 4, NW)
 # Cloud base and top, metres. 500 is the lowest base the editor takes. The real
-# layer on this coast has its top at 250-450 m.
-MARINE_DECK = (500, 800)
+# layer on this coast has its top at 250-450 m, but a deck 300 m thick drew as
+# loose puffs in the game; 900 m reads as one grey sheet from below.
+MARINE_DECK = (500, 1400)
 
 SEASONS = {
     # haze: fog amount in clear weather, a white horizon over the sea.
@@ -89,17 +96,18 @@ SEASONS = {
     },
 }
 
-# The marine layer: the stock overcast sky with a low thin deck that the sun
-# eats. Coverage 2 is closed, 1 broken, 0 none. At Point Sur the July sun is at
-# 53 degrees (0.79) at 09:40 and at 73 (0.91) at noon, and the same again in
-# the afternoon: the deck opens toward noon and closes toward dusk by itself.
-# In December the sun never gets over 31 degrees (0.67) and it stays closed.
+# The marine layer: the stock overcast sky with a low deck that the sun eats.
+# Coverage 2 is closed (stock overcast), 0 none. The first version let the sun
+# eat the deck (coverage 2.2 at a low sun, 0.9 at a high one, density 1.5). In
+# the game (14 December 2026, seven hours of one July day) it did the opposite:
+# blue sky with wisps at 07:00 and 19:30, a white sheet at noon. Whatever the
+# cause (the x of a cloud list, or coverage over 2), it was not what was meant,
+# so the deck is now closed at every hour, as dense as stock overcast, and the
+# machine's hours clear it: the summer machine moves to Clear by early afternoon.
 MARINE_CLOUDS = {
     44: "CloudHeightRange 0.2:%d | 0.2:%d" % MARINE_DECK,
-    47: "TopOffset 0.2:40",                           # 150 belongs to a deck 1350 m thick
-    53: "OverallDensity 0.5:1.5 0.78:1.5 0.9:1",      # a thin deck needs more to hide the sun
-    55: "CoverageModifier 0.5:2.2 0.78:2 0.86:1.3 0.91:0.9",
-    58: "ShadowHazeBlendAmount 0.78:1 0.91:0.6",
+    47: "TopOffset 0.2:150",                          # stock (40 with a 300 m deck broke it into puffs)
+    55: "CoverageModifier 0.5:2",                     # stock overcast
 }
 # The stock overcast camera stays dark at noon; under an opening deck it may not.
 MARINE_CAMERA = {12: "TargetEVLimitBright -10:-3 0:-7.25 8:-6.25 40:-5.25 80:-4.25"}
@@ -109,12 +117,22 @@ MARINE_CAMERA = {12: "TargetEVLimitBright -10:-3 0:-7.25 8:-6.25 40:-5.25 80:-4.
 # haze at sea level, the same as stock at 1,300 m (the highest ridges), less
 # above, the same total at noon. Far headlands go blue-white one behind the
 # other and the low sun goes gold. MieScale is per km at sea level.
+# Off. In the game test of 14 December 2026 the clear land was a washed-out
+# cyan; the cause was the light list (WARM_EVENING_LIGHT), found after this was
+# turned off. With both off clear weather looks like the stock game, which was
+# shot and approved; this haze alone was not shot again. Note MieScale's x is
+# the sun angle, not the height.
+COAST_HAZE = False
 CLEAR_AIR_COAST = {
     20: "MieScale 0:0.018 15:0.03 59.825:0.048",      # stock 0:0.004 59.825:0.02
     24: "MieExpDistrib 0:0.9",                        # stock 2.2
     25: "MiePhaseFunctionG 0:0.76",                   # stock 0.7: a tighter glow round the sun
 }
-# Evening light: the last ten degrees of sun warmer than the stock white.
+# Evening light: the last ten degrees of sun warmer than the stock white. Off:
+# in the game test of 14 December 2026 this list (it replaces the whole stock
+# SunLightingParams of Variant_Clear_Cirrus_items) turned all clear land cyan at
+# every hour, and the stock evening is already gold without it.
+WARM_EVENING_LIGHT = False
 CLEAR_LIGHT_COAST = {0: "DirectLightColor 10:1 | 0:0.88 12:0.937 | 0:0.76 12:0.88"}
 # Winter rain: a lower base than the stock 850 m, as deep.
 RAINY_CLOUDS_COAST = {44: "CloudHeightRange 0.2:600 | 0.2:2200"}
@@ -295,8 +313,8 @@ def item_list(name: str, table: str, changes: dict | None = None) -> list[str]:
 
 
 def pattern_angle(heading: float) -> float:
-    """Compass heading blown toward -> the config's 0..1 (east 0, north 0.25)."""
-    return round(((90 - heading) / 360 + (0.5 if ANGLE_IS_FROM else 0)) % 1.0, 3)
+    """Compass heading blown toward -> the config's 0..1 (north 0, east 0.25)."""
+    return round((heading / 360) % 1.0, 3)
 
 
 def wind_lines(guid: str, wind) -> list[str]:
@@ -327,8 +345,9 @@ def sky_lines(guid: str, stock: str, lists: list[list[str]]) -> list[str]:
 def clear_body(s: dict) -> list[str]:
     opacity, *hours = s["cirrus"]
     cirrus = " ".join(f"{h / 24:.4g}:{o:g}" for h, o in zip(hours, (0, opacity, opacity, 0)))
-    lists = [item_list("SunLightingParams", CLEAR_LIGHT, CLEAR_LIGHT_COAST),
-             item_list("SunAtmosphereParams", CLEAR_AIR, CLEAR_AIR_COAST)]
+    lists = [item_list("SunLightingParams", CLEAR_LIGHT, CLEAR_LIGHT_COAST)] if WARM_EVENING_LIGHT else []
+    if COAST_HAZE:
+        lists.append(item_list("SunAtmosphereParams", CLEAR_AIR, CLEAR_AIR_COAST))
     if s["deck"]:
         # no cloud shows in clear weather; with the marine layer's heights the
         # deck grows and thins in place instead of sinking from 850 m
@@ -380,7 +399,7 @@ def machine(text: str, season: str) -> str:
 def marine_items() -> str:
     lists = [item_list("SunLightingParams", OVERCAST_LIGHT), ["MoonLightingParams +{", "}"],
              item_list("SunCameraParams", OVERCAST_CAMERA, MARINE_CAMERA),
-             item_list("SunAtmosphereParams", OVERCAST_AIR, CLEAR_AIR_COAST), ["MoonAtmosphereParams +{", "}"],
+             item_list("SunAtmosphereParams", OVERCAST_AIR, CLEAR_AIR_COAST if COAST_HAZE else None), ["MoonAtmosphereParams +{", "}"],
              item_list("CloudsParams", OVERCAST_CLOUDS, MARINE_CLOUDS),
              item_list("FogEntityParams", OVERCAST_FOG)]
     head = 'WeatherItems : "{22BB8FE416F87D7B}' + STOCK + 'Variant_Clear_items.conf" {'

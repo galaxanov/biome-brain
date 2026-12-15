@@ -403,8 +403,15 @@ that is already built, without a rebuild:
 enfusion/tools/Update-Atmosphere.ps1 -AddonDir <addon> -World <world> -Weather ca-coast-summer
 ```
 
-The new ground and air have not been checked in Workbench
-yet: `docs/workbench-tests/ground-and-air.md` lists what to look at.
+The weather and the sea were tried in the game on a Point Sur test map on
+14 December 2026. The swell now comes from the north-west and runs onto the
+beach, with white breakers on every shore (before, it ran along the beach and
+there were no breakers), and it is calmer, about a 1.7 m summer swell. Clear
+weather looks like the game's own, with a gold evening; the marine layer is a
+low grey ceiling, though the game draws it partly open around 07:00; there is
+no fog to look down on from a hill. The new ground has not been checked yet:
+`docs/workbench-tests/ground-and-air.md` and `waves.md` say what was seen and
+what is left to look at.
 
 ### What the GUI decides, and fixing a step
 

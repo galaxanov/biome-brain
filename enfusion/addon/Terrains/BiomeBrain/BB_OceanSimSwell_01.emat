@@ -8,4 +8,5 @@ OceanSimulation {
  GaussParam 0.669
  OceanFoamTreshold 0.7
  OceanChoppyParam -0.017
+ OceanAmplitude 0.4
 }

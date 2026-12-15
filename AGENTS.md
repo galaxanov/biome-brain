@@ -425,8 +425,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    weather and ocean files into a built world and sets its weather, in seconds:
    it copies the files and edits a few keys of the world's `.layer` text.
    Workbench and the game must be closed (`-Force`: neither has this addon
-   open); what it replaces is backed up. The swell angle of the bundle's
-   manifest (`ocean.wind_angle`) is kept. A shore map is not made here.
+   open); what it replaces is backed up (the first backup and the newest
+   `-KeepBackups`, default 2, are kept). The swell angle comes from the bundle's
+   manifest (`ocean.swell_from_deg`). `-ShoreMap` also builds the shore map in
+   a Workbench it starts and closes (the game must be closed; a world built
+   from 14 December 2026 on has one already).
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
@@ -554,10 +557,18 @@ the whole map: `output.swell_from_deg` (compass bearing it comes from, 0 to
 goes into the manifest as `ocean: {swell_from_deg, swell_source, wind_angle}`,
 and the build script writes `wind_angle` into the addon's copy of
 `BB_OceanSimSwell_01.emat` (one angle per addon, so two coasts need two
-addons). No sea, or sea all round with no key: the file's own 315 stays. What
-the engine's angle means is assumed (`ocean.ANGLE_CONVENTION`), not measured:
-`Measure-OceanDirection.ps1` measures it in a running Workbench, and
-`docs/workbench-tests/waves.md` holds the test order.
+addons). No sea, or sea all round with no key: the file's own 315 stays. The
+engine's angle was measured in the game (14 December 2026, sea heights read by
+script over 15 s): it counts from east toward north, where the swell goes
+(`ocean.ANGLE_CONVENTION = "math_to"`, the same word in
+`enfusion/tools/OceanAngle.ps1`): angle 0 ran east, 90 north, 315 south-east.
+For a north-west swell that is the same number as a compass bearing, so 315
+was right; other coasts were not. The build and `Update-Atmosphere.ps1` take
+the angle from `ocean.swell_from_deg`, never from the stored `wind_angle`,
+so a bundle made before is written right. The old ocean (angle 90) sent the
+swell north, along the Point Sur beach instead of onto it, and there were no
+breakers: that was the "wrong direction". Results and pictures:
+`docs/workbench-tests/waves.md`.
 
 `output.dune_fields` (set in `big-sur` and `point-sur-20k`: `el_sur_dunes`
 and `point_sur_tombolo`) marks old dunes that the land cover maps as grass:
@@ -672,19 +683,32 @@ shares of time, clear / marine layer / cloud / rain: summer (June-September)
 layer, clear by early afternoon, fog building again from the evening to
 dawn. The game's weather has no month or clock input: the season is the
 profile's choice, and a scenario that forces its own start hour or weather
-breaks the rhythm. `MarineLayer` is a grey deck at 500-800 m (500 is the
-lowest base the editor takes; the real one tops out at 250-450 m) over light
-fog and 1-4 m/s of wind; its coverage follows the sun, so it opens toward noon.
-`Clear` has the coast's north-west wind, sea haze that lies low, a warmer low
-sun and thin high cloud in the golden hour. Winter `Rainy` is a 10-15 m/s
-southerly with heavy rain and a 600 m base, no lightning. Fog is one value for
-the whole map: no bank can lie offshore while the land is clear. The configs
-are written by `enfusion/tools/make_weather.py`, which holds every number and
-what it means: edit there, run it, then `Update-Atmosphere.ps1` (states,
-transitions and hours are edited in the `BB_WeatherStates_*.conf` files).
-Nothing in this paragraph and none of the new ground
-materials has been seen in Workbench yet; what to look at, with pass and
-fail signs, is in `docs/workbench-tests/ground-and-air.md`.
+breaks the rhythm. `MarineLayer` is a closed grey deck at 500-1400 m (500 is
+the lowest base the editor takes; a deck 300 m thick drew as loose puffs) with
+1-4 m/s of wind; the machine's hours clear it (to `Clear` by early afternoon).
+`Clear` is the stock clear sky with the coast's north-west wind and thin high
+cloud in the golden hour. Winter `Rainy` is a 10-15 m/s southerly with heavy
+rain and a 600 m base, no lightning. The configs are written by
+`enfusion/tools/make_weather.py`, which holds every number and what it means:
+edit there, run it, then `Update-Atmosphere.ps1` (states, transitions and
+hours are edited in the `BB_WeatherStates_*.conf` files).
+Seen in the game on 14 December 2026 (3 km Point Sur world, July date; shots
+and numbers in `docs/workbench-tests/ground-and-air.md`, E5-E8): every state
+loads and forces with no log error naming a weather or ocean file. Clear looks
+like the stock game (blue sky, gold grass) and the evening is gold at 19:45;
+the game clock keeps summer time (sun 21 degrees up at 18:30), so July sunset
+is about 20:20. Two first-version settings made all clear land cyan and are
+off (`WARM_EVENING_LIGHT`, `COAST_HAZE`). The wind config counts the heading
+blown toward from north (`GetWindDirection` = value x 360; the breakers came up
+on the lee shore of the old count, which had the everyday wind from the
+south-east). The marine layer reads as a flat grey ceiling at 06:15, 10:00 and
+noon, but at 06:45-07:30 the game drew it partly open (blue between grey
+streaks) even at stock-overcast coverage. No fog: the weather's fog amount
+stayed 0 in every state, and even a forced 0.9 only hazed the far headland, so
+there is no fog bank to look down on from a hill. One fast game day: marine
+layer from the 09:36 start to 12:30, `Clear` from 13:00 to the end at 09:50
+(the 13-15 h blend back to the marine layer had not finished). Cost against
+`Clear` in one view: marine layer -21%, cloudy -26%, overcast -21%, rain -32%.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,

@@ -38,7 +38,16 @@ def test_wind_angle_conventions():
     # a northwest swell leaves only the sign open
     assert {ocean.wind_angle(315, c) for c in ("compass_from", "math_to")} == {315}
     assert {ocean.wind_angle(315, c) for c in ("compass_to", "math_from")} == {135}
-    assert ocean.wind_angle(359.99) == 0
+    assert ocean.wind_angle(359.99, "compass_from") == 0
+    assert ocean.wind_angle(270.01) == 0                     # rounds into 0..360
+
+
+def test_the_measured_convention():
+    # measured in the game: angle 90 ran north, 315 ran south-east
+    assert ocean.ANGLE_CONVENTION == "math_to"
+    assert ocean.wind_angle(180) == 90                       # a south swell runs north
+    assert ocean.wind_angle(315) == 315                      # Point Sur, Big Sur
+    assert ocean.wind_angle(251) == 19                       # the Point Sur window's own coast
 
 
 def test_sea_bearing_is_the_side_the_sea_is_on():
@@ -171,6 +180,7 @@ def test_world_gets_a_shore_simulation_and_a_shore_map():
 @pytest.mark.skipif(not shutil.which("powershell"), reason="needs Windows PowerShell")
 def test_build_script_writes_the_maps_angle(tmp_path):
     ps = _read(TOOLS, "Build-EnfusionMap.ps1")
+    assert ". (Join-Path $tools 'OceanAngle.ps1')" in ps
     fn = re.search(r"^function Set-OceanWindAngle.*?^}", ps, re.S | re.M).group(0)
     emat = tmp_path / "s.emat"
     shutil.copy(os.path.join(ADDON, "BB_OceanSimSwell_01.emat"), emat)
@@ -178,13 +188,31 @@ def test_build_script_writes_the_maps_angle(tmp_path):
 
     def run(man):
         (tmp_path / "m.json").write_text(json.dumps(man), encoding="utf-8")
-        (tmp_path / "t.ps1").write_text(f"{fn}\nSet-OceanWindAngle '{emat}' '{tmp_path / 'm.json'}'\n", encoding="utf-8")
+        (tmp_path / "t.ps1").write_text(f". '{os.path.join(TOOLS, 'OceanAngle.ps1')}'\n{fn}\n"
+                                        f"Set-OceanWindAngle '{emat}' '{tmp_path / 'm.json'}'\n", encoding="utf-8")
         return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "t.ps1")],
                               capture_output=True, text=True, check=True).stdout
     assert run({"profile": "old bundle"}).strip() == ""
     assert emat.read_bytes() == before
-    assert "OceanWindAngle 247.5" in run({"ocean": {"swell_from_deg": 247.5, "swell_source": "coast", "wind_angle": 247.5}})
-    assert emat.read_bytes() == re.sub(rb"(OceanWindAngle )\S+", rb"\g<1>247.5", before)
+    # an old bundle of a map with sea: kept as shipped, with a warning
+    assert "WARNING" in run({"elevation": {"ocean_cells": 5}})
+    assert emat.read_bytes() == before
+    # the angle comes from swell_from_deg under today's convention: a stored
+    # wind_angle from another convention does not win
+    want = f"{ocean.wind_angle(247.5):g}"
+    assert f"OceanWindAngle {want}" in run({"ocean": {"swell_from_deg": 247.5, "swell_source": "coast", "wind_angle": 1.5}})
+    assert emat.read_bytes() == re.sub(rb"(OceanWindAngle )\S+", b"\\g<1>" + want.encode(), before)
+
+
+@pytest.mark.skipif(not shutil.which("powershell"), reason="needs Windows PowerShell")
+def test_powershell_and_python_count_the_angle_alike(tmp_path):
+    ps = _read(TOOLS, "OceanAngle.ps1")
+    assert re.search(r"^\$BBOceanAngleConvention = '(\w+)'", ps, re.M).group(1) == ocean.ANGLE_CONVENTION
+    lines = [f"Get-BBOceanWindAngle {b} '{c}'" for c in ocean.CONVENTIONS for b in (0, 32.5, 251, 315)]
+    (tmp_path / "t.ps1").write_text(f". '{os.path.join(TOOLS, 'OceanAngle.ps1')}'\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "t.ps1")],
+                         capture_output=True, text=True, check=True).stdout.split()
+    assert [float(v) for v in out] == [ocean.wind_angle(b, c) for c in ocean.CONVENTIONS for b in (0, 32.5, 251, 315)]
 
 
 @pytest.mark.skipif(not shutil.which("powershell"), reason="needs Windows PowerShell")

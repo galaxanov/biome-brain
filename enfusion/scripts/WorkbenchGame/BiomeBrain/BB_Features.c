@@ -239,8 +239,12 @@ class BB_FeatureImporter
 		// The breakers at the shore are a second wave system, which runs toward
 		// the land by the distance to it. The ocean material's ShoreWave values do
 		// nothing without this setting and a shore map (BB_BuildShoreMap). Every
-		// stock island has both.
-		added += SetIfEmpty(world, "ShoreSimulation", "{FF44213235FE9E4C}Terrains/Common/Water/Ocean/Simulation/ShoreSim_base.emat");
+		// stock island has both. Only under Biome Brain's own sea: an ocean the
+		// user chose keeps its shore as it is (Update-Atmosphere.ps1 does the same).
+		ResourceName oceanSim;
+		world.Get("OceanSimulation", oceanSim);
+		if (oceanSim.Contains("BB_OceanSimSwell_01"))
+			added += SetIfEmpty(world, "ShoreSimulation", "{FF44213235FE9E4C}Terrains/Common/Water/Ocean/Simulation/ShoreSim_base.emat");
 		if (fresh)
 		{
 			// lens flares and the wet band along the shore: the values Everon,

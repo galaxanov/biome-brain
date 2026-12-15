@@ -258,7 +258,7 @@ def test_the_shipped_weather_is_what_make_weather_writes():
         assert text == _read(WEATHER, name), f"{name}: run enfusion/tools/make_weather.py"
 
 
-def test_marine_layer_is_a_low_deck_with_fog_that_opens_toward_noon():
+def test_marine_layer_is_a_low_closed_deck_with_light_wind():
     v = _read(WEATHER, "BB_Variant_MarineLayer.conf")
     assert v.startswith('WeatherVariant {\n VariantName "Stratus"\n')
     assert v.count("{") == v.count("}")
@@ -272,10 +272,11 @@ def test_marine_layer_is_a_low_deck_with_fog_that_opens_toward_noon():
     assert text.startswith('WeatherItems : "{22BB8FE416F87D7B}Terrains/Common/WeatherPresets/StateMachine/Items/Variant_Clear_items.conf" {')
     clouds = _items(text)["CloudsParams"]
     base, top = clouds[44, 0][0][1], clouds[44, 1][0][1]
-    assert 500 <= base < top <= 900                     # 500 m: the lowest base the editor takes
-    cover = clouds[55, 0]
-    at = lambda sun: np.interp(0.5 + sun / 180, [x for x, _ in cover], [y for _, y in cover])
-    assert at(10) >= 2 and at(50) >= 1.8 and at(73) <= 1.1               # closed, closed, broken
+    # 500 m: the lowest base the editor takes; under 900 m thick it drew as puffs
+    assert base == 500 and 1200 <= top <= 1600
+    # closed at every hour, as stock overcast: a curve over the sun angle came
+    # out inverted in the game, so the machine's hours clear it instead
+    assert clouds[55, 0] == [(0.5, 2.0)]
     # clear weather holds the deck's heights, so the deck thins where it is
     for season in ("Summer", "Shoulder"):
         clear = _items(_machine(season)[3].split('StateName "Cloudy"')[0])["CloudsParams"]
@@ -289,7 +290,11 @@ def test_the_coast_wind(season):
         return re.search(r'StateName "%s"\n.*?(WeatherVariant0 .*?)^   WeatherVariant1' % state, text, re.S | re.M).group(1)
     def wind(state):
         f = dict(re.findall(r"^\s+Wind(\w+) (\S+)$", variant(state), re.M))
-        return float(f["SpeedMin"]), float(f["SpeedMax"]), (90 - 360 * (float(f["AngleMin"]) + float(f["AngleMax"])) / 2) % 360
+        lo, hi = float(f["AngleMin"]), float(f["AngleMax"])
+        assert 0 <= lo < hi <= 1 and hi - lo < 0.1                # one narrow range, no wrap past north
+        # the config counts a turn from north toward east, the heading blown toward
+        # (measured in the game: GetWindDirection = value x 360, breakers on the lee)
+        return float(f["SpeedMin"]), float(f["SpeedMax"]), 360 * (lo + hi) / 2
     assert wind("Clear")[2] == pytest.approx(135, abs=2)      # north-west: blows toward the south-east
     assert wind("Rainy")[2] == pytest.approx(350, abs=2)      # storms blow up the coast from the south
     assert 3 <= wind("Clear")[0] < wind("Clear")[1] <= 8

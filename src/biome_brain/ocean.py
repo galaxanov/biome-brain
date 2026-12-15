@@ -27,11 +27,14 @@ import numpy as np
 #   compass_to    B + 180      clockwise from north, where it goes
 #   math_to       270 - B      from +X (east) toward +Z (north), where it goes
 #   math_from     90 - B       the same axis, where it comes from
-# For a northwest swell (315) the first and the third are both 315 and the other
-# two both 135: there only the sign can be wrong. Not yet measured in Workbench
-# (docs/workbench-tests/waves.md, step 2). When it is, change this one word.
+# Measured in the game on 14 December 2026 (ocean heights sampled by script on a
+# 512 m square of open sea, 60 frames; docs/workbench-tests/waves.md): angle 90
+# ran to compass 359 (north), 315 to 133.5 (south-east), 0 to 90 (east). Only
+# math_to fits all three. For a northwest swell (315) it gives the same number
+# as compass_from, which is why Point Sur was right by luck; other coasts are not.
+# enfusion/tools/OceanAngle.ps1 holds the same word.
 CONVENTIONS = ("compass_from", "compass_to", "math_to", "math_from")
-ANGLE_CONVENTION = "compass_from"
+ANGLE_CONVENTION = "math_to"
 
 # mean seaward normal shorter than this: the sea is all round (an island, a
 # strait), and no side is "the" sea side
@@ -65,10 +68,14 @@ def sea_bearing(ocean) -> float | None:
     o = np.asarray(ocean, dtype=bool)
     if o.ndim != 2 or not o.any() or o.all():
         return None
-    ew = o[:, 1:].astype(int) - o[:, :-1].astype(int)      # +1: sea on the east side
-    ns = o[:-1, :].astype(int) - o[1:, :].astype(int)      # +1: sea on the north side
-    east, north = float(ew.sum()), float(ns.sum())
-    edges = float(np.abs(ew).sum() + np.abs(ns).sum())
+    # count the shore edges one direction at a time, in booleans (one byte a
+    # cell: a 10,240-cell map stays near 100 MB, not 3 GB in int arrays)
+    sea_e = np.count_nonzero(o[:, 1:] & ~o[:, :-1])          # land, sea to its east
+    sea_w = np.count_nonzero(~o[:, 1:] & o[:, :-1])
+    sea_n = np.count_nonzero(o[:-1, :] & ~o[1:, :])          # row 0 is north
+    sea_s = np.count_nonzero(~o[:-1, :] & o[1:, :])
+    east, north = float(sea_e - sea_w), float(sea_n - sea_s)
+    edges = float(sea_e + sea_w + sea_n + sea_s)
     if math.hypot(east, north) < _MIN_SIDE * edges:
         return None
     return round(math.degrees(math.atan2(east, north)) % 360.0, 1) % 360.0

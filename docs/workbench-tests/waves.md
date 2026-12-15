@@ -1,30 +1,72 @@
-# Workbench test sheet: waves
+# Test sheet: waves
 
-Nothing on this sheet has been seen in Workbench yet. The owner saw waves
-"breaking the wrong direction" at Point Sur, a coast with the sea to the west.
+Tested in the game on 14 December 2026 (Arma Reforger, play mode) on a
+3 km Point Sur window built with this code: addon `atmo test`, world
+`atmotest`, bundle `point-sur-20k` window 598224,4017200,601296,4020272 at 2 m.
+The owner saw waves "breaking the wrong direction" at Point Sur, a coast with
+the sea to the west.
 
 The game has two wave systems:
 
 - **Shore breakers** run toward the land by the distance to the shore. They
   need `ShoreSimulation` on the world and a shore map built in Workbench. All
   three stock islands have both. Biome Brain's worlds had neither, so there
-  were no breakers at all and the `ShoreWave*` values of `BB_Ocean_01` did
-  nothing. The build now sets one and makes the other.
+  were no breakers at all. The build now sets one and makes the other.
 - **Open-sea swell** runs where `OceanWindAngle` points, the same everywhere.
-  This is most likely what the owner saw. The old file had angle 90 (never checked) and
-  `OceanPerpWaves 0.661`: waves against the wind kept 66% of their strength,
-  so about 40% of the swell ran the other way whatever the angle. Now 0.05.
 
-What is open: what the angle means. For a swell from compass bearing B:
+## How it was measured
 
-| Name in `ocean.py` | Meaning | Angle for B = 315 |
-|---|---|---|
-| `compass_from` (assumed) | clockwise from north, where it comes from | 315 |
-| `math_to` | from east toward north, where it goes | 315 |
-| `compass_to` | clockwise from north, where it goes | 135 |
-| `math_from` | from east toward north, where it comes from | 135 |
+A bench mod in the game read `BaseWorld.GetOceanHeight` on a grid of open sea
+(512 m square, 16 m apart, 60 frames over 15 s) and on two lines across the
+surf, then fitted the direction the height pattern moves (space-time least
+squares, `ocean.measure_direction`). Frames shot straight down from a fixed
+camera checked it by eye. The north beach faces west-north-west (line at
+z = 2000, from 270 m out to the sand); the south beach of the tombolo faces
+south (line at x = 1300).
 
-So at Point Sur only the sign can be wrong: 315 or 135.
+## Results
+
+| Sea | Swell runs to | From | Forward share | Height std | North beach | South beach |
+|---|---|---|---|---|---|---|
+| Before (angle 90, `PerpWaves 0.661`, no shore sim) | 359 (north) | 179 | 0.93 | 1.82 m | swell along the beach, no breakers | no breakers |
+| Angle 0 | 90 (east) | 270 | 1.00 | 1.91 m | | |
+| Angle 90 | 359 (north) | 179 | 1.00 | 1.76 m | | |
+| Angle 315, shore sim, wind influence 1 | 133.5 (south-east) | 313.5 | 1.00 | 1.87 m | swell onto the sand (0.99 toward land), **no breakers** | breakers onto the sand |
+| Shipped: 315, `OceanAmplitude 0.4`, `ShoreWaveWindInfluence 0` | 133.5 | 313.5 | 1.00 | 0.42 m | swell and breakers onto the sand (0.99) | breakers onto the sand |
+
+- **The cause.** The old angle 90 ran the swell north, along the Point Sur
+  beach (left to right seen from the sand looking out to sea), and there were
+  no breakers to run onto it. `OceanPerpWaves 0.661` was not the cause: 93%
+  of the swell still ran forward, not the 60% guessed.
+- **The angle** counts from east toward north, where the swell goes
+  (`math_to`): 0 ran east, 90 north, 315 south-east. For a north-west swell
+  that is the same number as a compass bearing, so 315 was right; any other
+  coast was not. `ocean.ANGLE_CONVENTION` and `OceanAngle.ps1` now say
+  `math_to`.
+- **Breakers and wind.** With the swell nearly off, the breakers alone ran
+  toward the land on the south beach (0.95 of the motion, 5 cm std on the
+  line) and were absent on the north beach (1 cm, the noise floor). With
+  `ShoreEnabled 0` the south beach went flat too (0.9 cm). With
+  `ShoreWaveWindInfluence 0` both beaches had breakers running onto the sand
+  (north 0.98, 3.5 cm; south 0.96, 6.9 cm). The engine scales breakers by the
+  weather wind: in clear weather (wind 4-6 m/s, `GetWindDirection` 309-322)
+  it gave the south beach breakers and the north beach none, so it treats that
+  wind as blowing from the south-east (see the weather sheet). Pacific swell
+  breaks without local wind: shipped 0.
+- **Height.** At `OceanWindSpeed 13` the swell had 1.8-1.9 m height std (about
+  7 m significant height): a storm sea, white-green, waves standing over the
+  beach at eye level. `OceanAmplitude 0.4` gives 0.42 m (about 1.7 m
+  significant height, a Big Sur summer swell) with the same wavelength and
+  direction, a dark blue sea and clear white breaker lines.
+- The south beach lies in the lee: the swell runs away from it (0.04 toward
+  land) while its breakers run in. That is right for a north-west swell.
+- Image strips (phase correlation of the straight-down frames) agreed with the
+  probe at angles 0 and 90 (moves to 90 and 0) but gave 189.5 at 315; the
+  probe numbers are the measure.
+- fps (1280 x 720, same view, same launch): 409.6 over deep water at
+  amplitude 1, 414.6 at 0.4; surf views 170-190 either way.
+
+## For a new coast
 
 ## Files to swap
 
@@ -47,39 +89,13 @@ changed. Put the shipped file back at the end.
    ```
    (0, 0 is open sea 31 to 34 m deep in the Point Sur window.) Pass:
    `travels_to_deg` near 135, `forward_share` over 0.85, `fit` over 0.8.
-   `travels_to_deg` near 315: the sign is wrong, go to step 3 and change
-   `ANGLE_CONVENTION`. `"frozen": true`: the sea stands still in edit mode;
+   `travels_to_deg` near 315: the convention is wrong: measure angles 0 and 90 and change
+   `ANGLE_CONVENTION` (0 must run east, 90 north). `"frozen": true`: the sea stands still in edit mode;
    measure in play mode or judge by eye from 60 m over the beach. A low `fit`:
    do not trust the direction.
-3. **What the angle means.** Measure with `OceanWindAngle 0`, then 90:
-
-   | Comes from at 0 | Comes from at 90 | Convention |
-   |---|---|---|
-   | north (0) | east (90) | `compass_from` |
-   | south (180) | west (270) | `compass_to` |
-   | west (270) | south (180) | `math_to` |
-   | east (90) | north (0) | `math_from` |
-
-   The script prints `conventions` for each; the one in both lists is right.
-   Set it in `src/biome_brain/ocean.py` (`ANGLE_CONVENTION`), put
-   `wind_angle(315)` into `BB_OceanSimSwell_01.emat`, run `tests/test_ocean.py`.
-   None fits both: the axis is mirrored; send the four numbers back.
-4. **The old sea.** Angle 90 with `OceanPerpWaves 0.661`. It should measure a
-   `forward_share` near 0.6 and look like what the owner saw. That proves the
-   cause.
-5. **The breakers alone.** `OceanWindSpeed 3`, `OceanAmplitude 0.1`: the swell
-   is nearly gone and what is left at the beach is the shore system. Pass: white
-   lines come in and run up the sand. Then `ShoreEnabled 0` in `BB_Ocean_01`:
-   they vanish. The Diag menu's "Shore > Debug visualize" shows the distance and
-   direction the engine uses.
-6. **Wind.** `ShoreWaveWindInfluence 0`. If the breakers are much larger than
-   with 1 in calm weather, ship 0: Pacific swell breaks without local wind, and
-   the marine layer has only 1 to 4 m/s.
-7. **Look.** `ShoreWaveLength 45` with `ShoreWaveDampeningDistanceCoef 2`:
-   longer, wider spaced breakers. Keep it if it looks more like the real beach.
-8. **Crests.** `OceanChoppyParam 0.017`, then `-0.05`. The engine's own text:
-   negative is sharper, positive smoother. Expect a change of shape, none of
-   direction.
+3. **In the game.** The same numbers come from the bench mod in play mode
+   (`bench/atmosphere/game` on the test PC: `BBBench` probe views and
+   `analyze.py probe`); a Workbench edit-mode sea may stand still.
 
 In the game, stand on the beach and look west: crests come toward you and a
 little from the right. Then change the wind direction in Game Master. The swell

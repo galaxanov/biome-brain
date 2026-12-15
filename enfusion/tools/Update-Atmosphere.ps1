@@ -17,11 +17,16 @@
   Workbench and the game must be closed: Workbench would write its own copy of
   the world over the edit, and both read the files only when they start. What
   is replaced is backed up first (Documents/BiomeBrain backups, the newest
-  -KeepBackups kept). To go back, copy the files of the backup over the
+  -KeepBackups kept, and always the first one: the world before this script
+  ever changed it). To go back, copy the files of the backup over the
   addon's; to take only the weather off again: -Weather stock.
 
-  The shore breakers also need a shore map, which only Workbench can make: open
-  the world, run Build shore map, save.
+  The shore breakers also need a shore map, which only Workbench can make:
+  -ShoreMap starts Workbench on the addon, opens the world, builds the map
+  (<World>.smd, <World>_SMD.conf, .Shore/ beside it), saves and closes
+  Workbench again (no Workbench may run before). A world built by
+  Build-EnfusionMap.ps1 from 14 December 2026 on has one already; build it again
+  when the coast changes.
 
   One build at a time on this PC: refused (exit code 75) while a Biome Brain
   build runs. -WhatIf changes nothing, so it runs at any time.
@@ -47,6 +52,8 @@ param(
     [string[]] $Fog = @(),
     # leave the ocean files and the world's ocean keys as they are
     [switch] $NoOcean,
+    # then let Workbench build the shore map (it starts and closes by itself)
+    [switch] $ShoreMap,
     [switch] $WhatIf,
     # go on although Workbench or the game runs (it does not have this addon open)
     [switch] $Force,
@@ -56,6 +63,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'RunLock.ps1')
+. (Join-Path $PSScriptRoot 'OceanAngle.ps1')
 
 # the same names as WEATHER_MACHINES in src/biome_brain/manifest.py
 $machines = @{
@@ -200,13 +208,15 @@ if (-not $NoOcean) {
 $own = Join-Path (Split-Path $PSScriptRoot) 'addon'
 $wanted = @(Get-ChildItem (Join-Path $own 'Terrains/BiomeBrain/WeatherPresets') -File)
 if (-not $NoOcean) { $wanted += @(Get-ChildItem (Join-Path $own 'Terrains/BiomeBrain') -File -Filter 'BB_Ocean*') }
-# the swell angle of this map, from the bundle the world was built from
+# the swell angle of this map, from where the bundle the world was built from
+# says the swell comes from (OceanAngle.ps1; not the angle the bundle stored)
 $angle = $null
 $manifest = Get-ChildItem (Join-Path $AddonDir 'source/*/manifest.json') -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if ($manifest) {
-    $ocean = (Get-Content -LiteralPath $manifest.FullName -Raw | ConvertFrom-Json).ocean
-    if ($ocean -and $null -ne $ocean.wind_angle) { $angle = ([double]$ocean.wind_angle).ToString([Globalization.CultureInfo]::InvariantCulture) }
+if ($manifest -and -not $NoOcean) {
+    $oceanAngle = Resolve-BBOceanAngle $manifest.FullName
+    $angle = $oceanAngle.Angle
+    if ($oceanAngle.Note) { Write-Host $oceanAngle.Note }
 }
 $utf8 = New-Object Text.UTF8Encoding $false
 $stale = @(foreach ($f in $wanted) {
@@ -257,8 +267,13 @@ try {
             Copy-Item -LiteralPath $p $to
         }
         if (Test-Path -LiteralPath $bak) { Write-Host "backup: $bak" }
-        Get-ChildItem $BackupRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($prefix) } |
-            Sort-Object Name -Descending | Select-Object -Skip $KeepBackups | Remove-Item -Recurse -Force
+        # the newest -KeepBackups, and always the oldest: the world as it was
+        # before this script first changed it
+        $old = @(Get-ChildItem $BackupRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($prefix) } |
+            Sort-Object Name -Descending)
+        if ($old.Count -gt $KeepBackups + 1) {
+            $old | Select-Object -Skip $KeepBackups | Select-Object -SkipLast 1 | Remove-Item -Recurse -Force
+        }
     }
     foreach ($s in $stale) {
         if (-not $WhatIf) {
@@ -281,6 +296,45 @@ $rdb = Join-Path $AddonDir 'resourceDatabase.rdb'
 $known = if (Test-Path -LiteralPath $rdb) { [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($rdb)) } else { '' }
 $unknown = @($wanted | Where-Object { $_.Extension -ne '.meta' } | ForEach-Object { $_.FullName.Substring($own.Length + 1).Replace('\', '/') } |
     Where-Object { $known.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -lt 0 })
+
+# -ShoreMap: Workbench builds the world's shore map (the breakers run along it),
+# then closes. It also registers the files Workbench did not know yet.
+if ($ShoreMap -and -not $WhatIf) {
+    $wbExe = @(Get-Process -Name 'ArmaReforger*' -ErrorAction SilentlyContinue)
+    if ($wbExe) { throw "-ShoreMap starts its own Workbench, and $($wbExe[0].ProcessName) is running (pid $($wbExe[0].Id)). Close it first." }
+    $tools = $PSScriptRoot
+    $wb = Join-Path $tools 'Invoke-Workbench.ps1'
+    function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
+        $r = & $wb $fn $params -TimeoutMs $TimeoutMs
+        if ($r.ErrorCode -ne 'Ok') { throw "$fn failed: $($r.ErrorCode) $($r.Response)" }
+        $res = ($r.Response | ConvertFrom-Json).Result
+        if ($res -match '^(ERROR|no World Editor)') { throw "$fn : $res" }
+        $res
+    }
+    # the NET API functions Workbench runs here are this checkout's
+    $scriptDst = Join-Path $AddonDir 'Scripts/WorkbenchGame/BiomeBrain'
+    New-Item -ItemType Directory -Force $scriptDst | Out-Null
+    Copy-Item (Join-Path (Split-Path $tools) 'scripts/WorkbenchGame/BiomeBrain/*.c') $scriptDst -Force
+    Write-Host 'shore map: starting Workbench'
+    $proc = & (Join-Path $tools 'Start-Workbench.ps1') -Gproj (Join-Path $AddonDir 'addon.gproj') -Wait | Select-Object -Last 1
+    try {
+        if ((& $wb BB_Status).ErrorCode -ne 'Ok') { throw 'Workbench has no Biome Brain API (the scripts did not compile: see its console.log)' }
+        foreach ($u in $unknown) { try { Call BB_RegisterResource @{ AbsPath = (Join-Path $AddonDir $u) } | Out-Null } catch { } }
+        $unknown = @()
+        Call BB_OpenWorld @{ WorldPath = "$World.ent" } | Out-Null
+        $t0 = (Get-Date).AddSeconds(-2)
+        Call BB_BuildShoreMap -TimeoutMs 900000 | Write-Host
+        Call BB_Save | Out-Null
+        $smd = Get-Item -LiteralPath (Join-Path $AddonDir "$World.smd") -ErrorAction SilentlyContinue
+        if ($smd -and $smd.LastWriteTime -ge $t0) { Write-Host "shore map: $World.smd written" }
+        else { throw "Workbench wrote no $World.smd" }
+    } finally {
+        if ($proc -is [Diagnostics.Process] -and -not $proc.HasExited) {
+            [void]$proc.CloseMainWindow()
+            if (-not $proc.WaitForExit(60000)) { Write-Host "WARNING: Workbench (pid $($proc.Id)) did not close; close it by hand" }
+        }
+    }
+}
 if ($unknown) {
     Write-Host "WARNING: this addon's resource database does not know $($unknown.Count) of the files yet:"
     $unknown | ForEach-Object { Write-Host "  $_" }

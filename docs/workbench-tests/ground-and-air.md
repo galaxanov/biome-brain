@@ -242,6 +242,57 @@ there.
 The profile sets `environment: ca-coast`. Each experiment is one thing that
 could not be confirmed from files.
 
+### Seen in the game, 14 December 2026
+
+A 3 km Point Sur world (`point-sur-20k` window 598224,4017200,601296,4020272,
+2 m cells; addon `atmo test`, world `atmotest`), date 24 July, 1280 x 720, a
+bench mod forcing each state and hour (`ForceWeatherTo`, transition 0) and
+shooting from the beach, Highway 1 (toward the rock and toward the hills), the
+pasture terrace, the 370 m hilltop and the rock out to sea. Weather and ocean
+files changed by `Update-Atmosphere.ps1` only, no rebuild.
+
+- **E5 loads**: yes. All five states force; no line in the game's console or
+  error log names a weather, ocean or `BB_` file, and no "not child of master
+  cycle". `Update-Atmosphere.ps1` took the world from the old air and waves
+  (`-Weather stock -NoOcean` plus the road-fixes ocean files) to the new and
+  back many times; each relaunch showed the change.
+- **The clock keeps summer time**: at 18:30 on 24 July the sun stood about 21
+  degrees up (standard time would give 8.5). Dawn about 06:10, golden hour
+  19:30-20:15, sunset about 20:20.
+- **Clear**: the first files made all clear land a washed-out cyan at every
+  hour. Bisected in one launch by putting candidate skies into three states:
+  the cause was the `SunLightingParams` list (`WARM_EVENING_LIGHT`, now off);
+  the sea haze (`COAST_HAZE`) was turned off before that and not shot again
+  alone. Now: blue sky, gold grass, as the stock game; 17:00 warm; 19:45 gold
+  on the hilltop and the terrace, the sun on the sea from the beach; 20:18 a
+  pink glow over the sea; 20:30 blue dusk. The sky is a little paler than
+  the stock clear sky.
+- **MarineLayer**: the first deck (500-800 m, coverage following the sun) came
+  out inverted: blue sky with wisps at 07:00 and 19:30, a white sheet at noon.
+  Now a closed deck (500-1400 m, coverage 2 as stock overcast): a flat grey
+  ceiling at 06:15, 10:00 and noon, the grass muted gold. At 06:45-07:30 the
+  game still draws it partly open (blue between grey streaks). From the
+  hilltop the deck is above you: the real look, a white sea of cloud below,
+  is not possible (500 m is the lowest base).
+- **Fog (E7)**: `GetFogAmount` and `GetFogHeightDensity` read 0 in every
+  forced state, stock `Rainy` included. Forced amounts of 0.3, 0.6 and 0.9 at
+  height densities 0.02-0.5 changed only the far headland's haze from the
+  hilltop. No setting gives a fog bank.
+- **Cloudy, Overcast, Rainy**: the stock skies with our winds; cumulus on blue,
+  a grey ceiling, driven rain with a wet road and bent trees. The beach goes
+  pale grey-white in the rain.
+- **Wind**: see "Wind" under E6; fixed in the config.
+- **E8, one fast game day** (240 s a day, from the world's 09:36 start, state
+  every half hour): `MarineLayer` 09:36-12:30, `Clear` 13:00 to the end at
+  09:50 the next morning. Clear lasts 6-7 h and then blends 13-15 h toward
+  the marine layer; the state name stays `Clear` until the blend ends, so the
+  return of the fog was not seen. Two days or more are still to run.
+- **Cost** (fps, Highway 1 toward the rock, noon, one launch): Clear 228.0,
+  MarineLayer 180.1 (-21%), Cloudy 169.3 (-26%), Overcast 181.1 (-21%), Rainy
+  155.5 (-32%). The clouds cost the most, as expected.
+- Not done: E1-E4, E9, E10, a dedicated server with a late joiner, the 20 km
+  map's ridges against the deck.
+
 ### E1. Fog colour
 
 `Fog_Haze` should show `Color 0.47 0.50 0.55` and `ColorBack 0.29 0.42 0.54`
@@ -341,7 +392,7 @@ Force a state and an hour from a script on the server or in single player:
 TimeAndWeatherManagerEntity tw = ChimeraWorld.CastFrom(world).GetTimeAndWeatherManager();
 tw.SetDate(2025, 7, 24, true);              // the sun of the season
 tw.SetIsDayAutoAdvanced(false);
-tw.SetTimeOfTheDay(7.0, true);              // standard time: no summer time in our worlds
+tw.SetTimeOfTheDay(7.0, true);              // the clock keeps summer time: July sunset about 20:20
 tw.ForceWeatherTo(true, "MarineLayer");     // true: held until the next call
 ```
 
@@ -363,18 +414,20 @@ against the ridges on the 20 km map only.**
 | MarineLayer 07:00, road | a flat grey ceiling, no sun disc, the rock soft, the horizon gone; 500 m to 2 km of sight | white-out under 200 m; a blue sky | fog: `MARINE_FOG` (0.15, 0.3), or (0.4, 0.6); a blue sky: coverage (item 55) 3 and density (53) 3 |
 | MarineLayer 07:00, hills from the road | the hill tops fade into the grey | cloud pieces standing in the valley; a hard flat cut | base 600 |
 | MarineLayer 07:00, 970 m summit | above the deck: a white floor over the sea, sun, clear air | inside thick fog, or no cloud below | fog falls off with height: see E7 |
-| MarineLayer 12:00 | the deck is open, patches of sun on the hills | still closed | coverage at 0.86 and 0.91 to 1 and 0.6 |
+| MarineLayer 12:00 | a bright grey ceiling (the deck no longer opens by itself; the machine moves to Clear by early afternoon) | blue sky | |
 | Clear 12:00, road | blue sky, the sea's edge soft and white, near ridges sharp, far ones blue-white one behind the other | milky sky everywhere; grey hills 1 km away | `MieScale` by half; `haze` (0, 0) |
 | Clear 18:15 | gold on the west slopes, a warm low sky to the west, thin streaks of high cloud | orange everything; a painted ring or seam in the sky; no streaks | `CLEAR_LIGHT_COAST` nearer 1; `cirrus` opacity 0 |
 | Overcast 12:00 (winter) | a high grey sky, wind from the south, clear sight to the far hills | the same picture as the marine layer | |
 | Rainy 12:00 (winter) | heavy rain driven from the left when you look west (from the south), trees and grass worked hard, cloud on the hills | drizzle; no wind | wind (12, 18) |
 | Clear 15:45 (winter, 20 December) | hard clear air, long shadows, no haze | the summer haze | |
 
-**Wind.** The weather file counts the angle as east 0, north 0.25, west 0.5,
-south 0.75, read as the way the wind blows. In `Clear`, `GetWindDirection()`
-must give 126 to 144 (toward the south-east, a north-west wind), and grass and
-smoke must lean inland and down the coast. If it gives 306 to 324, or they
-lean out to sea, set `ANGLE_IS_FROM = True`.
+**Wind.** Measured 14 December 2026: `GetWindDirection()` is the config value
+x 360, and the shore breakers (which grow with an onshore wind) came up on the
+west-facing beach at 140 and on the south-facing one at 315, so it is the
+compass heading blown toward. The first files counted east 0, north 0.25 and
+gave 309-322 in `Clear` (wind from the south-east). Now the config counts
+north 0, east 0.25: in `Clear` `GetWindDirection()` must give 126 to 144, in
+`Rainy` 340 to 359.
 
 **Cost.** Compare frame times of one view in `Clear`, `MarineLayer` and
 `Rainy`. The volumetric clouds should cost most (`Clear` has none to draw), then rain. Haze, light colour and fog

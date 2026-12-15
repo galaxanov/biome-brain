@@ -135,6 +135,7 @@ $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
 . (Join-Path $tools 'BuildProgress.ps1')
 . (Join-Path $tools 'RunLock.ps1')
+. (Join-Path $tools 'OceanAngle.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -249,14 +250,14 @@ Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
 # the angle (biome_brain/ocean.py), the simulation file holds it. A bundle from
 # before that, or without a sea, keeps the file as shipped.
 function Set-OceanWindAngle([string] $Emat, [string] $Manifest) {
-    if (-not (Test-Path $Emat) -or -not (Test-Path $Manifest)) { return }
-    $ocean = (Get-Content $Manifest -Raw | ConvertFrom-Json).ocean
-    if (-not $ocean -or $null -eq $ocean.wind_angle) { return }
-    $angle = ([double]$ocean.wind_angle).ToString([Globalization.CultureInfo]::InvariantCulture)
-    $old = [IO.File]::ReadAllText($Emat)
-    $new = [regex]::Replace($old, '(?m)^([ \t]*OceanWindAngle[ \t]+)[^\s]+', ('${1}' + $angle))
-    if ($new -ne $old) { [IO.File]::WriteAllText($Emat, $new) }
-    "ocean: swell from $($ocean.swell_from_deg) degrees ($($ocean.swell_source)), OceanWindAngle $angle"
+    if (-not (Test-Path $Emat)) { return }
+    $r = Resolve-BBOceanAngle $Manifest          # OceanAngle.ps1: from swell_from_deg, not the stored angle
+    if ($r.Angle) {
+        $old = [IO.File]::ReadAllText($Emat)
+        $new = [regex]::Replace($old, '(?m)^([ \t]*OceanWindAngle[ \t]+)[^\s]+', ('${1}' + $r.Angle))
+        if ($new -ne $old) { [IO.File]::WriteAllText($Emat, $new) }
+    }
+    if ($r.Note) { $r.Note }
 }
 Set-OceanWindAngle (Join-Path $AddonDir 'Terrains/BiomeBrain/BB_OceanSimSwell_01.emat') (Join-Path $src 'manifest.json') | Write-Host
 
@@ -523,11 +524,14 @@ if ($hasSea -and -not $NoShoreMap) {
     Step 'building the shore map (breakers at the beach)'
     $t0 = (Get-Date).AddSeconds(-2)
     try {
-        Call BB_BuildShoreMap -TimeoutMs 1800000 | Write-Host
+        Call BB_BuildShoreMap -TimeoutMs 900000 | Write-Host
         Call BB_Save | Out-Null
         if (Test-ShoreMap $AddonDir $World $t0) { Write-Host "shore map: $World.smd written" }
         else { Write-Host "WARNING: Workbench wrote no $World.smd, so the beach has no breakers. In the World Editor run Build shore map, then save." }
-    } catch { Write-Host "WARNING: no shore map ($($_.Exception.Message)), so the beach has no breakers" }
+    } catch {
+        Write-Host ("WARNING: no shore map ($($_.Exception.Message)), so the beach has no breakers. " +
+            "The world is saved: if Workbench went away, run this build again with -Resume -NoShoreMap to finish it.")
+    }
 }
 
 # A forest generator sits on its outline's origin. A non-zero coords inside one
@@ -551,7 +555,9 @@ else { Write-Host 'forest generators: all on their outlines' }
 
 # frame the map: from the south-east corner, looking at the middle
 $size = [double]$cells * $hdr['cellsize']
-Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null
+# (only a view: a Workbench that went away at the shore map must not fail a saved build)
+try { Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null }
+catch { Write-Host "note: could not frame the map in the World Editor ($($_.Exception.Message))" }
 Stop-AssertWatch
 Step "done: $worldRes in '$Title' is ready in the World Editor"
 $bbRc = 0
