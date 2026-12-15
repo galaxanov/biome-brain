@@ -8,6 +8,10 @@ PowerShell tools read it). Commands (``python -m biome_brain.looktiles``):
   list                          the tiles, their windows and viewpoints
   bundle <tile> [--margin M]    build a tile's bundle: the pipeline on the tile's
                                 window (plus M metres around it, then cropped)
+  map                           build the reference map bundle (build.map_bundle)
+  ensure [tile]... [--plan]     build only the bundles whose inputs changed (code,
+                                profile, data); only the objects again when just
+                                the hand-placed sites or the mapping changed
   batch <tile>... [--jobs N]    several tile bundles side by side, each with its
                                 own state folder, under a memory guard
   crop <bundle> <x0> <z0> <size> <dst>   cut a square out of a built bundle
@@ -287,9 +291,121 @@ def job_need_gb(cfg: dict, window) -> float:
     return float(m.get("safety", 1.25)) * (float(m.get("base_gb", 2.3)) + float(m.get("per_km2_gb", 0.06)) * km2)
 
 
+# ---------------------------------------------------------------------------
+# does a tile need its bundle built again?
+# ---------------------------------------------------------------------------
+# Python files that never touch what a bundle holds
+NOT_IN_BUNDLE = ("preview.py", "looksheet.py", "runlock.py", "__main__.py")
+STAMP = "look_inputs.json"
+
+
+def _text_sha(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _tree_sha(paths) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for p in sorted(paths, key=lambda q: q.as_posix()):
+        h.update(f"{p.name}\0{_text_sha(p)}\0".encode())
+    return h.hexdigest()
+
+
+def _stat_key(path: str) -> str:
+    """Size and time of a data file, or of every file straight in a folder."""
+    try:
+        st = os.stat(path)
+        if os.path.isdir(path):
+            return ";".join(sorted(f"{e.name} {e.stat().st_size} {e.stat().st_mtime_ns}"
+                                   for e in os.scandir(path) if e.is_file()))
+        return f"{st.st_size} {st.st_mtime_ns}"
+    except OSError:
+        return "missing"
+
+
+def _profile_paths(raw, cwd: str) -> list[str]:
+    """Every text value of a profile that names an existing file or folder."""
+    out = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+        elif isinstance(v, str) and ("/" in v or "\\" in v) and len(v) < 400:
+            p = os.path.join(cwd, v)
+            if os.path.exists(p):
+                out.append(p)
+    walk(raw)
+    return sorted(set(out))
+
+
+def bundle_inputs(cfg: dict, tile: dict, margin_m: float, skip=()) -> dict:
+    """What a tile's bundle is made from, as hashes: "pipeline" (the Python
+    code, the profile, the tile and build settings), "data" (the DEM, the
+    files the profile names, the map bundle whose factors are replayed) and
+    "placements" (the hand-placed sites). The download caches are not in it:
+    they change without the bundle's fault (--fresh builds again)."""
+    import yaml
+    b = cfg["build"]
+    cwd = b["cwd"]
+    prof = REPO / b["profile"]
+    code = [p for p in (REPO / "src" / "biome_brain").rglob("*")
+            if p.is_file() and p.suffix in (".py", ".json", ".yaml", ".csv") and "webgui" not in p.parts
+            and not p.name.startswith("preview_") and p.name not in NOT_IN_BUNDLE + tuple(skip)]
+    raw = yaml.safe_load(prof.read_text(encoding="utf-8"))
+    files = [os.path.join(cwd, b["dem"])] + _profile_paths(raw, cwd)
+    if b.get("map_bundle"):
+        files.append(os.path.join(b["map_bundle"], "report.json"))
+    # the tile's square, not its viewpoints; the memory numbers do not matter
+    sett = {"map": cfg["map"], "tile_m": cfg["tile_m"], "map_sw": tile["map_sw"], "margin_m": margin_m,
+            "build": {k: b.get(k) for k in ("profile", "dem", "flags", "context", "map_bundle")}}
+    import hashlib
+    return {"pipeline": hashlib.sha256((_tree_sha(code) + _text_sha(prof)
+                                        + json.dumps(sett, sort_keys=True)).encode()).hexdigest(),
+            "data": hashlib.sha256("\n".join(f"{p} {_stat_key(p)}" for p in files).encode()).hexdigest(),
+            "placements": _tree_sha((REPO / "placements" / b.get("profile_name", prof.stem)).glob("*.csv"))}
+
+
+def _mapping_sha(bundle: Path) -> str:
+    p = bundle / "objects" / "prefab_mapping.json"
+    return _text_sha(p) if p.exists() else ""
+
+
+def bundle_need(cfg: dict, name: str, margin_m: float = 0.0, root: str | None = None) -> tuple[str, str]:
+    """(need, why): "full" (run the pipeline), "objects" (only the hand-placed
+    sites or the bundle's prefab_mapping.json changed: pick the object models
+    again, `biome-brain objects`) or "none" (nothing it is made from changed)."""
+    p = tile_paths(cfg, name, root, margin_m)
+    stamp = None
+    try:
+        stamp = json.loads((p["root"] / f"{p['final'].parent.name}_{STAMP}").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if stamp is None or not (p["final"] / "manifest.json").exists() or not (p["bundle"] / "manifest.json").exists():
+        return "full", "no bundle with a record of its inputs yet"
+    now = bundle_inputs(cfg, get_tile(cfg, name), margin_m)
+    for k, what in (("pipeline", "the code, the profile or the tile settings changed"),
+                    ("data", "the DEM, a file the profile names or the map bundle changed")):
+        if stamp.get(k) != now[k]:
+            return "full", what
+    why = []
+    if stamp.get("placements") != now["placements"]:
+        why.append("hand-placed sites changed")
+    if stamp.get("mapping") != _mapping_sha(p["bundle"]):
+        why.append("the bundle's prefab_mapping.json was edited")
+    if why:
+        return "objects", " and ".join(why)
+    return "none", "nothing it is made from changed"
+
+
 class Job:
-    def __init__(self, cfg, name, margin_m=0.0, root=None, need_gb=None):
+    def __init__(self, cfg, name, margin_m=0.0, root=None, need_gb=None, kind="full"):
         self.cfg, self.name, self.margin = cfg, name, float(margin_m)
+        self.kind = kind                  # full | objects
         self.p = tile_paths(cfg, name, root, self.margin)
         self.need_gb = need_gb if need_gb is not None else job_need_gb(
             cfg, build_window(cfg, get_tile(cfg, name), self.margin))
@@ -301,7 +417,15 @@ class Job:
         cfg, tile = self.cfg, get_tile(self.cfg, self.name)
         self.p["root"].mkdir(parents=True, exist_ok=True)
         self.p["state"].mkdir(parents=True, exist_ok=True)
-        cmd = bundle_command(cfg, tile, str(self.p["out"]), self.margin)
+        self.stamp = self.p["root"] / f"{self.p['final'].parent.name}_{STAMP}"
+        self.inputs = bundle_inputs(cfg, tile, self.margin)      # as they are when it starts
+        if self.stamp.exists():
+            self.stamp.unlink()           # until this build is done there is no bundle to trust
+        if self.kind == "objects":
+            cmd = [sys.executable, "-m", "biome_brain.looktiles", "exec", "--",
+                   "objects", str(self.p["bundle"])]
+        else:
+            cmd = bundle_command(cfg, tile, str(self.p["out"]), self.margin)
         self.log = open(self.p["log"], "w", encoding="utf-8")
         self.log.write("# " + subprocess.list2cmdline(cmd) + "\n")
         self.log.flush()
@@ -324,7 +448,7 @@ class Job:
     def finish(self) -> dict:
         text = self.p["log"].read_text(encoding="utf-8", errors="replace")
         m = PEAK_RE.search(text)
-        res = {"tile": self.name, "margin_m": self.margin, "rc": self.rc,
+        res = {"tile": self.name, "margin_m": self.margin, "rc": self.rc, "kind": self.kind,
                "wall_s": round(self.t1 - self.t0, 1), "log": str(self.p["log"]),
                "peak_ws_gb": float(m[1]) if m else None,
                "peak_private_gb": float(m[2]) if m else None}
@@ -339,16 +463,86 @@ class Job:
             t = time.time()
             crop_bundle(str(self.p["bundle"]), x0, y0, float(self.cfg["tile_m"]), str(self.p["final"]))
             res["crop_s"] = round(time.time() - t, 1)
+        if self.rc == 0:
+            tmp = self.stamp.with_suffix(".tmp")
+            tmp.write_text(json.dumps({**self.inputs, "mapping": _mapping_sha(self.p["bundle"])}, indent=1),
+                           encoding="utf-8")
+            os.replace(tmp, self.stamp)
         res["bundle"] = str(self.p["final"] if self.rc == 0 else self.p["bundle"])
         return res
 
 
+def map_note(cfg: dict) -> str:
+    """Why the map bundle whose thinning factors the tiles replay may not fit
+    this code ("" when it does): a tile then has the old map's density."""
+    mb = cfg["build"].get("map_bundle")
+    if not mb or not cfg["build"].get("context", True):
+        return ""
+    how = "build it again: python -m biome_brain.looktiles map"
+    try:
+        got = json.loads((Path(mb) / "report.json").read_text(encoding="utf-8")).get("budget")
+    except (OSError, ValueError):
+        got = None
+    if not got:
+        return f"the map bundle {mb} records no thinning factors: tiles come out too dense; {how}"
+    try:
+        stamp = json.loads((Path(mb).parent / STAMP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"the map bundle {mb} does not say which code made it: bush and forest density may be off; {how}"
+    if stamp.get("pipeline") != _map_inputs(cfg):
+        return (f"the map bundle {mb} is from older code or another profile: after a change to bush, boulder or "
+                f"forest density {how}")
+    return ""
+
+
+def _map_inputs(cfg: dict) -> str:
+    c = json.loads(json.dumps(cfg))
+    c["build"]["map_bundle"] = None
+    # this file only crops tiles: the map bundle does not depend on it
+    return bundle_inputs(c, {"map_sw": [0, 0]}, 0.0, skip=("looktiles.py",))["pipeline"]
+
+
+def build_map(cfg: dict, log=print) -> int:
+    """The reference map bundle (build.map_bundle), from this code: the tiles
+    replay its thinning factors. Own state folder and sea floor cache; waits
+    for memory like a tile job."""
+    b = cfg["build"]
+    if not b.get("map_bundle"):
+        raise SystemExit("look_tiles.json names no build.map_bundle")
+    final = Path(b["map_bundle"])
+    out, root = final.parent, final.parent.parent
+    (root / "state").mkdir(parents=True, exist_ok=True)
+    win = map_window(cfg)
+    need = job_need_gb(cfg, win)
+    while not may_start(need, *pc_memory_gb()):
+        log(f"  memory guard: the map bundle needs {need:.1f} GB, {pc_memory_gb()[1]:.1f} GB free: waiting")
+        time.sleep(30)
+    stamp = out / STAMP
+    if stamp.exists():
+        stamp.unlink()
+    inputs = _map_inputs(cfg)
+    env = _job_env(str(root / "state"))
+    env["BIOME_BRAIN_SEABED_CACHE"] = seed_seabed_cache(os.path.join(b["cwd"], b["dem"]),
+                                                        str(root / "state" / "seabed_cache"))
+    cmd = [sys.executable, "-m", "biome_brain.looktiles", "exec", "--", "run", str(REPO / b["profile"]),
+           "--dem", b["dem"], "--window", ",".join(f"{v:.0f}" for v in win), *b.get("flags", []), "--out", str(out)]
+    t = time.time()
+    with open(root / "map.log", "w", encoding="utf-8") as f:
+        f.write("# " + subprocess.list2cmdline(cmd) + "\n")
+        f.flush()
+        rc = subprocess.call(cmd, cwd=b["cwd"], env=env, stdout=f, stderr=subprocess.STDOUT)
+    if rc == 0:
+        stamp.write_text(json.dumps({"pipeline": inputs}), encoding="utf-8")
+    log(f"map bundle: rc {rc} in {time.time() - t:.1f} s -> {final} (log {root / 'map.log'})")
+    return rc
+
+
 def run_batch(cfg: dict, names: list[str], jobs: int = 1, margin_m: float = 0.0,
               root: str | None = None, reserve_pct: float = MEM_RESERVE_PCT,
-              log=print) -> dict:
+              log=print, kinds: dict | None = None) -> dict:
     """Build the tiles' bundles, at most `jobs` at once, each started only when
     the memory guard allows it (may_start). Returns timings and peaks."""
-    todo = [Job(cfg, n, margin_m, root) for n in names]
+    todo = [Job(cfg, n, margin_m, root, kind=(kinds or {}).get(n, "full")) for n in names]
     running: list[Job] = []
     done = []
     t0 = time.time()
@@ -458,7 +652,7 @@ def _crop_png(src: str, dst: str, x0: float, z0: float, size: float, map_m: floa
     return True
 
 
-def _clip_line(pts: list, x0, z0, x1, z1) -> list[list]:
+def _clip_line(pts: list, x0, z0, x1, z1, min_piece: float | None = None) -> list[list]:
     """The parts of a polyline [(x, y, z), ...] inside the rectangle, with
     points added where it crosses the edge (y interpolated)."""
     parts, cur = [], []
@@ -508,19 +702,23 @@ def _clip_line(pts: list, x0, z0, x1, z1) -> list[list]:
             p = [p[0]] + p[2:]
         if len(p) > 2 and math.dist(p[-1], p[-2]) < MIN_POINT_GAP_M:
             p = p[:-2] + [p[-1]]
-        if len(p) >= 2 and sum(math.dist(u, v) for u, v in zip(p, p[1:])) >= MIN_PIECE_M:
+        if len(p) >= 2 and sum(math.dist(u, v) for u, v in zip(p, p[1:])) >= (
+                MIN_PIECE_M if min_piece is None else min_piece):
             out.append(p)
     return out
 
 
 MIN_POINT_GAP_M = 2.0
+LAYER_FILES = ("roads.layer", "road_markings.layer", "rivers.layer")
+MIN_MARKING_M = 4.0    # a painted line's generator takes short lines
 MIN_PIECE_M = 20.0     # as roadlayer drops foot trails under 20 m: no invalid generator segments
 
 
 SPLINE_RE = re.compile(r"SplineShapeEntity (\S+) \{([^\n]*)\n coords (\S+) (\S+) (\S+)\n Points \{\n(.*?)\n \}\n\}", re.S)
 
 
-def _crop_layer(src: str, dst: str, x0: float, z0: float, size: float) -> int:
+def _crop_layer(src: str, dst: str, x0: float, z0: float, size: float,
+                min_piece: float | None = None) -> int:
     txt = open(src).read()
     head = txt[:txt.find("SplineShapeEntity")] if "SplineShapeEntity" in txt else txt
     out = [head]
@@ -529,7 +727,7 @@ def _crop_layer(src: str, dst: str, x0: float, z0: float, size: float) -> int:
         cx, cy, cz = float(m[3]), float(m[4]), float(m[5])
         pts = [(cx + float(a), cy + float(b), cz + float(c))
                for a, b, c in re.findall(r"Position (\S+) (\S+) (\S+)", m[6])]
-        parts = _clip_line(pts, x0, z0, x0 + size, z0 + size)
+        parts = _clip_line(pts, x0, z0, x0 + size, z0 + size, min_piece)
         for k, part in enumerate(parts):
             name = m[1] if len(parts) == 1 else f"{m[1]}_c{k + 1}"
             ox, oy, oz = part[0][0] - x0, part[0][1], part[0][2] - z0
@@ -606,7 +804,8 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
     satellite map, ground masks, roads, rivers, forest outlines and object rows,
     clipped and shifted. Files a world build does not read are copied as they
     are (report.json, geojson in map coordinates)."""
-    src, dst = os.path.abspath(src), os.path.abspath(dst)
+    src, final = os.path.abspath(src), os.path.abspath(dst)
+    dst = final + ".part"                  # moved into place when whole: never half a bundle
     if os.path.exists(dst):
         shutil.rmtree(dst)
     os.makedirs(os.path.join(dst, "handoff"))
@@ -628,9 +827,10 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
                         raise ValueError(f"{p}: its shape does not fit the bundle's grid")
             elif d == "handoff" and fn.endswith(".json"):
                 shutil.copy2(p, os.path.join(dst, d, fn))
-    for lay in ("roads.layer", "rivers.layer"):
+    for lay in LAYER_FILES:
         if os.path.exists(os.path.join(src, lay)):
-            rep[lay] = _crop_layer(os.path.join(src, lay), os.path.join(dst, lay), x0, z0, size)
+            rep[lay] = _crop_layer(os.path.join(src, lay), os.path.join(dst, lay), x0, z0, size,
+                                   MIN_MARKING_M if lay == "road_markings.layer" else MIN_PIECE_M)
     vo = os.path.join(src, "handoff", "vegetation_outlines.txt")
     if os.path.exists(vo):
         rep["outlines"] = _crop_outlines(vo, os.path.join(dst, "handoff", "vegetation_outlines.txt"),
@@ -658,6 +858,9 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
     man["cropped_from"] = {"bundle": src, "x0": x0, "z0": z0, "size_m": size}
     with open(os.path.join(dst, "manifest.json"), "w") as f:
         json.dump(man, f, indent=2)
+    if os.path.exists(final):
+        shutil.rmtree(final)
+    os.replace(dst, final)
     return rep
 
 
@@ -831,7 +1034,7 @@ def fidelity(tile_bundle: str, map_bundle: str, x0: float, z0: float,
         ex, near = _match_rows(A, B)
         res["objects"][fn] = {"tile": len(A), "map": len(B), "matched_5cm": ex, "matched_1m": near,
                               "matched_pct": round(100 * ex / max(len(A), len(B)), 1) if (A or B) else 100.0}
-    for lay in ("roads.layer", "rivers.layer"):
+    for lay in LAYER_FILES:
         res["lines"][lay] = {"tile_m": _layer_len(os.path.join(tile_bundle, lay)),
                              "map_m": _layer_len(os.path.join(ref, lay))}
     vo_a = os.path.join(tile_bundle, "handoff", "vegetation_outlines.txt")
@@ -908,6 +1111,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--map-bundle", default=None)
     p.add_argument("--tag", default="", help="suffix for the output folders")
     p.add_argument("--json", default=None, help="write the result here")
+    sub.add_parser("map", help="build the reference map bundle the tiles replay their density from")
+    p = sub.add_parser("ensure", help="build only the tile bundles that are out of date")
+    p.add_argument("tiles", nargs="*")
+    p.add_argument("--jobs", type=int, default=3)
+    p.add_argument("--fresh", action="store_true", help="build them whatever the record says")
+    p.add_argument("--plan", action="store_true", help="say what would be built, build nothing")
+    p.add_argument("--json", default=None, help="write the result here")
     p = sub.add_parser("crop")
     p.add_argument("bundle")
     p.add_argument("x0", type=float)
@@ -952,6 +1162,30 @@ def main(argv: list[str] | None = None) -> int:
             with open(a.json, "w") as f:
                 json.dump(res, f, indent=1)
         return 0 if all(r["rc"] == 0 for r in res["tiles"]) else 1
+    if a.cmd == "map":
+        return build_map(cfg)
+    if a.cmd == "ensure":
+        note = map_note(cfg)
+        if note:
+            print(f"  NOTE: {note}", flush=True)
+        names = a.tiles or [t["name"] for t in cfg["tiles"]]
+        margin = float(cfg["build"].get("margin_m", 0.0))
+        out = {"tiles": {}, "wall_s": 0.0, "note": note}
+        for n in names:
+            need, why = ("full", "asked for") if a.fresh else bundle_need(cfg, n, margin)
+            out["tiles"][n] = {"need": need, "why": why, "bundle": str(tile_paths(cfg, n, None, margin)["final"]),
+                               "rc": 0}
+            print(f"  {n}: {'bundle up to date' if need == 'none' else 'bundle: ' + need} ({why})", flush=True)
+        kinds = {n: r["need"] for n, r in out["tiles"].items() if r["need"] != "none"}
+        if kinds and not a.plan:
+            res = run_batch(cfg, list(kinds), jobs=max(1, a.jobs), margin_m=margin, kinds=kinds)
+            out["wall_s"] = res["wall_s"]
+            for r in res["tiles"]:
+                out["tiles"][r["tile"]].update(rc=r["rc"], seconds=r["wall_s"], log=r["log"])
+        if a.json:
+            with open(a.json, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=1)
+        return 0 if all(r["rc"] == 0 for r in out["tiles"].values()) else 1
     if a.cmd == "crop-all":
         prof = cfg["build"].get("profile_name", "point-sur-20k")
         for name in a.tiles or [t["name"] for t in cfg["tiles"]]:
