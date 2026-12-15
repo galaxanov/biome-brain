@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 1.38 0.96 0.68 1
+ Color 0.75 0.61 0.445 1
  SpecularIBL 0.392 0.392 0.392 1
  SurfaceProperties "{C3691F2D8FE0234F}Common/Materials/Game/dirt.gamemat"
  BCRMap "{7A1B8682ACD229B9}Terrains/Common/Surfaces/Data/Dirt_03_BCR.edds"
@@ -7,15 +7,15 @@ TerrainMaterial {
  DielectricReflectance 0.03
  ScaleUV 6
  ParallaxScale 0.04
- SatMapBlend 0.3
- SatMapBrightness 0.3
+ SatMapBlend 0.5
+ SatMapBrightness 0.4
  LocalShadowBias 0.338
  CavityFromAO 0.7
  DetailMaxDistance 150
  DetailBlendDistance 150
  ClutterConfig "{B724D485F688074D}Configs/Clutter/Sets/c_set_Dirt_01.conf"
  DebugColor 0.75 0.45 0.25 1
- MiddleColor 0.36 0.22 0.13 1
+ MiddleColor 0.197 0.147 0.097 1
  BCRMiddleMap "{94CACD2D0DE2C3D5}Terrains/Common/Surfaces/Data/Dirt_03_Middle_BCR.edds"
  NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
  MiddleScaleUV 40

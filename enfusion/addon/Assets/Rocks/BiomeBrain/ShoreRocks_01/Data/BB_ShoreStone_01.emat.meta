@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B1B5B7A1C0DE005D}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_ShoreStone_01.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

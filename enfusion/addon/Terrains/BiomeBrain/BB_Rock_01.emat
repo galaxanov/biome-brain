@@ -1,20 +1,23 @@
 TerrainMaterial {
- Color 1.7 1.45 1.1 1
+ Color 0.8 0.74 0.595 1
  Diffuse 1 1 1 1
  SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
  BCRMap "{6E61C800EDD4C693}Terrains/Common/Surfaces/Data/Ground_Granite_01_BCR.edds"
  NHOMap "{49568344EE928084}Terrains/Common/Surfaces/Data/Ground_Granite_01_NHO.edds"
- ParallaxScale 0.015
- SatMapBlend 0.3
+ ParallaxScale 0.03
+ SatMapBlend 0.5
+ SatMapBrightness 0.4
  LocalShadowBias 0.2
- CavityFromAO 0.4
+ CavityFromAO 0.6
  DetailMaxDistance 150
  DetailBlendDistance 100
- DebugColor 0.61 0.61 0.61 1
+ DebugColor 0.35 0.31 0.25 1
+ MiddleColor 0.86 0.77 0.64 1
  BCRMiddleMap "{CB1FA8FC272E2225}Terrains/Common/Surfaces/Data/Debris_Rock_01_Middle_BCR.edds"
  NHOMiddleMap "{EC28E3B824686432}Terrains/Common/Surfaces/Data/Debris_Rock_01_Middle_NHO.edds"
- MiddleNOBlend 0.5
- MiddleNOPower 0.7
- MiddleBCRBlend 0.3
+ MiddleScaleUV 30
+ MiddleNOBlend 0.7
+ MiddleNOPower 1.5
+ MiddleBCRBlend 0.5
  PorosityScale 0.8
 }

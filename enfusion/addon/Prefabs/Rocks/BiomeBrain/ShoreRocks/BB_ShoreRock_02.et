@@ -1,0 +1,26 @@
+SCR_IndestructibleEnvironmentalEntity : "{B94DDC61F0B7F9D7}Prefabs/Rocks/Rock_Base.et" {
+ ID "B1B5B7A1C0DE0071"
+ components {
+  MeshObject "{BB0C0DE000000071}" {
+   Object "{5E1CCBD76853F918}Assets/Rocks/Granite/GraniteRock_02.xob"
+   Materials {
+    MaterialAssignClass "{BB0C0DE200000071}" {
+     SourceMaterial "GraniteRock_02"
+     AssignedMaterial "{B1B5B7A1C0DE0051}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_ShoreRock_02.emat"
+    }
+    MaterialAssignClass "{BB0C0DE300000071}" {
+     SourceMaterial "Granite_MLOD"
+     AssignedMaterial "{B1B5B7A1C0DE005F}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_Shore_MLOD.emat"
+    }
+   }
+   LODFactors {
+    100 40 20 10 2 1
+   }
+  }
+  RigidBody "{BB0C0DE100000071}" {
+   ModelGeometry 1
+   Static 1
+  }
+ }
+ Flags 0x10503 0x80000
+}

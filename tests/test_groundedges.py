@@ -266,7 +266,7 @@ def test_layers_take_their_place_in_the_paint_order_and_go_when_turned_off(tmp_p
     doc = json.loads((bundle / "handoff" / "surface_layers.json").read_text())
     order = [lyr["surface"] for lyr in doc["layers"]]
     assert order == ["grass", "dry_grass", "sage_scrub", "verge", "creek_fringe", "dune",
-                     "cut_bank", "rock", "riverbed", "road_bed"]
+                     "rock", "cut_bank", "riverbed", "road_bed"]
     assert [lyr["order"] for lyr in doc["layers"]] == list(range(len(order)))
     assert doc["layers"][3]["material_prefab"] == mats["verge"]
     first = {n: _mask(bundle, n) for n in GE.EDGE_SURFACES}
@@ -288,7 +288,7 @@ def test_the_paint_order_puts_the_edges_between_ground_and_hard_surfaces():
     o = E.SURFACE_PAINT_ORDER
     for s in ("verge", "creek_fringe"):
         assert o.index("dry_grass") < o.index(s) < o.index("dune")
-    assert o.index("sand") < o.index("cut_bank") < o.index("rock") < o.index("riverbed")
+    assert o.index("sand") < o.index("rock") < o.index("cut_bank") < o.index("riverbed")
     assert all(s in E.SURFACE_GRAY for s in GE.EDGE_SURFACES)
 
 

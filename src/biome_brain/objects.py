@@ -2699,8 +2699,7 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
         if orep is not None:
             report["outcrops"] = orep
             print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
-                  f"(headland {orep['pieces_by_place']['headland']}, shore "
-                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
+                  f"({', '.join(f'{k} {n}' for k, n in orep['pieces_by_place'].items())})")
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails

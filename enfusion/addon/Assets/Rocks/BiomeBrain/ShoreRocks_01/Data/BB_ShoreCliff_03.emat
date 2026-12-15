@@ -1,0 +1,4 @@
+MatPBRMulti : "{E3D172BBA885613F}Assets/Rocks/Granite/Data/GraniteCliff_03.emat" {
+ Color 0.932 0.845 0.734 1
+ DirtOpacity 0.1
+}

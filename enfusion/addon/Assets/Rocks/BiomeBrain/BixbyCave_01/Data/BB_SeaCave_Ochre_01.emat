@@ -1,6 +1,6 @@
 MatPBR2Layers {
  SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
- Color 0.66 0.55 0.42 1
+ Color 0.43 0.38 0.32 1
  RoughnessScale 1.1
  MetalnessScale 0
  BCRMap "{808840ED6C676545}Assets/Rocks/Granite/Data/Granite_04_BCR.edds"
@@ -9,7 +9,7 @@ MatPBR2Layers {
  MaskMap "{1383888729CF538E}Assets/Structures/Walls/BarbedWire/Data/ST_GradientBW_Mask1.edds"
  UVSrcMaskMap "UV set 2"
  MaskScale 1
- Color2 1 0.7 0.36 1
+ Color2 0.5 0.36 0.17 1
  RoughnessScale2 1.2
  MetalnessScale2 0
  BCRMap2 "{C1B825901DFF5ACA}Assets/Rocks/Granite/Data/Granite_08_BCR.edds"

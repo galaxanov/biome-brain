@@ -14,6 +14,9 @@ the pebble riverbed).
                 on the sea bluff, in road cuts, and steep summer-bare grass
                 anywhere (CUT_BANK_RULES). Steep grass the satellite shows
                 bare is soil, not granite: the rock rule keeps it.
+                And steep bare ground the satellite photo shows red, rock
+                paint included: the rims and gullies of the sea bluff, the
+                cut slopes above a road (rule `photo`, bluffcolor.py).
   creek_fringe  the green rush, nettle and dock strip along creeks through
                 open grass (BB_CreekFringe_01): FRINGE_NEAR_M beyond the
                 channel cut always, out to FRINGE_FAR_M where the imagery
@@ -23,8 +26,9 @@ Each is a profile key under `output` (`verge`, `cut_bank`, `creek_fringe`):
 true, or a dict of settings (`enabled: false` turns it off; the other keys
 override the constants, see DEFAULTS). All three are paint: no entity is
 added. They go only onto grass-kind ground (a surface named `grass` or
-`*_grass`), cut banks onto scrub as well where the imagery shows it bare;
-forest floors, sand, dunes, rock, road beds and riverbeds keep their paint.
+`*_grass`), cut banks onto scrub as well where the imagery shows it bare, and
+onto rock where the photo shows red soil; forest floors, sand, dunes, road
+beds and riverbeds keep their paint.
 Where two of them meet, cut_bank wins over creek_fringe, and creek_fringe
 over verge (EDGE_SURFACES). A terrain block holds 5 materials: in a crowded
 block Write-SurfaceLayers.ps1 drops the verge first, then the creek fringe
@@ -115,11 +119,11 @@ DEFAULTS = {
     # bank; the profile's output.headlands never get one either
     CUT_BANK: {"rules": CUT_BANK_RULES, "canopy_m": CUT_BANK_CANOPY_M,
                "min_m2": CUT_BANK_MIN_M2,
-               "road_up_m": ROAD_CUT_UP_M, "exclude": ()},
+               "road_up_m": ROAD_CUT_UP_M, "exclude": (), "photo": True},
     CREEK_FRINGE: {"near_m": FRINGE_NEAR_M, "far_m": FRINGE_FAR_M,
                    "ndvi_min": FRINGE_NDVI_MIN, "kinds": FRINGE_KINDS},
 }
-_FLAGS = {"enabled", "fences"}
+_FLAGS = {"enabled", "fences", "photo"}
 _NDVI_KEYS = {"ndvi_min"}
 
 STRIP_ROWS = 1024
@@ -373,6 +377,15 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     scrub_ix = [i for i, n in enumerate(names) if is_scrub(n)]
     grass = np.isin(top, grass_ix)
     scrub = np.isin(top, scrub_ix)
+    photo = rock = None
+    if CUT_BANK in settings and settings[CUT_BANK].get("photo"):
+        from .grasscolor import photo_grid
+        from .season import PHOTO
+        photo = photo_grid(bundle, area, PHOTO)           # the photo before a season moved its grass
+        if photo is None:
+            photo = photo_grid(bundle, area)
+        if photo is not None and "rock" in names:
+            rock = top == names.index("rock")
     del top
     # the dune fields (enfusion.DUNE_FIELD_PNG): their swale and green dune
     # grass are painted the olive grass, yet no verge, fringe or cut bank
@@ -442,7 +455,9 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     cut = np.zeros(shape, bool) if CUT_BANK in settings else None
     fringe = np.zeros(shape, bool) if CREEK_FRINGE in settings else None
     rule_cells = {k: 0 for k in rules}
-    rules_ix = {k: i + 1 for i, k in enumerate(rules)}
+    if photo is not None:
+        rule_cells["photo"] = 0
+    rules_ix = {k: i + 1 for i, k in enumerate(rule_cells)}
     rule_of = np.zeros(shape, "uint8") if cut is not None else None   # the rule that took a cell
     keep_out = None          # cut-bank exclusion circles and the headlands
     if cut is not None and (settings[CUT_BANK].get("exclude") or settings[CUT_BANK].get("headlands")):
@@ -460,6 +475,9 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
         from rasterio.windows import Window
         reach_m = max([r[1] or 0.0 for r in rules.values()]
                       + [float(settings.get(CREEK_FRINGE, {}).get("far_m", 0.0)), house_m])
+        if photo is not None:
+            from . import bluffcolor as bc
+            reach_m = max(reach_m, bc.reach_m())
         halo = int(np.ceil(reach_m / cell)) + 2
         sea_level = _sea_level(bundle)
         canopy = None
@@ -484,7 +502,8 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                     g[sea] = sea_level
                     sea_all[r0:r1] = sea[inner]
                     gy, gx = np.gradient(g, cell)
-                    slope = np.degrees(np.arctan(np.hypot(gx, gy)))[inner]
+                    slope_wide = np.degrees(np.arctan(np.hypot(gx, gy)))
+                    slope = slope_wide[inner]
                     del gx, gy
                 else:
                     sea = np.zeros((a1 - a0, shape[1]), bool)
@@ -510,16 +529,16 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                     tall = _canopy_strip(canopy, area, r0, r1) if canopy else None
                     shaded = tall >= float(settings[CUT_BANK]["canopy_m"]) if tall is not None \
                         else np.zeros((r1 - r0, shape[1]), bool)
-                    def road_cut():
+                    def road_cut(up_m=float(settings[CUT_BANK].get("road_up_m", 0.0))):
                         """metres to the road bed, where the ground stands
-                        road_up_m over the nearest road-bed cell (else inf)"""
+                        up_m over the nearest road-bed cell (else inf)"""
                         b = bed[a0:a1]
                         if not b.any():
                             return np.full((r1 - r0, shape[1]), np.inf, "float32")
                         d, (ir, ic) = ndimage.distance_transform_edt(~b, return_indices=True)
                         up = (g - g[ir, ic])[inner]
                         d = (d * cell)[inner].astype("float32")
-                        d[up < float(settings[CUT_BANK].get("road_up_m", 0.0))] = np.inf
+                        d[up < up_m] = np.inf
                         return d
 
                     feature = {"creek": lambda: dist(channel[a0:a1]),
@@ -545,6 +564,15 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                         rule_cells[name] += int(new.sum())
                         rule_of[r0:r1][new] = rules_ix[name]
                         cut[r0:r1] |= hit
+                    if photo is not None and nd is not None:
+                        ground = land & known & (gr | sc | (rock[r0:r1] if rock is not None else False))
+                        if (ground & (slope >= bc.CUT_SLOPE_DEG)).any():
+                            hit = bc.red_soil(photo[a0:a1], slope_wide, ndvi8[a0:a1], ~sea, cell,
+                                              to_road=road_cut(bc.CUT_UP_M), inner=inner) & ground
+                            new = hit & ~cut[r0:r1]
+                            rule_cells["photo"] += int(new.sum())
+                            rule_of[r0:r1][new] = rules_ix["photo"]
+                            cut[r0:r1] |= hit
                 if fringe is not None and stream_channel is not None and stream_channel.any():
                     s = settings[CREEK_FRINGE]
                     d = dist(stream_channel[a0:a1])
