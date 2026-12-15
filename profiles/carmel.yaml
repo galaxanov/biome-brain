@@ -1,0 +1,269 @@
+# Carmel-by-the-Sea, California: a dense town test map for Biome Brain.
+#
+# A 4,096 m square over Carmel-by-the-Sea: the town of small houses under
+# Monterey pine, coast live oak and Monterey cypress, Carmel Beach, the
+# Carmel Mission and the river lagoon, and the edge of Pebble Beach.
+# Centre 36.5552 N, 121.9233 W. Built on big-sur.yaml (CALVEG covers all the
+# land here); the biome mixes are Carmel's own (CALVEG dominance types in the
+# window and the city's 2023 street-tree inventory).
+#
+# Data (gathered 2026-12-14, under the git-ignored data/carmel; sources,
+# URLs and licences in data/carmel/vector/SOURCES.txt, data/carmel/landcover/
+# NOTES.md and C:\Users\baile\BiomeBrain\bench\carmel\data_terrain\SOURCES.txt):
+#   terrain  USGS 3DEP 1 m lidar (CA_AZ_FEMA_R9_Lidar_2017_D18) on land, USGS
+#            CoNED 1 m topobathy in the sea, merged into one DEM (public domain)
+#   canopy   USGS 3DEP point cloud CA_FEMA_Z4_B1_2018 (biome-brain lidar-canopy),
+#            roofs set to 0 from the OSM + Overture footprints (public domain;
+#            footprints ODbL)
+#   veg      USFS CALVEG EVeg R5 Central Coast (public domain)
+#   imagery  USDA NAIP 2024, 0.6 m (public domain)
+#   vectors  OpenStreetMap (ODbL), Overture Maps 2026-11-18 buildings (ODbL /
+#            CDLA-Permissive-2.0)
+#
+# Config model adapted from GameRealisticMap (Julien Etelain), MIT.
+
+profile: carmel
+version: 2
+credit: "Config model adapted from GameRealisticMap (Julien Etelain), MIT. Data: USGS 3DEP + CoNED, USFS CALVEG, USDA NAIP 2024, OpenStreetMap (ODbL), Overture Maps."
+seed: 1337
+
+area:
+  crs: EPSG:26910
+  cell_m: 1.0
+  margin_m: 300
+
+# The map: a 4,096 m square (2,048 cells at 2 m = 16 x 128, engine-legal).
+# The terrain files cover it plus 200 m on every side.
+aoi:
+  crs: EPSG:26910
+  bounds_utm: [594309, 4044022, 598405, 4048118]   # E0, N0, E1, N1 (4096 m square)
+  cell_m: 2.0
+  dem_tiles: "data/carmel/dem/carmel_topobathy_1m.tif"
+
+tiling:
+  core_px: 4096          # the whole 2,048-cell map is one piece
+  margin_px: 384
+  coarse_m: 8.0
+  persist_derivatives: false
+
+sources:
+  # One DEM for land and sea: the 2017 lidar on land, CoNED 1 m sea floor in the
+  # sea (negative), no nodata. It also brings back the lower Carmel Beach and
+  # the rocks off Pescadero Point that the lidar's flat water fill (1.143 m)
+  # had buried. The lidar alone: data/carmel/dem/carmel_dem_1m_2017_raw.tif
+  # (nodata -999999; then drop output.seabed: false below).
+  dem: {path: data/carmel/dem/carmel_topobathy_1m.tif}
+  # Lidar canopy height with roofs set to 0: none of the surveys classifies
+  # buildings, so the plain chm_2018_1m.tif reads every roof as a crown.
+  canopy: {path: data/carmel/canopy/chm_2018_1m_noroofs.tif}
+  calveg:
+    path: data/calveg/S_USA.EVMid_R05_CentralCoast.gdb
+    layer: EVMid_R05_CentralCoast
+    type_field: CWHR_TYPE
+    cover_field: TOTAL_TREE_CFA
+    exclude: [URB, MAR, LAC, RIV, BAR, WAT, EST]   # non-vegetation -> no biome
+  # Roads + trails: OSM via the Geofabrik extract (OSM is a superset of the
+  # county and city centrelines here). Frozen 2026-12-14 alternative:
+  #   source: file
+  #   file: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: roads, class_field: fclass}
+  roads:
+    source: geofabrik
+  # Water + buildings to carve. geofabrik downloads the norcal extract once into
+  # cache_dir (its own folder: the extract under data/point-sur is not shared,
+  # local clips are written beside it). `--osm-source file` reads the frozen
+  # 2026-12-14 Overpass snapshot below instead.
+  osm:
+    source: geofabrik
+    layers: [water, building]
+    cache_days: 30
+    cache_dir: data/carmel/osm_cache
+    file:
+      water:    {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: water,     keep: polygon}
+      building: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: buildings, keep: polygon}
+  # NAIP 2024 (0.6 m, flown 2024-05-29 and 2024-06-14): NDVI refine, gap carve,
+  # bare-ground test for the lidar trees, road-side fence finder.
+  imagery:
+    enabled: true
+    year: 2024
+    # The satellite map from the NAIP 2024 mosaic already read at 1 m (JPEG q90).
+    # NAIP is still fetched for the NDVI. A missing file falls back to NAIP.
+    satmap_file: data/carmel/landcover/naip/naip2024_rgb_1m_utm.tif
+    satmap_m_per_px: 1.0
+    weight: 0.4
+    veg_ndvi_min: 0.15
+    gap_factor: 0.0
+    open_scrub_to: annual_grassland
+    open_ndvi_max: 0.15
+    cache_dir: data/carmel/naip_cache
+
+terrain:
+  smooth_m: 3
+  tpi_radii_m: {tpi_local: 50, tpi_canyon: 300}
+  # The DEM has no nodata: the sea is the ocean-connected ground at or under
+  # 1 m (CoNED sea floor). flat_water_max_m catches any dead-flat 1.143 m lidar
+  # water fill left at the shore; the restored beach slopes, so it stays land.
+  ocean: {from_nodata: true, min_area_m2: 20000, sea_level_m: 1.0, flat_water_max_m: 1.6}
+  fog: {top_m: 450, fade_m: 150, reach_m: 6000}
+  moisture: {fog: 0.4, canyon: 0.3, shade: 0.2, stream: 0.1}
+  insolation_sun: [[90, 30], [135, 55], [180, 70], [225, 55], [270, 30]]
+  drainage: {from: tpi_canyon, stream_weight: 0}
+
+exclude:
+  hard_clear:
+    road_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 9,
+             residential: 8, unclassified: 8, service: 6, track: 4, footway: 3, default: 8}
+    railway_m: 5
+    min_water_area_m2: 350
+    cutline_m: {default: 10, firebreak: 10, power_line: 10, piste: 15}
+  understory_clear: {trail_extra_m: 1, buildings_m: 2.5}
+
+species:
+  # trees (share of Carmel's 2023 street-tree inventory, 9,875 trees, in brackets)
+  coast_live_oak:          {label: Coast live oak, layer: tree, spacing_radius_m: 3.0}      # 40.2%
+  monterey_pine:           {label: Monterey pine, layer: tree, spacing_radius_m: 3.0}       # 18.1%
+  monterey_cypress:        {label: Monterey cypress, layer: tree, spacing_radius_m: 3.5}    # 8.7%
+  blackwood_acacia:        {label: Blackwood acacia, layer: tree, spacing_radius_m: 3.0}    # 3.5%
+  redwood:                 {label: Coast redwood, layer: tree, spacing_radius_m: 3.0}       # 2.9%, planted
+  victorian_box:           {label: Victorian box (Pittosporum undulatum), layer: tree, spacing_radius_m: 2.5}  # 2.8%
+  california_bay:          {label: California bay laurel, layer: tree, spacing_radius_m: 3.0}
+  arroyo_willow:           {label: Arroyo willow, layer: tree, spacing_radius_m: 3.0}
+  black_cottonwood:        {label: Black cottonwood, layer: tree, spacing_radius_m: 3.0}
+  western_sycamore:        {label: Western sycamore, layer: tree, spacing_radius_m: 3.0}
+  red_alder:               {label: Red alder, layer: tree, spacing_radius_m: 3.0}
+  blue_gum_eucalyptus:     {label: Blue gum, layer: tree, spacing_radius_m: 3.0}
+  # shrubs
+  toyon:                   {label: Toyon, layer: shrub, spacing_radius_m: 1.0}
+  coastal_sage:            {label: California sagebrush, layer: shrub, spacing_radius_m: 1.0}
+  coyote_brush:            {label: Coyote brush, layer: shrub, spacing_radius_m: 1.0}
+  black_sage:              {label: Black sage, layer: shrub, spacing_radius_m: 1.0}
+  bush_monkeyflower:       {label: Bush monkeyflower, layer: shrub, spacing_radius_m: 1.0}
+  california_coffeeberry:  {label: California coffeeberry, layer: shrub, spacing_radius_m: 1.0}
+  poison_oak:              {label: Pacific poison oak, layer: shrub, spacing_radius_m: 1.0}
+  blueblossom_ceanothus:   {label: Blueblossom ceanothus, layer: shrub, spacing_radius_m: 1.0}
+  # ground layer
+  pickleweed:              {label: Pacific pickleweed, layer: grass, spacing_radius_m: 0.3}
+  saltgrass:               {label: Saltgrass, layer: grass, spacing_radius_m: 0.3}
+  creeping_bentgrass:      {label: Creeping bentgrass, layer: grass, spacing_radius_m: 0.3}
+  perennial_ryegrass:      {label: Perennial ryegrass, layer: grass, spacing_radius_m: 0.3}
+  tall_fescue:             {label: Tall fescue, layer: grass, spacing_radius_m: 0.3}
+  wild_oats:               {label: Wild oat, layer: grass, spacing_radius_m: 0.3}
+  ripgut_brome:            {label: Ripgut brome, layer: grass, spacing_radius_m: 0.3}
+  soft_chess:              {label: Soft chess, layer: grass, spacing_radius_m: 0.3}
+  california_poppy:        {label: California poppy, layer: grass, spacing_radius_m: 0.3}
+
+# One biome per CWHR type present in the window (CALVEG, hectares in brackets).
+# Declaration order = weight non-increasing. All claim-only: CALVEG covers all
+# the land. URB (495 ha of town), MAR (ocean, beach sand) and the rest of the
+# exclusions get no biome; town trees come from the lidar canopy (groves and
+# lone trees, output.scattered_trees).
+biomes:
+  closed_cone_pine_cypress:        # CPC 413.9 ha: Monterey pine 409.0, Monterey cypress 4.9
+    kind: forest
+    weight: 1.0
+    color: [45, 95, 80]
+    claims: {calveg: [CPC]}
+    when: null
+    mix: [{species: monterey_pine, weight: 0.6}, {species: coast_live_oak, weight: 0.28}, {species: monterey_cypress, weight: 0.07}, {species: redwood, weight: 0.03}, {species: blackwood_acacia, weight: 0.02}]
+
+  montane_hardwood_conifer:        # MHC 79.4 ha: Monterey pine with oak here
+    kind: forest
+    weight: 0.95
+    color: [60, 80, 45]
+    claims: {calveg: [MHC]}
+    when: null
+    mix: [{species: monterey_pine, weight: 0.5}, {species: coast_live_oak, weight: 0.42}, {species: monterey_cypress, weight: 0.05}, {species: california_bay, weight: 0.03}]
+
+  coastal_oak_woodland:            # COW 155.4 ha
+    kind: forest
+    weight: 0.9
+    color: [110, 125, 60]
+    claims: {calveg: [COW]}
+    when: null
+    mix: [{species: coast_live_oak, weight: 0.72}, {species: monterey_pine, weight: 0.13}, {species: california_bay, weight: 0.1}, {species: victorian_box, weight: 0.05}]
+
+  valley_foothill_riparian:        # VRI 25.1 ha, the Carmel River
+    kind: water_edge
+    weight: 0.85
+    color: [85, 150, 135]
+    claims: {calveg: [VRI]}
+    when: null
+    mix: [{species: arroyo_willow, weight: 0.45}, {species: black_cottonwood, weight: 0.2}, {species: western_sycamore, weight: 0.12}, {species: red_alder, weight: 0.08}, {species: coast_live_oak, weight: 0.15}]
+
+  eucalyptus:                      # EUC 0.4 ha
+    kind: forest
+    weight: 0.8
+    color: [145, 160, 125]
+    claims: {calveg: [EUC]}
+    when: null
+    mix: [{species: blue_gum_eucalyptus, weight: 1}]
+
+  coastal_scrub:                   # CSC 51.7 ha + MCH 0.8 ha
+    kind: scrub
+    weight: 0.75
+    color: [150, 160, 126]
+    claims: {calveg: [CSC, MCH]}
+    when: null
+    mix: [{species: coastal_sage, weight: 0.26}, {species: coyote_brush, weight: 0.28}, {species: black_sage, weight: 0.12}, {species: bush_monkeyflower, weight: 0.1}, {species: california_coffeeberry, weight: 0.1}, {species: poison_oak, weight: 0.07}, {species: blueblossom_ceanothus, weight: 0.07}]
+
+  saline_emergent_wetland:         # SEW 16.6 ha, the Carmel River lagoon
+    kind: water_edge
+    weight: 0.6
+    color: [118, 148, 128]
+    claims: {calveg: [SEW]}
+    when: null
+    mix: [{species: pickleweed, weight: 0.6}, {species: saltgrass, weight: 0.4}]
+
+  pasture:                         # PAS 2.7 ha
+    kind: grass
+    weight: 0.3
+    color: [146, 176, 96]
+    claims: {calveg: [PAS]}
+    when: null
+    mix: [{species: perennial_ryegrass, weight: 0.4}, {species: tall_fescue, weight: 0.3}, {species: creeping_bentgrass, weight: 0.3}]
+
+  annual_grassland:                # AGS 16.4 ha; fallback
+    kind: grass
+    weight: 0.0
+    color: [201, 183, 118]
+    claims: {calveg: [AGS]}
+    when: null
+    mix: [{species: wild_oats, weight: 0.35}, {species: ripgut_brome, weight: 0.25}, {species: soft_chess, weight: 0.2}, {species: california_poppy, weight: 0.2}]
+
+fallback: {biome: annual_grassland}
+# No refine rules: big-sur's redwood refine (tpi_canyon < -15) would turn the
+# oak and pine canyon floors (Mission Trail, Hatton Canyon) into redwood forest;
+# Carmel's redwoods are planted yard trees.
+
+geometry:
+  sieve_m2: 100
+  min_part_m2: 25
+  density: {class_breaks: [0.33, 0.66], setback_m: 15.0, halo_factor: 0.5}
+  zone: {halo_m: 12.0}
+
+output:
+  splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
+  enfusion: true
+  environment: ca-coast
+  # The heightmap keeps the DEM's own 1 m CoNED sea floor: the seabed step
+  # would overwrite it with the coarser CUDEM (about 3.4 m) it fetches.
+  seabed: false
+  # Water, rivers, place names, lone trees, scrub (--features) and roads.layer
+  # (--roads) on by default for this map.
+  features: true
+  roads: true
+  # Trees outside the mapped forests (groves + lone trees), out of the map's
+  # total of 6,000 per km2 of land (about 12.8 km2 here, so about 77,000).
+  # The noroofs canopy has 186,900 crown tops of 5 m+ (4 m apart) in the
+  # window, 60,600 of them (32%) outside the CALVEG forest polygons, 55,200 in
+  # the town (URB). 25,000 gives the town and open ground the same third of
+  # the total that its crowns are of all crowns; the default (a tenth, about
+  # 7,700) would leave most yard trees out.
+  scattered_trees: 25000
+  # Object export on for `run` (a dict without enabled: false). Road-side
+  # fences as in big-sur (grassland only, NAIP confirmed: expect few in town).
+  # The building source is left to the build (--objects-source, or the GUI's
+  # "Buildings from"): a `source:` here would override both without a word.
+  # Pick Overture (OSM + 121 Microsoft ML footprints, classes kept); fences,
+  # walls, power and sites always come from OSM.
+  objects:
+    roadside_fences: {enabled: true}
