@@ -85,6 +85,83 @@ BUSH_MIN_CELLS = 2             # 1 m lidar cells of shrub in a garden bush's squ
 # middle stays BUSH_HOUSE_CLEAR_M off a wall.
 TOWN_TRUNK_CLEAR_M = 1.0
 BUSH_HOUSE_CLEAR_M = 0.5
+# With the object export's objects/town_keepout.json (objects.write_town_keepout):
+# the placed building models count as houses too (a model may reach past its
+# outline), a trunk stands TREE_WALL_CLEAR_M off a garden wall or fence and
+# TREE_HEDGE_CLEAR_M off a hedge bush, a garden shrub BUSH_WALL_CLEAR_M off a
+# wall or fence, and none stands within BUSH_HEDGE_CLEAR_M of a hedge bush
+# (the hedge is there already). The ground under a hedge bush is garden: bare
+# soil or gravel there becomes lawn (hedge_ground).
+TREE_WALL_CLEAR_M = 0.7
+TREE_HEDGE_CLEAR_M = 1.0
+BUSH_WALL_CLEAR_M = 0.6
+BUSH_HEDGE_CLEAR_M = 1.2
+
+
+def keepout_distances(keep: dict, x, z) -> tuple:
+    """(m to the nearest garden wall/fence piece, m to the nearest hedge
+    bush) for points (local x, z); inf where there is none near."""
+    x = np.asarray(x, "float64")
+    z = np.asarray(z, "float64")
+    wall = distance_to(keep.get("lines") or [], x, z, max_m=10.0)
+    hedge = np.full(len(x), np.inf)
+    h = keep.get("hedges")
+    if h is not None and len(h) and len(x):
+        from scipy.spatial import cKDTree
+        hedge, _ = cKDTree(h).query(np.c_[x, z], distance_upper_bound=10.0)
+    return wall, hedge
+
+
+def hedge_ground(hoff: str, area, hedges, town, models=None) -> int:
+    """Paint the ground under the hedge bushes garden: a town cell holding a
+    hedge bush whose ground is bare soil or gravel (surface_dirt.png,
+    surface_gravel.png) becomes lawn (surface_grass.png), unless a building
+    model or a road bed covers it. Needs a grass mask already (the layer list
+    stays as it is). Returns the cells changed."""
+    from .bundle_trees import _png_mask
+    from .enfusion import _write_mask_png
+    if hedges is None or not len(hedges) or town is None:
+        return 0
+    grass_p = os.path.join(hoff, "surface_grass.png")
+    grass = _png_mask(grass_p, area.shape)
+    if grass is None:
+        return 0
+    cell = area.cell_m
+    h = np.asarray(hedges, "float64")
+    rows = np.clip((area.shape[0] * cell - h[:, 1]) // cell, 0, area.shape[0] - 1).astype(int)
+    cols = np.clip(h[:, 0] // cell, 0, area.shape[1] - 1).astype(int)
+    under = np.zeros(area.shape, bool)
+    under[rows, cols] = True
+    under &= town
+    bed = _png_mask(os.path.join(hoff, "surface_road_bed.png"), area.shape)
+    if bed is not None:
+        under &= ~(bed > 0)
+    bmask = _png_mask(os.path.join(hoff, "buildings_mask.png"), area.shape)
+    if bmask is not None:
+        under &= ~(bmask > 0)
+    if models:
+        from rasterio import features as rfeat
+        from affine import Affine
+        tr = Affine(cell, 0, 0, 0, -cell, area.shape[0] * cell)
+        under &= ~rfeat.rasterize([(m, 1) for m in models], out_shape=area.shape,
+                                  transform=tr, all_touched=False).astype(bool)
+    bare = np.zeros(area.shape, bool)
+    masks = {}
+    for name in ("dirt", "gravel"):
+        p = os.path.join(hoff, f"surface_{name}.png")
+        m = _png_mask(p, area.shape)
+        if m is not None:
+            masks[name] = (p, m)
+            bare |= m > 0
+    change = under & bare
+    n = int(change.sum())
+    if not n:
+        return 0
+    for _name, (p, m) in masks.items():
+        m = np.where(change, 0, m)
+        _write_mask_png(p, m)
+    _write_mask_png(grass_p, np.where(change, 255, grass))
+    return n
 
 # --------------------------------------------------------------------------- #
 # Stock Reforger trees and bushes (Prefabs/Vegetation, GUIDs from the game's

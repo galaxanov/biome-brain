@@ -542,10 +542,16 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
                      "and bare ground under tall lidar returns are not told from trees")
     in_town = np.zeros(len(x), bool)
     houses: list = []
+    keep_out = {"models": [], "lines": [], "hedges": np.zeros((0, 2))}
     if town_cfg is not None and town is not None and town.shape == area.shape:
         from . import towngreen
+        from .objects import read_town_keepout
         in_town = town[row, col]
         houses = towngreen.building_outlines_local(bundle, area)
+        # the placed models (a model may reach past its outline), garden walls,
+        # fences and hedges of the object export (objects/town_keepout.json)
+        keep_out = read_town_keepout(obj)
+        houses = houses + keep_out["models"]
     built = _building_mask(bundle, area, grid, notes)
     if built is not None:
         hit = built[row, col]
@@ -557,6 +563,11 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     if houses:
         house_m = towngreen.distance_to(houses, x, z)
         drop("in or against a house in town", in_town & (house_m < towngreen.TOWN_TRUNK_CLEAR_M))
+    if len(keep_out["lines"]) or len(keep_out["hedges"]):
+        wall_m, hedge_m = towngreen.keepout_distances(keep_out, x, z)
+        drop("in a garden wall, fence or hedge in town",
+             in_town & ((wall_m < towngreen.TREE_WALL_CLEAR_M)
+                        | (hedge_m < towngreen.TREE_HEDGE_CLEAR_M)))
 
     xz = np.c_[x, z]
     if mapped and len(xz):
@@ -621,6 +632,10 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
             if len(fx) and houses:
                 far = towngreen.distance_to(houses, fx, fz) >= towngreen.TOWN_TRUNK_CLEAR_M
                 fx, fz, fh = fx[far], fz[far], fh[far]
+            if len(fx) and (len(keep_out["lines"]) or len(keep_out["hedges"])):
+                wall_m, hedge_m = towngreen.keepout_distances(keep_out, fx, fz)
+                far = (wall_m >= towngreen.TREE_WALL_CLEAR_M) & (hedge_m >= towngreen.TREE_HEDGE_CLEAR_M)
+                fx, fz, fh = fx[far], fz[far], fh[far]
             n_fill = len(fx)
             tx, tz, th = np.r_[tx, fx], np.r_[tz, fz], np.r_[th, fh]
             t_town = np.r_[t_town, np.ones(n_fill, bool)]
@@ -671,6 +686,15 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         if gb and houses:
             d = towngreen.distance_to(houses, [b[0] for b in gb], [b[1] for b in gb])
             gb = [b for b, di in zip(gb, d) if di >= towngreen.BUSH_HOUSE_CLEAR_M]
+        if gb and (len(keep_out["lines"]) or len(keep_out["hedges"])):
+            wall_m, hedge_m = towngreen.keepout_distances(
+                keep_out, [b[0] for b in gb], [b[1] for b in gb])
+            ok = (wall_m >= towngreen.BUSH_WALL_CLEAR_M) & (hedge_m >= towngreen.BUSH_HEDGE_CLEAR_M)
+            town_rep["bushes_off_garden_lines"] = int((~ok).sum())
+            gb = [b for b, k in zip(gb, ok) if k]
+        if len(keep_out["hedges"]):
+            town_rep["hedge_ground_cells"] = towngreen.hedge_ground(
+                hoff, area, keep_out["hedges"], town, keep_out["models"])
         if gb:
             gy = _sample_heights(os.path.join(bundle, "heightmap.tif"),
                                  np.array([(height_m - b[1]) / cell - 0.5 for b in gb]),

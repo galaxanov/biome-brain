@@ -62,6 +62,8 @@ DRIVEWAY_MIN_FRONT_M = 9.0  # a front shorter than this gets no driveway gap
 DRIVEWAY_END_M = 1.0        # the driveway gap starts this far from the front's end
 GATE_M = 1.2                # a garden gate in front of the house
 MIN_LINE_M = 1.5            # pieces of boundary shorter than this are left out
+MODEL_CLEAR_M = 0.5         # garden lines keep this far off a placed building model
+FURNITURE_MODEL_CLEAR_M = 0.3   # ... and lamps, benches and bins this far
 DOWNTOWN_MIN_M2 = 15000.0   # a commercial cluster smaller than this gets no street lamps
 LAMP_SPACING_M = 30.0       # lamp posts on each side of the main street (staggered)
 LAMP_SIDE_STREET_M = 45.0   # ... and of downtown's other streets
@@ -787,14 +789,48 @@ def read_sources(odir, area):
     return out
 
 
-def place(src, area, reg, mapping, roads, notes):
+def _keep_out_of(g, models, notes):
+    """The garden lines `g` with the placed building models cut out
+    (MODEL_CLEAR_M around each model's footprint): a model may reach past
+    its outline, and a wall laid off the outline would run through it."""
+    import geopandas as gpd
+    import shapely
+    from shapely import STRtree
+    from .objects import _lines_of
+    polys = [m.buffer(MODEL_CLEAR_M, join_style=2) for m in models if m is not None]
+    if not polys:
+        return g
+    tree = STRtree(polys)
+    geoms, kinds, cut = [], [], 0.0
+    for geom, kind in zip(g.geometry, g["kind"]):
+        if geom is None or geom.is_empty:
+            continue
+        hit = tree.query(geom, predicate="intersects")
+        if len(hit):
+            rest = geom.difference(shapely.unary_union([polys[int(i)] for i in hit]))
+            cut += geom.length - rest.length
+            parts = [p for p in _lines_of(rest) if p.length >= MIN_LINE_M]
+        else:
+            parts = [geom]
+        geoms += parts
+        kinds += [kind] * len(parts)
+    notes["cut_by_models_m"] = round(cut, 1)
+    return gpd.GeoDataFrame({"kind": kinds}, geometry=geoms, crs=g.crs)
+
+
+def place(src, area, reg, mapping, roads, notes, models=None):
     """CSV rows of the streetscape sources: (wall rows, fence rows, site
     rows). Garden lines are laid as fence pieces (objects.line_instances,
     no cap); hedge bushes stand in the middle of their piece, turned by the
-    hash; furniture takes its key's model."""
+    hash; furniture takes its key's model. models: the placed building
+    models' footprints (grid CRS): the lines are cut around them and no
+    furniture stands in one. Each row's "garden" names its kind."""
     from .objects import line_instances, _models, _hash, _dem_height, _on_map
     walls, fences, sites = [], [], []
+    models = [m for m in (models or []) if m is not None]
     g = src.get("garden")
+    if g is not None and len(g) and models:
+        g = _keep_out_of(g, models, notes)
     if g is not None and len(g):
         for kind, key in KIND_KEY.items():
             sub = g[g["kind"] == kind]
@@ -813,14 +849,30 @@ def place(src, area, reg, mapping, roads, notes):
                     left, bottom, _r, _t = area.bounds
                     r["y"] = _dem_height(reg, area, r["x"] + left, r["z"] + bottom)
                     r["yaw"] = float(_hash(r["x"], r["z"], "hedge") % 360)
+            for r in rows:
+                r["garden"] = kind
+                if kind not in HEDGES:
+                    # the piece as laid (pivot at its start, along the bearing)
+                    b = math.radians(r["yaw"] - float(entry.get("yaw_offset", 0.0)))
+                    ln = r.get("length_m", 0.0)
+                    r["seg"] = (r["x"], r["z"], r["x"] + math.sin(b) * ln,
+                                r["z"] + math.cos(b) * ln)
             notes[kind] = {"pieces": len(rows), **lnotes}
             (walls if KIND_CSV[kind] == "wall" else fences).extend(rows)
     s = src.get("street")
     if s is not None and len(s):
         left, bottom, _r, _t = area.bounds
         yaws = list(s["yaw"]) if "yaw" in s.columns else [0.0] * len(s)
+        mtree = None
+        if models:
+            from shapely import STRtree
+            mtree = STRtree([m.buffer(FURNITURE_MODEL_CLEAR_M, join_style=2) for m in models])
+        in_model = 0
         for geom, kind, yaw in zip(s.geometry, s["kind"], yaws):
             if geom is None or geom.is_empty or not _on_map(area, geom.x, geom.y):
+                continue
+            if mtree is not None and len(mtree.query(geom, predicate="intersects")):
+                in_model += 1
                 continue
             entry = mapping.get(kind) or MAPPING.get(kind) or {}
             models = _models(entry)
@@ -837,4 +889,6 @@ def place(src, area, reg, mapping, roads, notes):
         for r in sites:
             counts[r["site"]] = counts.get(r["site"], 0) + 1
         notes["furniture"] = counts
+        if in_model:
+            notes["furniture_in_a_model"] = in_model
     return walls, fences, sites

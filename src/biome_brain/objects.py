@@ -2086,6 +2086,64 @@ def _footprints(gdf, area):
     return gpd.GeoDataFrame({"building": tags, **extra}, geometry=polys, crs=area.crs)
 
 
+TOWN_KEEPOUT_FILE = "town_keepout.json"
+
+
+def _model_footprints(instances) -> list:
+    """The ground each placed building model covers (grid CRS polygons): a
+    town row's model rectangle (town.py), else the outline it was fitted to."""
+    out = []
+    for it in instances or ():
+        g = it.get("rect")
+        if g is None:
+            g = it.get("poly")
+        if g is not None and not g.is_empty:
+            out.append(g)
+    return out
+
+
+def write_town_keepout(binst, garden_rows, area, path):
+    """objects/town_keepout.json, for the town's trees and garden shrubs
+    (towngreen.py, bundle_trees): in local metres (SW corner 0,0) the placed
+    model rectangles of a town pick ("models", corner rings), the garden wall
+    and fence pieces as laid ("lines", [x0, z0, x1, z1]) and the hedge bushes
+    ("hedges", [x, z]) of output.objects.streetscape. Written only for a map
+    with a town pick or a streetscape (else removed): returns the path or None."""
+    rects = [it["rect"] for it in binst or () if it.get("rect") is not None]
+    if not rects and not garden_rows:
+        if os.path.exists(path):
+            os.remove(path)
+        return None
+    left, bottom, _r, _t = area.bounds
+    models = [[[round(x - left, 2), round(y - bottom, 2)] for x, y in g.exterior.coords]
+              for g in rects if g.geom_type == "Polygon"]
+    lines = [[round(v, 2) for v in r["seg"]] for r in garden_rows if r.get("seg")]
+    hedges = [[round(r["x"], 2), round(r["z"], 2)] for r in garden_rows
+              if r.get("garden") and not r.get("seg")]
+    _write_if_changed(path, json.dumps({"models": models, "lines": lines, "hedges": hedges},
+                                       separators=(",", ":")) + "\n")
+    return path
+
+
+def read_town_keepout(odir) -> dict:
+    """objects/town_keepout.json as shapely geometry in local metres:
+    {"models": [Polygon], "lines": [LineString], "hedges": (k, 2) array};
+    empty lists when the file is missing."""
+    import numpy as np
+    from shapely.geometry import LineString, Polygon
+    out = {"models": [], "lines": [], "hedges": np.zeros((0, 2))}
+    p = os.path.join(odir, TOWN_KEEPOUT_FILE)
+    if not os.path.exists(p):
+        return out
+    with open(p, encoding="utf-8") as f:
+        d = json.load(f)
+    out["models"] = [Polygon(r) for r in d.get("models") or () if len(r) >= 4]
+    out["lines"] = [LineString([(a, b), (c, e)]) for a, b, c, e in d.get("lines") or ()]
+    h = np.asarray(d.get("hedges") or [], "float64")
+    out["hedges"] = h.reshape(-1, 2)
+    return out
+
+
 def write_objects_geojson(footprints, instances, path):
     """Write the footprints as WGS84 GeoJSON. Each carries its own placement:
     the model chosen for it and where its pivot went, or placed = false."""
@@ -2325,38 +2383,19 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
 
     footprints = None if src.get("buildings") is None else _footprints(src["buildings"], area)
 
-    # --- the town's streets (streetscape.py, output.objects.streetscape):
-    # garden walls into walls.csv, garden fences and hedges into fences.csv,
-    # street furniture into sites.csv, no cap
-    from . import streetscape
-    st_walls, st_fences, st_sites = [], [], []
-    if src.get("garden") is not None or src.get("street") is not None:
-        for key, entry in streetscape.MAPPING.items():
-            if key not in mapping:
-                mapping[key] = json.loads(json.dumps(entry))
-        snotes = {}
-        st_walls, st_fences, st_sites = streetscape.place(src, area, reg, mapping, roads, snotes)
-        report["streetscape"] = {"garden_wall_pieces": len(st_walls),
-                                 "garden_fence_pieces": len(st_fences),
-                                 "furniture": len(st_sites), **snotes}
-
-    # --- sites first: a lighthouse or tank replaces the outline under it ---
+    # --- sites first: a lighthouse or tank replaces the outline under it
+    # (sites.csv is written once the street furniture is known, below) ---
     structures = []
+    site_rows = None
     if src.get("site") is not None:
         snotes = {}
-        rows, structures = site_instances(
+        site_rows, structures = site_instances(
             src["site"], area, reg, mapping,
             buildings=None if footprints is None else footprints.geometry,
             roads=roads, waters=waters, notes=snotes)
         if snotes:
             notes["sites"] = snotes
-        rows = rows + st_sites
-        c["sites"] = len(rows)
-        report["files"]["sites_csv"] = write_object_csv(rows, path("sites.csv"))
-        all_inst = list(rows)
-    else:
-        c["sites"] = keep("site", "sites.csv")
-        all_inst = []
+    all_inst = []
 
     # --- buildings ---
     binst = []
@@ -2384,6 +2423,30 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     else:
         c["buildings"] = keep("buildings", "buildings.csv")
 
+    # --- the town's streets (streetscape.py, output.objects.streetscape):
+    # garden walls into walls.csv, garden fences and hedges into fences.csv,
+    # street furniture into sites.csv, no cap; laid after the buildings, so
+    # they keep off the placed models (which may reach past their outlines)
+    from . import streetscape
+    st_walls, st_fences, st_sites = [], [], []
+    if src.get("garden") is not None or src.get("street") is not None:
+        for key, entry in streetscape.MAPPING.items():
+            if key not in mapping:
+                mapping[key] = json.loads(json.dumps(entry))
+        snotes = {}
+        st_walls, st_fences, st_sites = streetscape.place(
+            src, area, reg, mapping, roads, snotes, models=_model_footprints(binst))
+        report["streetscape"] = {"garden_wall_pieces": len(st_walls),
+                                 "garden_fence_pieces": len(st_fences),
+                                 "furniture": len(st_sites), **snotes}
+    if site_rows is not None:
+        rows = site_rows + st_sites
+        c["sites"] = len(rows)
+        report["files"]["sites_csv"] = write_object_csv(rows, path("sites.csv"))
+        all_inst += rows
+    else:
+        c["sites"] = keep("site", "sites.csv")
+
     # --- fences + walls ---
     near = [it["centre"] for it in binst]
     for cls, csv_name in (("fence", "fences.csv"), ("wall", "walls.csv")):
@@ -2400,6 +2463,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
         c[cls] = len(inst)
         report["files"][csv_name] = write_object_csv(inst, path(csv_name))
         all_inst += inst
+
+    # --- what the town's trees and garden shrubs keep clear of (towngreen.py)
+    kp = write_town_keepout(binst, st_walls + st_fences, area, path(TOWN_KEEPOUT_FILE))
+    if kp:
+        report["files"]["town_keepout"] = kp
 
     # --- road-side fences (roadfence.py): the fences the imagery shows beside
     # main roads, a class of their own (model, cap and CSV), laid whatever
