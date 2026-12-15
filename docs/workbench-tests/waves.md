@@ -49,10 +49,15 @@ south (line at x = 1300).
   `ShoreEnabled 0` the south beach went flat too (0.9 cm). With
   `ShoreWaveWindInfluence 0` both beaches had breakers running onto the sand
   (north 0.98, 3.5 cm; south 0.96, 6.9 cm). The engine scales breakers by the
-  weather wind: in clear weather (wind 4-6 m/s, `GetWindDirection` 309-322)
-  it gave the south beach breakers and the north beach none, so it treats that
-  wind as blowing from the south-east (see the weather sheet). Pacific swell
-  breaks without local wind: shipped 0.
+  weather wind: with the first weather files (clear wind 4-6 m/s,
+  `GetWindDirection` 309-322) the south beach had breakers and the north beach
+  none; with the wind turned round (`GetWindDirection` 140) the north beach had
+  them (0.98, 3.1 cm) and the south none. So that reading is the heading the
+  wind blows toward, and the first files had the north-wester backwards (fixed
+  in `make_weather.py`, see the weather sheet). Pacific swell breaks without
+  local wind: shipped 0, the same on every shore whatever the weather.
+- Shipped files read back in the game (wind fixed, 138.7): north beach line
+  0.42 m std, 0.99 toward land; south beach swell 0.12 toward land (lee).
 - **Height.** At `OceanWindSpeed 13` the swell had 1.8-1.9 m height std (about
   7 m significant height): a storm sea, white-green, waves standing over the
   beach at eye level. `OceanAmplitude 0.4` gives 0.42 m (about 1.7 m

@@ -330,8 +330,14 @@ if ($ShoreMap -and -not $WhatIf) {
         else { throw "Workbench wrote no $World.smd" }
     } finally {
         if ($proc -is [Diagnostics.Process] -and -not $proc.HasExited) {
-            [void]$proc.CloseMainWindow()
-            if (-not $proc.WaitForExit(60000)) { Write-Host "WARNING: Workbench (pid $($proc.Id)) did not close; close it by hand" }
+            # the first close shuts the World Editor and leaves Workbench's own
+            # window (seen 14 Dec 2026); the second closes that
+            foreach ($try in 1..3) {
+                $proc.Refresh()
+                [void]$proc.CloseMainWindow()
+                if ($proc.WaitForExit(20000)) { break }
+            }
+            if (-not $proc.HasExited) { Write-Host "WARNING: Workbench (pid $($proc.Id)) did not close; close it by hand" }
         }
     }
 }

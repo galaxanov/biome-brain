@@ -699,11 +699,12 @@ like the stock game (blue sky, gold grass) and the evening is gold at 19:45;
 the game clock keeps summer time (sun 21 degrees up at 18:30), so July sunset
 is about 20:20. Two first-version settings made all clear land cyan and are
 off (`WARM_EVENING_LIGHT`, `COAST_HAZE`). The wind config counts the heading
-blown toward from north (`GetWindDirection` = value x 360; the breakers came up
-on the lee shore of the old count, which had the everyday wind from the
-south-east). The marine layer reads as a flat grey ceiling at 06:15, 10:00 and
-noon, but at 06:45-07:30 the game drew it partly open (blue between grey
-streaks) even at stock-overcast coverage. No fog: the weather's fog amount
+blown toward from north (`GetWindDirection` = value x 360, read back as 138.7
+in `Clear` and 357.1 in `Rainy`; the old count had the everyday wind from the
+south-east, shown by breakers on the wrong shore). The marine layer reads as a
+flat grey ceiling at 06:15, 09:00, 10:00 and noon; at 06:45-07:30 the game
+draws it a dull blue-grey with thin streaks, exactly as it draws stock
+`Overcast` at those hours (the engine's low-sun look). No fog: the weather's fog amount
 stayed 0 in every state, and even a forced 0.9 only hazed the far headland, so
 there is no fog bank to look down on from a hill. One fast game day: marine
 layer from the 09:36 start to 12:30, `Clear` from 13:00 to the end at 09:50

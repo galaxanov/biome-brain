@@ -270,8 +270,10 @@ files changed by `Update-Atmosphere.ps1` only, no rebuild.
 - **MarineLayer**: the first deck (500-800 m, coverage following the sun) came
   out inverted: blue sky with wisps at 07:00 and 19:30, a white sheet at noon.
   Now a closed deck (500-1400 m, coverage 2 as stock overcast): a flat grey
-  ceiling at 06:15, 10:00 and noon, the grass muted gold. At 06:45-07:30 the
-  game still draws it partly open (blue between grey streaks). From the
+  ceiling at 06:15, 09:00, 10:00 and noon, the grass muted gold. At
+  06:45-07:30 the game draws it a dull blue-grey with thin streaks; stock
+  `Overcast` shot at the same views and hours looks the same, so that is the
+  engine's low sun, not this deck. From the
   hilltop the deck is above you: the real look, a white sea of cloud below,
   is not possible (500 m is the lowest base).
 - **Fog (E7)**: `GetFogAmount` and `GetFogHeightDensity` read 0 in every
@@ -281,7 +283,10 @@ files changed by `Update-Atmosphere.ps1` only, no rebuild.
 - **Cloudy, Overcast, Rainy**: the stock skies with our winds; cumulus on blue,
   a grey ceiling, driven rain with a wet road and bent trees. The beach goes
   pale grey-white in the rain.
-- **Wind**: see "Wind" under E6; fixed in the config.
+- **Wind**: see "Wind" under E6; fixed in the config and read back in the
+  game: 138.7 in `Clear`, 136.2 in `MarineLayer`, 357.1 in `Rainy`.
+- **Wetness carries over**: a view forced to Overcast or MarineLayer right
+  after Rainy still shows a wet road.
 - **E8, one fast game day** (240 s a day, from the world's 09:36 start, state
   every half hour): `MarineLayer` 09:36-12:30, `Clear` 13:00 to the end at
   09:50 the next morning. Clear lasts 6-7 h and then blends 13-15 h toward

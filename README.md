@@ -408,7 +408,8 @@ The weather and the sea were tried in the game on a Point Sur test map on
 beach, with white breakers on every shore (before, it ran along the beach and
 there were no breakers), and it is calmer, about a 1.7 m summer swell. Clear
 weather looks like the game's own, with a gold evening; the marine layer is a
-low grey ceiling, though the game draws it partly open around 07:00; there is
+low grey ceiling (around 07:00 the game draws it, like its own overcast, a
+dull blue-grey); there is
 no fog to look down on from a hill. The new ground has not been checked yet:
 `docs/workbench-tests/ground-and-air.md` and `waves.md` say what was seen and
 what is left to look at.
