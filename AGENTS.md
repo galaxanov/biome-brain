@@ -303,7 +303,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    streams first snap onto their gully floor, and no cut goes over 1.5 m past
    the channel depth); with `--roads` (written first) a waterway passes under
    every road but a foot trail or track as through a culvert: its spline is
-   cut in two over the drawn road width plus 3 m each side, and the road bed
+   cut in two over the drawn road width plus 3 m each side (more where its
+   water ribbon is wide), and the road bed
    (drawn half width + 1.5 m) gets no channel cut, pebble paint or boulder (a
    mapped bridge 2 m or more over the water is left alone; `report.json`
    `features.culverts`);

@@ -1305,7 +1305,8 @@ RIPARIAN_RAGGED = (0.55, 1.35)
 # Culverts. Where a waterway crosses or runs onto a road of roads.layer (not a
 # foot trail or a track: those ford the creek), the water passes under the road
 # as through a culvert: its spline is cut in two, open over the road's drawn
-# half width plus CULVERT_MARGIN_M on each side (each piece keeps its flow
+# half width plus CULVERT_MARGIN_M on each side (or more, so the edge of a wide
+# water ribbon stays CULVERT_SHOULDER_M off the road; each piece keeps its flow
 # direction, bed heights and 4-12 m points; pieces under CULVERT_MIN_PIECE_M
 # go), and the road bed (drawn half width plus CULVERT_SHOULDER_M) gets no
 # pebble paint, no boulder and no channel cut: the ground there stays as the
@@ -2079,9 +2080,10 @@ def culvert_roads(layer_path: str | None, objects_dir: str | None = None) -> lis
 
 
 def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
-                  reach: float = 30.0) -> tuple[list, list]:
+                  reach: float = 30.0, water_half: float = 0.0) -> tuple[list, list]:
     """([(s0, s1)] stretches of a channel to leave open, merged, for the
-    culvert roads it crosses or runs onto (see CULVERT_MARGIN_M), and the beds
+    culvert roads it crosses or runs onto (its water, `water_half` either side
+    of the line, reaching the road bed; see CULVERT_MARGIN_M), and the beds
     of the culvert roads within `reach` of it (the cut there is undone) as
     polygons clipped to that reach; a bridge left alone gives neither."""
     import shapely
@@ -2100,7 +2102,7 @@ def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
         if d > reach:
             continue
         bed = r["line"].buffer(r["half"] + CULVERT_SHOULDER_M).intersection(river.buffer(reach))
-        if d > r["half"] + CULVERT_SHOULDER_M:
+        if d > r["half"] + CULVERT_SHOULDER_M + water_half:
             beds.append(bed)          # beside the road: its banks keep off the bed
             continue
         cross = shapely.get_coordinates(river.intersection(r["line"]))
@@ -2113,7 +2115,8 @@ def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
         key = "crossings" if len(cross) else "touches"
         counts[key] = counts.get(key, 0) + 1
         for g in shapely.get_parts(river.intersection(
-                r["line"].buffer(r["half"] + CULVERT_MARGIN_M))):
+                r["line"].buffer(r["half"] + max(CULVERT_MARGIN_M,
+                                                 CULVERT_SHOULDER_M + water_half)))):
             ss = [river.project(Point(c)) for c in shapely.get_coordinates(g)]
             if ss:
                 gaps.append((min(ss), max(ss)))
@@ -2271,7 +2274,8 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                         gaps, rbeds = _culvert_gaps(
                             pts[first:last + 1], roads, culv,
                             reach=float(np.max(rw)) / 2 + RIVER_BANK_M
-                            + max(RIVER_BAR_M.values()) + 2.0)
+                            + max(RIVER_BAR_M.values()) + 2.0,
+                            water_half=(float(np.max(rw)) + RIVER_RIBBON_MARGIN_M) / 2)
                         beds += rbeds
                         if gaps:
                             parts = _cut_reach(pts[first:last + 1], rw, gaps, culv)
