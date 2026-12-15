@@ -44,3 +44,4 @@ def _no_surface_lookup(monkeypatch):
     def refuse(url, **_kw):
         raise OSError(f"a test asked for {url[:60]}")
     monkeypatch.setattr(roadsurface, "_fetch_json", refuse)
+    monkeypatch.setattr(roadsurface, "_overture_rows", refuse)

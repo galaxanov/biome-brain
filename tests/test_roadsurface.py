@@ -175,6 +175,54 @@ def test_lookup_falls_back_to_the_osm_api_within_its_limit(monkeypatch):
     assert len(asked) == rs.API_REQUESTS
 
 
+def _osm_way(i, between=None):
+    return {"dataset": "OpenStreetMap", "record_id": f"w{i}@3", "between": between}
+
+
+def test_overture_takes_the_ways_the_lookup_did_not_reach(tmp_path, monkeypatch):
+    def api(url, *, data=None, timeout):
+        if "interpreter" in url:
+            raise OSError("no mirror")
+        return {"elements": [{"type": "way", "id": int(i), "tags": {}}
+                             for i in url.split("=")[1].split(",")]}
+    monkeypatch.setattr(rs, "_fetch_json", api)
+    monkeypatch.setattr(rs, "API_BATCH", 1)
+    monkeypatch.setattr(rs, "API_REQUESTS", 1)
+    monkeypatch.setattr(rs, "_overture_rows", lambda bbox: [
+        ([{"value": "unpaved", "between": None}], [_osm_way(12)]),         # OSM said: no tag
+        ([{"value": "paved", "between": [0, 0.2]}, {"value": "dirt", "between": [0.2, 1]}],
+         [_osm_way(11)]),
+        ([{"value": "gravel", "between": None}], [{"dataset": "TomTom", "record_id": "w10"}])])
+    g = rs.resolve(_ids(), _area(), cache_dir=str(tmp_path))      # the longest way is 12
+    assert list(g["highway"]) == ["unclassified", "unclassified:dirt:5.5", "unclassified"]
+    assert list(g["surface_from"]) == ["class", "overture", "class"]
+    # and it is kept for a build without a network, with where it came from
+    g = rs.resolve(_ids(), _area(), cache_dir=str(tmp_path), use_osm=False)
+    assert list(g["surface_from"]) == ["class", "overture", "class"]
+
+
+def test_only_streets_that_say_so_have_painted_lines():
+    words, _w = _words([
+        ("residential", [(0, 0), (100, 0)], {"surface": "asphalt"}),
+        ("residential", [(0, 50), (100, 50)], {"lane_markings": "yes"}),
+        ("unclassified", [(0, 100), (100, 100)], {"lanes": "1"}),
+        ("tertiary", [(0, 150), (100, 150)], {"lane_markings": "no"})])
+    assert words == ["residential", "residential:lined", "unclassified", "tertiary:paved"]
+    table = rl.road_stripes(None)
+    assert rl.road_generator("residential", table) == ("RG_Road_Asphalt_E_01", 7.0)
+    assert rl.road_generator("residential:lined", table) == ("RG_Road_Asphalt_E_01_DashedLine", 7.0)
+    assert sh.kind_of("residential:lined") == "minor"
+
+
+def test_a_road_without_lines_keeps_the_profiles_road():
+    table = rl.road_stripes({"tertiary": {"centre": "yellow", "road": "RG_Road_Asphalt_E_01_Narrow",
+                                          "road_width_m": 6}})
+    assert rl.road_generator("tertiary:paved", table) == ("RG_Road_Asphalt_E_01_Narrow", 6.0)
+    assert rl.road_generator("tertiary:dirt:5", table) == ("RG_Road_Forest_01", 5.0)
+    prefab, w = rl.road_generator("tertiary:paved:4", table)       # its tagged width goes first
+    assert prefab == "RG_Road_Asphalt_E_01_Narrow" and w * rl.ASPHALT_SHARE == pytest.approx(4, abs=0.05)
+
+
 def test_nobody_answers(tmp_path, capsys):
     # no cache: the class rule and one note
     g = rs.resolve(_ids(), _area(), cache_dir=str(tmp_path))

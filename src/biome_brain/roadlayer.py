@@ -107,6 +107,10 @@ PREFAB_SURFACE = {
 }
 
 # OSM highway -> typical width (m), surface, and the closest Atlas 2 prefab.
+# residential and unclassified roads are bare asphalt: of those whose lines OSM
+# knows, 96% and 95% have none (taginfo, 15 December 2026: lane_markings=no on
+# 1,297,393 and 408,399 ways, yes on 56,988 and 19,557). One that has them
+# (`residential:lined`) gets LINED_PREFAB.
 OSM_ROAD_TAGS = {
     "motorway":       {"width": 14,  "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_03"},
     "motorway_link":  {"width": 8,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_02"},
@@ -118,8 +122,8 @@ OSM_ROAD_TAGS = {
     "secondary_link": {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
     "tertiary":       {"width": 6,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01"},
     "tertiary_link":  {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
-    "residential":    {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_DashedLine"},
-    "unclassified":   {"width": 4,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_DashedLine"},
+    "residential":    {"width": 5,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01"},
+    "unclassified":   {"width": 4,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01"},
     "living_street":  {"width": 4,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
     "service":        {"width": 3.5, "surface": "gravel",      "prefab": "RG_Road_Forest_01"},
     "cycleway":       {"width": 2,   "surface": "asphalt",     "prefab": "RG_Road_Asphalt_E_01_Narrow"},
@@ -136,11 +140,12 @@ _DEFAULT_TAG = {"width": 4, "surface": "asphalt", "prefab": "RG_Road_Asphalt_E_0
 
 # A road that is not what its class says (roadsurface.py) carries its surface in
 # its `highway` value: `class:surface[:width]`, `unclassified:dirt:5.5`. `paved` is
-# asphalt without painted lines. The unpaved looks of the game, all drawn over the
+# asphalt without painted lines, `lined` asphalt with them. The unpaved looks of the game, all drawn over the
 # bare road bed: Road_Forest_01, tan with two wheel tracks; Road_Dirt_02, grey and
 # stony; Road_Dirt_01, with a strip of grass in the middle.
 SURFACE_PREFAB = {"dirt": "RG_Road_Forest_01", "gravel": "RG_Road_Dirt_02",
                   "grass": "RG_Road_Dirt_01"}
+LINED_PREFAB = "RG_Road_Asphalt_E_01_DashedLine"
 # How wide an unpaved road of a class is (RoadWidth, m) where OSM does not say: a
 # county dirt road lets two cars pass slowly, one and a half to two lanes.
 UNPAVED_ROAD_M = {"motorway": 7.0, "trunk": 7.0, "primary": 7.0, "secondary": 6.5,
@@ -160,7 +165,7 @@ def base_class(highway) -> str:
 def _surface_word(highway) -> tuple[str | None, float | None]:
     """(surface, width) behind the class of a `highway` value, or (None, None)."""
     w = (highway or "").strip().split(":")
-    if len(w) < 2 or (w[1] != "paved" and w[1] not in SURFACE_PREFAB):
+    if len(w) < 2 or (w[1] not in ("paved", "lined") and w[1] not in SURFACE_PREFAB):
         return None, None
     try:
         return w[1], (float(w[2]) if len(w) > 2 else None)
@@ -190,9 +195,11 @@ def tag_for_highway(highway: str) -> dict:
     if surface in SURFACE_PREFAB:
         t.update(prefab=SURFACE_PREFAB[surface], surface=surface,
                  width=width or UNPAVED_ROAD_M.get(key, 5.0))
+    elif surface == "lined":
+        t.update(prefab=LINED_PREFAB, width=width or t["width"])
     elif surface:
         t.update(prefab="RG_Road_Asphalt_E_01_Narrow" if t["prefab"] not in STOCK_ROAD_WIDTH_M
-                 else "RG_Road_Asphalt_E_01" if t["prefab"] in BAKED_LINE_PREFABS else t["prefab"],
+                 else t["prefab"],
                  surface="asphalt", width=width or t["width"])
     t["prefab"] = validate_road_prefab(t["prefab"])
     return t
@@ -413,8 +420,16 @@ def _grade_separated(row) -> bool:
 def road_generator(hw: str, table: dict) -> tuple[str, float | None]:
     """(prefab, RoadWidth or None for the prefab's own) a road class is drawn
     with: a striped class's own `road` / `road_width_m`, else the class prefab
-    at ROAD_WIDTH_M (asphalt prefabs only)."""
+    at ROAD_WIDTH_M (asphalt prefabs only). A paved road without its class's
+    lines (`tertiary:paved`) keeps the class's `road` and width."""
     spec = table.get(hw) or {}
+    surface, tagged = _surface_word(hw)
+    if surface in ("paved", "lined") and class_paved(hw):
+        spec = dict(table.get(base_class(hw)) or {})
+        if surface == "lined" or spec.get("road") in BAKED_LINE_PREFABS:
+            spec.pop("road", None)
+        if tagged:
+            spec.pop("road_width_m", None)
     prefab = spec.get("road") or tag_for_highway(hw)["prefab"]
     w = spec.get("road_width_m")
     if w is None and is_unpaved_road(hw):

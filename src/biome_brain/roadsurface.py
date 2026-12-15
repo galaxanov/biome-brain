@@ -11,7 +11,10 @@ resolve() last. Where a road's tags come from, best first:
              the tag columns (a frozen snapshot);
   lookup     the ways' tags by osm_id, kept in <cache>/osm_road_tags.json:
              Overpass (one request for the map), else the OSM API (API_BATCH ways a
-             request, API_REQUESTS at most: it is there for editing, not for bulk).
+             request, API_REQUESTS at most: it is there for editing, not for bulk);
+  overture   Overture Maps' road segments, for the ways the lookup did not reach (a
+             city): OSM's surface in a coarse copy with the OSM way ids, one query
+             however many roads there are; needs the optional duckdb.
 
 Then, for a road no source knows:
 
@@ -49,6 +52,7 @@ API_REQUESTS = 10             # per map at most: 2,000 ways
 API_PAUSE_S = 1.0
 OVERPASS_TIMEOUT_S = 60
 API_TIMEOUT_S = 30
+OVERTURE_TIMEOUT_S = 180
 
 PAVED = {"paved", "asphalt", "concrete", "chipseal", "tarmac", "bitumen", "paving_stones",
          "sett", "cobblestone", "unhewn_cobblestone", "bricks", "brick"}
@@ -178,6 +182,51 @@ def from_osm_api(ids: list) -> dict:
     return out
 
 
+def _overture_rows(bbox) -> list:
+    """[(road_surface, sources)] of Overture's road segments in bbox (W, S, E, N)."""
+    import threading
+
+    import duckdb
+
+    from .objects import OVERTURE_RELEASE
+    w, s, e, n = bbox
+    con = duckdb.connect()
+    stop = threading.Timer(OVERTURE_TIMEOUT_S, con.interrupt)
+    stop.daemon = True
+    stop.start()
+    try:
+        con.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2';")
+        return con.execute(
+            "SELECT road_surface, sources FROM read_parquet(?, hive_partitioning=1) "
+            "WHERE subtype = 'road' AND road_surface IS NOT NULL "
+            "AND bbox.xmin <= ? AND bbox.xmax >= ? AND bbox.ymin <= ? AND bbox.ymax >= ?",
+            [f"s3://overturemaps-us-west-2/release/{OVERTURE_RELEASE}/"
+             "theme=transportation/type=segment/*", e, w, n, s]).fetchall()
+    finally:
+        stop.cancel()
+        con.close()
+
+
+def from_overture(ids: list, bbox) -> dict:
+    """{id: {"surface": ...}} of the ways `ids` by Overture Maps: the value its
+    segments give most of the way. Raises when it cannot be read."""
+    want, share = set(ids), {}
+    for surfaces, sources in _overture_rows(bbox):
+        for src in sources or []:
+            m = re.fullmatch(r"w(\d{1,15})(@\d+)?", str(src.get("record_id") or ""))
+            if src.get("dataset") != "OpenStreetMap" or not m or m.group(1) not in want:
+                continue
+            a0, a1 = src.get("between") or (0.0, 1.0)          # the way's part of the segment
+            for v in surfaces or []:
+                b0, b1 = v.get("between") or (0.0, 1.0)
+                part = min(a1, b1) - max(a0, b0)
+                if part > 0 and surface_group({"surface": v.get("value")}):
+                    d = share.setdefault(m.group(1), {})
+                    d[_word(v["value"])] = d.get(_word(v["value"]), 0.0) + part
+    return {i: {"surface": max(sorted(d), key=d.get), "by": "overture"} if d else {}
+            for i, d in ((i, share.get(i, {})) for i in ids)}
+
+
 def _read_cache(path: str) -> dict:
     """{id: [time read, tags]}; {} for a file that is missing or broken."""
     try:
@@ -220,9 +269,16 @@ def lookup(ids: list, bbox, *, cache_dir: str | None, ttl_days: float = 30,
                 break
             except Exception as e:
                 why = type(e).__name__
+        rest = [i for i in old if i not in got and i not in ways]
+        if rest:
+            try:
+                got = {**got, **from_overture(rest, bbox)}
+            except Exception:
+                pass                          # no duckdb, or no answer: drawn by class
         if got:
             ways.update({i: [round(now), t] for i, t in got.items()})
             _write_cache(path, ways)
+            why = ""
         elif any(i in ways for i in old):
             note = f"OpenStreetMap did not answer ({why}): the surfaces read before are used"
         else:
@@ -326,7 +382,7 @@ def resolve(roads, area, cfg: dict | None = None, *, cache_dir: str | None = Non
             ttl_days: float = 30, use_osm: bool = True, own_tags: bool = False):
     """`roads` (load_roads: highway, perhaps osm_id, name and tag columns) with
     each road's surface in its `highway` value, and the columns `surface_tag` (the
-    OSM words), `surface_from` (source, tags_file, lookup, neighbour or class).
+    OSM words), `surface_from` (source, tags_file, lookup, overture, neighbour or class).
     own_tags: the source holds every tag OSM has (Overpass): nothing is looked up."""
     from .roadlayer import FOOT_TRAILS, UNPAVED_ROAD_M, class_paved, road_word
     n = len(roads)
@@ -357,7 +413,7 @@ def resolve(roads, area, cfg: dict | None = None, *, cache_dir: str | None = Non
                              cache_dir=cache_dir, ttl_days=ttl_days, online=use_osm)
         for i in ask:
             if found.get(ids[i]):
-                tags[i], origin[i] = found[ids[i]], "lookup"
+                tags[i], origin[i] = found[ids[i]], found[ids[i]].get("by", "lookup")
         if note:
             print(f"  road surface: {note}")
     group = [surface_group(t) if d else None for t, d in zip(tags, drive)]
@@ -408,6 +464,9 @@ def resolve(roads, area, cfg: dict | None = None, *, cache_dir: str | None = Non
         elif not class_paved(hw):
             if g == "paved":
                 classes[i] = road_word(hw, "paved", min(max(wide[i] or 4.0, 3.0), 8.0))
+        elif hw in ("residential", "unclassified"):                  # bare by their class
+            if t.get("lane_markings") == "yes":
+                classes[i] = road_word(hw, "lined")
         elif hw not in ALWAYS_LINED and not hw.endswith("_link") and plain[i]:
             classes[i] = road_word(hw, "paved", width_m(t))          # no painted lines
     roads["highway"] = classes
