@@ -253,6 +253,19 @@ def test_paint_edges_follow_no_straight_line():
     assert np.std(top - line) > 0.7                         # frayed, not an offset of the waterline
 
 
+def test_the_beach_band_is_no_copy_of_the_coast():
+    raw, ocean, base = _coast(0.06)
+    reg, area = _reg(raw, ocean), _area(*raw.shape)
+    assert np.array_equal(E.beach_band(reg), reg["dist_coast_m"] <= E.BEACH_BAND_M)
+    S.apply_shore(reg, area, NS(output={}, raw={}), void=ocean & False, sea_level_m=SEA,
+                  heightmap=base, log=lambda *a: None)
+    band, dc = E.beach_band(reg) & ~ocean, reg["dist_coast_m"]
+    edge = np.array([dc[r][band[r]].max() for r in range(len(band))])
+    assert edge.std() > 2.5 and 10 < edge.min() and edge.max() < 50
+    dune = E.dune_mask(np.zeros(raw.shape, "uint8"), {**reg, "elev": reg["dem"]})
+    assert not (dune & band).any() and (dune | band | ocean)[raw < 20].all()
+
+
 def test_a_rocky_shore_is_rock_not_a_strip_of_sand():
     m, reg, ocean = _paint(1.2)
     strip = ~ocean & (reg["dist_coast_m"] <= 4)

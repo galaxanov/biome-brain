@@ -238,6 +238,7 @@ def shore_heights(dem, base, ocean, void, area, *, sea_level_m: float, cfg: dict
 
 NO_FLOOR_M = 12.0       # the sea's depth offshore where the build has no sea floor...
 STUB_FLOOR_M = 3.0      # ...or one that is nowhere deeper than this (GEBCO's 450 m cells on a small map)
+BAND_NOISE_M = 16.0     # the beach strip ends this much nearer or farther from the sea (enfusion.beach_band)
 REG_SEA_M = 0.5         # reg["dem"]'s sea cells: no deeper than this (rivers do not dive into the bay)
 
 
@@ -287,6 +288,14 @@ def apply_shore(reg, area, profile, *, void, sea_level_m: float, heightmap=None,
     rep = shore.pop("report")
     np.copyto(dem, base)
     np.maximum(dem, -REG_SEA_M, out=dem, where=ocean)
+    dc = reg.get("dist_coast_m")
+    if dc is not None:
+        from .enfusion import BEACH_BAND_M, edge_noise
+        band = dc <= BEACH_BAND_M
+        for core, _ in _windows(ocean, float(area.cell_m)):
+            band[core] = dc[core] <= BEACH_BAND_M + BAND_NOISE_M * edge_noise(
+                area.transform, *core, scales_m=(26.0, 8.0), seed=49)
+        shore["band"] = band
     reg["shore"] = {**shore, "wet_up_m": cfg["wet_up_m"]}
     return base, rep
 

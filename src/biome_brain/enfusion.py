@@ -336,6 +336,14 @@ def developed_mask(reg, shape):
     return m
 
 
+def beach_band(reg):
+    """The strip by the sea that is beach whatever grows there: BEACH_BAND_M of
+    it, its inner edge frayed by the shore step (shoreline.apply_shore) so it is
+    no copy of the coast line."""
+    band = (reg.get("shore") or {}).get("band")
+    return band if band is not None else reg["dist_coast_m"] <= BEACH_BAND_M
+
+
 def dune_mask(biome_id, reg, ndvi=None, field=None, sand=None):
     """Vegetated dunes and coastal flats: land with no biome, past the beach band
     (BEACH_BAND_M), within DUNE_MAX_COAST_M of the sea and below DUNE_MAX_ELEV_M,
@@ -349,7 +357,7 @@ def dune_mask(biome_id, reg, ndvi=None, field=None, sand=None):
     dc = reg.get("dist_coast_m")
     m = np.zeros(biome_id.shape, bool)
     if dc is not None:
-        m = land & (biome_id == 0) & (dc > BEACH_BAND_M) & (dc <= DUNE_MAX_COAST_M)
+        m = land & (biome_id == 0) & ~beach_band(reg) & (dc <= DUNE_MAX_COAST_M)
         m &= ~developed_mask(reg, biome_id.shape)
         elev = reg.get("elev", reg.get("dem"))
         if elev is not None:
@@ -830,7 +838,7 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         if ndvi is not None and ndvi.shape == biome_id.shape:
             # behind the beach band only where the satellite saw bare ground:
             # a cell with no NDVI is unknown, not sand
-            bare &= (dc <= BEACH_BAND_M) | np.isfinite(ndvi)
+            bare &= beach_band(reg) | np.isfinite(ndvi)
         _add("sand", sand | bare)
     if beach_sand is not None:
         _add("sand", beach_sand)

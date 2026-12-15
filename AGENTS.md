@@ -821,7 +821,8 @@ cell along every coast, with the square outline of the grid. Now:
 - Paint: `wet_sand` in the swash (up to `wet_up_m`, 0.8 m, give or take 0.4 m
   of world-fixed noise) and on the shallow floor off sand, `rock` on a rocky
   shore and the shallow floor off it, down to 3-5.5 m. `sand` is no longer laid
-  as a 6 m strip under cliffs. `Write-SurfaceLayers.ps1` paints `SeaBed_01`
+  as a 6 m strip under cliffs, and the 30 m beach band behind it ends at 14 to
+  46 m, in world-fixed noise (it copied the coast line as a straight edge). `Write-SurfaceLayers.ps1` paints `SeaBed_01`
   (dark, weedy) only where no layer paints: on the shallows and the sand's edge
   it was the black patches and the black rim.
 - A waterway whose last point lies within 60 m of the sea on ground under 6 m
