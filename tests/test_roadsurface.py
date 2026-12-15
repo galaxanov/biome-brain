@@ -113,13 +113,43 @@ def test_untagged_pieces_follow_the_road_of_their_name():
         ("unclassified", [(0, 0), (100, 0)], {**old, "surface": "unpaved"}),
         ("residential", [(100, 0), (150, 0)], old),                   # between two unpaved ones
         ("track", [(150, 0), (200, 0)], {**old, "surface": "dirt"}),
-        ("residential", [(200, 0), (300, 0)], old),                   # its end is open
+        ("track", [(200, 0), (300, 0)], old),                         # its end is open
         ("service", [(250, 0), (250, 60)], {**old, "surface": "paved"}),   # a drive of its name
         ("residential", [(0, 0), (0, 80)], {"name": "Oak Street"}),   # another road
         ("residential", [(200, 300), (300, 300)], old)])              # its name, but not joined
     assert words == ["unclassified:dirt:5.5", "residential:dirt:5.5", "track:dirt:5.5",
-                     "residential:dirt:5.5", "service:paved:4", "residential", "residential"]
+                     "track:dirt:5.5", "service:paved:4", "residential", "residential"]
     assert where == ["source", "neighbour", "source", "neighbour", "source", "class", "class"]
+
+
+def test_a_lane_or_track_does_not_make_a_street_unpaved():
+    """Val Verde Drive, Carmel: the street is paved, the service lane behind it is not."""
+    r = {"name": "Val Verde Drive"}
+    for low, tag in (("service", "compacted"), ("track", "dirt")):
+        words, where = _words([
+            ("residential", [(0, 0), (240, 0)], r), ("residential", [(240, 0), (630, 0)], r),
+            (low, [(630, 0), (750, 0)], {**r, "surface": tag}),
+            ("service", [(750, 0), (800, 0)], r)])
+        assert words[:2] == ["residential"] * 2 and where[:2] == ["class"] * 2
+        assert where[3] == "neighbour"                                # a lane follows a lane
+
+
+def test_local_roads_of_one_name_share_their_dirt_and_tracks_follow_them():
+    """The Old Coast Road (a residential piece and tracks between unclassified ones)
+    and Clear Ridge Road (unclassified pieces that join residential ones)."""
+    r = {"name": "Coast Road"}
+    words, where = _words([
+        ("unclassified", [(0, 0), (900, 0)], {**r, "surface": "dirt"}),
+        ("residential", [(900, 0), (1500, 0)], r), ("track", [(1500, 0), (3400, 0)], r),
+        ("track", [(3400, 0), (3470, 0)], r),
+        ("unclassified", [(3470, 0), (5000, 0)], {**r, "surface": "unpaved"})])
+    assert where == ["source"] + ["neighbour"] * 3 + ["source"]
+    assert all(":dirt" in w for w in words)
+    words, where = _words([
+        ("residential", [(0, 0), (900, 0)], {**r, "surface": "dirt"}),
+        ("unclassified", [(900, 0), (1500, 0)], r),
+        ("tertiary", [(0, 0), (0, 500)], r)])                         # a through road keeps its asphalt
+    assert words[1] == "unclassified:dirt:5.5" and words[2] == "tertiary"
 
 
 def test_pieces_between_asphalt_and_dirt_stay_with_their_class():
