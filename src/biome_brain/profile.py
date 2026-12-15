@@ -231,10 +231,17 @@ def _validate(prof: Profile) -> None:
                 raise ProfileError(f"refine[{i}]: unknown biome {k!r} (biomes: {keys})")
         if not r.sources:
             raise ProfileError(f"refine[{i}] needs from: [biome, ...]")
-    # output.scattered_trees: how many of the map's trees stand outside the
+    # output.limits and the count limits of output.objects (limits.py): off
+    # unless set, and a wrong value stops the load
+    from .limits import check_profile_limits, is_none_word
+    try:
+        check_profile_limits(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.scattered_trees: how many of the map's trees may stand outside the
     # mapped forests (enfusion.scattered_budget). A count, not a share.
     n = prof.output.get("scattered_trees") if isinstance(prof.output, dict) else None
-    if n is not None:
+    if n is not None and not is_none_word(n):
         try:
             scattered_count(n)
         except ValueError as e:

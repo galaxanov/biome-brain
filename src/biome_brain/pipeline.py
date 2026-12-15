@@ -534,6 +534,10 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             report["handoff"]["vegetation_outlines"] = n
         tree_budget_report(os.path.join(out_root, profile.name), report)
 
+    # how much the map asks Workbench to place (counts.py), per km2 and at most
+    from .counts import report_totals
+    report_totals(bundle, area, profile, report, float(reg["land"].sum()) * area.cell_m ** 2 / 1e6)
+
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

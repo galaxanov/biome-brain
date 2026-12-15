@@ -300,7 +300,8 @@ def test_scrub_fill_thins_evenly_past_the_bush_budget():
     dclass = np.full((200, 200), 1, "uint8"); dclass[:100, :] = 3   # north dense
     reg = {"land": np.ones((200, 200), bool), "slope_deg": np.zeros((200, 200), "float32"),
            "dem": np.zeros((200, 200), "float32")}
-    full = scrub_instances(biome, dclass, area, reg, {3}, max_count=0)
+    full = scrub_instances(biome, dclass, area, reg, {3})
+    assert len(scrub_instances(biome, dclass, area, reg, {3}, max_count=0)) == 0
     capped = scrub_instances(biome, dclass, area, reg, {3}, max_count=2000)
     assert len(full) > 6000 and len(capped) <= 2000 and len(capped) > 1600
     zs = np.array([b["z"] for b in capped])
@@ -327,7 +328,7 @@ def test_chaparral_takes_wide_mounds_and_keeps_the_shared_cap():
     biome = np.full((200, 200), 3, "int32"); biome[:, 100:] = 5    # chaparral west, desert east
     reg = {"land": np.ones((200, 200), bool), "slope_deg": np.zeros((200, 200), "float32"),
            "dem": np.zeros((200, 200), "float32")}
-    out = scrub_instances(biome, None, area, reg, {3: "chaparral", 5: "scrub"}, max_count=0)
+    out = scrub_instances(biome, None, area, reg, {3: "chaparral", 5: "scrub"})
     west = [b for b in out if b["x"] < 100]; east = [b for b in out if b["x"] >= 100]
     assert all(b["prefab"].startswith("PLACEHOLDER_CHAPARRAL_") for b in west)
     assert all(b["prefab"].startswith("PLACEHOLDER_BUSH_") for b in east)
@@ -427,7 +428,7 @@ def test_ndvi_only_trees_stay_off_the_road_bed_too():
 
 def test_lone_trees_capped_per_map_mapped_trees_first():
     # 2 m crown detection finds ~16,000 lone trees on the 20 km map; every one
-    # is an entity each client loads, so trees.csv holds at most LONE_TREE_MAX
+    # is an entity each client loads: a limit (off by default) thins them evenly
     mapped = [{"x": float(i), "z": 0.0} for i in range(100)]
     found = [{"x": float(i % 200) * 10, "z": float(i // 200) * 10} for i in range(16_000)]
     keep, sat = F.cap_lone_trees(mapped, found, max_count=6_000)
@@ -442,7 +443,7 @@ def test_lone_trees_capped_per_map_mapped_trees_first():
     assert keep == mapped and sat == []
     keep, sat = F.cap_lone_trees(mapped, found, max_count=0)
     assert keep == mapped and sat == []
-    assert F.LONE_TREE_MAX == 6_000
+    assert F.cap_lone_trees(mapped, found) == (mapped, found)      # no limit by default
 
 
 def test_export_trees_keeps_every_mapped_tree_under_any_cap(tmp_path, monkeypatch):
@@ -514,13 +515,18 @@ def test_export_features_caps_trees_at_the_profiles_scattered_number(tmp_path, m
         sources = {}
         raw = {}
     F.export_features(_reg(), area, Q(), str(tmp_path / "b"))
-    assert seen["max_count"] == 6_000                    # a tenth of the 60,000 total
+    assert seen["max_count"] is None                     # no limit unless one is set
+
+    class T(Q):                                          # a tree total: a tenth of it
+        output = {"limits": {"trees": 60_000}}
+    F.export_features(_reg(), area, T(), str(tmp_path / "t"))
+    assert seen["max_count"] == 6_000
 
     class Gone(P):                                       # its lidar raster is not on this PC:
         sources = {"canopy": {"path": str(tmp_path / "missing.tif")}}
         output = {"scattered_trees": 120_000}
     F.export_features(_reg(), area, Gone(), str(tmp_path / "c"))
-    assert seen["max_count"] == 6_000 and seen["lidar"] is False   # not the whole 60,000
+    assert seen["max_count"] is None and seen["lidar"] is False    # the number is left aside
 
 
 def test_trees_command_without_lidar_caps_at_the_bundles_scattered_number(tmp_path, monkeypatch):
@@ -608,7 +614,7 @@ def test_bundle_trees_stay_off_roads(tmp_path, monkeypatch):
     assert ex[rows - 1 - 50, :].all()                  # roads.layer, row of z = 100 m
     assert not ex[10, 60]                              # open ground stays open
     trees = BT._read_rows(str(tmp_path / "objects" / "trees.csv"))
-    assert trees and len(trees) <= F.LONE_TREE_MAX
+    assert trees
     assert not any(abs(t["z"] - 100.0) < 4.0 or abs(t["x"] - 41.0) < 2.0 for t in trees)
 
 

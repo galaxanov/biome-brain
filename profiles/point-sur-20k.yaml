@@ -407,14 +407,8 @@ output:
   # October) or ca-coast-winter (November-March: rain). Not yet loaded in
   # Workbench (docs/workbench-tests/ground-and-air.md, E5): left off.
   # weather: ca-coast-summer
-  # Trees outside the mapped forests: the groves the lidar shows in scrub and
-  # open ground (they become forest areas) plus the lone trees of trees.csv.
-  # They come out of the map's tree total (6,000 per km2 of land, 1.12 million
-  # here), not on top of it: the forests are thinned about 10% to pay for them.
-  # Left out, it is a tenth of the total. It is a number of trees for the
-  # whole map: a --window test build, or a PC without the canopy raster above,
-  # uses a tenth of its own total instead.
-  scattered_trees: 120000
+  # No count limits (output.limits, output.scattered_trees): every crown the
+  # lidar shows is a tree, and the forests stand at their canopy cover.
   # Dune fields mapped as grassland (enfusion.dune_field_masks). CALVEG calls
   # Point Sur's old dune field west of Highway 1 annual grass (about 34 ha of
   # NW-SE dune ridges, hummocks and blowouts, bare sand and wet swales between
@@ -481,7 +475,7 @@ output:
   # outcrops: groups of the game's granite rocks on the headlands above and at
   # the foot of the sea bluffs and the ends of beaches (outcrops.py), in
   # objects/outcrops.csv, seated on the slope. Entities, held by the server
-  # and every client: at most 1,500 per map (`max` lowers it). On the 5 km
+  # and every client (`max` limits them). On the 5 km
   # test window: 449 on the Point Sur rock, 414 at the shore. Off until a
   # Workbench and server measurement of the entity cost exists.
   objects:

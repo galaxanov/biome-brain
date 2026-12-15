@@ -5,12 +5,12 @@ outcrops.csv). Off unless a profile turns it on.
 Point Sur's rock shows outcrops and 0.5-3 m boulders poking through its scrub,
 and the beaches end in groups of 3-15 dark boulders of 1-5 m at the foot of
 the bluffs. Ground paint cannot make either, so these are entities, each one
-held by the server and every client: OUTCROP_MAX per map at most, in groups,
+held by the server and every client: in groups and
 nowhere else (open slopes take stones in the ground cover instead:
 headland.py, rocky_grass).
 
 Switch: profile `output.objects.outcrops: {enabled: true}` (off by default;
-`max` lowers the cap, never above OUTCROP_MAX). The build writes the setting
+no count limit unless `max` or output.limits.outcrops sets one). The build writes the setting
 and the headland zones (`output.headlands`) to objects/outcrops.json and the
 rocks are placed in the bundle's last object step (objects.
 place_bundle_objects), from the bundle's own files: heightmap.asc, the rock
@@ -34,7 +34,7 @@ A group's small rocks keep (r1 + r2) x SMALL_GAP_SHARE between their centres
 and ANCHOR_CLEAR_SHARE of the outcrop's footprint radius off its centre (one
 more angle, else left out): no rock stands inside another.
 Every rock keeps ROAD_GAP_M off road beds, BUILDING_GAP_M off buildings and
-out of river beds and the sea. Over the cap whole groups are left out,
+out of river beds and the sea. Over a limit whole groups are left out,
 headland groups last.
 
 Seating: the rows carry pitch and roll (CSV columns 6 and 7: degrees the
@@ -62,7 +62,8 @@ import os
 
 import numpy as np
 
-OUTCROP_MAX = 1500
+from .limits import count_limit, profile_limits
+
 SETTINGS_FILE = "outcrops.json"
 CSV_FILE = "outcrops.csv"
 
@@ -150,7 +151,7 @@ def outcrop_setting(profile) -> dict | None:
 def check_outcrop_setting(output) -> None:
     """Raise ValueError when output.objects.outcrops is malformed (profile
     load, not the end of a long build): `enabled` a bool, `max` a whole
-    number of 0 or more."""
+    number of 0 or more, or none (no limit)."""
     oc = (output or {}).get("objects") if isinstance(output, dict) else None
     s = oc.get("outcrops") if isinstance(oc, dict) else None
     if s is None or isinstance(s, bool):
@@ -160,15 +161,12 @@ def check_outcrop_setting(output) -> None:
     if "enabled" in s and not isinstance(s["enabled"], bool):
         raise ValueError("output.objects.outcrops.enabled must be true or false")
     if "max" in s:
-        m = s["max"]
-        if isinstance(m, bool) or not isinstance(m, int) or m < 0:
-            raise ValueError(f"output.objects.outcrops.max must be a whole number of 0 or more "
-                             f"(at most {OUTCROP_MAX}), not {m!r}")
+        count_limit(s["max"], "output.objects.outcrops.max")
 
 
 def write_outcrop_settings(odir: str, profile) -> bool:
     """objects/outcrops.json for the bundle's object step when the profile has
-    outcrops on (cap, headland zones); removed when it is off. True when on."""
+    outcrops on (count limit, headland zones); removed when it is off. True when on."""
     from .headland import headland_zones
     path = os.path.join(odir, SETTINGS_FILE)
     s = outcrop_setting(profile)
@@ -176,11 +174,11 @@ def write_outcrop_settings(odir: str, profile) -> bool:
         if os.path.exists(path):
             os.remove(path)
         return False
-    cap = min(int(s.get("max", OUTCROP_MAX)), OUTCROP_MAX)
+    cap = count_limit(s["max"] if "max" in s else profile_limits(profile).get("outcrops"))
     zones = headland_zones(getattr(profile, "output", None))
     os.makedirs(odir, exist_ok=True)
     from .objects import _write_if_changed
-    _write_if_changed(path, json.dumps({"max": max(cap, 0), "headlands": zones}, indent=2))
+    _write_if_changed(path, json.dumps({"limit": cap, "headlands": zones}, indent=2))
     return True
 
 
@@ -338,10 +336,11 @@ def _blocked(bundle, area):
 
 
 def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=None,
-                   roads=None, cap=OUTCROP_MAX) -> tuple[list[dict], dict]:
+                   roads=None, cap=None) -> tuple[list[dict], dict]:
     """Rows for outcrops.csv and a report. dem: heights on the grid of `area`;
     rock: the rock paint (bool grid); zones: headland zones (headland.py);
-    blocked: where no rock goes; roads: objects._Roads or None."""
+    blocked: where no rock goes; roads: objects._Roads or None; cap: rocks at
+    most (None: no limit)."""
     from .headland import headland_strength, local_relief, open_width, zone_window
     cell = float(area.cell_m)
     size_x, size_z = area.cols * cell, area.rows * cell
@@ -463,12 +462,11 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
             if rows:
                 groups.append((1, float(_hash01(gx, gz, 2)), "shore", rows))
 
-    # the cap: whole groups, shore groups go first
-    cap = max(0, min(int(cap), OUTCROP_MAX))
+    # a limit: whole groups, shore groups go first
     groups.sort(key=lambda g: (g[0], g[1]))
     out, left_out, kept = [], 0, {"headland": 0, "shore": 0}
     for _p, _t, kind, rows in groups:
-        if len(out) + len(rows) <= cap:
+        if cap is None or len(out) + len(rows) <= cap:
             out += rows
             kept[kind] += 1
         else:
@@ -524,7 +522,9 @@ def write_bundle_outcrops(bundle, area, dem, roads=None) -> dict | None:
     rows, rep = place_outcrops(dem, area, rock=None if rock is None else rock > 0, zones=zones,
                                sea_level=bundle_sea_level(bundle),
                                blocked=_blocked(bundle, area), roads=roads,
-                               cap=s.get("max", OUTCROP_MAX))
+                               # a build before 2026-12-15 wrote the old built-in
+                               # limit as "max": 1500 when nobody had set one
+                               cap=s.get("limit", None if s.get("max") == 1500 else s.get("max")))
     write_outcrops_csv(rows, cpath)
     rep["file"] = CSV_FILE
     return rep

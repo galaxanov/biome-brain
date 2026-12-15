@@ -298,14 +298,10 @@ output:
   road_stripes:
     residential: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
     unclassified: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
-  # Trees outside the mapped forests (groves + lone trees), out of the map's
-  # total of 6,000 per km2 of land (about 12.8 km2 here, so about 77,000).
-  # The noroofs canopy has 186,900 crown tops of 5 m+ (4 m apart) in the
-  # window, 60,600 of them (32%) outside the CALVEG forest polygons, 55,200 in
-  # the town (URB). 25,000 gives the town and open ground the same third of
-  # the total that its crowns are of all crowns; the default (a tenth, about
-  # 7,700) would leave most yard trees out.
-  scattered_trees: 25000
+  # No count limits (output.limits, output.scattered_trees): every crown the
+  # lidar shows is a tree, in town and out, and the forests stand at their
+  # canopy cover. The noroofs canopy has 186,900 crown tops of 5 m+ (4 m
+  # apart) in the window, 60,600 of them outside the CALVEG forest polygons.
   # Object export on for `run` (a dict without enabled: false). Road-side
   # fences as in big-sur (grassland only, NAIP confirmed: expect few in town).
   # The building source is left to the build (--objects-source, or the GUI's
@@ -314,11 +310,6 @@ output:
   # walls, power and sites always come from OSM.
   objects:
     roadside_fences: {enabled: true}
-    # An experiment (the owner, 2026-12-14: "forget the object caps"): no
-    # budget on the doors, windows and furniture inside the buildings, so
-    # every house keeps its full model. Expect about 7,600 buildings and
-    # over a million nested entities.
-    building_entity_budget: none
     # Town buildings (town.py): every outline gets the stock model that fits
     # it best for its role (houses, shops downtown, churches...), turned to
     # the outline, a second model on long or L-shaped outlines, seated so no
@@ -350,11 +341,11 @@ output:
   # the frozen 2026-12-14 snapshot (no golden-grass clutter in town). It is cut
   # out of every forest area (CALVEG maps pine and oak forest over whole
   # blocks of houses): each lidar crown top in town is a lone tree instead,
-  # uncapped and outside the map's tree total, a stock Scots pine, weathered
-  # pine (cypress), hornbeam, lime or rowan (oak) or a fruit tree by its
-  # height, the CALVEG type and the sea; tall canopy more than 9 m from any
-  # top gets one more (9 m apart). Every green lidar shrub of 0.5-3 m gets a stock bush,
-  # hedges closer along the county parcel lines. No cap on any of them.
+  # a stock Scots pine, weathered pine (cypress), hornbeam, lime or rowan
+  # (oak) or a fruit tree by its height, the CALVEG type and the sea; tall
+  # canopy more than 9 m from any top gets one more (9 m apart). Every green
+  # lidar shrub of 0.5-3 m gets a stock bush, hedges closer along the county
+  # parcel lines.
   town_green:
     reach_m: 20
     paved: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg}

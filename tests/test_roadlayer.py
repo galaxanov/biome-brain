@@ -615,13 +615,13 @@ def test_riparian_strip_replaces_the_forest_it_lies_on(tmp_path):
                            geometry=[box(L, B, L + 400, B + 400)], crs="EPSG:32610")
     out = tmp_path / "v.txt"
     n = write_vegetation_outlines(veg, "EPSG:32610", (L, B, L + 400, B + 400), str(out),
-                                  tree_budget=0, riparian=box(0, 180, 400, 220))
+                                  riparian=box(0, 180, 400, 220))
     text = out.read_text()
     assert n >= 2 and "AREA riparian 3 valley_foothill_riparian" in text
     assert "AREA deciduous" in text
 
 
-def test_river_stones_line_the_edges_and_stay_under_the_cap(monkeypatch):
+def test_river_stones_line_the_edges_and_stay_under_a_limit():
     area = _area(rows=100, cols=100, cell=2.0)                  # 200 m square
     dem = np.full((100, 100), 30.0, "float32")
     pts = [{"x": 5.0 + i, "y": 29.0, "z": 100.0} for i in range(0, 191, 10)]
@@ -632,8 +632,7 @@ def test_river_stones_line_the_edges_and_stay_under_the_cap(monkeypatch):
     assert len(small) > 10 and len(rocks) > 60                  # cobbles every 4 m, clusters every 7 m
     assert all(4.8 - 1e-6 <= abs(r["z"] - 100.0) <= 6.0 + 1e-6 for r in small)  # at the water's edge
     assert all(r["prefab"] != "PLACEHOLDER_ROCK_C" for r in small)            # no boulder as a cobble
-    monkeypatch.setattr(roadlayer, "RIVER_ROCK_MAX", 20)
-    assert len(roadlayer.river_rocks([channel], area, dem)) == 20
+    assert len(roadlayer.river_rocks([channel], area, dem, max_count=20)) == 20
 
 
 def test_forest_outlines_are_cut_back_from_roads(tmp_path):
@@ -690,8 +689,8 @@ def test_bundle_rewrite_passes_the_recorded_inputs_on(tmp_path, monkeypatch):
     seen = []
     real = enfusion.tree_total
     monkeypatch.setattr(enfusion, "tree_total",
-                        lambda canopy, land_km2=None, *a, **k:
-                        seen.append(land_km2) or real(canopy, land_km2, *a, **k))
+                        lambda limits, land_km2=None, *a, **k:
+                        seen.append(land_km2) or real(limits, land_km2, *a, **k))
     monkeypatch.chdir(tmp_path)
 
     enfusion.write_bundle_vegetation_outlines(str(tmp_path), canopy="chm.tif", land_km2=4.5,

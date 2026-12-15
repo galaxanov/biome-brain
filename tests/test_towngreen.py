@@ -69,7 +69,7 @@ def test_forest_inputs_without_a_town_are_written_as_before(tmp_path):
     # Point Sur and every profile without output.town_green: the same file
     E._record_forest_inputs(str(tmp_path), None, 1.5, 2.0, 0.5)
     assert json.load(open(tmp_path / E.FOREST_INPUTS)) == {
-        "canopy": None, "land_km2": 1.5, "scattered": 2.0, "sea_level_m": 0.5}
+        "canopy": None, "land_km2": 1.5, "scattered": 2.0, "sea_level_m": 0.5, "limits": {}}
 
 
 # -- the town and its ground ----------------------------------------------------

@@ -396,6 +396,10 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     t["forests"] = time.time() - t0
     print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
 
+    # how much the map asks Workbench to place (counts.py), per km2 and at most
+    from .counts import report_totals
+    report_totals(out_dir, area, profile, report, float(land.sum()) * area.cell_m ** 2 / 1e6)
+
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)
     from .manifest import write_manifest

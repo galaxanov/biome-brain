@@ -332,7 +332,7 @@ def test_green_and_bare_grass_fray_into_the_gold():
     assert (g1 == g2).all()
 
 
-def test_a_dune_field_moves_the_grass_bushes_and_adds_none():
+def test_a_dune_field_takes_dune_bushes_at_their_own_spacing():
     from biome_brain import features as F
     bid, reg, ndvi, field = _dune_scene()
     area = _area()
@@ -344,8 +344,8 @@ def test_a_dune_field_moves_the_grass_bushes_and_adds_none():
     assert not any(f["field"][cell(r)] for r in grass)
     d0, g0 = F.open_ground_instances(bid, area, reg, _BIOMES, ndvi=ndvi)
     assert not d0 and len(g0) > len(grass)
-    assert len(dunes) + len(grass) <= len(d0) + len(g0)   # none added
-    assert len(dunes) >= (len(d0) + len(g0) - len(grass)) * 0.95
+    # not held to the number of grass bushes the ground had before
+    assert len(dunes) + len(grass) > len(g0)
 
 
 def test_dune_fields_in_a_profile(tmp_path):

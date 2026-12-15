@@ -96,7 +96,8 @@ def test_wet_grass_biomes_keep_their_green():
 
 @pytest.mark.parametrize("objects, ok", [
     ({"handplaced_max": 10}, True), ({"handplaced_max": 0}, True),
-    ({"handplaced_max": 3000}, True), ({"handplaced_max": 3001}, False),
+    ({"handplaced_max": 3000}, True), ({"handplaced_max": 30000}, True),
+    ({"handplaced_max": "none"}, True),
     ({"handplaced_max": "lots"}, False), ({"handplaced_max": 2.5}, False),
     ({"handplaced_max": True}, False), ({"handplaced_max": -1}, False),
     ({"placements": False}, True), ({"placements": True}, True),
@@ -111,11 +112,6 @@ def test_hand_placed_settings_are_checked_at_load(objects, ok):
         with pytest.raises(ValueError):
             check_handplaced_settings({"objects": objects})
 
-
-def test_hand_placed_cap_is_clamped():
-    from biome_brain.handplaced import HANDPLACED_MAX, handplaced_cap
-    assert handplaced_cap(10) == 10 and handplaced_cap(10 ** 6) == HANDPLACED_MAX
-    assert handplaced_cap("x") == HANDPLACED_MAX and handplaced_cap(-5) == 0
 
 
 def test_a_relative_placements_folder_is_read_from_the_profile_folder(tmp_path):

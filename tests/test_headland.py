@@ -250,7 +250,7 @@ def test_outcrop_settings_are_written_when_on_and_removed_when_off(tmp_path):
     odir = str(tmp_path / "objects")
     assert O.write_outcrop_settings(odir, on)
     s = json.load(open(os.path.join(odir, O.SETTINGS_FILE)))
-    assert s["max"] == O.OUTCROP_MAX and s["headlands"][0]["radius_m"] == 160
+    assert s["limit"] == 99999 and s["headlands"][0]["radius_m"] == 160
     assert not O.write_outcrop_settings(odir, off)
     assert not os.path.exists(os.path.join(odir, O.SETTINGS_FILE))
     assert O.outcrop_setting(B(output={})) is None and O.outcrop_setting(B(output=None)) is None
@@ -319,13 +319,14 @@ def test_headland_groups_have_an_outcrop_and_boulders_and_the_cap_takes_whole_gr
     assert len(head) > 2 * rep["groups"]["headland"]
     lean = np.array([math.hypot(r["pitch"], r["roll"]) for r in head])
     assert lean.max() > 5                               # they lean with the cone
-    # the cap: whole groups, and never past OUTCROP_MAX
+    assert rep["cap"] is None and rep["left_out_cap"] == 0       # no limit by default
+    # a limit takes whole groups
     few, rep2 = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
                                  sea_level=0.0, cap=20)
     assert len(few) <= 20 and rep2["left_out_cap"] == len(rows) - len(few)
     _r, rep3 = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
                                 sea_level=0.0, cap=10 ** 6)
-    assert rep3["cap"] == O.OUTCROP_MAX
+    assert rep3["cap"] == 10 ** 6
     # the same rows every time (a build and `biome-brain objects` agree)
     again, _ = O.place_outcrops(dem, area, rock=rock, zones=H.headland_zones({"headlands": [ZONE]}),
                                 sea_level=0.0)

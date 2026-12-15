@@ -37,19 +37,16 @@ def test_stand_bushes_and_dune_fields_share_the_open_ground(tmp_path):
     chm = _chm(tmp_path)
     f = E.dune_field_masks(bid, reg, area, _BIOMES, [field], ndvi)
     cell = lambda r: (int((200 - r["z"]) / 2), int(r["x"] / 2))
-    for budget in (0, 300):
+    for budget in (None, 300):
         stats = {}
         d1, g1 = F.open_ground_instances(bid, area, reg, _BIOMES, ndvi=ndvi, canopy=chm,
                                          dune_fields=[field], max_count=budget, stats=stats)
-        d0, g0 = F.open_ground_instances(bid, area, reg, _BIOMES, ndvi=ndvi, canopy=chm,
-                                         max_count=budget)
         assert d1 and g1 and stats["lidar_stands"] > 0
         # the field's dune grass takes dune bushes on its stands, grass none
         assert all(f["dune"][cell(r)] for r in d1 if f["field"][cell(r)])
         assert not any(f["field"][cell(r)] for r in g1)
         assert not any(f["sand"][cell(r)] for r in d1 + g1)
-        # the bushes move, none are added, the budget holds
-        assert len(d1) + len(g1) <= len(d0) + len(g0)
+        # without a limit the spacing decides, under one it holds
         if budget:
             assert len(d1) + len(g1) <= budget
 

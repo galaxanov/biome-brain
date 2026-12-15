@@ -26,6 +26,7 @@ import math
 import os
 
 from . import osm
+from .objectrows import ObjectRows, concat_rows
 from .objects import _dem_height, \
     linear_instances, point_instances, write_object_csv
 
@@ -183,7 +184,7 @@ def _write_geojson(gdf, cols, path):
 
 
 def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
-                 dem=None, shp_dir=None, roads_layer=None):
+                 dem=None, shp_dir=None, roads_layer=None, max_rocks=None):
     """Write water.geojson (polygons) + rivers.geojson (lines). Report dict.
     With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir,
     passing under the roads of `roads_layer` (this build's roads.layer) through
@@ -221,7 +222,7 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
                                   debug=debug, carve_asc=os.path.join(bundle, "heightmap.asc"),
                                   rocks_csv=os.path.join(out_dir, "rocks.csv"),
                                   handoff=os.path.join(bundle, "handoff"),
-                                  roads_layer=roads_layer)
+                                  roads_layer=roads_layer, max_rocks=max_rocks)
         rep["counts"]["river_splines"] = rrep["counts"]["splines"]
         if "carve" in rrep:
             rep["counts"]["river_carved_cells"] = rrep["carve"]["cells"]
@@ -484,22 +485,19 @@ def detect_canopy_trees(ndvi, biome_id, area, reg, woody_codes, *,
 
 
 TREE_MIN_GAP_M = 3.0      # a crown this close to a mapped tree is that tree
-# Every lone tree is its own World Editor entity that every client loads on
-# join. Crown detection on 2 m cells finds ~16,000 on the 20 km map; this caps
-# the trees found for trees.csv (the mapped OSM trees all stay and count
-# first, satellite crowns are thinned evenly to the room left). It is the
-# default: a build passes its own cap, the scattered trees of the map's tree
-# total (enfusion.lone_tree_cap: a tenth of the total, which is this number on
-# a map without lidar, or the profile's output.scattered_trees).
-LONE_TREE_MAX = 6_000
+# Every crown the imagery or the lidar shows is a tree: no count limit unless
+# the profile sets one (output.scattered_trees, or a tree total in
+# output.limits: enfusion.lone_tree_cap).
 
 
-def cap_lone_trees(mapped: list, found: list, max_count: int = LONE_TREE_MAX):
+def cap_lone_trees(mapped: list, found: list, max_count: int | None = None):
     """(mapped, found) with `found` thinned so together they hold at most
-    max_count trees. The mapped (OSM) trees always stay, also when they alone
+    max_count trees (None: no limit). The mapped (OSM) trees always stay, also when they alone
     pass max_count (they count as lone trees and come out of the forests'
     share); the satellite crowns in `found` are thinned evenly (_thin) to the
     room left, none when there is no room."""
+    if max_count is None:
+        return mapped, found
     return mapped, _thin(found, max(0, max_count - len(mapped)))
 
 
@@ -508,28 +506,30 @@ def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
     (x/z in the same local metres). Stops an imagery crown doubling a tree that
     is already mapped."""
     import numpy as np
-    if not found or not keep:
-        return list(found)
-    pts = np.array([[t["x"], t["z"]] for t in keep], "float64")
-    out = []
-    for t in found:
-        d2 = ((pts[:, 0] - t["x"]) ** 2 + (pts[:, 1] - t["z"]) ** 2).min()
-        if d2 >= min_gap_m * min_gap_m:
-            out.append(t)
-    return out
+    from scipy.spatial import cKDTree
+    if not len(found) or not len(keep):
+        return found if isinstance(found, ObjectRows) else list(found)
+
+    def xz(rows):
+        return (rows.xz if isinstance(rows, ObjectRows)
+                else np.array([[t["x"], t["z"]] for t in rows], "float64"))
+    near, _ = cKDTree(xz(keep)).query(xz(found))
+    ok = np.nonzero(near >= min_gap_m)[0]
+    return found.take(ok) if isinstance(found, ObjectRows) else [found[i] for i in ok]
 
 
 def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
                  ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False,
-                 rgb=None, shp_dir=None, lidar=False, max_count=LONE_TREE_MAX, snap=None):
+                 rgb=None, shp_dir=None, lidar=False, max_count=None, snap=None):
     """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
-    an NDVI grid is supplied, isolated canopy blobs in open ground are added too
-    (a tree in the middle of a field that nobody mapped), as many as max_count
-    leaves room for beside the mapped ones (which all stay). With `lidar` (the map has a lidar canopy) only the mapped
-    trees are written here: the lone trees come from the lidar once the forest
-    areas are known (bundle_trees.place_lidar_trees), outside them."""
+    an NDVI grid is supplied, isolated canopy blobs in open ground are added
+    too (a tree in the middle of a field that nobody mapped), as many as
+    max_count (None: no limit) leaves room for beside the mapped ones (which
+    all stay). With `lidar` (the map has a lidar canopy) only the mapped trees
+    are written here: the lone trees come from the lidar once the forest areas
+    are known (bundle_trees.place_lidar_trees), outside them."""
     rep = {"counts": {}, "files": {}, "sources": {}}
     inst = []
 
@@ -578,17 +578,15 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
 # Spacing (metres between bushes) by density class 0..3.
 SCRUB_SPACING_M = {0: 2.2, 1: 2.8, 2: 2.2, 3: 1.8}
 SCRUB_MAX_SLOPE_DEG = 65.0       # steeper is bare cliff
-# Every bush is its own World Editor entity. Big Sur village (a quarter of it
-# chaparral) asked for 374,000 and Workbench ran out of memory past 125,000
-# (27 GB). It caps every bush on a map (multiplayer servers hold each one):
-# dunes and grassland get at most OPEN_GROUND_MAX_SHARE of it
-# (OPEN_GROUND_STAND_SHARE with a lidar canopy, below), and the scrub fill
-# takes the rest, widening its spacing evenly when it asks for more.
-SCRUB_MAX_BUSHES = 40_000
+# Every bush is its own World Editor entity and the spacing above decides how
+# many there are: no count limit unless the profile sets output.limits.bushes
+# (Big Sur village, a quarter of it chaparral, asks for 374,000, and Workbench
+# ran out of memory past 125,000, 27 GB, when it was imported in one piece).
+# Under a limit dunes and grassland get at most OPEN_GROUND_MAX_SHARE of it
+# (OPEN_GROUND_STAND_SHARE with a lidar canopy, whose bushes stand on the real
+# shrub stands, stands.py), and the scrub fill takes the rest, widening its
+# spacing evenly when it asks for more.
 OPEN_GROUND_MAX_SHARE = 0.10
-# With a lidar canopy the open-ground bushes stand on the real shrub stands
-# (stands.py), not on an even grid, and take this bigger share; the map's
-# total stays SCRUB_MAX_BUSHES, so the scrub fill widens a little.
 OPEN_GROUND_STAND_SHARE = 0.25
 # Three bush looks, by share. Placeholders the Workbench plugin maps to Reforger
 # shrubs (small grey willow, dog rose, raspberry) unless prefab_mapping.json says otherwise.
@@ -599,11 +597,10 @@ SCRUB_BUSHES = (("PLACEHOLDER_BUSH_A", 0.50), ("PLACEHOLDER_BUSH_B", 0.30),
 # willow, spreading juniper and hazel) rather than the small ones: at the same
 # bush count a wide bush covers several times the ground. Coastal sage scrub is
 # the same mounds at half size, but patchy, with dry grass between (scouting
-# photos of the Big Sur coast), so it is spaced wider and leaves more of the
-# bush budget to the chaparral. Style per biome key -> (looks, spacing by
-# density class, size range); a map's mix of styles thins by one factor under
-# SCRUB_MAX_BUSHES. Big Sur village: chaparral about 75% covered, coastal sage
-# about a third.
+# photos of the Big Sur coast), so it is spaced wider. Style per biome key ->
+# (looks, spacing by density class, size range); under a bush limit a map's mix
+# of styles thins by one factor. Big Sur village: chaparral about 75% covered,
+# coastal sage about a third.
 CHAPARRAL_BUSHES = (("PLACEHOLDER_CHAPARRAL_A", 0.45), ("PLACEHOLDER_CHAPARRAL_B", 0.35),
                     ("PLACEHOLDER_CHAPARRAL_C", 0.20))
 SCRUB_STYLES = {
@@ -655,45 +652,54 @@ def _bush_ground(reg, mask):
     return mask
 
 
+SCATTER_CHUNK = 4_000_000          # grid spots worked on at a time
+
+
 def _scatter(mask, spacing, area, reg, rng, *, keep=1.0, size=(0.8, 1.3), looks=SCRUB_BUSHES):
     """Bushes on a jittered grid `spacing` m apart over the True cells of `mask`,
     keeping that share of the grid spots. Random look (by `looks` share), yaw
     and size. World Editor CSV rows, in local metres (SW corner = 0,0)."""
     import numpy as np
     if not mask.any():
-        return []
+        return ObjectRows(kind="scrub")
     cell = float(area.cell_m)
     h_m, w_m = area.rows * cell, area.cols * cell
-    rr, cc = np.nonzero(mask)
+    in_row, in_col = np.nonzero(mask.any(1))[0], np.nonzero(mask.any(0))[0]
     # local metres: x east from the west edge, z north from the south edge
-    x0, x1 = cc.min() * cell, (cc.max() + 1) * cell
-    z0, z1 = h_m - (rr.max() + 1) * cell, h_m - rr.min() * cell
-    gx, gz = np.meshgrid(np.arange(x0 + spacing / 2, x1, spacing),
-                         np.arange(z0 + spacing / 2, z1, spacing))
-    px = gx.ravel() + rng.uniform(-0.4, 0.4, gx.size) * spacing
-    pz = gz.ravel() + rng.uniform(-0.4, 0.4, gz.size) * spacing
-    ok = (px >= 0) & (px < w_m) & (pz >= 0) & (pz < h_m) & (rng.random(gx.size) < keep)
-    px, pz = px[ok], pz[ok]
-    col = (px / cell).astype(int).clip(0, area.cols - 1)
-    row = ((h_m - pz) / cell).astype(int).clip(0, area.rows - 1)
-    on = mask[row, col]
-    px, pz, row, col = px[on], pz[on], row[on], col[on]
+    x0, x1 = in_col[0] * cell, (in_col[-1] + 1) * cell
+    z0, z1 = h_m - (in_row[-1] + 1) * cell, h_m - in_row[0] * cell
+    gx = np.arange(x0 + spacing / 2, x1, spacing)
+    gz = np.arange(z0 + spacing / 2, z1, spacing)
     keys = [k for k, _ in looks]
     share = np.array([w for _, w in looks], "float64")
-    look = rng.choice(len(keys), size=px.size, p=share / share.sum())
-    yaw = rng.uniform(0, 360, px.size)
-    scale = rng.uniform(size[0], size[1], px.size)
     ground = reg.get("dem")
-    y = ground[row, col] if ground is not None else np.zeros(px.size)
-    return [{"prefab": keys[look[i]], "kind": "scrub", "x": float(px[i]),
-             "z": float(pz[i]), "y": float(y[i]), "yaw": float(yaw[i]),
-             "scale": round(float(scale[i]), 2)} for i in range(px.size)]
+    out = ObjectRows(kind="scrub")
+    parts = []
+    # a 20 km map has 80 million spots at 2.2 m: a strip of them at a time
+    step = max(1, SCATTER_CHUNK // max(1, len(gx)))
+    for a in range(0, len(gz), step):
+        sx, sz = np.meshgrid(gx, gz[a:a + step])
+        px = sx.ravel() + rng.uniform(-0.4, 0.4, sx.size) * spacing
+        pz = sz.ravel() + rng.uniform(-0.4, 0.4, sz.size) * spacing
+        ok = (px >= 0) & (px < w_m) & (pz >= 0) & (pz < h_m) & (rng.random(sx.size) < keep)
+        px, pz = px[ok], pz[ok]
+        col = (px / cell).astype(int).clip(0, area.cols - 1)
+        row = ((h_m - pz) / cell).astype(int).clip(0, area.rows - 1)
+        on = mask[row, col]
+        px, pz, row, col = px[on], pz[on], row[on], col[on]
+        look = rng.choice(len(keys), size=px.size, p=share / share.sum())
+        yaw = rng.uniform(0, 360, px.size)
+        scale = rng.uniform(size[0], size[1], px.size)
+        y = ground[row, col] if ground is not None else np.zeros(px.size)
+        parts.append(ObjectRows(keys, look, px, y, pz, yaw, np.round(scale, 2), kind="scrub"))
+    return concat_rows(parts, out)
 
 
-# On a big map the bush budget spread evenly is no scrub at all: 30,000 on the 60
-# km2 of scrub of the 20 km Point Sur map is one bush per 2,000 m2. Past this
-# widening of the spacing the fill keeps it there and covers the scrub nearest
-# the roads, trails and buildings instead, as far out as the budget reaches,
+# Under a bush limit (output.limits.bushes) on a big map: the limit spread evenly is no
+# scrub at all: 30,000 on the 60 km2 of scrub of the 20 km Point Sur map is one bush per
+# 2,000 m2. Past this widening of the spacing the fill keeps it there and covers the
+# scrub nearest the roads, trails and buildings instead, as far out as the budget
+# reaches,
 # with a ragged far edge. (The 5 km test window widens about 3.5 times.)
 SCRUB_WIDEN_MAX = 4.0
 SCRUB_EDGE_M = 60.0
@@ -722,17 +728,19 @@ def _distance_to_ways(reg, area, step_m=8.0):
 
 
 def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
-                    max_count=SCRUB_MAX_BUSHES):
+                    max_count=None):
     """Bushes filling the scrub-biome cells in each biome's style (SCRUB_STYLES:
     looks, spacing by density class, size). `scrub_codes` maps biome code ->
-    style (a plain set of codes means 'scrub'). Above max_count bushes every
-    spacing grows by the same factor, so the fill thins evenly and density
-    classes and styles keep their contrast; past SCRUB_WIDEN_MAX times it stops
-    growing and the scrub nearest the roads, trails and buildings is filled
-    (`reg` road_bed, buildings). Returns World Editor CSV rows."""
+    style (a plain set of codes means 'scrub'). Above max_count bushes (None:
+    no limit) every spacing grows by the same factor, so the fill thins evenly
+    and density classes and styles keep their contrast; past SCRUB_WIDEN_MAX
+    times it stops growing and the scrub nearest the roads, trails and
+    buildings is filled (`reg` road_bed, buildings). Returns World Editor CSV
+    rows."""
     import numpy as np
-    if biome_id is None or not scrub_codes:
-        return []
+    none = ObjectRows(kind="scrub")
+    if biome_id is None or not scrub_codes or max_count == 0:
+        return none
     if not isinstance(scrub_codes, dict):
         scrub_codes = {c: "scrub" for c in scrub_codes}
     parts = []                         # (mask, spacing, size, looks)
@@ -748,7 +756,7 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
             parts += [(mask & (density_class == cls), sp, size, looks)
                       for cls, sp in spacing.items()]
     if not parts:
-        return []
+        return none
     cell2 = float(area.cell_m) ** 2
     # expected count: covered area / spacing^2 per part
     expect = sum(float(m.sum()) * cell2 / (sp * sp) for m, sp, _, _ in parts)
@@ -759,25 +767,23 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
     if ways is not None:
         grow = SCRUB_WIDEN_MAX
     rng = np.random.default_rng(seed)
-    out = []
-    for m, sp, size, looks in parts:
-        out += _scatter(m, sp * grow, area, reg, rng, size=size, looks=looks)
+    out = concat_rows([_scatter(m, sp * grow, area, reg, rng, size=size, looks=looks)
+                       for m, sp, size, looks in parts], none)
     if ways is not None and len(out) > max_count:
         dist, k = ways
         cell = float(area.cell_m) * k
-        x, z = (np.array([r[a] for r in out]) for a in ("x", "z"))
+        x, z = out.x, out.z
         row = ((area.rows * float(area.cell_m) - z) / cell).astype(int).clip(0, dist.shape[0] - 1)
         col = (x / cell).astype(int).clip(0, dist.shape[1] - 1)
         far = dist[row, col] + rng.uniform(0, SCRUB_EDGE_M, len(out))
-        out = [out[i] for i in np.sort(np.argsort(far, kind="stable")[:max_count])]
+        out = out.take(np.sort(np.argsort(far, kind="stable")[:max_count]))
     if max_count and len(out) > max_count:   # jitter/edges can overshoot a little
-        keep = np.sort(rng.choice(len(out), max_count, replace=False))
-        out = [out[i] for i in keep]
+        out = out.take(np.sort(rng.choice(len(out), max_count, replace=False)))
     return out
 
 
 def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
-                          dune_fields=None, canopy=None, max_count=0, stats=None,
+                          dune_fields=None, canopy=None, max_count=None, stats=None,
                           sand=None):
     """Low bushes on vegetated dunes (enfusion.dune_mask) and single bushes
     across grass-kind biomes. Returns (dune rows, grass rows).
@@ -787,47 +793,30 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
     stand's top, more at a big stand's maxima, size and model by the canopy
     height); ground the raster does not survey keeps the even grid
     (DUNE_BUSHES, GRASSLAND_BUSHES), as does all of it without a raster. Past
-    `max_count` (0: no limit) the stand bushes thin by stands.stand_priority:
+    `max_count` (None: no limit) the stand bushes thin by stands.stand_priority:
     the tops of the dune stands, then of every stand of STAND_KEEP_M2 or more,
     then the other tops, then the other spots. `stats` (a dict) gets the counts.
 
     The grass of the profile's dune fields (enfusion.dune_field_masks) takes
-    the dune scatter on its dune grass and no grass bushes at all, and the
-    dune bushes inside a field are thinned so the two together are no more
-    than the map had without the fields: the bushes move, none are added.
-    `sand` (beach.sand_mask, profile output.beach) is open beach: no dune
-    bushes on it."""
+    the dune scatter on its dune grass and no grass bushes at all. `sand`
+    (beach.sand_mask, profile output.beach) is open beach: no dune bushes on it."""
     from .enfusion import dune_field_masks
     if biome_id is None:
-        return [], []
+        return ObjectRows(kind="scrub"), ObjectRows(kind="scrub")
     field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
                              ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None)
     dunes, grass = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field,
                                      canopy, max_count, stats, sand=sand)
-    if not field:
-        return dunes, grass
-    d0, g0 = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, {},
-                               canopy, max_count, None, sand=sand)
-    cell = float(area.cell_m)
-    h_m = area.rows * cell
-
-    def in_field(r):
-        row = min(max(int((h_m - r["z"]) / cell), 0), area.rows - 1)
-        col = min(max(int(r["x"] / cell), 0), area.cols - 1)
-        return bool(field["field"][row, col])
-    inside = [r for r in dunes if in_field(r)]
-    outside = [r for r in dunes if not in_field(r)]
-    room = len(d0) + len(g0) - len(outside) - len(grass)
-    if room < 0:                       # the grid's jitter: never more than before
-        grass, room = _thin(grass, len(grass) + room, seed=seed + 4), 0
-    inside = _thin(inside, room, seed=seed + 3)
-    if stats is not None:
-        stats.update(field_bushes=len(inside))
-    return outside + inside, grass
+    if field and stats is not None:
+        cell = float(area.cell_m)
+        row = ((area.rows * cell - dunes.z) / cell).astype(int).clip(0, area.rows - 1)
+        col = (dunes.x / cell).astype(int).clip(0, area.cols - 1)
+        stats.update(field_bushes=int(field["field"][row, col].sum()))
+    return dunes, grass
 
 
 def _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field,
-                      canopy=None, max_count=0, stats=None, sand=None):
+                      canopy=None, max_count=None, stats=None, sand=None):
     """open_ground_instances' two scatters, with the dune-field masks `field`
     ({} for none): on the lidar shrub stands with `canopy`, else the grid."""
     import numpy as np
@@ -863,7 +852,7 @@ def _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field,
     prio = stand_priority(spots["rank"], spots["stand_m2"], rng,
                           first=on_dune & (spots["rank"] == 0))
     order = np.argsort(-prio, kind="stable")
-    if max_count:
+    if max_count is not None:
         order = order[:max(0, max_count - len(g_dunes) - len(g_grass))]
     order = np.sort(order)
     x, z, h = spots["x"][order], spots["z"][order], spots["height"][order]
@@ -872,11 +861,12 @@ def _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field,
     yaw = rng.uniform(0, 360, len(x))
     ground = reg.get("dem")
     y = ground[row, col] if ground is not None else np.zeros(len(x))
-    dunes, grass = list(g_dunes), list(g_grass)
-    for i in range(len(x)):
-        (dunes if on_dune[i] else grass).append(
-            {"prefab": keys[i], "kind": "scrub", "x": float(x[i]), "z": float(z[i]),
-             "y": float(y[i]), "yaw": float(yaw[i]), "scale": float(scale[i])})
+    stand = ObjectRows.from_rows(
+        [{"prefab": k, "x": 0, "y": 0, "z": 0, "yaw": 0, "scale": 1} for k in dict.fromkeys(keys)],
+        kind="scrub")
+    code = {k: i for i, k in enumerate(stand.names)}
+    rows = ObjectRows(stand.names, [code[k] for k in keys], x, y, z, yaw, scale, kind="scrub")
+    dunes, grass = g_dunes + rows.take(on_dune), g_grass + rows.take(~on_dune)
     if stats is not None:
         stats.update(lidar_stands=n_stands, stand_spots=int(len(spots["x"])),
                      stands_with_bush=int(len(np.unique(spots["stand"][order]))),
@@ -890,54 +880,37 @@ def _thin(rows: list, count: int, seed: int = 2) -> list:
     if len(rows) <= count:
         return rows
     keep = np.sort(np.random.default_rng(seed).choice(len(rows), count, replace=False))
-    return [rows[i] for i in keep]
-
-
-def _gate_free_biome_id(profile, biome_id, ndvi, area):
-    """biome_id as the NDVI rule alone would have opened the scrub (no lidar
-    gate: imagery.open_scrub_to_grass on the gated grid opens what the gate
-    kept), or None when no lidar gate applies to this profile."""
-    from .enfusion import canopy_path
-    img = (getattr(profile, "sources", None) or {}).get("imagery") or {}
-    if (ndvi is None or getattr(ndvi, "shape", None) != getattr(biome_id, "shape", ())
-            or not img.get("enabled")
-            or not img.get("open_scrub_to") or img.get("open_lidar", True) is False
-            or canopy_path(profile) is None):
-        return None
-    from .imagery import open_scrub_to_grass
-    base, opened = open_scrub_to_grass(biome_id, ndvi, profile.biomes, img["open_scrub_to"],
-                                       ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=area.cell_m)
-    return base if opened.any() else None
+    return rows.take(keep) if isinstance(rows, ObjectRows) else [rows[i] for i in keep]
 
 
 def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, canopy=None,
                         stats=None, sand=None):
-    """(dune rows, grass rows) of open_ground_instances, thinned to the open
-    ground's share of max_count: OPEN_GROUND_STAND_SHARE with a lidar canopy
+    """(dune rows, grass rows) of open_ground_instances; with max_count (None: no
+    limit) thinned to the open ground's share of it: OPEN_GROUND_STAND_SHARE with a lidar canopy
     (the bushes on the shrub stands), else OPEN_GROUND_MAX_SHARE. The dune
     fields' bushes and the stand bushes share it."""
     from .profile import dune_fields
-    open_max = int(max_count * (OPEN_GROUND_STAND_SHARE if canopy else OPEN_GROUND_MAX_SHARE))
+    open_max = None if max_count is None else int(
+        max_count * (OPEN_GROUND_STAND_SHARE if canopy else OPEN_GROUND_MAX_SHARE))
     dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi,
                                          dune_fields=dune_fields(getattr(profile, "output", None)),
                                          canopy=canopy, max_count=open_max, stats=stats,
                                          sand=sand)
-    if len(dunes) + len(grass) > open_max:
+    if open_max is not None and len(dunes) + len(grass) > open_max:
         n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))
         dunes, grass = _thin(dunes, n_dunes), _thin(grass, open_max - n_dunes)
     return dunes, grass
 
 
 def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
-                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES, rgb=None) -> dict:
+                 avoid=None, ndvi=None, max_count=None, rgb=None) -> dict:
     """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
     the dune and grassland scatter (open_ground_instances), kept clear of the
-    trees in `avoid`. At most max_count bushes in all, the scrub fill first.
-    The scrub the lidar gate kept (imagery.open_scrub_to_grass) adds no bush:
-    the total stays at what the NDVI rule alone would have given. With the
-    profile's output.beach, the bright beach sand gets no dune bushes
-    (beach.sand_mask; `rgb`, the satellite colours on the grid)."""
-    scrub, dunes, grass = [], [], []
+    trees in `avoid`. At most max_count bushes in all (None, the default: no
+    limit, the spacing decides). With the profile's output.beach, the bright
+    beach sand gets no dune bushes (beach.sand_mask; `rgb`, the satellite
+    colours on the grid)."""
+    scrub = dunes = grass = ObjectRows(kind="scrub")
     stats = {}
     sand = None
     if profile is not None and biome_id is not None:
@@ -949,17 +922,9 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
         canopy = canopy_path(profile)
         dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count,
                                            canopy, stats, sand=sand)
-        room = max_count - len(dunes) - len(grass)
-        base = _gate_free_biome_id(profile, biome_id, ndvi, area)
-        if base is not None:
-            d0, g0 = _open_ground_capped(base, area, reg, profile, ndvi, max_count, canopy,
-                                         sand=sand)
-            s0 = scrub_instances(base, density_class, area, reg, _scrub_codes(profile.biomes),
-                                 max_count=max_count - len(d0) - len(g0))
-            room = min(room, len(s0) + len(d0) + len(g0) - len(dunes) - len(grass))
-            del base, d0, g0, s0
+        room = None if max_count is None else max(0, max_count - len(dunes) - len(grass))
         scrub = scrub_instances(biome_id, density_class, area, reg,
-                                _scrub_codes(profile.biomes), max_count=max(room, 0))
+                                _scrub_codes(profile.biomes), max_count=room)
         # every bush, before the trees clear their spots: the lidar tree step
         # (bundle_trees.place_lidar_trees) filters scrub.csv again from this
         write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub_all.csv"))
@@ -985,12 +950,15 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     from .enfusion import canopy_path, lone_tree_cap
     lidar = canopy_path(profile) is not None
     land = reg.get("land")
+    from .limits import profile_limits
+    limits = profile_limits(profile)
     max_trees = lone_tree_cap(profile, None if land is None else
                               float(land.sum()) * area.cell_m ** 2 / 1e6, list(area.bounds))
     os.makedirs(out_dir, exist_ok=True)
     shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
-                         dem=reg.get("dem"), shp_dir=shp_dir, roads_layer=roads_layer)
+                         dem=reg.get("dem"), shp_dir=shp_dir, roads_layer=roads_layer,
+                         max_rocks=limits.get("river_boulders"))
     locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug,
                             shp_dir=shp_dir)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
@@ -1000,7 +968,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
                          density_class=density_class, ndvi=ndvi, rgb=rgb,
-                         avoid=_read_rows(trees["files"]["trees_csv"]))
+                         max_count=limits.get("bushes"), avoid=_read_rows(trees["files"]["trees_csv"]))
     report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"],
                          **scrub["counts"]},
               "files": {**water["files"], **locs["files"], **trees["files"],

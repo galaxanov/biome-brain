@@ -311,10 +311,36 @@ def _bundle(tmp_path, groves=True, mapped_tree=None, more_crowns=()):
     return str(b), chm
 
 
-def _build(bundle, chm, scattered=300.0):
+PER_KM2 = 6_000                    # the tree limit these tests turn on (960 trees here)
+
+
+def _build(bundle, chm, scattered=300.0, limits={"trees_per_km2": PER_KM2}):
     """The step as `run` and `bundle-full` call it."""
     return E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
-                                              land_km2=0.16, scattered=scattered)
+                                              land_km2=0.16, scattered=scattered, limits=limits)
+
+
+def test_without_limits_every_crown_is_a_tree_and_forests_keep_their_cover(tmp_path, capsys):
+    from biome_brain import cli
+    crowns = [(x, z) for x in range(310, 395, 16) for z in range(20, 175, 16)]
+    bundle, chm = _bundle(tmp_path, more_crowns=crowns)
+    _build(bundle, chm, scattered=None, limits=None)
+    assert "(no limit)" in capsys.readouterr().out
+    rep = _budget(bundle)
+    assert rep["total"] is None and rep["scattered_budget"] is None and rep["notes"] == []
+    assert rep["lone_trees"] == rep["lone"]["candidates"] >= len(crowns)
+    assert rep["grove_areas"] == 2
+    for ft, _b, scale, p in _areas(bundle):                    # closed canopy: 0.9 of it or more
+        if ft == "coniferous" and p.contains(Point(75, 200)):
+            assert scale > 0.85
+    assert _planted(bundle) > 2 * 960                          # far over the old total
+    free = _snapshot(bundle)
+    # a number set later limits the lone trees, and `none` takes it away again
+    assert cli.main(["trees", bundle, "--scattered", "150"]) == 0
+    assert _budget(bundle)["lone_trees"] < rep["lone_trees"]
+    assert cli.main(["trees", bundle, "--scattered", "none"]) == 0
+    assert _snapshot(bundle) == free
+    capsys.readouterr()
 
 
 def _areas(bundle):
@@ -427,7 +453,7 @@ def test_forests_and_lone_trees_add_up_to_the_one_total(tmp_path):
     bundle, chm = _bundle(tmp_path, groves=False, more_crowns=in_the_scrub)
     _build(bundle, chm)
     rep = _budget(bundle)
-    total = E.FOREST_TREES_PER_KM2_MAX * 0.16
+    total = PER_KM2 * 0.16
     assert rep["total"] == total == 960
     lone = len(_rows(bundle, "trees.csv"))
     assert lone == rep["lone_trees"] >= len(in_the_scrub) > 0.1 * total
@@ -524,9 +550,10 @@ def test_lone_trees_never_take_what_the_thinnest_forest_needs(tmp_path):
     # number near the total the lone trees used to push the map over it
     crowns = [(x, z) for x in range(228, 395, 12) for z in range(16, 176, 12)]
     bundle, chm = _bundle(tmp_path, groves=False, more_crowns=crowns)
-    total = E.FOREST_TREES_PER_KM2_MAX * 0.02                  # 120 trees
+    total = PER_KM2 * 0.02                  # 120 trees
     E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
-                                       land_km2=0.02, scattered=10 ** 9)
+                                       land_km2=0.02, scattered=10 ** 9,
+                                       limits={"trees_per_km2": PER_KM2})
     rep = _budget(bundle)
     lone = len(_rows(bundle, "trees.csv"))
     assert rep["total"] == rep["scattered_budget"] == total
@@ -755,7 +782,9 @@ def test_the_ground_tests_run_once_for_groves_and_lone_trees(tmp_path, monkeypat
 # -- the numbers -----------------------------------------------------------------
 
 def test_tree_total_and_scattered_budget():
-    assert E.tree_total(None) == E.FOREST_TREE_BUDGET == 60_000
+    assert E.tree_total(None) is None and E.tree_total({}, 100.0) is None      # no limit
+    assert E.scattered_budget(None) is None and E.scattered_budget(None, 50) == 50
+    assert E.tree_total({"trees": 60_000}) == 60_000
     assert E.scattered_budget(60_000) == 6_000                 # a tenth, as the cap was before
     assert E.scattered_budget(60_000, 120_000) == 60_000       # never more than the map holds
     # scales are written to 3 decimals; cut off, they can only plant less
@@ -767,20 +796,21 @@ def test_tree_total_and_scattered_budget():
     assert E.scattered_budget(1_120_704, 120_000) == 120_000
     assert E.scattered_budget(60_000, 0) == 0
     assert E.forest_budget(60_000, 6_000) == 54_000
-    assert E.forest_budget(0, 500) == 0                        # no limit stays no limit
+    assert E.forest_budget(None, 500) is None                  # no limit stays no limit
     assert E.forest_budget(100, 500) == 1
     # the factor that makes a list of (trees at scale 1, share) plant a budget
     trees = [(1000.0, 1.0), (2000.0, 0.5)]
     assert E._density_factor(trees, 5000) == 1.0               # they fit
+    assert E._density_factor(trees, None) == 1.0
     f = E._density_factor(trees, 500)
     assert E._planted(trees, f) == pytest.approx(500, rel=1e-6)
 
 
-def test_tree_total_with_lidar_is_per_km2_of_land(tmp_path):
-    chm = Canopy(20, 20).write(tmp_path / "c.tif")
-    assert E.tree_total(chm, 2.5) == 15_000
-    assert E.tree_total(chm, None, [0, 0, 2000, 1000]) == 12_000
-    assert E.tree_total(str(tmp_path / "missing.tif"), 2.5) == 60_000
+def test_tree_total_per_km2_of_land():
+    per = {"trees_per_km2": 6_000}
+    assert E.tree_total(per, 2.5) == 15_000
+    assert E.tree_total(per, None, [0, 0, 2000, 1000]) == 12_000
+    assert E.tree_total({**per, "trees": 9_000}, 2.5) == 9_000     # the smaller one
 
 
 _PROFILE = """\
@@ -808,7 +838,11 @@ def test_profile_scattered_trees_is_a_validated_number(tmp_path):
             _profile(tmp_path, "{scattered_trees: %s}" % bad)
     here = os.path.dirname(os.path.abspath(__file__))
     big = load_profile(os.path.join(here, "..", "profiles", "point-sur-20k.yaml"))
-    assert big.output["scattered_trees"] == 120_000
+    assert "scattered_trees" not in big.output and E.scattered_setting(big) is None
+    assert E.scattered_setting(_profile(tmp_path, "{scattered_trees: none}")) is None
+    assert E.scattered_setting(_profile(tmp_path, "{limits: {scattered_trees: 70}}")) == 70
+    assert E.scattered_setting(_profile(
+        tmp_path, "{scattered_trees: 80, limits: {scattered_trees: 70}}")) == 80
 
 
 def test_scattered_trees_is_a_count_not_a_share_and_finite(tmp_path, capsys):
@@ -855,27 +889,27 @@ def test_a_number_for_the_whole_lidar_map_is_not_used_where_it_does_not_fit(tmp_
     p.write_text(_BIG_MAP % chm)
     prof = load_profile(str(p))
     assert E.scattered_setting(prof) == E.scattered_setting(prof, whole) == 120_000
-    assert E.lone_tree_cap(prof, 186.8, whole) == 120_000      # of 1.12 million
+    assert E.lone_tree_cap(prof, 186.8, whole) == 120_000
     notes: list = []
-    assert E.scattered_setting(prof, window, notes) is None    # a window: a tenth of its own total
+    assert E.scattered_setting(prof, window, notes) is None    # a window: left aside
     assert len(notes) == 1 and "window" in notes[0]
-    assert E.lone_tree_cap(prof, 15.0, window) == 9_000        # not the window's whole 90,000
-    # the same profile on a PC without the lidar raster: the 60,000-tree total,
-    # and 6,000 lone trees as on any map without lidar, not all 60,000
+    assert E.lone_tree_cap(prof, 15.0, window) is None
+    # the same profile on a PC without the lidar raster: left aside too
     p.write_text(_BIG_MAP % (str(tmp_path / "missing.tif").replace("\\", "/")))
     prof = load_profile(str(p))
     notes = []
     assert E.scattered_setting(prof, whole, notes) is None
     assert len(notes) == 1 and "missing" in notes[0]
-    assert E.lone_tree_cap(prof, 186.8, whole) == 6_000
-    assert E.lone_tree_cap(prof, None) == 6_000
+    assert E.lone_tree_cap(prof, 186.8, whole) is None
 
 
 def test_lone_tree_cap_of_a_profile(tmp_path):
-    assert E.lone_tree_cap(_profile(tmp_path, "{}"), None) == 6_000
-    assert E.lone_tree_cap(_profile(tmp_path, "{}"), 3.0) == 6_000        # no lidar: per map
+    assert E.lone_tree_cap(_profile(tmp_path, "{}"), 3.0) is None
+    assert E.lone_tree_cap(_profile(tmp_path, "{limits: {trees: 60000}}"), 3.0) == 6_000
+    assert E.lone_tree_cap(_profile(tmp_path, "{limits: {trees_per_km2: 6000}}"), 3.0) == 1_800
     assert E.lone_tree_cap(_profile(tmp_path, "{scattered_trees: 900}"), None) == 900
-    assert E.lone_tree_cap(_profile(tmp_path, "{scattered_trees: 90000}"), None) == 60_000
+    assert E.lone_tree_cap(_profile(tmp_path, "{scattered_trees: 90000, limits: {trees: 60000}}"),
+                           None) == 60_000
 
 
 # -- no lidar: as before, but one total ------------------------------------------
@@ -895,7 +929,12 @@ def test_without_lidar_the_trees_are_untouched_and_come_out_of_the_map_budget(tm
     (obj / "trees_osm.csv").write_text("")
     (obj / "scrub.csv").write_text('"PLACEHOLDER_BUSH_A" 5.000 10.000 5.000 0.000 0 0 1\n')
 
+    # no limit: planted at the density class, whatever the total
     assert E.write_bundle_vegetation_outlines(str(tmp_path)) == 1
+    rep = _budget(str(tmp_path))
+    assert rep["total"] is None and rep["forest_trees"] == 360 * 500 and rep["lone_trees"] == 3000
+    # with one the lone trees come out of it
+    assert E.write_bundle_vegetation_outlines(str(tmp_path), limits={"trees": 60_000}) == 1
     assert (obj / "trees.csv").read_text() == rows              # not re-placed, not thinned
     assert not (obj / "scrub_all.csv").exists()                # bushes left alone
     assert (obj / "scrub.csv").read_text().count("\n") == 1

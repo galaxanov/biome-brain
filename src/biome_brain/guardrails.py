@@ -23,6 +23,7 @@ import re
 import numpy as np
 
 from .area import TerrainArea
+from .limits import count_limit
 from .roadlayer import tag_for_highway
 
 RAIL_CLASSES = frozenset({"motorway", "motorway_link", "trunk", "trunk_link",
@@ -45,9 +46,8 @@ SIDE_ROAD_MARGIN_M = 1.5      # a joining road keeps its width plus this open
 MAX_GRADE = 0.12              # a steeper "road" is a dip at a bridge nobody built
 SPAN_M = 3.0                  # the road this far over the bare ground: a span
 MAPPED_NEAR_M = 6.0           # a worked-out rail this close to a mapped one goes
-RAIL_MAX = 3000
 RAIL_SAG_M = 0.3              # a piece may cut this far across a bend
-DROP_STEP_M = 0.5             # over RAIL_MAX: ask for a deeper drop, in these steps
+DROP_STEP_M = 0.5             # over the limit: ask for a deeper drop, in these steps
 DROP_LIMIT_M = 12.0
 CSV_NAME = "guardrails.csv"
 
@@ -208,19 +208,18 @@ def _mapped_rails(objects_dir: str, area: TerrainArea):
 
 
 def guardrail_rows(layer_path: str, dem: np.ndarray, area: TerrainArea, entry: dict, *,
-                   bridges=(), mapped=None) -> tuple[list, dict]:
+                   bridges=(), mapped=None, cap=None) -> tuple[list, dict]:
     """(CSV rows, report) for the rails of a roads.layer with the mapping's
-    `guardrail` entry. Over the entry's `max` pieces the drop asked for is
-    raised DROP_STEP_M at a time until they fit."""
+    `guardrail` entry. Over the entry's `max` pieces (else `cap`; None: no
+    limit) the drop asked for is raised DROP_STEP_M at a time until they fit."""
     from .objects import _dem_height, _entry_pieces, _lines_of, piece_rows, walk_pieces
     left, bottom, _r, _t = area.bounds
     reg = {"dem": dem}
     lengths = [ln for _p, ln in _entry_pieces(entry, 3.0)]
-    cap = entry.get("max", RAIL_MAX)
-    cap = RAIL_MAX if cap is None else int(cap)
+    cap = count_limit(entry.get("max", cap), 'the "max" of guardrail')
     rep = {"pieces": 0, "runs": 0, "length_m": 0.0, "mapped_m": 0.0,
            "drop_m": float(entry.get("drop_m", DROP_M) or DROP_M)}
-    if not lengths or cap <= 0:
+    if not lengths or cap == 0:
         return [], rep
     tol = entry.get("slope_tol_m")
 
@@ -238,7 +237,7 @@ def guardrail_rows(layer_path: str, dem: np.ndarray, area: TerrainArea, entry: d
         for run in runs:
             pieces += walk_pieces([(x + left, z + bottom, y) for x, z, y in run], lengths,
                                   tol=tol, max_sag=RAIL_SAG_M)
-        if len(pieces) <= cap or rep["drop_m"] >= DROP_LIMIT_M:
+        if cap is None or len(pieces) <= cap or rep["drop_m"] >= DROP_LIMIT_M:
             break
         rep["drop_m"] += DROP_STEP_M
     rows = piece_rows(pieces[:cap], entry, "guardrail", area, reg)
@@ -259,7 +258,8 @@ def write_guardrails(layer_path: str, dem: np.ndarray, area: TerrainArea,
         mapping = objects.resolve_mapping(objects_dir)
     rows, rep = guardrail_rows(layer_path, dem, area, mapping.get("guardrail") or {},
                                bridges=_bridge_roads(objects_dir),
-                               mapped=_mapped_rails(objects_dir, area))
+                               mapped=_mapped_rails(objects_dir, area),
+                               cap=objects.limit_of(mapping, "guardrails"))
     path = os.path.join(objects_dir, CSV_NAME)
     if not rows:
         # an empty file, not none: the build script copies the bundle over

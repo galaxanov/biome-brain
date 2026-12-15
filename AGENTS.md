@@ -99,13 +99,13 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      model's pivot, shifted so the model sits on the outline; the building
      itself does not move. OSM `building=house`/`garage`/`barn`... picks a
      house or an outbuilding; untagged outlines of 45-450 m2 get 60% houses.
-     Outlines under 4 m2 are left out. The doors, windows and furniture inside
-     all buildings together stay under `_settings.building_entity_budget`
-     (60,000): over it, buildings first take the plainest model of their kind
-     (a house stays a house, never an open roof without walls), then the
-     plainest model with walls, then the smallest are left out. The export
-     prints how many, and `report.json` `objects.notes.buildings.plainer` and
-     `objects.dropped.over_budget` hold the counts.
+     Outlines under 4 m2 are left out. Under a
+     `building_entities` limit (Count limits below; none by default) buildings
+     first take the plainest model of their kind (a house stays a house, never
+     an open roof without walls), then the plainest model with walls, then the
+     smallest are left out. The export prints how many, and `report.json`
+     `objects.notes.buildings.plainer` and `objects.dropped.over_budget` hold
+     the counts.
    - `fences.csv`, `walls.csv`: pieces laid end to end along each mapped line
      (3 and 6 m fence pieces, 4 and 8 m wall pieces), cut at corners over 20
      degrees, the short piece where the ground rises more than `slope_tol_m`
@@ -117,23 +117,23 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      trail on its surface is moved sideways off it, to half the road width plus
      0.5 m from the centreline (`ROAD_SIDE_M`); a piece whose middle is still on
      a road (squeezed between two) is left out (`report.json`
-     `objects.notes.fence.moved_off_road` / `dropped_on_road`). At most 6,000 fence and 1,500 wall
-     pieces (an entry's `max`, the same default without one; the lines
-     farthest from any building go first; `"max": 0` turns a class off).
+     `objects.notes.fence.moved_off_road` / `dropped_on_road`). Under a limit
+     (none by default) the lines farthest from any building go first; `"max": 0`
+     in an entry turns a class off.
    - `powerlines.csv`: a pole at every mapped pole of a line and evenly between
      them (50 m apart, 35 m on minor lines, 80 m for lines with mapped towers;
      `spacing_m`), no wires. Ways of a line that meet end to end are laid as
      one, and two poles closer than 2 m are one. A filled-in pole on a road
      slides along its line (up to 15 m) until it is 1 m off the road's edge.
-     `powertowers.csv`: mapped poles on no line. At most 1,500 poles in both
-     files together (`power_pole`'s `max`): over it the filled-in spans widen,
+     `powertowers.csv`: mapped poles on no line. Under a `power_poles`
+     limit (both files together; none by default) the filled-in spans widen,
      then every k-th pole is kept.
-   - `sites.csv` (at most 500 rows): lighthouse, water towers (only a
+   - `sites.csv`: lighthouse, water towers (only a
      `man_made=water_tower` with `height` or `tower:*`; the rest are ground
      tanks), storage and water tanks (model by the mapped width; a tank point
      inside a building outline takes that outline's), masts, latrines, picnic
      tables, and a picnic table per camp or picnic site (one per 600 m2 of a
-     mapped camp ground, at most 10), 2 m off roads, 4 m off waterways
+     mapped camp ground), 2 m off roads, 4 m off waterways
      (`rivers.geojson`/`water.geojson` of a features export) and on ground no
      steeper than 25%; a camp site mapped on a road is moved up to 12 m. Two
      structures of a kind closer than the model's width are one. No campfire
@@ -148,8 +148,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      another road joins, none on bridges. The paved edge of the drop search
      is the class's own stock generator (Highway 1: 4 m off the centre), not
      the drawn asphalt, while the rail stands 0.75 m off the drawn asphalt
-     (5.75 m on the 10 m wide striped Highway 1). At most 3,000 pieces
-     (`guardrail.max`; over that the drop is raised 0.5 m at a time). A mapped
+     (5.75 m on the 10 m wide striped Highway 1). Under a
+     `guardrails` limit (none by default) the drop is raised 0.5 m at a time. A mapped
      `barrier=guard_rail` is laid as mapped. With no rail the file is written
      empty (not deleted), so an `-Update` build does not place the old rails
      from the addon's copy of the bundle.
@@ -214,8 +214,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    plugin's seat; uphill corners at most 1.2 m buried), a second model on
    long or L-shaped outlines, two side-by-side narrow shops as one, shops
    set to their street side. A model crowding a neighbour or the road is
-   tried smaller and shifted, else left out. `building_entity_budget: none`
-   turns the budget off. `report.json` `objects.town` holds roles, model
+   tried smaller and shifted, else left out. Under a `building_entities`
+   limit (none by default) the smallest are left out. `report.json` `objects.town` holds roles, model
    kinds, fill, IoU, float and bury quantiles; `objects.notes.buildings`
    the counts (`merged`, `front`, `second`, `shifted`, `crowded_left_out`,
    `bury`, `float`). Every other profile keeps the size-bucket pick above
@@ -257,7 +257,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    go to `objects/roadside_fences.geojson` when the sources are gathered;
    the pieces go into `objects/roadside_fences.csv`, a class of its own
    (`roadside_fence` in `prefab_mapping.json`: PoleFence_02, 8 m and 4 m
-   pieces, `max` 3,000; the Workbench plugin imports the file like
+   pieces; the Workbench plugin imports the file like
    `fences.csv`), laid whatever happened to the mapped fences' source, so a
    build and `biome-brain objects <bundle>` give the same rows (`report.json`
    `objects.roadside_fences`: `pieces`, `left_out_cap`;
@@ -291,8 +291,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    parking lots over 800 m2; mapped `highway=street_lamp` anywhere. Benches
    on the median of a `median_roads` street (40 m) and on the sea side of a
    `beach_roads` street (45 m, facing the sea), mapped benches and bins, and
-   a bin by every third bench and fifth lamp (into `sites.csv`). No cap on
-   any of them. Sources: `objects/garden_lines.geojson` and
+   a bin by every third bench and fifth lamp (into `sites.csv`). No count
+   limit on any of them. Sources: `objects/garden_lines.geojson` and
    `objects/street_furniture.geojson` (removed when the option is off);
    `report.json` `objects.streetscape` (pieces) and
    `objects.streetscape_sources` (lengths, counts, notes). No parked cars:
@@ -320,18 +320,18 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `rivers.geojson` (waterway lines), `locations.geojson` + `locations.csv`
    (named places), `trees.csv`, and `scrub.csv`. `trees.csv` holds lone trees: OSM
    `natural=tree`/`tree_row`, plus satellite-found field trees when the
-   imagery refine is on (satellite ones thinned evenly to the cap below; OSM
-   trees all stay, wherever they stand, a forest area included, and count as
-   lone trees). One tree total covers the forests and the lone trees: 60,000
-   per map, or with a lidar canopy raster (`sources.canopy.path`, made by
-   `biome-brain lidar-canopy`) 6,000 per km2 of land. `output.scattered_trees: <N>`
-   is how many of those stand outside the mapped forests (default: a tenth of
-   the total, so 6,000 without lidar; `point-sur-20k` sets 120,000); the
-   forests are scaled to the total less the lone trees placed. N is a count
-   of trees for the whole map (not a share: 0.1 is refused; 0 = none, no
-   groves either). It is left aside for the default tenth when the build is a
-   `--window` of the profile's `aoi`, or when the profile's canopy raster is
-   missing (the build prints a note).
+   imagery refine is on (OSM trees all stay, wherever they stand, a forest area included, and count as
+   lone trees). There is no limit on trees: each
+   forest area is planted at its density class, or with a lidar canopy raster
+   (`sources.canopy.path`, made by `biome-brain lidar-canopy`) at its real
+   canopy cover, and every crown found outside is a lone tree.
+   `output.scattered_trees: <N>` is the most trees that may stand outside the
+   mapped forests (a count for the whole map, not a share: 0.1 is refused;
+   0 = none, no groves either). It is left aside when the build is a `--window`
+   of the profile's `aoi`, or when the profile's canopy raster is missing (the
+   build prints a note). With a tree total (`output.limits.trees` or
+   `trees_per_km2`) the lone trees come out of it and the forests are scaled to
+   what is left; N is then a tenth of the total when it is not set.
    With a lidar canopy the lone trees come from the lidar, not the imagery:
    one per crown top (5 m or taller, 4 m apart; wires, poles and brush left
    out) outside the final forest areas, off roads, water, buildings, the
@@ -342,15 +342,13 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    of 1,000 m2 or more outside the mapped forests becomes forest area (a
    grove: the biome of the forest it touches and that biome's own forest
    type, else the most widespread `deciduous` biome; it replaces scrub),
-   planted and counted like any forest area (area x 500/ha x its scale), and
-   is paid from the same N before the lone trees. Groves are planted whenever
-   N is over 0: if they alone pass N, no lone trees are placed and
+   planted and counted like any forest area (area x 500/ha x its scale), and under an N is paid from it before the lone trees. Groves are planted unless N is 0: if they alone pass N, no lone trees are placed and
    `tree_budget.json` says so. When N is too small for every crown, the 250 m
    squares take turns; in each, trees in open country go before those within
    16 m of a forest, the biggest first. Lone trees never take what the forest
    areas need at their lowest scale (0.02). Scrub bushes in a grove or within 2.5 m
    of a lone tree are dropped (`objects/scrub_all.csv` keeps the full list).
-   `handoff/tree_budget.json` records the sums (`total`, `forest_trees`,
+   `handoff/tree_budget.json` records the sums (`total`, null for no limit, `forest_trees`,
    `lone_trees`, `grove_trees`, why crowns were dropped, `lone.osm_in_forest`,
    `notes`: a number left aside, lone trees held back, a map over its total).
    `biome-brain trees <bundle> [--scattered N] [--year YYYY]` places a built
@@ -367,8 +365,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `scrub.csv` fills the scrub biomes with single bushes
    (jittered grid, 1.8–2.8 m apart by density class, none on cliffs over 65°),
    as `PLACEHOLDER_BUSH_A/B/C` rows mapped by `bush_a/b/c` in
-   `prefab_mapping.json`, at most 40,000 per map (the spacing widens past
-   that). Chaparral and coastal sage scrub biomes take big mounded bushes
+   `prefab_mapping.json`. The spacing decides how many: no limit by default. Chaparral and coastal sage scrub biomes take big mounded bushes
    instead (`PLACEHOLDER_CHAPARRAL_A/B/C`, mapped by `chaparral_a/b/c`;
    4.5–7 m apart, coastal sage at half size 4–5.8 m apart). It also holds a light scatter of low bushes on
    vegetated dunes and single bushes across grass biomes. With a lidar
@@ -381,20 +378,19 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    under 1 m bush_b/c (scale 0.85), 1-2 m bush_a (up to 1.3), from 2 m
    chaparral_a (0.5-0.8), each times a random 0.85-1.15. Ground the raster
    does not survey, and every map without a canopy, keeps the even grid (7 m
-   on dunes, 16 m on grass). The 40,000 counts every bush. The open ground
+   on dunes, 16 m on grass). Under an
+   `output.limits.bushes` (it counts every bush) the open ground
    gets at most a quarter of it with a canopy (a tenth without), and the
    scrub fill takes the rest. Under that cap the bushes go in this order:
    every dune stand's top, then the top of every stand of 1,000 m2 or more,
    then the other stands' tops (the bigger ones more often, weighted by the
-   root of the area), and only then second and later spots. The dune
-   fields' bushes come out of the same open-ground share: a field's dune
-   grass takes dune bushes on its stands, its other grass none, and the
-   field run is thinned to the count the map has without the fields.
+   root of the area), and only then second and later spots. A dune field's dune grass
+   takes dune bushes on its stands, its other grass none.
    `report.json` `features.open_ground` holds `lidar_stands`,
    `stands_with_bush`, `stand_spots`, `stand_bushes`, `grid_bushes` (and
    `field_bushes` with dune fields). Point Sur window: about 10,000
    open-ground bushes on lidar stands, every stand of 1,000 m2 or more
-   included; the scrub fill goes from about 36,000 to 30,000. Objects, fences and
+   included (measured under the old limit of 40,000). Objects, fences and
    roads are clipped to the map square. `--features` also writes
    `<profile>/rivers.layer`: one spline per river/stream/canal in flow
    direction, Y on the channel bed and never rising downstream, and cuts each
@@ -493,10 +489,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      `objects/handplaced_sites.json`. A re-pick of a bundle away from the
      checkout uses that copy and says so. A profile with no site folder
      writes no hand-placed files.
-   - It writes `objects/handplaced.csv`: clipped to the map square, at most
-     3,000 rows per map (`_settings.handplaced_max` or
-     `output.objects.handplaced_max`, a whole number that may lower the cap,
-     not raise it; a wrong value, or a `placements` that is not true, false
+   - It writes `objects/handplaced.csv`: clipped to the map square (no limit on
+     rows unless `output.limits.handplaced` or `output.objects.handplaced_max`
+     sets one; a wrong value, or a `placements` that is not true, false
      or a folder, stops the profile load; a relative folder is read from the
      profile file's own folder). Y is the shipped heightmap as the
      Workbench terrain holds it, plus the offset. A row with an offset
@@ -510,11 +505,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      overlaps it by over 1 m2; fence, wall, road-side fence and guard rail
      pieces, site objects (by their width) and poles on a hand-placed
      footprint (1 m around it) are left out; lidar lone trees (3 m) are
-     dropped before the tree cap, so the room goes to other crowns; bushes
+     dropped (before a tree limit, so the room goes to other crowns); bushes
      and boulders (1 m) are taken off.
    - The doors and furniture of hand-placed buildings count in
-     `objects.nested_entities` and are paid from `building_entity_budget`
-     first.
+     `objects.nested_entities` and are paid first from a `building_entities` limit.
    - `report.json` `objects.handplaced` holds `rows`, `sites`, `outside`,
      `unknown_prefabs`, `errors`, `over_cap`, `nested_entities`, `cleared`
      and `problems`. `manifest.json` has a `handplaced` layer row. The
@@ -526,10 +520,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    Forest areas in `handoff/vegetation_outlines.txt` are cut back from the
    roads of `roads.layer` (half the road width plus 1 m), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
-   tree type they touch) and carry a density scale that keeps a
-   map near 60,000 trees, lone trees included (redwood and riparian are
-   thinned least, `FOREST_TYPE_WEIGHT`; with a lidar canopy the scale is each
-   area's canopy cover, thinned alike to 6,000 trees per km2 of land). Forest types are coniferous, deciduous, mixed,
+   tree type they touch) and carry a density scale: with a lidar canopy the
+   area's canopy cover, else that of its density class. Only under a tree
+   limit are they thinned (`FOREST_TYPE_WEIGHT`: redwood and riparian least
+   without lidar). Forest types are coniferous, deciduous, mixed,
    redwood (tall spruce, its birch turned hornbeam for a tanoak/bay
    understory) and riparian (alder and crack willow: a ragged band about 7 m
    beyond each river bank, 6 m along creeks in open ground, cut out of the
@@ -606,9 +600,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    them apart. Cells the lidar did not survey keep the NDVI rule;
    `open_lidar: false` turns the lidar check off. Point Sur window: 179 ha of
    scrub opened by NDVI alone, 38 ha with the lidar (looser: 1.0, 0.6, 0.3
-   gives 90 ha). The scrub the lidar keeps adds no bush: the scrub fill is
-   capped at what the NDVI rule alone would give (`features.export_scrub`,
-   rebuilt from the gated grid, within about 0.2%). `open_lidar` must be
+   gives 90 ha). The scrub the lidar
+   keeps takes bushes like any scrub. `open_lidar` must be
    true or false and the three limits finite numbers (`open_shrub_max`
    0..1, the others 0 or more), else the profile load stops.
    `sources.imagery.satmap_grade` (on in `big-sur` and `point-sur-20k`,
@@ -673,8 +666,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `satellite_map.grade.headland`).
 
    **Outcrops** (`outcrops.py`, off by default and in every profile).
-   `output.objects.outcrops: {enabled: true, max: N}` (`max` a whole number
-   of 0 or more, checked at profile load) writes `objects/outcrops.csv` in
+   `output.objects.outcrops: {enabled: true, max: N}` (`max` a limit, none by default,
+   checked at profile load) writes `objects/outcrops.csv` in
    the last object step (`objects/outcrops.json` holds the setting;
    `biome-brain objects <bundle>` gives the same rows; switching it off
    removes both files and, on a re-pick, the report and manifest rows).
@@ -689,8 +682,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - A group's small rocks keep (r1 + r2)/2 from each other and 0.6 of the
      outcrop's footprint radius from its centre. Rocks keep 3 m off roads,
      4 m off buildings, and stay out of river beds and the sea.
-   - At most 1,500 per map (`max` lowers it); whole groups are dropped,
-     shore groups first.
+   - Under a limit whole groups are dropped, shore groups first.
    - Rows are `"prefab" X Y Z Yaw Pitch Roll Scale`. Pitch and Roll are the
      degrees the model's +Z end and +X side are raised: 0.8 of the slope, a
      combined tilt of at most 35 degrees; cliff pieces stand upright. Y is
@@ -702,6 +694,48 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      `pieces_by_place`, `models`, `left_out_cap`. `ENFUSION_IMPORT.md` lists
      the file. On the 5 km window: 863 rocks (449 on the rock, 414 at the
      shore) when turned on.
+
+   **Count limits** (`limits.py`): there are none. No class of objects is
+   thinned, dropped or made plainer because of how many there are: natural
+   spacing, the placement rules and the real canopy cover decide. A profile
+   turns limits on with `output.limits`, one key per class; a key left out, or
+   `none`, is no limit, 0 places none of the class, and an unknown key or a
+   value that is no whole number stops the profile load:
+   ```yaml
+   output:
+     limits: {building_entities: 60000, bushes: 40000, trees_per_km2: 6000}
+   ```
+   | key | counts | built in until 2026-12-15 |
+   | --- | --- | --- |
+   | `building_entities` | doors, windows and furniture of all buildings | 60,000 |
+   | `fences`, `walls`, `roadside_fences`, `guardrails` | pieces | 6,000, 1,500, 3,000, 3,000 |
+   | `power_poles` | poles, on lines and loose | 1,500 |
+   | `sites`, `camp_tables` | site objects; tables per camp ground | 500, 10 |
+   | `handplaced`, `outcrops`, `river_boulders` | rows | 3,000, 1,500, 4,000 |
+   | `bushes` | scrub, dune and grass bushes together | 40,000 |
+   | `trees` | forests and lone trees | 60,000 (no lidar) |
+   | `trees_per_km2` | the same, per km2 of land | 6,000 (lidar) |
+   | `scattered_trees` | groves and lone trees | a tenth of the total |
+   - The settings of single classes still count when set, and win:
+     `output.scattered_trees`, `output.objects.building_entity_budget`,
+     `output.objects.handplaced_max`, `output.objects.outcrops.max` and a
+     class's `max` in `prefab_mapping.json` or `output.objects.mapping`.
+   - The object limits travel with the bundle in `prefab_mapping.json`
+     (`_settings.limits`; edit them there for one bundle), the tree limits in
+     `handoff/forest_inputs.json`. `bushes` and `river_boulders` apply at the
+     feature export only. The old built-in numbers in a `prefab_mapping.json`
+     from before are not taken for limits when nobody changed them; a tree
+     number recorded in an old bundle stays until `trees <bundle> --scattered
+     none`.
+   - `report.json` `totals`: `limits` (those in force), `entities`, and
+     `classes`: per class `count`, `per_km2` (of land) and `densest` (the
+     fullest 1024 m square: `count`, `x`, `z`), with the doors and furniture in
+     buildings (`building_entities`) and the trees the forest generators are
+     expected to plant (`forest_trees`). `run`, `bundle-full`, `objects`,
+     `trees` and `enfusion --write` refresh it and print it as one line.
+   - Not limits, and always on: the spacing of bushes, crowns and pieces,
+     slope and road rules, 5 materials per terrain block, spline points per
+     road, image sizes.
 
 4. **Check a result**. JSON for agents:
    ```bash
@@ -872,12 +906,9 @@ field's own edge into the grass beside it (inside the polygon and below
 `max_elev_m` only) and 16 m between the field and the scrub inside the
 polygon (`DUNE_SCRUB_FRAY_M`). The scrub and green-grass parts are paint
 only: biomes and bushes stay. Its grass bushes become dune
-bushes, and the dune bushes inside a field are thinned so dune plus grass
-bushes are no more than the map had without the fields (none added, also
-where the 4,000 open-ground cap does not bind). A bad entry stops the
+bushes. A bad entry stops the
 profile load. Point Sur window: about 32 ha (first ground batch: dune 18, sand 10,
-swale 3.7; the second frays the edges), none east of Highway 1. The dune fields' bushes share the open-ground
-share of the bush cap with the lidar shrub stands (Feature export).
+swale 3.7; the second frays the edges), none east of Highway 1.
 
 `output.surface_materials` maps a surface name to an Enfusion terrain
 material, `"{GUID}path.emat"`. Surfaces left out take

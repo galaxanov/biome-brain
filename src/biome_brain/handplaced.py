@@ -32,9 +32,9 @@ and writes ``objects/handplaced.csv`` in the standard row format: clipped to
 the map square, Y on the shipped heightmap (as the terrain holds it) plus the
 offset; a row with an offset carries it as a 9th number, which the plugin
 reads (it never derives the offset from Y, which the road generator may have
-flattened under the row), at
-most HANDPLACED_MAX rows per map (``_settings.handplaced_max`` in
-prefab_mapping.json or ``output.objects.handplaced_max``). The footprints go
+flattened under the row), with no
+count limit unless the profile sets one (``output.limits.handplaced`` or
+``output.objects.handplaced_max``). The footprints go
 to ``objects/handplaced.geojson``.
 
 Generated objects make room: a mapped building outline a hand-placed building
@@ -52,13 +52,14 @@ import os
 import re
 
 from . import prefab_sizes, stockmodels
+from .limits import count_limit
+from .objectrows import ObjectRows, read_object_csv
 
 CSV = "handplaced.csv"                 # objects/: the rows the plugin imports
 GEOJSON = "handplaced.geojson"         # objects/: the footprints
 SITES_FILE = "handplaced_sites.json"   # objects/: the site files used and their folder
 REPO_DIR = "placements"                # <repo>/placements/<profile name>/
 
-HANDPLACED_MAX = 3000                  # rows per map
 COLUMNS = ("prefab", "easting", "northing", "height", "yaw", "scale", "note")
 REQUIRED = ("prefab", "easting", "northing")
 OFFSET_MAX_M = 100.0                   # a larger height offset is a mistake
@@ -370,33 +371,17 @@ def profile_dir(profile):
 
 def check_handplaced_settings(output) -> None:
     """ValueError for a wrong output.objects.handplaced_max (a whole number
-    from 0 to HANDPLACED_MAX: the cap of replicated entities may be lowered,
-    not lifted) or placements (true, false or a folder path)."""
+    of 0 or more, or none) or placements (true, false or a folder path)."""
     o = (output or {}).get("objects") if isinstance(output, dict) else None
     if not isinstance(o, dict):
         return
     if "handplaced_max" in o:
-        v = o["handplaced_max"]
-        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= HANDPLACED_MAX:
-            raise ValueError(f"output.objects.handplaced_max must be a whole number from 0 to "
-                             f"{HANDPLACED_MAX}, not {v!r}")
+        count_limit(o["handplaced_max"], "output.objects.handplaced_max")
     if "placements" in o:
         v = o["placements"]
         if not (v is None or isinstance(v, bool) or (isinstance(v, str) and v.strip())):
             raise ValueError(f"output.objects.placements must be true, false or a folder path, "
                              f"not {v!r}")
-
-
-def handplaced_cap(value) -> int:
-    """The row cap from a mapping or profile setting: a whole number, at most
-    HANDPLACED_MAX; anything else is HANDPLACED_MAX."""
-    try:
-        v = int(value)
-    except (TypeError, ValueError):
-        return HANDPLACED_MAX
-    if isinstance(value, bool) or v != value:
-        return HANDPLACED_MAX
-    return max(0, min(v, HANDPLACED_MAX))
 
 
 def _read_sites_file(objects_dir) -> dict:
@@ -507,10 +492,9 @@ def instances(files: dict, area, dem, *, cap=None):
     Each row: prefab, x, z (local metres from the SW corner), y (ground +
     offset), yaw, scale, site, poly (footprint, grid CRS), structure (a
     building). The sites are read in name order and their rows in file order;
-    rows past `cap` are left out. report: rows (written), sites {site: rows},
+    rows past `cap` (None: no limit) are left out. report: rows (written), sites {site: rows},
     outside {site: rows off the map square}, unknown_prefabs {prefab: rows},
     errors (rows left out for a problem), over_cap, problems (the first 50)."""
-    cap = HANDPLACED_MAX if cap is None else int(cap)
     left, bottom, right, top = area.bounds
     rows, problems = [], []
     rep = {"rows": 0, "sites": {}, "outside": {}, "unknown_prefabs": {}, "errors": 0,
@@ -531,7 +515,7 @@ def instances(files: dict, area, dem, *, cap=None):
                     continue
                 rep["outside"][site] = rep["outside"].get(site, 0) + 1
                 continue
-            if len(rows) >= cap:
+            if cap is not None and len(rows) >= cap:
                 rep["over_cap"] += 1
                 continue
             if not has_size(r["prefab"]) and not r["prefab"].startswith("PLACEHOLDER_"):
@@ -650,7 +634,10 @@ class Clearance:
         shape_of (row -> the polygon its model covers, grid CRS), when that
         polygon shares more than min_m2 with a footprint grown by margin."""
         if self.tree is None:
-            return list(rows), 0
+            return rows if isinstance(rows, ObjectRows) else list(rows), 0
+        if shape_of is None and isinstance(rows, ObjectRows):
+            kept = rows.take(~self.mask(rows.x, rows.z, area, margin))
+            return kept, len(rows) - len(kept)
         left, bottom, _r, _t = area.bounds
         grown = {}
         kept = []
@@ -718,20 +705,8 @@ def prune_bundle_rows(objects_dir, area, clear=None) -> dict:
     return out
 
 
-def _read_csv(path) -> list:
-    rows = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            t = line.strip()
-            if not t.startswith('"'):
-                continue
-            q = t.index('"', 1)
-            v = t[q + 1:].split()
-            if len(v) < 7:
-                continue
-            rows.append({"prefab": t[1:q], "x": float(v[0]), "y": float(v[1]),
-                         "z": float(v[2]), "yaw": float(v[3]), "scale": float(v[6])})
-    return rows
+def _read_csv(path) -> ObjectRows:
+    return read_object_csv(path)
 
 
 # ---------------------------------------------------------------------------
@@ -776,10 +751,6 @@ def check(paths, *, bounds=None) -> dict:
                                          "there"})
         out["problems"] += sorted(probs, key=lambda p: p["line"])
     out["rows"] = total
-    if total > HANDPLACED_MAX:
-        out["problems"].append({"site": "", "line": 0, "level": "warning",
-                                "msg": f"{total} rows: over the default cap of "
-                                       f"{HANDPLACED_MAX} per map"})
     out["errors"] = sum(1 for p in out["problems"] if p["level"] == "error")
     out["warnings"] = sum(1 for p in out["problems"] if p["level"] == "warning")
     return out

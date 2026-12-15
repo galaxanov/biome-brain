@@ -20,8 +20,8 @@ Off unless a profile sets output.town_green (Carmel-by-the-Sea does). Then:
   grove is drawn in it. Its trees are lone trees instead, one per lidar crown
   (bundle_trees.place_lidar_trees) and, where the canopy reaches farther than
   `canopy_fill_m` from any crown top, more on the canopy (canopy_fill): with
-  `trees: all` none of them is capped and they do not count against the
-  map's tree total (the forests outside the town keep it).
+  `trees: all` they do not count against a tree total, when one is set
+  (output.limits; the forests outside the town keep it).
 * Species (tree_models): each lone tree takes a stock Reforger tree for the
   species `tree_species` names, chosen by its lidar height, the forest type
   mapped under it and its distance to the sea, sized to the lidar height and
@@ -281,8 +281,9 @@ def town_settings(output) -> dict | None:
           reach_m: 20            # town = land this near a building (gaps closed)
           ground: true           # repaint the town's ground
           paved: {path: <vector file>}   # parking + commercial/retail -> asphalt
-          trees: all             # every lidar crown in town a lone tree, no cap
-                                 # (`capped`: under the map's tree total)
+          trees: all             # every lidar crown in town a lone tree,
+                                 # outside any limit (`capped`: under
+                                 # output.limits and scattered_trees)
           tree_species: monterey # stock trees per species (tree_models)
           canopy_fill_m: 6       # 0 = no trees but the crown tops
           bushes: true           # garden shrubs from the lidar

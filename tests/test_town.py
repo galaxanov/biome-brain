@@ -198,12 +198,20 @@ def test_no_budget_keeps_every_full_model_and_a_budget_drops_the_smallest():
     assert dropped["over_budget"] > 0
 
 
-def test_entity_budget_values():
-    assert objects.entity_budget(None) == objects.BUILDING_ENTITY_BUDGET
+def test_a_town_has_no_entity_budget_unless_one_is_set():
+    assert objects.limit_of(_town_mapping(), "building_entities") is None
     for v in ("none", "None", "off", "unlimited"):
-        assert objects.entity_budget(v) is None
-    assert objects.entity_budget(1234) == 1234
-    assert objects.entity_budget("5000") == 5000.0
+        assert objects.limit_of(_town_mapping(building_entity_budget=v), "building_entities") is None
+    assert objects.limit_of(_town_mapping(building_entity_budget=1234), "building_entities") == 1234
+
+
+def test_town_and_limits_settings_live_side_by_side(tmp_path):
+    cfg = {"town": True, "limits": {"building_entities": 700, "sites": 3}}
+    m = objects.resolve_mapping(str(tmp_path), cfg)
+    objects.write_mapping(m, str(tmp_path / objects.MAPPING_FILE))
+    again = objects.resolve_mapping(str(tmp_path))          # a re-pick: no profile at hand
+    assert again["_settings"]["town"] is True and "town_house" in again
+    assert objects.mapping_limits(again) == {"building_entities": 700, "sites": 3}
 
 
 def test_no_budget_without_a_town_keeps_the_size_bucket_pick_unthinned():

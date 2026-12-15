@@ -93,9 +93,8 @@ Flags:
 - `--roads` - placed road + trail splines (`roads.layer`). Uses `sources.roads`;
   set it to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
 - `--objects` - buildings + fences/walls/power as World Editor import CSVs.
-- `--features` - water bodies, rivers, named places, lone trees (at most a
-  tenth of the map's tree total, 6,000 without lidar, unless the profile sets
-  `output.scattered_trees`; they come out of the forests' tree budget), scrub bushes (at most 40,000), river boulders, and `rivers.layer`
+- `--features` - water bodies, rivers, named places, lone trees,
+  scrub bushes (no count limits unless the profile sets `output.limits`), river boulders, and `rivers.layer`
   water splines. Every river, stream and canal gets water, steep creeks
   included; the channels are cut into `heightmap.asc` and painted as pebbles.
 - `--no-seabed` - skip the sea floor (ocean keeps a flat fill). Omit it to get
