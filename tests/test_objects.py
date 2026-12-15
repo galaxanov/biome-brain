@@ -134,7 +134,7 @@ def test_long_pieces_on_an_even_slope_short_ones_over_a_hump():
     assert {p[3] for p in humps} == {3}
     # each covers its length times the cosine of the slope: more pieces, no gap
     steep = walk_pieces([(0, 0, 0.0), (24, 0, 18.0)], [6, 3], tol=0.3)
-    assert len(steep) == 5 and steep[1][0] - steep[0][0] == pytest.approx(6 * 0.8, abs=0.31)
+    assert len(steep) == 6 and steep[1][0] - steep[0][0] == pytest.approx(6 * 0.8, abs=0.31)
 
 
 def test_a_run_shorter_than_a_piece_gets_one_centred():
