@@ -778,9 +778,12 @@ def _fake_duckdb(monkeypatch, answer):
 
     class _Con:
         def execute(self, sql, params=None):
+            self.sql = sql
             return self
 
         def fetchall(self):
+            if "duckdb_extensions" in self.sql:          # they are installed
+                return [("spatial",), ("httpfs",)]
             if isinstance(answer, BaseException):
                 raise answer
             return answer
