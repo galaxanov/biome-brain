@@ -246,8 +246,9 @@ ROAD_WIDTH_M = {
 # another road, not at the map edge) stops END_TRIM_M short.
 JUNCTION_TOUCH_M = 2.5            # the road's spline is simplified 2 m off its nodes
 JUNCTION_MARGIN_M = 2.0
+LANE_MIN_SIN = 0.5                 # an unpaved lane that leaves under 30 degrees is a turnout
 # (a shaped side road may run in along the main one before it leaves it)
-SHAPED_SIDE = {"reach_m": (8.0, 15.0, 25.0, 40.0), "clear_m": 2.0}
+SHAPED_SIDE = {"reach_m": (8.0, 15.0, 25.0, 40.0), "clear_m": 2.0, "lane_sin": LANE_MIN_SIN}
 JUNCTION_MIN_SIN = 0.35
 # the side road's direction: from the junction to a point this far along it
 # (the next reach when that point still lies on the striped road)
@@ -426,12 +427,13 @@ def _cum(xz: np.ndarray) -> np.ndarray:
 class Way(NamedTuple):
     """Another road a striped line may meet (local metres): its line, half
     the asphalt one sees (drawn_half_width), its class when that class is
-    striped (else None), and whether it is grade separated (a bridge, a
-    tunnel, another OSM layer)."""
+    striped (else None), whether it is grade separated (a bridge, a
+    tunnel, another OSM layer), and whether it is paved."""
     line: object
     half: float
     cls: str | None
     level: bool
+    paved: bool = True
 
 
 def continuations(line, others, cls) -> tuple:
@@ -486,7 +488,7 @@ def continuation_dirs(line, others, cont=None) -> tuple:
 
 def _junction_cuts(line, others, *, on_edge, cont=(None, None),
                    level: bool = False, reach_m=JUNCTION_SIDE_REACH_M,
-                   clear_m: float = 0.5) -> list[dict]:
+                   clear_m: float = 0.5, lane_sin: float | None = None) -> list[dict]:
     """Where other roads meet `line` (a LineString, local metres): a list of
     {"s": metres along the line, "b": {side: (cot, reach)}} per junction, a
     side ("l"/"r", of the line's direction) for each branch of the other road
@@ -496,7 +498,9 @@ def _junction_cuts(line, others, *, on_edge, cont=(None, None),
     of the ways that continue the line at its start and end (continuations),
     no junction. A crossing of a grade-separated way (a bridge over, a
     tunnel under) is none either. A branch is looked at the first of reach_m
-    metres along it where it is clear_m off the line."""
+    metres along it where it is clear_m off the line. lane_sin: an unpaved lane
+    opens its own width only, and nothing where it runs in flatter than this
+    (a gravel turnout beside the road: the edge line goes on past it)."""
     from shapely.geometry import Point
     L = line.length
     cuts = []
@@ -555,6 +559,10 @@ def _junction_cuts(line, others, *, on_edge, cont=(None, None),
                     sf = math.copysign(max(abs(sin), JUNCTION_MIN_SIN), sin)
                     side = "l" if sin > 0 else "r"
                     reach = (w.half + JUNCTION_MARGIN_M) / abs(sf)
+                    if lane_sin is not None and not w.paved:
+                        if abs(sin) < lane_sin:
+                            break
+                        reach = w.half / abs(sf)
                     cot = cos / sf
                     old = branches.get(side)
                     if old is None or reach > old[1]:
@@ -1245,7 +1253,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                     others.append((rno, Way(LineString([(x, z) for x, z, *_ in c]),
                                             drawn_half_width(hw, table),
                                             hw if hw in table else None,
-                                            _grade_separated(row))))
+                                            _grade_separated(row),
+                                            "Asphalt" in road_generator(hw, table)[0])))
     size_x, size_z = right - left, top - bottom
     joins = bool(shape and shape["joins"] and "bb_order" in roads_gdf.columns)
     curve = bool(shape and shape["curve"])

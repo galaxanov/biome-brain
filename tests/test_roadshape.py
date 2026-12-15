@@ -323,6 +323,58 @@ def test_a_low_bridge_without_a_deck_does_not_dam_the_river(bridges):
     assert np.abs((out - dem)[dem < 99]).max() < 0.05
 
 
+def test_the_road_comes_to_a_modelled_bridge_which_never_moves():
+    area = _area(1000)
+    s = np.linspace(0, 1, 41)
+    deck = np.column_stack([500 + 12 * np.sin(np.pi * s), 400 + 200 * s])      # an arc
+    dem = _dem(area, _hillside(496.0))                          # the bench is 4 m beside it
+    rows = [({"highway": "primary", "bridge": "F"}, [(500, 20), (503, 200), deck[0]]),
+            ({"highway": "primary", "bridge": "T"}, deck),
+            ({"highway": "primary", "bridge": "F"}, [deck[-1], (497, 800), (500, 980)])]
+    on = LineString(deck + (E0, N0))
+    sh = rs.shape_roads(_gdf(*rows), area, dem, ALL,
+                        given=lambda xy: LineString(xy).hausdorff_distance(on) < 0.5)
+    g = [_xy(x) for x in sh.roads.geometry]
+    a, b, c = sorted(g, key=lambda p: p[:, 1].mean())
+    a, b, c = (p if p[0, 1] < p[-1, 1] else p[::-1] for p in (a, b, c))
+    line = LineString(deck)
+    assert max(line.distance(Point(p)) for p in b) < 0.02       # on it, all the way
+    for p, q, r, t in ((a[-2], a[-1], b[0], b[1]), (b[-2], b[-1], c[0], c[1])):
+        assert np.hypot(*(q - r)) < 0.01                        # and no step at its ends
+        u, v = q - p, t - r
+        turn = np.degrees(np.arccos(u @ v / np.hypot(*u) / np.hypot(*v)))
+        assert turn < 3.0
+
+
+def test_the_road_meets_the_real_bixby_model(monkeypatch):
+    """Runs once bridge_models.py (branch bixby) is merged."""
+    bm = pytest.importorskip("biome_brain.bridge_models")
+    site = bm.BIXBY
+    monkeypatch.setattr(bm, "ready", lambda *a, **k: True)
+    e0, n0 = np.round(np.array(site["origin"]) - 600)
+    area = TerrainArea(crs=site["crs"], transform=from_origin(e0, n0 + 1200, 2.0, 2.0),
+                       rows=600, cols=600, cell_m=2.0, nodata=-9999.0)
+    ends = bm.axis(site, [site["s0"], site["s1"]])
+    u = (ends[1] - ends[0]) / np.hypot(*(ends[1] - ends[0]))
+    off = np.array([u[1], -u[0]]) * 5.0                          # mapped 5 m beside the deck
+    a, b = ends + off
+    rows = gpd.GeoDataFrame({"highway": ["primary"] * 3, "bridge": ["F", "T", "F"]}, geometry=[
+        LineString([a - 300 * u, a]), LineString([a, b]), LineString([b, b + 300 * u])],
+        crs=site["crs"])
+    out = {"bridges": True}
+    roads = bm.fit_roads(rows, area, __import__("biome_brain.bridges", fromlist=["x"]).settings(out))
+    dem = np.full(area.shape, 80.0, "float32")
+    sh = rs.for_map(SimpleNamespace(output=out), roads, area, dem)
+    deck = LineString(bm.axis(site, np.linspace(site["s0"], site["s1"], 200)))
+    for tag, g in zip(sh.roads.bridge, sh.roads.geometry):
+        if tag == "T":
+            assert deck.hausdorff_distance(g) < 0.05
+            assert abs(g.length - deck.length) < 0.5             # bridges.fit still knows it
+        else:
+            assert min(Point(q).distance(Point(p)) for p in (g.coords[0], g.coords[-1])
+                       for q in ends) < 0.05
+
+
 def test_the_ground_at_a_decks_ends_is_levelled():
     area = _area()
     dem = _dem(area, lambda x, z: np.where(np.abs(z - 300) < 25, 80.0, 100.0 + 0.2 * (x - 300)))
@@ -396,6 +448,28 @@ def test_a_slanting_side_road_leaves_the_edge_line_free(tmp_path):
     line = [p for h, p in out.values() if h.startswith("residential")][0]
     mesh = LineString(rs.catmull(line)).buffer(road_width("residential") / 2, cap_style="flat")
     assert mesh.bounds[0] > 300 + 3.6                                   # the edge line's middle: 3.675
+
+
+def _edge_gaps(out, side):
+    """(start, length) of the gaps in the edge line on one side of the road x = 300."""
+    runs = sorted((p[:, 1].min(), p[:, 1].max()) for n, (h, p) in out.items()
+                  if "_edge" in n and (p[:, 0].mean() - 300) * side > 0)
+    return [(a[1], b[0] - a[1]) for a, b in zip(runs, runs[1:])]
+
+
+def test_a_gravel_lane_opens_the_edge_line_only_at_a_true_mouth(tmp_path):
+    main = ({"highway": "primary"}, [(300, 20), (300, 580)])
+    # a turnout: a lane that leaves flat, runs beside the road and comes back
+    _rep, out = _layer(tmp_path, [main, ({"highway": "service"}, [
+        (300, 200), (309, 230), (312, 260), (312, 300), (309, 330), (300, 360)])])
+    assert _edge_gaps(out, 1) == [] and _edge_gaps(out, -1) == []
+    # a lane that joins: its own width; a paved side road: as before, with a margin
+    _rep, out = _layer(tmp_path, [main, ({"highway": "service"}, [(300, 300), (480, 300)])])
+    (at, lane), = _edge_gaps(out, 1)
+    assert 3.0 <= lane <= 6.0 and abs(at + lane / 2 - 300) < 1.0
+    _rep, out = _layer(tmp_path, [main, ({"highway": "residential"}, [(300, 300), (480, 300)])])
+    (_at, paved), = _edge_gaps(out, 1)
+    assert paved > lane + 3.0
 
 
 def test_a_road_drawn_twice_is_drawn_once(tmp_path):

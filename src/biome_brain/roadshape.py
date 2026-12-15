@@ -874,7 +874,25 @@ def for_map(profile, roads, area: TerrainArea, ground) -> Shaped | None:
     cfg = settings(output)
     if cfg is None or roads is None:
         return None
-    return shape_roads(roads, area, ground, cfg, stripes=output.get("road_stripes"))
+    return shape_roads(roads, area, ground, cfg, stripes=output.get("road_stripes"),
+                       given=_modelled(output, area))
+
+
+def _modelled(output: dict, area: TerrainArea):
+    """A test for the bridge ways that lie on the line of a bridge with a model
+    of its own (bridge_models.fit_roads): the model is placed by its own site
+    data, so the road comes to it. None without such models."""
+    try:
+        from . import bridge_models as bm
+    except ImportError:
+        return None
+    from .bridges import settings as bridge_settings
+    cfg = bridge_settings(output)
+
+    def on_model(xy) -> bool:
+        site = bm.match(cfg, area, xy)
+        return site is not None and abs(_along(xy)[-1] - (site["s1"] - site["s0"])) < 1.0
+    return on_model
 
 
 def lay(shaped: Shaped | None, dem: np.ndarray, profile, *, ocean=None, buildings=None,
@@ -899,10 +917,12 @@ def _plain(v) -> str:
     return "" if v in ("no", "f", "false", "0", "b") else v
 
 
-def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None) -> Shaped:
+def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
+                given=None) -> Shaped:
     """The shaped lines of `roads` (roads.load_roads: lines in the grid CRS with
     `highway`). ground: the map's heights (an array, or a Ground). stripes: the
-    profile's output.road_stripes (a striped road is drawn wider)."""
+    profile's output.road_stripes (a striped road is drawn wider). given: says of
+    a bridge way's line (n x 2, map CRS) that it must stay exactly where it is."""
     from scipy.spatial import cKDTree
     from shapely.geometry import LineString
 
@@ -931,6 +951,8 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None) ->
     sh.halves = [surface_half(h, table) for h in sh.classes]
     bridge = sh.bridge = ([_is_bridge(v) for v in out["bridge"]] if "bridge" in out.columns
                           else [False] * len(out))
+    fixed = np.array([bool(b and given is not None and given(ln + (left, bottom)))
+                      for b, ln in zip(bridge, lines)])
     chains = chain_ways(lines, sh.classes)
     for ch in chains:
         _stations(ch, lines)
@@ -961,6 +983,10 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None) ->
             d, k = trees[n].query(tips[e])
             if d <= STEP_M / 2 + JOIN_M and int(k) not in pins and _on_line(tips[e], ch.raw, k):
                 pins[int(k)] = chains[e // 2].line[-1 if e % 2 else 0]
+        # a bridge with a model of its own: the road comes to it, it never moves
+        for j, (w, _r) in enumerate(ch.ways):
+            if fixed[w]:
+                pins.update({k: ch.raw[k] for k in range(ch.cuts[j], ch.cuts[j + 1] + 1)})
         p, s = ch.raw.copy(), _along(ch.raw)
         for k, v in pins.items():
             by = np.asarray(v) - ch.raw[k]

@@ -493,7 +493,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      within 1.2 m of the snapped one. Spline points are 8 m apart on main
      roads, 5-6 m on the others, closer (2.5 m at least) in tight bends. The
      painted lines are cut from the same curve. Ways alike in class, bridge,
-     tunnel, layer and direction become one row.
+     tunnel, layer and direction become one row. A bridge with a model of its
+     own (`bridge_models.py`) never moves: the road comes to it.
    - `profile`: the road's height along the line, with limited change of grade
      (0.15% per metre on main roads) within 2.5 m of the ground (1-2 m on
      small roads). It meets a bridge at its deck's height and a bigger road
@@ -513,6 +514,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      line; what is left under 5 m is dropped. An unpaved road drawn along
      another within 1 m for 8 m is drawn once. Roads on a bridge, in a tunnel
      or on another layer pass over or under; two carriageways both stay.
+     An unpaved lane opens the edge line over its own width only, and not at
+     all where it leaves at under 30 degrees (a gravel turnout: the line runs
+     past it); a paved road opens it as before.
    `road_shape: false` (or `{enabled: false}`) turns all of it off,
    `road_shape: {snap: false}` one part; any other key or value stops the
    profile load. The shaped lines reach the carve masks, road-bed paint,
