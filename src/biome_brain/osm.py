@@ -113,7 +113,36 @@ OVERPASS_MIRRORS = [
 _NO_FEATURES = "No matching features"
 
 
-def _fetch_overpass(bbox, tags, *, retries: int | None = None):
+# While an Overpass query runs, a line every this many seconds says it still
+# waits (a build that asks a throttled server otherwise looks hung).
+WAIT_NOTE_S = 30.0
+
+
+class _WaitNote:
+    """Prints "still waiting" every WAIT_NOTE_S while a query runs."""
+
+    def __init__(self, name, mirror):
+        import threading
+        self.name, self.mirror, self.t0 = name, mirror, time.time()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while not self.stop.wait(WAIT_NOTE_S):
+            print(f"  OSM: still waiting for Overpass ('{self.name}', {self.mirror}) "
+                  f"after {time.time() - self.t0:.0f} s", flush=True)
+
+    def __enter__(self):
+        print(f"  OSM: asking Overpass for '{self.name}' ({self.mirror})", flush=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        return False
+
+
+def _fetch_overpass(bbox, tags, *, retries: int | None = None, name: str = "features"):
     """Call osmnx with retry+backoff and mirror rotation. Raises on final failure.
 
     Returns an empty GeoDataFrame only for a good reply with no matching features,
@@ -122,7 +151,8 @@ def _fetch_overpass(bbox, tags, *, retries: int | None = None):
 
     `retries` defaults to BIOME_OSM_RETRIES (env, default 3). Fetch mode lowers it
     so a slow/overloaded Overpass fails fast instead of blocking the build for
-    minutes per query.
+    minutes per query. Every attempt prints a line, and one more every
+    WAIT_NOTE_S while it waits (`name` says what is asked for).
     """
     import socket
     import time as _time
@@ -163,7 +193,8 @@ def _fetch_overpass(bbox, tags, *, retries: int | None = None):
             mirror = OVERPASS_MIRRORS[attempt % len(OVERPASS_MIRRORS)]
             ox.settings.overpass_url = mirror
             try:
-                return ox.features_from_bbox(bbox=bbox, tags=tags)
+                with _WaitNote(name, mirror):
+                    return ox.features_from_bbox(bbox=bbox, tags=tags)
             except ox._errors.InsufficientResponseError as e:
                 if str(e).startswith(_NO_FEATURES):
                     return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
@@ -171,7 +202,10 @@ def _fetch_overpass(bbox, tags, *, retries: int | None = None):
             except Exception as e:                      # transient
                 last = e
             if attempt < retries - 1:
-                _time.sleep(2.0 * (2 ** attempt))       # 2s, 4s, 8s backoff
+                wait = 2.0 * (2 ** attempt)             # 2s, 4s, 8s backoff
+                print(f"  OSM: Overpass gave no answer for '{name}' ({type(last).__name__}); "
+                      f"trying again in {wait:.0f} s", flush=True)
+                _time.sleep(wait)
         raise last
     finally:
         ox._overpass._overpass_request = request
@@ -211,6 +245,116 @@ def load_features_file(area: TerrainArea, path: str, *, layer: str | None = None
     return _postprocess(gdf, area, keep_geom)
 
 
+# ---------------------------------------------------------------------------
+# A frozen OSM snapshot (sources.osm.snapshot)
+# ---------------------------------------------------------------------------
+# A profile may name a local file of OSM features: every layer of a GeoPackage
+# (or one .geojson/.shp), each feature a row with its OSM tags as columns
+# (`addr:street` may be spelt `addr_street`). It answers the tag queries the
+# object export and the lone trees make, instead of live Overpass: the same
+# rows on every build, no network. Only these callers read it (objects
+# barriers, power, sites; features lone trees); land cover, roads, water and
+# buildings keep their own sources.
+_SNAPSHOTS: dict = {}           # (path, mtime) -> the whole snapshot (EPSG:4326)
+
+
+def snapshot_setting(profile, area=None):
+    """The snapshot of a profile, `sources.osm.snapshot` (a path, or
+    {path, bbox: [W, S, E, N]}), as (path, bbox) or None. With `area` and a
+    bbox, a map that reaches more than SNAPSHOT_SLACK_DEG past it is not
+    answered from the snapshot (a note says so): it holds no feature there."""
+    src = ((getattr(profile, "sources", None) or {}).get("osm") or {})
+    snap = src.get("snapshot") if isinstance(src, dict) else None
+    if not snap:
+        return None
+    path, bbox = (snap.get("path"), snap.get("bbox")) if isinstance(snap, dict) else (snap, None)
+    if not path:
+        return None
+    path = os.path.expanduser(str(path))
+    if not os.path.exists(path):
+        print(f"  OSM: the snapshot {path} is missing; using the usual OSM sources")
+        return None
+    if bbox is not None and area is not None:
+        w, s, e, n = area.wgs84_bbox()
+        if (w < bbox[0] - SNAPSHOT_SLACK_DEG or s < bbox[1] - SNAPSHOT_SLACK_DEG
+                or e > bbox[2] + SNAPSHOT_SLACK_DEG or n > bbox[3] + SNAPSHOT_SLACK_DEG):
+            print(f"  OSM: the map reaches past the snapshot {os.path.basename(path)}; "
+                  "using the usual OSM sources")
+            return None
+    return path
+
+
+# How far (degrees, about 200 m) a map may reach past a snapshot's bbox: the
+# corners of a UTM square stick out of the lat/lon box it was fetched by.
+SNAPSHOT_SLACK_DEG = 0.002
+
+
+def _snapshot_frame(path):
+    """The whole snapshot as one GeoDataFrame in EPSG:4326, every layer
+    together, a feature in two layers once (by osm_type + osm_id)."""
+    import geopandas as gpd
+    import pandas as pd
+    key = (os.path.abspath(path), os.path.getmtime(path))
+    if key in _SNAPSHOTS:
+        return _SNAPSHOTS[key]
+    layers = [None]
+    if path.lower().endswith(".gpkg"):
+        import pyogrio
+        layers = [name for name, _t in pyogrio.list_layers(path)]
+    parts = []
+    for layer in layers:
+        g = gpd.read_file(path, layer=layer) if layer else gpd.read_file(path)
+        if len(g):
+            parts.append(g.to_crs("EPSG:4326") if g.crs is not None else g.set_crs("EPSG:4326"))
+    if not parts:
+        frame = gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+    else:
+        frame = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs="EPSG:4326")
+        if {"osm_type", "osm_id"} <= set(frame.columns):
+            frame = frame.drop_duplicates(subset=["osm_type", "osm_id"]).reset_index(drop=True)
+    _SNAPSHOTS.clear()
+    _SNAPSHOTS[key] = frame
+    return frame
+
+
+def _snapshot_col(frame, key):
+    """The column of an OSM key (`tower:type` or its `tower_type` spelling)."""
+    if key in frame.columns:
+        return frame[key]
+    alt = key.replace(":", "_")
+    return frame[alt] if alt in frame.columns else None
+
+
+def snapshot_features(path, area, tags: dict, *, keep_geom=None):
+    """The features of a snapshot that match a tag filter (as Overpass would
+    answer it: any key matching), in the grid CRS and clipped to the map, with
+    `addr_street`-style columns also under their OSM names. None when the
+    snapshot holds none of the keys at all: it cannot answer this query."""
+    import pandas as pd
+    frame = _snapshot_frame(path)
+    hit = pd.Series(False, index=frame.index)
+    known = False
+    for key, want in tags.items():
+        col = _snapshot_col(frame, key)
+        if col is None:
+            continue
+        known = True
+        if want is True:
+            hit |= col.notna()
+        else:
+            values = want if isinstance(want, (list, tuple, set)) else [want]
+            hit |= col.isin(list(values))
+    if not known:
+        return None
+    g = frame[hit].copy()
+    for c in list(g.columns):
+        if "_" in c and c not in ("osm_type", "osm_id", "geometry"):
+            alias = c.replace("_", ":")
+            if alias not in g.columns:
+                g[alias] = g[c]
+    return _postprocess(g, area, keep_geom)
+
+
 def fetch_features(area: TerrainArea, tags: dict, *, name: str,
                    cache_dir: str | None = None, ttl_days: float = 30,
                    keep_geom: str | None = None):
@@ -237,7 +381,7 @@ def fetch_features(area: TerrainArea, tags: dict, *, name: str,
 
     left, bottom, right, top = area.wgs84_bbox()   # (W,S,E,N) == osmnx bbox order
     try:
-        raw = _fetch_overpass((left, bottom, right, top), tags)
+        raw = _fetch_overpass((left, bottom, right, top), tags, name=name)
     except Exception as e:
         raise RuntimeError(
             f"OSM download of '{name}' failed ({type(e).__name__}: {str(e)[:200]}). "

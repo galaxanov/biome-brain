@@ -58,6 +58,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    or ridges. `sources.roads.source` adds
    `tiger` and also takes `geofabrik`. `run-full` and `bundle-full` accept
    `--osm-source overpass|file|geofabrik`.
+   `sources.osm.snapshot` (`carmel` only): a frozen local file of OSM
+   features (`path`: every layer of a GeoPackage, tags as columns,
+   `addr_street` also read as `addr:street`; `bbox: [W, S, E, N]` it was
+   fetched by, a map reaching over 0.002 degrees past it ignores it). It
+   answers the object export's fences, walls, power and sites, the street
+   furniture and the mapped lone trees instead of Overpass (also with
+   `--no-osm`): no network, the same rows every build. A key it does not hold
+   falls through to the usual sources. While any Overpass query waits, a line
+   says so every 30 s (`osm.WAIT_NOTE_S`).
 
 3. **Object export** (optional). It writes buildings, fences, walls, power
    poles and small sites as CSVs:
@@ -234,6 +243,33 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    map (2,382 mapped fence pieces). `output.objects` as a dict turns the object export on unless it holds
    `enabled: false` (then it only holds settings for a build with
    `--objects` or `bundle-full`).
+
+   **Town streets** (optional, off by default; on in `carmel`). Profile key
+   `output.objects.streetscape` (`src/biome_brain/streetscape.py`): `parcels`
+   (lot polygons with a land use column `use_field`), `residential` and
+   `commercial` code prefixes, `commercial_exclude`, `mix`, `median_roads`,
+   `beach_roads`. The street side of every residential lot (its outline
+   where no lot lies outside and a road runs within 14 m, along it) gets one
+   boundary picked by a hash of the lot: a low dry-stone wall
+   (`StoneWall_02`, into `walls.csv`), one of two wooden garden fences
+   (`WoodenFence_01`/`_03`) or a hedge of dog rose or juniper bushes (into
+   `fences.csv`), or none; 0.4 m inside the lot, 0.8 m off the house, a
+   driveway gap (mapped `service=driveway`, else 3.2 m near one end) and a
+   gate facing the house; crossings open as for any fence. Mapped
+   `barrier=hedge` and `retaining_wall` lines are laid too. Street lamps
+   only downtown (commercial lots closed over the streets between them, in
+   pieces of 1.5 ha or more): every 30 m on each side of a `median_roads`
+   street, 45 m on the others, none on a median; tall lamps on a 32 m grid in
+   parking lots over 800 m2; mapped `highway=street_lamp` anywhere. Benches
+   on the median of a `median_roads` street (40 m) and on the sea side of a
+   `beach_roads` street (45 m, facing the sea), mapped benches and bins, and
+   a bin by every third bench and fifth lamp (into `sites.csv`). No cap on
+   any of them. Sources: `objects/garden_lines.geojson` and
+   `objects/street_furniture.geojson` (removed when the option is off);
+   `report.json` `objects.streetscape` (pieces) and
+   `objects.streetscape_sources` (lengths, counts, notes). No parked cars:
+   the game's only static car models are burnt wrecks (`S105_wreck_static`,
+   `S1203_wreck_static`); the rest are driveable vehicles.
 
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),

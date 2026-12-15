@@ -80,6 +80,13 @@ sources:
     file:
       water:    {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: water,     keep: polygon}
       building: {path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg, layer: buildings, keep: polygon}
+    # The frozen 2026-12-14 Overpass snapshot (every theme, tags as columns)
+    # answers the object export's fences, walls, power and sites, the street
+    # furniture and the mapped lone trees: no live Overpass, the same rows on
+    # every build. bbox: the box it was fetched by (W, S, E, N).
+    snapshot:
+      path: data/carmel/vector/osm_overpass_carmel_20261214.gpkg
+      bbox: [-121.94644, 36.53694, -121.90016, 36.57345]
   # NAIP 2024 (0.6 m, flown 2024-05-29 and 2024-06-14): NDVI refine, gap carve,
   # bare-ground test for the lidar trees, road-side fence finder.
   imagery:
@@ -267,3 +274,20 @@ output:
   # walls, power and sites always come from OSM.
   objects:
     roadside_fences: {enabled: true}
+    # Garden walls, fences and hedges on the street side of the residential
+    # lots, and lamps, benches and bins where Carmel has them (streetscape.py).
+    # Lots: the county assessor parcels (the city's own have no land use);
+    # codes 1x/2x residential, 5x commercial (downtown: lamps). Carmel's
+    # residential streets famously have no street lights and no sidewalks.
+    streetscape:
+      parcels: data/carmel/vector/county_parcels_carmel.gpkg
+      use_field: Land_Use_Code
+      residential: ["1", "2"]
+      commercial: ["5"]
+      # 5W: the golf courses and their lodges (Pebble Beach): no street lamps
+      commercial_exclude: ["5W"]
+      # low dry-stone walls, two wooden garden fences, a rose hedge, a tall
+      # juniper hedge, or nothing, by a hash of the lot
+      mix: {stone_wall: 0.28, picket: 0.12, picket_b: 0.10, hedge: 0.20, tall_hedge: 0.08, open: 0.22}
+      median_roads: [Ocean Avenue]
+      beach_roads: [Scenic Road]

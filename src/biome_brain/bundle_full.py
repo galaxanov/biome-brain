@@ -292,7 +292,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         from .objects import write_road_lines
         write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0
-    roadside = None
+    roadside = streets = None
     if run_objects:
         # the fences the imagery shows beside main roads (output.objects.roadside_fences)
         # (they stop at every stream: without the features export the
@@ -307,6 +307,10 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                    debug=debug)
         roadside = export_roadside_fences(out_dir, area, profile, biome_id=biome_id, dem=dem,
                                           ocean=ocean, waters=waters, debug=debug)
+        # garden walls, fences, hedges and street furniture (output.objects.streetscape)
+        from .streetscape import export_streetscape
+        streets = export_streetscape(out_dir, area, profile, roads=rgdf, ocean=ocean,
+                                     use_osm=use_osm, debug=debug)
     if run_roads or run_objects:
         # object models and guard rails on the shipped heights (river channels
         # cut) and the final road lines: the same step as `biome-brain objects`
@@ -319,6 +323,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             report["objects"] = {**orep, **obj_meta}
             if roadside is not None:
                 report["objects"]["roadside_detection"] = roadside
+            if streets is not None:
+                report["objects"]["streetscape_sources"] = streets
         if rails is not None and isinstance(report.get("roads"), dict):
             report["roads"]["guardrails"] = rails
         t["objects"] = t.get("objects", 0.0) + time.time() - t0
