@@ -96,6 +96,7 @@ APPROACH_HALF_M, APPROACH_FADE_M = 6.0, 3.0 # ... and to each side
 MEET_M = 15.0                 # a road's end comes to the deck's height over this length
 BEND_DROP_M = 0.01            # every second piece on a bend: no two decks in one plane
 BANK_M = 8.0                  # ground over the deck this near its line is cut ...
+UNDER_CLEAR_M = 2.0           # road-bed paint stays under a deck where the ground is nearer than this
 BANK_UNDER_M = 0.1            # ... to this far under the carriageway
 PIER_MIN_M = 1.0              # a joint less than this over the ground rests on it
 PIER_BURY_M = 1.0             # the lowest pillar reaches this far into the ground
@@ -452,10 +453,28 @@ def fits(lines: list, dem, area, cfg: dict) -> dict:
     return out
 
 
+def _open_under(way: Way, deck: dict, half: float, dem, area) -> tuple[float, float]:
+    """(from, to) along the way between which the deck stands UNDER_CLEAR_M or more
+    over the ground across its whole width. Nearer its ends plants, stones and
+    ground cover would come up through it."""
+    st = np.arange(deck["a"], deck["b"] + 1e-6, 1.0)
+    p = way.many(st)
+    u = np.gradient(p, axis=0)
+    u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]
+    top = deck["y0"] + (deck["y1"] - deck["y0"]) * (st - deck["a"]) / max(deck["b"] - deck["a"], 1e-9)
+    g = np.array([_ground(dem, area, p[:, 0] - w * u[:, 1], p[:, 1] + w * u[:, 0])
+                  for w in (-half, 0.0, half)])
+    clear = np.flatnonzero((top - np.where(np.isfinite(g), g, -1e9).max(axis=0)) > UNDER_CLEAR_M)
+    if not len(clear):
+        return deck["b"], deck["b"]
+    return st[clear[0]], st[clear[-1]]
+
+
 def clear_beds(bed, roads, dem, area, cfg: dict | None) -> None:
     """Take the road-bed paint (a boolean grid, changed in place) off the decks
     of `roads` (load_roads): the ground and the river show under them. The rest
-    of every way keeps it, or grass grows through the road."""
+    of every way keeps it, or grass grows through the road, and so does the
+    ground under a deck's ends where it lies close under it (_open_under)."""
     if not cfg or roads is None or not len(roads) or "bridge" not in roads.columns:
         return
     from shapely.geometry import LineString
@@ -466,9 +485,12 @@ def clear_beds(bed, roads, dem, area, cfg: dict | None) -> None:
     strips = []
     for i, (way, _sp, deck, _nb) in fits(lines, dem, area, cfg).items():
         if deck:
-            ln = LineString([(p["x"] + left, p["z"] + bottom) for p in way.cut(deck["a"], deck["b"])])
-            strips.append(ln.buffer(float(tag_for_highway(lines[i][0])["width"]) / 2 + area.cell_m,
-                                    cap_style="flat"))
+            half = float(tag_for_highway(lines[i][0])["width"]) / 2 + area.cell_m
+            a, b = _open_under(way, deck, half, dem, area)
+            if b - a < 1.0:
+                continue
+            ln = LineString([(p["x"] + left, p["z"] + bottom) for p in way.cut(a, b)])
+            strips.append(ln.buffer(half, cap_style="flat"))
     if strips:
         bed &= ~rio.rasterize_mask(strips, area)
 

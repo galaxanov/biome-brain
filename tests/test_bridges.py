@@ -177,10 +177,13 @@ def test_roads_layer_marks_the_deck_and_writes_bridges_csv(tmp_path):
     # ... and says which of its ends does, so the plugin lets the asphalt run up to it
     flush = [(re.search(r"\| flush: (start|end|start\+end) \| .*fq: ", h).group(1), q)
              for h, q in blocks if "flush" in h]
-    assert len(flush) == 2
-    for where, q in flush:
-        at = q[0] if where == "start" else q[-1]
-        assert min(np.linalg.norm(at - e) for e in (marked[0][1][0], marked[0][1][-1])) < 0.3
+    # the painted lines run up to the deck, no dead end there
+    stripes = [q for _h, q in _layer_blocks(tmp_path / "road_markings.layer")]
+    for e in (marked[0][1][0], marked[0][1][-1]):
+        assert min(min(math.hypot(*(p[[0, 2]] - e[[0, 2]])) for p in (q[0], q[-1])) for q in stripes) < 0.5
+    deck_ends = (marked[0][1][0], marked[0][1][-1])
+    at = [q[0] if k == "start" else q[-1] for where, q in flush for k in where.split("+")]
+    assert all(min(np.linalg.norm(p - e) for p in at) < 0.3 for e in deck_ends)
     head, p = marked[0]
     assert "| prefab: " in head and "fq: " in head          # the other readers still parse it
     # the deck spline is straight at the abutments' height, not down in the canyon
@@ -266,7 +269,7 @@ def test_road_bed_paint_leaves_the_deck_only():
     row = SIZE - 1 - int(ROAD_Z)
     b = bed()
     bridges.clear_beds(b, roads, _dem(), area, cfg)
-    assert not b[row - 4:row + 5, 160:240].any() and b[row, 50] and b[row, 350]
+    assert not b[row - 4:row + 5, 162:238].any() and b[row, 50] and b[row, 350]
     for dem, c in ((_dem(depth=2.0), cfg), (_dem(), None)):       # a low bridge; switched off
         b = bed()
         bridges.clear_beds(b, roads, dem, area, c)
@@ -463,3 +466,14 @@ def test_trees_keep_clear_of_a_deck_s_edge(tmp_path):
     assert cor.contains(Point(50, half + 0.9)) and not cor.contains(Point(50, half + 1.1))
     edge = bridges.DECK_HALF_WIDTH_M + roadlayer.DECK_CLEAR_M + 1.0
     assert cor.contains(Point(50, 100 + edge - 0.1)) and not cor.contains(Point(50, 100 + edge + 0.1))
+
+
+def test_road_bed_paint_stays_where_the_ground_is_just_under_the_deck():
+    """Plants and stones stood through the first metres of the Rocky Creek deck."""
+    way = bridges._way([{"x": float(x), "z": 40.5, "y": 0.0} for x in range(0, 200, 2)])
+    deck = {"way": way, "a": 60.0, "b": 140.0, "y0": 80.0, "y1": 80.0}
+    dem = np.tile(80.0 - np.clip(np.minimum(np.arange(SIZE) - 60.0, 140.0 - np.arange(SIZE)), 0, 30),
+                  (SIZE, 1)).astype("float32")                # falls 1:1 from both ends
+    a, b = bridges._open_under(way, deck, 5.0, dem, _area())
+    assert 61.0 <= a <= 65.0 and 135.0 <= b <= 139.0
+    assert bridges._open_under(way, deck, 5.0, np.full_like(dem, 79.5), _area())[0] == 140.0

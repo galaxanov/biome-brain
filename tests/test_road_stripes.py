@@ -355,3 +355,34 @@ def test_a_dashed_side_road_stops_at_the_highways_asphalt_edge(tmp_path):
     near = min(unc, key=lambda p: p[1])
     assert near[1] - 200 == pytest.approx(edge, abs=0.3)        # the edge, along a 45 degree road
     assert max(z for _x, z in roads["Road_4"]) == pytest.approx(200.0, abs=0.05)
+
+
+def test_a_road_that_goes_on_or_ends_on_asphalt_has_no_faded_end(tmp_path):
+    """Two ways of Highway 1 that meet, and a paved lane on it, left strips of
+    dirt across the road: the stock asphalt fades out over its last 4 m."""
+    _rep, text, _l = _write(tmp_path, [
+        ("primary", [(50, 200), (200, 200)]), ("primary", [(200, 200), (350, 205)]),
+        ("residential", [(120, 200), (120, 300)]), ("track", [(280, 203), (280, 300)])])
+    flush = {}
+    for head, body in re.findall(r"(?m)^SplineShapeEntity \S+ .*?// ([^\n]*)\n(.*?)^}", text, re.S):
+        x = float(re.search(r"coords ([-\d.]+)", body).group(1))
+        m = re.search(r"\| flush: (\S+) \|", head)
+        flush[head.split()[0], round(x, -1)] = m and m.group(1)
+    assert flush["primary", 50.0] == "end" and flush["primary", 200.0] == "start"
+    assert flush["residential", 120.0] == "start" and flush["track", 280.0] is None
+
+
+def test_the_parts_of_a_long_road_run_into_each_other():
+    part = lambda a, b: {"pts": [{"x": float(x), "y": 0.0, "z": 0.0} for x in range(a, b, 5)],   # noqa: E731
+                         "deck": False, "prefab": "RG_TrailGravel_01", "paved": False,
+                         "half": 1.5, "flush": [False, False]}
+    d = [part(0, 101), part(100, 201)]
+    roadlayer.flush_ends(d)
+    assert [x["flush"] for x in d] == [[False, True], [True, False]]
+
+
+def test_a_slanting_side_road_keeps_no_fade_at_the_highway(tmp_path):
+    _rep, text, _l = _write(tmp_path, [("primary", [(50, 200), (350, 200)]),
+                                       ("residential", [(150, 200), (250, 300)])])
+    head = [ln for ln in text.splitlines() if "// residential" in ln]
+    assert len(head) == 1 and "| flush: start |" in head[0]
