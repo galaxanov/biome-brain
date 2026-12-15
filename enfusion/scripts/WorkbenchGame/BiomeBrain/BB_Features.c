@@ -1122,9 +1122,9 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	//! No fade-out segment at a road's end that meets a bridge deck ("flush:" in
-	//! roads.layer): the stock asphalt thins out over its last 4 m, which left a
-	//! strip of dirt before the deck.
+	//! No fade-out segment at a road's end that meets a bridge deck or another road
+	//! ("flush:" in roads.layer): the stock asphalt thins out over its last 4 m,
+	//! which left a strip of dirt across the road.
 	protected void NoEndPiece(IEntitySource gen, string key, string name)
 	{
 		bool done = false;
@@ -1135,7 +1135,7 @@ class BB_FeatureImporter
 				done = true;
 		}
 		if (done)
-			Print("roads: " + name + " meets a bridge deck, no fade at its " + key);
+			Print("roads: " + name + " goes on, no fade at its " + key);
 		else
 			Note("roads: could not set the " + key + " of " + name);
 	}

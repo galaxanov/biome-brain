@@ -676,9 +676,13 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
    Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
    River, three side roads), 33 pieces and 68 pillars (about 100 entities).
-   A road that ends on a deck carries `| flush: start|end|start+end |` in its
-   `roads.layer` line: the import gives that end no end piece, so the asphalt
-   runs up to the deck instead of fading out 4 m before it.
+   An end of a road on a deck, where the next spline of the same road takes
+   over, or where a paved side road stops on another road's asphalt carries
+   `| flush: start|end|start+end |` in its `roads.layer` line
+   (`roadlayer.flush_ends`): the import gives that end no end piece, so the
+   asphalt runs up to it instead of fading out over its last 4 m. Road-bed
+   paint stays under a deck's ends where the ground is less than 2 m below
+   (`bridges.UNDER_CLEAR_M`), or plants stand through the deck.
    A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
    Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
    `_Arch`, `_North`) take the place of the deck pieces and piers in

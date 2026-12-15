@@ -623,7 +623,7 @@ def trim_at_striped(line, ways):
 # roadshape's `joins`: a road ends at the asphalt edge of the bigger road it
 # meets (SIDE_END_OVERLAP_M inside it), and no corner of it reaches its painted
 # edge line. What is left of a road between two cuts is drawn from MIN_PIECE_M.
-JOIN_STEP_M = 0.5
+JOIN_STEP_M = 0.25            # 0.5 m ended side roads 0.1 m short of the asphalt
 JOIN_NEAR_M = 14.0
 JOIN_PAST_M = 25.0            # a slanting road gives way this far past the asphalt at most
 MIN_PIECE_M = 5.0
@@ -715,6 +715,49 @@ def trim_joins(lines: list, ways: list, table: dict) -> tuple[list, dict]:
         out.append(keep)
     n["metres"] = round(n["metres"], 1)
     return out, n
+
+
+FLUSH_M = 0.3                 # spline ends this near each other are one road
+
+
+def flush_ends(drawn: list[dict]) -> None:
+    """Marks (d["flush"] = [start, end], in place) the ends of the splines of one
+    roads.layer that get no end piece: the game's road thins out over its last
+    4 m, which left a strip of dirt across the road wherever one spline takes
+    over from the next (a long way is cut in parts, a way changes its tags) and
+    before the asphalt a side road ends on. drawn: {"pts", "deck", "prefab",
+    "paved", "half": drawn half width, "flush"} per spline. An end is flush where a
+    spline of the same prefab, or both paved, goes on from it, and a paved end on
+    the asphalt of another road. An unpaved road keeps its fade on asphalt."""
+    import shapely
+    from shapely.geometry import LineString, Point
+    from .roadshape import catmull
+    ok = [i for i, d in enumerate(drawn) if not d["deck"] and len(d["pts"]) > 1]
+    if not ok:
+        return
+    xz = {i: np.array([(p["x"], p["z"]) for p in drawn[i]["pts"]], float) for i in ok}
+    lines = [LineString(catmull(xz[i], 2.0)) for i in ok]
+    tree = shapely.STRtree(lines)
+    widest = max(drawn[i]["half"] for i in ok)
+    for i in ok:
+        d, q = drawn[i], xz[i]
+        for k, (end, inner) in enumerate(((q[0], q[1]), (q[-1], q[-2]))):
+            if d["flush"][k]:
+                continue
+            for j in tree.query(Point(end), predicate="dwithin", distance=widest):
+                o, oq = drawn[ok[j]], xz[ok[j]]
+                if ok[j] == i:
+                    continue
+                both = d["paved"] and o["paved"]
+                if both or d["prefab"] == o["prefab"]:
+                    out = end - inner
+                    if any(np.hypot(*(a - end)) <= FLUSH_M and float((b - a) @ out) > 0
+                           for a, b in ((oq[0], oq[1]), (oq[-1], oq[-2]))):
+                        d["flush"][k] = True           # it goes on there
+                if both and lines[j].distance(Point(end)) <= o["half"]:
+                    d["flush"][k] = True               # on the other road's asphalt
+                if d["flush"][k]:
+                    break
 
 
 def _runs(mask, least: float):
@@ -1233,7 +1276,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     def clip(g):                      # a line that crosses itself comes back in pieces
         return g if inside.contains(g) else g.intersection(inside)
 
-    entities: list[str] = []
+    drawn: list[dict] = []                # the splines, written once all ends are known
     marks: list[str] = []
     csv_rows = ["road_index,highway,surface,width_m,prefab,fq,point_count,"
                 "generator_width_m,markings,bridge"]
@@ -1262,8 +1305,11 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     curve = bool(shape and shape["curve"])
 
     def on_edge(pt):
+        """No dead end: the map's edge, or a deck (the painted lines run up to it)."""
         x, z = pt[0], pt[1]
-        return min(x, z, size_x - x, size_z - z) <= 0.5
+        return min(x, z, size_x - x, size_z - z) <= 0.5 or (planner is not None and any(
+            math.hypot(x - e["x"], z - e["z"]) <= 0.2
+            for deck in planner.decks for e in (deck["line"][0], deck["line"][-1])))
 
     # every line clipped to the map; a road whose texture carries its own lines
     # stops at a striped road's asphalt edge (a bridge way keeps its ends: its
@@ -1378,20 +1424,20 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                                                          if even_m else {})),
                                        continuation_dirs(centre, near, cont), even_m)
             kinds = "+".join(k for k, *_ in mlines)
-            # `width:`, `flush:` (the ends at a deck, bridges.Planner.ends) and the
-            # deck mark go before `fq:`: the plugin reads the prefab to the line's end
+            # `width:`, `flush:` (the ends at a deck, bridges.Planner.ends, or on
+            # another road, flush_ends) and the deck mark go before `fq:`: the plugin reads the prefab to the line's end
             for part, chunk in enumerate(chunks):
                 idx += 1
                 name = f"Road_{idx}" + (f"_part{part + 1}" if len(chunks) > 1 else "")
-                here = "+".join(k for k, on in (
-                    ("start", part == 0 and flush in ("start", "both")),
-                    ("end", part == len(chunks) - 1 and flush in ("end", "both"))) if on)
-                head = (f'{hw or "road"} | prefab: {prefab}'
-                        + (f" | {bridgemod.MARK}" if deck else "")
-                        + (f" | flush: {here}" if here else "")
-                        + (f" | width: {gen_width:g}" if gen_width else "")
-                        + (f" | fq: {fq}" if fq else ""))
-                entities.append(_spline_entity(name, head, chunk))
+                drawn.append({
+                    "name": name, "pts": chunk, "deck": bool(deck), "prefab": prefab,
+                    "half": drawn_half_width(hw, table), "paved": prefab in STOCK_ROAD_WIDTH_M,
+                    "flush": [part == 0 and flush in ("start", "both"),
+                              part == len(chunks) - 1 and flush in ("end", "both")],
+                    "head": (f'{hw or "road"} | prefab: {prefab}'
+                             + (f" | {bridgemod.MARK}" if deck else ""),
+                             (f" | width: {gen_width:g}" if gen_width else "")
+                             + (f" | fq: {fq}" if fq else ""))})
                 bad = 0 if deck else roadshape.bad_segments([(p["x"], p["z"]) for p in chunk],
                                                             road_width(hw, table))
                 if bad:
@@ -1421,6 +1467,12 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
             else:
                 report["counts"]["roads"] += 1
 
+    flush_ends(drawn)
+    entities = []
+    for d in drawn:
+        here = "+".join(k for k, on in zip(("start", "end"), d["flush"]) if on)
+        entities.append(_spline_entity(
+            d["name"], d["head"][0] + (f" | flush: {here}" if here else "") + d["head"][1], d["pts"]))
     with open(out_path, "w") as f:
         f.write(_HEADER + "\n" + "\n".join(entities) + "\n")
     report["files"]["roads.layer"] = os.path.basename(out_path)
