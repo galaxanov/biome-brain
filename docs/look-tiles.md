@@ -29,6 +29,12 @@ corner z), so a view can be shot in both worlds.
 
 ## Commands
 
+Normally one command does it all: `Look.ps1` ([FAST_LOOP.md](FAST_LOOP.md)). By hand:
+
+    # build the bundles whose inputs changed, side by side (--plan: only say which)
+    python -m biome_brain.looktiles ensure
+    # the reference map bundle the tiles take their density from (build.map_bundle)
+    python -m biome_brain.looktiles map
     # bundle of one tile (the pipeline on the tile's window, see "Fidelity")
     python -m biome_brain.looktiles bundle terrace
     # all five, side by side under the memory guard
@@ -55,8 +61,9 @@ things come from the 5 km map, or a tile does not match it:
   boulders and forests by (`report.json` `budget`, written by every `run`). A
   bundle built before this has none; the build then prints `NONE RECORDED` and
   the tile comes out denser (terrace: 2,733 bushes instead of 611).
-  `build.map_bundle` names the bundle: rebuild it after a change to the density
-  rules, or the tile replays old factors.
+  `build.map_bundle` names the bundle. After a change to the bush, boulder or
+  forest density build it again (`looktiles map`, about 4 min), or the tile
+  replays old factors; `ensure` prints a NOTE when it is from other code.
 
 Measured against the same squares of a 5 km bundle from the same code
 (2026-12-14, margin 256):
@@ -72,6 +79,11 @@ Measured against the same squares of a 5 km bundle from the same code
 | road-side fences, tile/map | 311/315 | 29/30 | none | 300/300 | none |
 | bushes, tile/map | 598/611 | 664/657 | 529/498 | 720/699 | 2806/2766 |
 | boulders, tile/map | 8/10 | 53/62 | none | 219/236 | 131/153 |
+
+Again on 2026-12-15 with the verge, cut bank, creek fringe, stony grass,
+painted road lines and hand-placed objects: terrace masks 99.998% or more, its
+fences 400/400, hand-placed objects 76/76 and road lines the map's; bushes
+622/619 (terrace) and 2583/2600 (gully).
 
 **Judge on a tile**: ground paint, colours, heights, houses, fences, roads, lone
 trees, and the density of bushes and forests. **Do not judge on a tile** where

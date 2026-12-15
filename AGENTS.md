@@ -644,16 +644,33 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
 
+   **Fast look loop** (`docs/FAST_LOOP.md`): to judge a change of the look, do
+   not build the 5 km map first. `./enfusion/tools/Look.ps1 -Tile terrace|all
+   -Label <x>` builds the bundle of a 1 km look tile (only when its inputs
+   changed), previews it, changes the tile's small world the cheapest valid way
+   (repaint about 4 s, else a fresh build about 85 s), takes before and after
+   pictures and writes one sheet and `result.json`. `-NoGame` (bundle and
+   preview only) needs no Workbench, game or lock; `-DryRun` only says what
+   it would do. Exit codes: 0, 1 failed, 3 the preview found something new
+   (`-Force` goes on), 75 busy (`-WaitFree` waits). It never closes a Workbench
+   or game it did not start. `biome-brain preview <bundle> [--against <old>]
+   [--json]` draws and checks a bundle's ground in seconds (read-only).
+   `Update-GroundPaint.ps1 -Bundle -AddonDir -World` repaints any finished world
+   of the same heights without Workbench; `Update-Objects.ps1` (objects only,
+   needs Workbench) has not been run in Workbench yet. Accepted changes still
+   need a build of the 5 and 20 km maps; frame rate is judged only there.
+
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
-   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`, and
+   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
+   `Update-GroundPaint.ps1`, `Update-Objects.ps1` and
    `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
    again. Never refused: `inspect`, `doctor`, `profiles`, `placements`,
-   `status`, `enfusion` without `--write`, `fetch --dry-run`,
+   `preview`, `status`, `enfusion` without `--write`, `fetch --dry-run`,
    `Remove-BiomeBrainImport.ps1 -WhatIf`, `gui`.
    ```bash
    biome-brain status --json
