@@ -609,3 +609,25 @@ def test_a_house_in_the_shoulder_keeps_its_ground():
                      buildings=b)
     far = b & (np.abs(x - 300) > 4.2)[None]
     assert np.abs((out - dem)[far]).max() < 0.01
+
+
+def test_a_slanting_lane_without_lines_reaches_the_asphalt_whole():
+    """Two plain streets that meet at 45 degrees leave no wedge of earth between
+    them; with lines on the bigger one the side street keeps off its edge line."""
+    from biome_brain import roadlayer as rl
+    big = LineString([(0, 0), (200, 0)])
+    side = LineString([(100, 0), (150, 50)])
+    cross = LineString([(50, -50), (50, 50)])
+    ends = {}
+    for road in ("RG_Road_Asphalt_E_01_Narrow", "RG_Road_Asphalt_E_01_DashedLine"):
+        table = {"residential": {"centre": "none", "edges": "none", "road": road, "road_width_m": 6.0}}
+        ways = [(k, "residential", False, True, False) for k in range(3)]
+        got, _ = rl.trim_joins([[big], [side], [cross]], ways, table)
+        half = rl.drawn_half_width("residential", table)
+        assert got[0] == [big]
+        ends[road] = min(c[1] for c in got[1][0].coords)
+        # a square crossing is cut at the asphalt edge on both sides either way
+        assert [round(min(abs(c[1]) for c in ln.coords), 1) for ln in got[2]] \
+            == pytest.approx([half - rl.SIDE_END_OVERLAP_M] * 2, abs=0.3)
+    plain, lined = ends.values()
+    assert rl.PLAIN_JOIN_MIN_M <= plain < 1.0 and lined > half + 1.0

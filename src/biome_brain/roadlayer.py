@@ -626,6 +626,10 @@ def trim_at_striped(line, ways):
 JOIN_STEP_M = 0.25            # 0.5 m ended side roads 0.1 m short of the asphalt
 JOIN_NEAR_M = 14.0
 JOIN_PAST_M = 25.0            # a slanting road gives way this far past the asphalt at most
+# Where neither road carries painted lines (a town's lanes) a slanting road
+# runs on until its far corner is on the asphalt too, to this near the bigger
+# road's middle: stopped by the near corner, it left a wedge of earth.
+PLAIN_JOIN_MIN_M = 0.5
 MIN_PIECE_M = 5.0
 SAME_LINE_M = 1.0             # two unpaved roads this near each other ...
 SAME_LINE_RUN_M = 8.0         # ... for this long are the same road drawn twice
@@ -650,7 +654,8 @@ def trim_joins(lines: list, ways: list, table: dict) -> tuple[list, dict]:
         half, paved = drawn_half_width(hw, table), prefab in STOCK_ROAD_WIDTH_M
         paint = [abs(o) + w / 2 for _k, _p, o, w in stripe_lines(table[hw], prefab, _w)] \
             if hw in table else []
-        info.append((half, paved, max(paint, default=half * 0.8), road_width(hw, table) / 2))
+        plain = not paint and prefab not in BAKED_LINE_PREFABS
+        info.append((half, paved, max(paint, default=half * 0.8), road_width(hw, table) / 2, plain))
     out, n = [], {"cut": 0, "dropped": 0, "metres": 0.0}
     for r, ls in enumerate(lines):
         num, hw, apart, may, oneway = ways[r]
@@ -673,7 +678,7 @@ def trim_joins(lines: list, ways: list, table: dict) -> tuple[list, dict]:
                 onum, ohw, oapart, _m, ooneway = ways[o]
                 if onum >= num:
                     continue
-                half, paved, paint, _h = info[o]
+                half, paved, paint, _h, plain = info[o]
                 big = flat[k]
                 shapely.prepare(big)
                 near = np.flatnonzero(shapely.dwithin(big, pts, JOIN_NEAR_M))
@@ -699,6 +704,9 @@ def trim_joins(lines: list, ways: list, table: dict) -> tuple[list, dict]:
                     dist[np.r_[dist[0] > JUNCTION_TOUCH_M, dist[-1] > JUNCTION_TOUCH_M]
                          [(s > L / 2).astype(int)] | (np.minimum(s, L - s) > JOIN_PAST_M)] = np.inf
                 inner = half - SIDE_END_OVERLAP_M
+                if plain and info[r][4]:
+                    gone |= dist < np.maximum(inner - info[r][3] * cos, PLAIN_JOIN_MIN_M)
+                    continue
                 core = dist < inner
                 wide = dist < np.maximum(inner, paint + info[r][3] * cos)
                 gone |= core | _touching(wide, core, JOIN_PAST_M * per_m)
