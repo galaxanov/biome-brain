@@ -264,6 +264,7 @@ def test_the_photo_tells_a_low_rock_shelf_from_sand():
 def test_the_writer_keeps_the_sea_bed_off_painted_ground():
     w = open(os.path.join(ROOT, "enfusion", "tools", "Write-SurfaceLayers.ps1"), encoding="utf-8").read()
     assert re.search(r"sea = Math\.Min\(sea, open\);", w)
+    assert re.search(r'KeepFirst = \{[^}]*"wet_sand"', w) and "keep[seaMat] = true" in w
     assert '"wet_sand"' in re.search(r"Families.*?\};", w, re.S).group(0)
     guid = re.search(r"wet_sand\s+= '\{([0-9A-F]{16})\}Terrains/BiomeBrain/BB_WetSand_01\.emat'", w).group(1)
     d = os.path.join(ROOT, "enfusion", "addon", "Terrains", "BiomeBrain")

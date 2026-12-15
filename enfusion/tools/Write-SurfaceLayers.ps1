@@ -169,7 +169,9 @@ public static class BBSurfaceWriter
     // and a material that goes hands its ground to a relative left in the
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
-    static readonly string[] KeepFirst = { "road_bed", "riverbed" };
+    // The wet sand and the sea bed stay too: a sea bed that went gave its ground
+    // to the dry sand, a pale square with 64 m sides in the water off the beach.
+    static readonly string[] KeepFirst = { "road_bed", "riverbed", "wet_sand" };
     // What goes first: crumbs, a material on under CrumbShare of the block that
     // has a stronger relative there to take its ground (a few bare spots in the
     // golden grass, a corner of another forest floor). Then the edge strips
@@ -386,6 +388,7 @@ public static class BBSurfaceWriter
             for (int f = 0; f < Families.Length; f++)
                 if (family[layerMat[i]] < 0 && Array.IndexOf(Families[f], surfaces[i]) >= 0) family[layerMat[i]] = f;
         }
+        keep[seaMat] = true;                             // the sea floor
         var grows = new bool[M];
         for (int i = 0; i < layerEmats.Length; i++) grows[layerMat[i]] = layerGrows[i];
         long grassCells = 0;

@@ -941,7 +941,7 @@ is `rock`; no-biome land by the sea (within 600 m, under 40 m) is `dune`
 where plants grow and `sand` where the satellite shows bare ground or in the
 30 m beach band; at the water the shore step decides between sand, wet sand
 and rock (`output.shoreline`). A terrain block (32 cells) holds 5 materials. Where more
-meet, the writer keeps the road and river beds first, drops the `verge`
+meet, the writer keeps the road and river beds, the wet sand and the sea bed first, drops the `verge`
 first and the `creek_fringe` next (`DropFirst`), then the others with the
 least paint in the block, gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
