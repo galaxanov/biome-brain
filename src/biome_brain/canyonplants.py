@@ -295,6 +295,25 @@ def _sampler(bundle, area):
     return at
 
 
+def _tops(canopy, area, zone, size_m: float = 512.0):
+    """lidar_tree_tops (x, z, height) of the squares that hold some of the zone:
+    a big map is mostly not canyon. A square finds the tops the whole map finds."""
+    from .bundle_trees import lidar_tree_tops
+    left, _b, _r, top = area.bounds
+    k, cell = max(1, int(round(size_m / area.cell_m))), area.cell_m
+    high = area.rows * cell
+    out = [(np.zeros(0),) * 3]
+    for r in range(0, area.rows, k):
+        for c in range(0, area.cols, k):
+            if not zone[r:r + k, c:c + k].any():
+                continue
+            r1, c1 = min(area.rows, r + k), min(area.cols, c + k)
+            x, z, _s, h, _c = lidar_tree_tops(canopy, (left + c * cell, top - r1 * cell, left + c1 * cell,
+                                                       top - r * cell), crowns=True)
+            out.append((x + c * cell, z + high - r1 * cell, h))
+    return tuple(np.concatenate(v) for v in zip(*out))
+
+
 def _candidates(codes, want, area):
     """One point per 2 m lattice place of the world whose cell has the code
     `want`, jittered within it: (x, z local, lattice ix, iz)."""
@@ -323,7 +342,6 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     """The rows of canyon.csv for the zone `codes` (lushcanyon.lush_mask), and
     the counts. `canopy` is the lidar canopy raster, `redwood` the cells the map
     calls redwood (bool grid)."""
-    from .bundle_trees import lidar_tree_tops
     from .enfusion import BUILDINGS_PNG
     from .groundedges import _png
     from .handplaced import load_clearance
@@ -399,7 +417,7 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     # --- canopy: the crowns the lidar sees, then closed canopy between them
     tx, tz, th = (np.zeros(0),) * 3
     if canopy:
-        tx, tz, _s, th, _c = lidar_tree_tops(canopy, area.bounds, crowns=True)
+        tx, tz, th = _tops(canopy, area, codes == FLOOR)
         on = (_at(codes, area, tx, tz) == FLOOR) & (th >= TREE_MIN_M) & (th < CANOPY_CAP_M)
         tx, tz, th = tx[on], tz[on], th[on]
         # a crown over the water belongs to a tree on the bank
