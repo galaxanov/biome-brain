@@ -375,7 +375,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      high side of its ground (0.3 m under it), its foundation (1-9 m deep in
      the game's houses) fills the low side; when no outside door can be used
      there it goes down to the first one that can, at most 1.2 m under the
-     high side.
+     high side. The export turns a house round (180 degrees) when only the
+     other way round leaves a door one can use.
    - Kept as they are: hand-placed rows with an offset, rows held over the
      ground (a log over a creek), outcrops, bridges, stairs, our own cave
      models. A negative offset of a generated row (a rock's sink) is the least

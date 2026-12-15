@@ -275,6 +275,18 @@ def sampler(dem, area):
     return at
 
 
+def door_side(prefab, x, z, yaw, scale, ground) -> tuple:
+    """How good a place is for a building, higher is better: (a door one can
+    use, not buried, no gap)."""
+    m = model(prefab)
+    if m is None or m[0] != "building":
+        return (True, True, True)
+    kind, height, span, feet, doors = m
+    s = seat(kind, height, span, feet, doors, ground, [x], [z], [yaw], [scale])
+    n = doors_open(doors, ground, x, z, yaw, scale, s.y)[0] if len(doors) else 1
+    return (bool(n), bool(s.bury[0] <= BURY_MOST_M + 0.05), bool(s.gap[0] <= TOLERANCE_M))
+
+
 # ---------------------------------------------------------------------------
 # The plugin's copy of the table
 # ---------------------------------------------------------------------------

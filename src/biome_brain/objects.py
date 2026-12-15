@@ -858,9 +858,29 @@ def _crowding(fps, picks, roads=None, obstacles=None) -> set:
 
 
 def _building_row(fp, c, area, reg):
-    """The CSV row of footprint `fp` (see building_instances) as model `c`."""
-    left, bottom, _right, _top = area.bounds
+    """The CSV row of footprint `fp` (see building_instances) as model `c`. Of
+    the two ways round the hash picks one, unless the slope leaves no door one
+    can use (or buries the house) that way and the other way does not."""
     flip = 180.0 if (fp["hash"] >> 16) & 1 else 0.0
+    row = _building_row_at(fp, c, area, reg, flip)
+    if c["axis"] is None or reg.get("dem") is None or not hasattr(area, "cell_m"):
+        return row
+    from . import grounding
+    if "ground" not in reg:
+        reg["ground"] = grounding.sampler(reg["dem"], area)
+
+    def good(r):
+        return grounding.door_side(r["prefab"], r["x"], r["z"], r["yaw"], r["scale"], reg["ground"])
+    mine = good(row)
+    if not all(mine):
+        other = _building_row_at(fp, c, area, reg, 180.0 - flip)
+        if good(other) > mine:
+            return other
+    return row
+
+
+def _building_row_at(fp, c, area, reg, flip):
+    left, bottom, _right, _top = area.bounds
     if c["axis"] is None:
         # a model we know nothing about: its long side is taken to lie as the
         # mapping's yaw_offset says, pivot in the middle

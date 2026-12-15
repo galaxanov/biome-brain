@@ -83,6 +83,31 @@ def test_a_house_stands_level_with_the_high_side_and_keeps_a_door():
         assert G.doors_open(doors, _plane(8), 0, 0, yaw, 1, s.y)[0] >= 1
 
 
+def test_a_house_turns_its_door_to_the_side_one_can_walk_in():
+    import types
+    from biome_brain import objects
+    res = _res("Cottage_E_01")                            # one outside door
+    area = types.SimpleNamespace(bounds=(0.0, 0.0, 200.0, 200.0), cell_m=2.0)
+    n = np.arange(100)[::-1, None] * 2.0
+    best = []
+    for bearing in range(0, 360, 30):
+        reg = {"dem": 100 + np.tan(np.radians(17)) * np.repeat(n, 100, 1)}
+        area.transform = __import__("rasterio").transform.from_origin(0, 200, 2, 2)
+        c = {"axis": "x", "ox": 0.0, "oz": 0.0, "yaw_offset": 0.0, "prefab": res, "scale": 1.0,
+             "long": 12.0, "short": 8.0, "nested": 0, "house": True}
+        got = []
+        for h in (0, 1 << 16):
+            fp = {"hash": h, "bearing": bearing, "e": 100.0, "n": 100.0, "area_m2": 96.0, "bucket": "small",
+                  "long_m": 12.0, "short_m": 8.0, "poly": None}
+            plain = objects._building_row_at(fp, c, area, reg, 180.0 if h else 0.0)
+            row = objects._building_row(fp, c, area, reg)
+            g = reg["ground"]
+            got.append(G.door_side(res, row["x"], row["z"], row["yaw"], 1, g))
+            best.append((G.door_side(res, plain["x"], plain["z"], plain["yaw"], 1, g)[0], got[-1][0]))
+        assert got[0][0] == got[1][0]                       # whichever way the hash says
+    assert sum(b for _a, b in best) > sum(a for a, _b in best)
+
+
 def test_a_row_with_its_own_sink_goes_at_least_that_deep():
     s = _seat("Granite_Boulder_01", _plane(0), sink=np.array([0.4]))
     assert s.y[0] == pytest.approx(99.6)
