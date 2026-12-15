@@ -81,12 +81,25 @@ def test_the_shady_side_and_the_sea_side_stay_green_longest():
 
 
 def test_a_shift_keeps_brightness_and_blue_and_leaves_crowns_and_roofs():
-    rgb = np.array([[(150, 143, 118), (30, 40, 25), (240, 238, 230), (110, 127, 93)]], "uint8")
-    out = S.shift_colour(rgb, np.full((1, 4), 0.08, "float32"), np.full((1, 4), 130.0, "float32"))
+    rgb = np.array([[(150, 142, 118), (30, 40, 25), (240, 238, 230), (110, 127, 93)]], "uint8")
+    out = S.shift_colour(rgb, np.full((1, 4), 0.06, "float32"), np.full((1, 4), 130.0, "float32"))
     assert np.abs(out.astype(int).sum(-1) - rgb.astype(int).sum(-1)).max() <= 1
     assert (out[..., 2] == rgb[..., 2]).all()
-    assert green_index(out)[0, 0] == pytest.approx(float(green_index(rgb)[0, 0]) + 0.08, abs=0.006)
+    assert green_index(out)[0, 0] == pytest.approx(float(green_index(rgb)[0, 0]) + 0.06, abs=0.006)
     assert (out[0, 1] == rgb[0, 1]).all() and (out[0, 2] == rgb[0, 2]).all()
+
+
+def test_no_pixel_is_driven_past_the_photos_own_gold_or_green():
+    """Straw pushed on turns pink, grass turns neon."""
+    i = np.linspace(-0.12, 0.25, 60)
+    s = 240.0
+    rgb = np.stack([s * (1 - i) / 2, s * (1 + i) / 2, np.full(60, 100.0)], -1)[None].astype("uint8")
+    was, lum = green_index(rgb)[0], np.full((1, 60), 110.0, "float32")
+    gold = green_index(S.shift_colour(rgb, np.full((1, 60), -0.12, "float32"), lum))[0]
+    green = green_index(S.shift_colour(rgb, np.full((1, 60), 0.12, "float32"), lum))[0]
+    assert (gold <= was + 0.006).all() and (gold >= np.minimum(was, S.GOLD_END[1]) - 0.006).all()
+    assert (green >= was - 0.006).all() and (green <= np.maximum(was, S.GREEN_END[1]) + 0.006).all()
+    assert (np.diff(gold) > -0.012).all() and (S.shift_colour(rgb, np.zeros((1, 60), "float32"), lum) == rgb).all()
 
 
 @pytest.fixture

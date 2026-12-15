@@ -54,6 +54,11 @@ RISE_M = 100.0
 MAX_SHIFT = 0.15
 BRIGHT = (200.0, 235.0)  # mean RGB: no shift over the second (sand, rock, roofs)
 CROWN = (0.45, 0.65)     # brightness against the grass around: no shift under the first (a tree)
+# how far a season drives one pixel: from the first index on ever slower, never
+# past the second. The second are the ends of the photo's own grass (2nd to
+# 98th percentile); past the gold one straw turns pink
+GOLD_END = (-0.035, -0.055)
+GREEN_END = (0.10, 0.17)
 STRIP_PX = 16 * 1024 * 1024
 
 
@@ -154,13 +159,21 @@ def season_shift(name: str, photo, grass, dem, sea, cell_m: float, strength: flo
 def shift_colour(rgb, shift, lum_around):
     """rgb with its green index moved by `shift`: red and green change places,
     their sum and the blue stay, so the brightness does. Bright pixels (sand,
-    roofs) and dark ones (tree crowns, shade) are left."""
+    roofs) and dark ones (tree crowns, shade) are left, and no pixel is driven
+    past the photo's own golds and greens (GOLD_END, GREEN_END)."""
     v = rgb.astype("float32")
     s = v[..., 0] + v[..., 1]
     m = (s + v[..., 2]) / 3.0
     w = np.clip((BRIGHT[1] - m) / (BRIGHT[1] - BRIGHT[0]), 0, 1)
     w *= np.clip((m / np.maximum(lum_around, 1) - CROWN[0]) / (CROWN[1] - CROWN[0]), 0, 1)
-    d = 0.5 * s * w * shift
+    now = (v[..., 1] - v[..., 0]) / np.maximum(s, 1)
+    to = now + w * shift
+    (a, b), (c, e) = GOLD_END, GREEN_END
+    gold = np.where(to < a, a - (a - b) * np.tanh((a - to) / (a - b)), to)
+    green = np.where(to > c, c + (e - c) * np.tanh((to - c) / (e - c)), to)
+    # (a pixel the photo has past the end already stays where it is)
+    to = np.where(shift < 0, np.minimum(gold, now), np.where(shift > 0, np.maximum(green, now), now))
+    d = 0.5 * s * (to - now)
     out = v.copy()
     out[..., 0] -= d
     out[..., 1] += d

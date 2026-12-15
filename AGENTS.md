@@ -539,7 +539,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    season moves only the grass: each place gets a green index from its height,
    slope direction, distance to the sea and hollows (a fit on Sentinel-2
    greenness of 138 grass plots), the photo's grass is moved so that its mean
-   over 100 m has it, at its own brightness and blue, and the ground paint is
+   over 100 m has it, at its own brightness and blue and no further than the
+   photo's own golds and greens go (`GOLD_END`, `GREEN_END`), and the ground paint is
    chosen from the moved map. Trees, scrub, rock, sand, roofs and dune fields
    keep the photo. It also sets the weather (`spring`, `early-summer`:
    `ca-coast-shoulder`; `summer`: `ca-coast-summer`; `indian-summer`:
@@ -548,7 +549,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    ```bash
    biome-brain season <bundle> indian-summer     # [--strength 0.5] [--keep-weather]
    ```
-   changes a finished bundle (no download, no re-run; takes the build lock):
+   changes a finished bundle (no download, no re-run; takes the build lock;
+   about 12 s for 5 km, 5 min and 6 GB for the 20 km map):
    `satellite_map.png`, `surface_dry_grass*.png`, `surface_layers.json`, and
    `season` in `manifest.json` and `report.json`. It is the same step every
    build ends with. Always from the photo, kept as `satellite_photo.png` and
@@ -881,7 +883,10 @@ read as small pale discs), and the rest fray into the gold over 10 m
 default is left on a map that paints `dry_grass`; the stock lawn (`grass`,
 Grass_01) read as a mint-green spring meadow. A wet grass biome keeps `grass`: one
 whose key has a whole word `wet`, `marsh`, `seep`, `wetland`, `fen`, `bog`
-or `spring` (`enfusion.WET_GRASS_WORDS`).
+or `spring` (`enfusion.WET_GRASS_WORDS`). Point Sur
+window (5 km), NDVI rule -> photo rule: `dry_grass` 583 -> 415 ha,
+`dry_grass_green` 82 -> 260, `dry_grass_bare` 30 -> 28; computed colour of
+the grass paint against the photo: 20 -> 1.4 of 255 levels.
 
 Biome Brain's own ground materials (`enfusion/addon/Terrains/BiomeBrain`,
 ground cover in `enfusion/addon/Configs/Clutter/BiomeBrain`) are copied into

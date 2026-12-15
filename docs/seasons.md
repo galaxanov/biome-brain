@@ -104,7 +104,9 @@ its height, the way its slope faces, its distance to the sea and whether it
 lies in a hollow (a small term: right in sign in the dry months, not proven).
 The numbers are the fit on the 138 plots above, brought to the photo's scale.
 The photo's grass is moved so that its mean over about 100 m has that index;
-its own pattern inside that, its brightness and its blue stay. The ground
+its own pattern inside that, its brightness and its blue stay, and no pixel
+goes past the golds and greens the photo itself has (pushed on, straw turns
+pink). The ground
 paint is then chosen from the moved map. Trees, scrub, rock, sand, roofs and
 dune fields are not touched.
 
