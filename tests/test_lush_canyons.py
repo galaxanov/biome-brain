@@ -315,6 +315,14 @@ def test_a_trail_stays_free_of_trunks_and_logs(tmp_path):
     assert len(near) > 10                                           # and the crowns hang over it
 
 
+def test_trunks_stay_off_a_lane_as_wide_as_the_game_draws_it(tmp_path):
+    from biome_brain.roadlayer import surface_half
+    lane = (("residential", TRAIL[0][1]),)
+    _b, _a, _c, rows, _rep = _planted(tmp_path, roads=lane)
+    trees = [r for r in rows if r["kind"] == "canopy" and 12 < r["z"] < 388]
+    assert trees and min(abs(r["x"] - 212.0) for r in trees) > surface_half("residential")
+
+
 def test_tall_crowns_are_redwoods_only_where_the_map_has_them(tmp_path):
     _b, _a, _c, rows, _rep = _planted(tmp_path, tall=30.0, surface="redwood_floor")
     assert any(r["model"].startswith("redwood") for r in rows)

@@ -254,13 +254,13 @@ class _Off:
     def __init__(self, bundle, area):
         import shapely
         from .objects import bundle_roads
-        from .roadlayer import tag_for_highway
+        from .roadlayer import drawn_half_width, road_stripes
         left, bottom, _r, _t = area.bounds
-        geoms = []
+        geoms, table = [], road_stripes(None)
         for ln, hw in bundle_roads(bundle, area):
             if ln is None or ln.is_empty:
                 continue
-            half = float(tag_for_highway(hw)["width"]) / 2.0
+            half = drawn_half_width(hw, table)         # the width the game draws, not the OSM one
             for part in getattr(ln, "geoms", [ln]):
                 c = shapely.get_coordinates(shapely.segmentize(part, 25.0)) - [left, bottom]
                 # in short pieces: the nearest of a few small shapes is found fast
