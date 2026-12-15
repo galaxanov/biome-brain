@@ -46,27 +46,32 @@ SMOOTH_M = 1.0
 # each in the holes the last left. Smaller bushes in what is left are the dear
 # ones: on the Bixby scrub 2.2 m crowns would add 2 % of cover for 10 % more
 # entities, so that is left to the ground cover.
-PASSES = ((3.4, 0.70, 0.50), (3.4, 0.65, 0.45), (3.4, 0.60, 0.40))
+# The fourth pass (off) covers 10 % more of the shrub for 23 % more bushes.
+PASSES = ((3.4, 0.70, 0.50), (3.4, 0.65, 0.45), (3.4, 0.60, 0.40), (3.4, 0.60, 0.35))
+PASS_COUNT = 3
 SPACING = 1.5              # crowns of one pass at least this many radii apart
 COVER = 0.95               # share of the radius that counts as covered
-CLEAR_SHARE = 0.85         # a crown's middle this many radii off roads, houses, water
+CLEAR_SHARE = 1.0          # a crown's middle this many radii off roads, houses, water
 
 # The models (Arma Reforger 1.x bushes: the darkest, densest and widest ones),
-# their crown width and height over the pivot at scale 1 (the .xob boxes).
+# the width their leaves close when seen from above, sunk as they are, and
+# their height at scale 1. Measured on the meshes: the .xob boxes are up to
+# 30 % wider (a few twigs), and bushes sized by them left a third of the
+# ground under each crown open.
 #   key -> (prefab, width m, height m, most of its height that may be sunk)
 MODELS = {
     # spreading juniper: a grey-green mat with fine leaves, closed to the ground
     "brush_mat": ("{A43BE7E364B5CD67}Prefabs/Vegetation/Bush/b_juniperus_communis_2w.et",
-                  4.85, 1.79, 0.45),
+                  3.70, 1.76, 0.45),
     # dwarf birch, dense: a flat brown-green mat
     "brush_low": ("{B9D966CCC7F6DF22}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1d.et",
-                  3.72, 1.11, 0.35),
+                  3.42, 0.95, 0.30),
     # wide grey willow: a dark green mound
     "brush_mound": ("{23C0BE9D80929DBD}Prefabs/Vegetation/Bush/b_salix_cinerea_1w.et",
-                    7.09, 3.01, 0.50),
+                    5.20, 2.73, 0.50),
     # grey willow: a tall round bush for chaparral over head height
     "brush_tall": ("{BA785041AC632123}Prefabs/Vegetation/Bush/b_salix_cinerea_1.et",
-                   5.10, 3.77, 0.35),
+                   4.40, 3.63, 0.35),
 }
 PREFIX = "PLACEHOLDER_BRUSH_"
 KEYS = tuple(MODELS)
@@ -81,7 +86,7 @@ SHARES_GREEN = {"brush_mat": (0.35, 0.25, 0.15, 0.05, 0.05), "brush_low": (0.05,
 # have 0.94, the juniper 1.00, the willow 1.13; the shrub of the Bixby photo 1.14
 GREEN_RATIO = (0.98, 1.14)
 WIDTH_JITTER = (0.88, 1.14)
-SCALE_LIMITS = (0.45, 1.7)
+SCALE_LIMITS = (0.45, 2.0)
 TOP_OVER_MEAN = 1.2        # a bush's top over the mean canopy height under it
 SINK_MIN = 0.08            # every bush sits this share of its height in the ground
 
@@ -102,10 +107,10 @@ _LATTICE = 256
 def brush_settings(output) -> dict | None:
     """output.brush: on by default (it needs a lidar canopy, the caller looks);
     false turns it off; a dict changes `min_height_m` (0.5-5), `passes` (how many
-    of PASSES, 1-3: fewer bushes, less cover), `gaps` and `grass_brush` (rule 1's
+    of PASSES, 1-4: more bushes, more cover), `gaps` and `grass_brush` (rule 1's
     halves, true or false). ValueError for anything else."""
     raw = output.get("brush") if isinstance(output, dict) else None
-    out = {"min_height_m": MIN_HEIGHT_M, "passes": len(PASSES), "gaps": True, "grass_brush": True}
+    out = {"min_height_m": MIN_HEIGHT_M, "passes": PASS_COUNT, "gaps": True, "grass_brush": True}
     if raw is None or raw is True:
         return out
     if raw is False:
@@ -121,7 +126,7 @@ def brush_settings(output) -> dict | None:
             raise ValueError(f"{key}: true or false, not {v!r}")
         if key != "enabled":
             out[key] = v
-    p = raw.get("passes", len(PASSES))
+    p = raw.get("passes", PASS_COUNT)
     if isinstance(p, bool) or not isinstance(p, int) or not 1 <= p <= len(PASSES):
         raise ValueError(f"passes: a whole number, 1 to {len(PASSES)}, not {p!r}")
     out["passes"] = p
@@ -261,7 +266,7 @@ def _pick(score, spacing_px):
 
 
 def crown_spots(chm_path, area, ground, *, clear_m=None, min_height_m=MIN_HEIGHT_M,
-                passes=PASSES, block_px=BLOCK_PX):
+                passes=PASSES[:PASS_COUNT], block_px=BLOCK_PX):
     """Crowns over the shrub of a lidar canopy raster (lidar.canopy_height) on
     the cells of `ground` (bool, terrain grid). `clear_m`: metres from each cell
     to the nearest ground that stays clear (None: none near). Returns
@@ -408,7 +413,7 @@ def looks(height, radius, green, u_model, u_width):
 
 
 def place(chm_path, area, ground, reg, *, photo=None, min_height_m=MIN_HEIGHT_M, blocked=None,
-          passes=PASSES):
+          passes=PASSES[:PASS_COUNT]):
     """The bush rows (dicts, as features writes them) over the shrub of
     `ground`, the surveyed cells and a report. `blocked`: cells the crowns
     keep clear of (roads, buildings, water)."""

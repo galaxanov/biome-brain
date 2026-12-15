@@ -721,7 +721,7 @@ def prune_bundle_rows(objects_dir, area, clear=None) -> dict:
         left, bottom = area.bounds[:2]
         n = len(kept)
         kept = [r for r in kept if not (w := crown_radius(r["prefab"], r["scale"]))
-                or not clear.hits(r["x"] + left, r["z"] + bottom, margin + 0.8 * w)]
+                or not clear.hits(r["x"] + left, r["z"] + bottom, margin + w)]
         gone += n - len(kept)
         if gone:
             write_object_csv(kept, path)

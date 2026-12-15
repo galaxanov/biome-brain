@@ -325,7 +325,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    cap stays for the open ground and for scrub no lidar surveyed).
    - Crowns of 3.4 m radius go over shrub (canopy 0.5-5 m tall, 2 m clear of
      tree crowns) that averages `min_height_m` (0.75) or more, where the most
-     uncovered shrub lies, in three passes (`passes`, 1-3: fewer bushes, less
+     uncovered shrub lies, in three passes (`passes`, 1-4: more bushes, more
      cover). About 170 per ha of scrub; the same spots in every window.
    - Models `PLACEHOLDER_BRUSH_MAT/LOW/MOUND/TALL` (`brush_mat` juniper,
      `brush_low` dwarf birch, `brush_mound` and `brush_tall` grey willow in
@@ -336,8 +336,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      ground (90 % of the slope, at most 40 degrees); it reads the engine's
      angle signs back from the first one and prints them (`objects: brush
      leans with the ground`).
-   - 0.85 of the crown's radius stays off roads, trails, buildings, water and
-     a sea cave; hand-placed sites keep 0.8 of the crown clear. None on cut bank paint.
+   - The crown's radius stays off roads, trails, buildings, water and
+     a sea cave; hand-placed sites keep the crown clear. None on cut bank paint.
    - Ground: mapped scrub with under 35 % shrub (10 m means, patches of
      150 m2 or more) becomes grass (`sources.imagery.open_scrub_to`, else the
      map's commonest dry grass), which then follows the photo; dry grass with
