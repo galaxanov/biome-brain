@@ -37,6 +37,7 @@ STEP = 0.16                              # the field's grid
 PROUD = 0.55                             # the skin stands this far off the cliff
 DIVE = 2.4                               # and goes this deep into it past its edge
 FOOT = -1.6                              # everything goes this far under the floor
+ROCK_FOOT = 2.2                          # the beach rocks go this deep: they stand on a slope
 BEDS = (-0.62, 0.30, 0.72)               # square to the rock's layers: they dip steeply
 JOINTS = (0.70, 0.55, 0.45)              # square to the cracks across them
 
@@ -240,7 +241,7 @@ def rock_mesh(which):
                                ((1.15, 0.85), 2.35, (0.30, 0.1), [(-0.95, 0.2, 0.75, 1.15)]),
                                ((1.75, 1.15), 1.55, (0.45, -0.1), [(-1.35, 0.25, 0.75, 0.8), (1.2, -.5, .8, .75)])][which]
     s = 0.07
-    ax = [np.arange(a, b, s, dtype="float32") for a, b in ((-3.2, 3.2), (-2.6, 2.6), (-1.5, 3.0))]
+    ax = [np.arange(a, b, s, dtype="float32") for a, b in ((-3.2, 3.2), (-2.6, 2.6), (-2.7, 3.0))]
     x, y, z = np.meshgrid(*ax, indexing="ij")
     q = np.clip(z / high, -0.4, 1)
     r = np.clip(1 - np.maximum(q, 0), 0.02, 1) ** 0.62
@@ -252,9 +253,9 @@ def rock_mesh(which):
     k = 2.1
     edge, bed = rf.layers(x * k, y * k, z * k, (0.75, 0.25, 0.45), 0.62, seed)
     d = d - (0.15 * rf.fbm(x / 1.1, y / 1.1, z / 1.1, seed, 2) + 0.12 * edge + 0.10 * bed - 0.08)
-    d = np.maximum(d, -1.2 - z)
-    v, f = mesh_of(d, (-3.2, -2.6, -1.5), s)
-    return v, f[~(v[:, 2] < -1.1)[f].any(1)]
+    d = np.maximum(d, -ROCK_FOOT - 0.1 - z)
+    v, f = mesh_of(d, (-3.2, -2.6, -2.7), s)
+    return v, f[~(v[:, 2] < -ROCK_FOOT)[f].any(1)]
 
 
 # --- paint ----------------------------------------------------------------- #
@@ -483,8 +484,9 @@ def gaps(rays=60000):
     de, dn = e - SITE["easting"], n - SITE["northing"]
     pts = np.stack([de * math.cos(b) - dn * math.sin(b), de * math.sin(b) + dn * math.cos(b), z - BASE], -1).reshape(-1, 3)
     i = np.arange(h * w).reshape(h, w)
-    tris = np.vstack([np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:]], -1).reshape(-1, 3),
-                      np.stack([i[:-1, :-1], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 3)])
+    # the game splits a cell from its south-east to its north-west corner (seen in the game)
+    tris = np.vstack([np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, :-1]], -1).reshape(-1, 3),
+                      np.stack([i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 3)])
     ground_tree = BVHTree.FromPolygons(pts.tolist(), tris.tolist())
     cut_wall = hit.ravel()[tris].any(1) & (np.ptp(pts[tris][:, :, 2], axis=1) > 0.6)
     rng = np.random.default_rng(1)

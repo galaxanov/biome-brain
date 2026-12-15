@@ -10,7 +10,6 @@ TerrainMaterial {
  CavityFromAO 0.4
  DetailMaxDistance 150
  DetailBlendDistance 100
- ClutterConfig "{015E804BF732A7F5}Configs/Clutter/BiomeBrain/BB_c_set_RockDebris_01.conf"
  DebugColor 0.61 0.61 0.61 1
  BCRMiddleMap "{CB1FA8FC272E2225}Terrains/Common/Surfaces/Data/Debris_Rock_01_Middle_BCR.edds"
  NHOMiddleMap "{EC28E3B824686432}Terrains/Common/Surfaces/Data/Debris_Rock_01_Middle_NHO.edds"

@@ -19,8 +19,8 @@ The terrain has one height per point, so the cliff over a cave would fill it.
 Workbench has a hole tool, but no shipped map uses it, its file format is not
 known here and scripts cannot reach it. So it is not used. Instead:
 
-1. The ground under the cave's floor is cut down to the sand's height (62
-   vertices on 2 m cells, up to 26 m down).
+1. The ground under the cave's floor is cut down to the sand's height (67
+   vertices on 2 m cells, up to 27 m down).
 2. The model is the roof, the walls, and the piece of cliff the cut took away. Its
    outer rock is shaped to the uncut cliff and runs on into it all
    round. Its foot goes under the sand.
@@ -100,7 +100,7 @@ Not done yet.
    That turns the models and the notch on.
 4. Export the map **again** (`run ... --features --objects`, or `bundle-full`): the notch is
    cut into the heights, so a re-pick is not enough. The log must say
-   `notch  : 62 terrain points cut for BB_SeaCave_01`.
+   `notch  : 67 terrain points cut for BB_SeaCave_01`.
 5. `Build-EnfusionMap.ps1 ... -Update` on that bundle.
 
 Then look at:

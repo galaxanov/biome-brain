@@ -26,10 +26,10 @@ RAMP = "{1383888729CF538E}Assets/Structures/Walls/BarbedWire/Data/ST_GradientBW_
 FLIP = False
 
 # name: GUID, then for each layer (texture, colour, roughness, tiles per UV unit), then ambient light
-DRY, WET = ("cracked", (1.45, 1.40, 1.26), 1.1, 1.0), ("rough", (0.62, 0.61, 0.55), 0.5, 1.0)
+DRY, WET = ("cracked", (0.66, 0.55, 0.42), 1.1, 1.0), ("rough", (0.36, 0.33, 0.27), 0.6, 1.0)
 MATERIALS = {
     "BB_SeaCave_Rock_01": ("B1B5B7A1C0DE0031", DRY, WET, 1.0),
-    "BB_SeaCave_Ochre_01": ("B1B5B7A1C0DE0032", DRY, ("stained", (1.75, 1.42, 1.05), 1.2, 1.3), 1.0),
+    "BB_SeaCave_Ochre_01": ("B1B5B7A1C0DE0032", DRY, ("stained", (1.0, 0.70, 0.36), 1.2, 1.3), 1.0),
     "BB_SeaCave_Moss_01": ("B1B5B7A1C0DE0033", WET, ("moss", (1.0, 1.1, 0.6), 1.0, 1.4), 0.8),
     "BB_SeaCave_Inside_01": ("B1B5B7A1C0DE0034", WET, ("rough", (0.27, 0.265, 0.24), 0.6, 1.3), 0.6),
 }

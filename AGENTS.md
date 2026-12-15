@@ -600,7 +600,12 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      (0.15% per metre on main roads) within 2.5 m of the ground (1-2 m on
      small roads). It meets a bridge at its deck's height and a bigger road
      at that road's height, level with it as long as the two beds overlap.
-     From there it may ramp at 15% past its own limits.
+     From there it may ramp at 15% past its own limits. A side road that
+     starts at a bridge's end (Old Coast Road at Bixby) meets the deck's
+     height, filled up to 6 m there; one that passes under does not. What a
+     service lane's line hangs over an edge is cut off (45% and over, a drop
+     of 4 m or more, within 60 m): a dead end, or the outer bend of a turnout
+     that comes back to where it left. A lane that leads on stays whole.
    - `bed`: the shipped heightmap is set to that height across the asphalt and
      a shoulder (0.75 of a cell at least); main roads lean up to 4% into
      their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
@@ -1201,7 +1206,7 @@ and smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
 and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
-`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff, with rock debris).
+`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff; no ground cover: loose stones floated on its steep faces).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock. A bundle exported
 before these surfaces existed keeps its old masks and `surface_layers.json`:
