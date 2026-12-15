@@ -249,11 +249,13 @@ def _png(path: str, shape) -> np.ndarray | None:
 def _top_surface(hoff: str, shape) -> tuple[np.ndarray, list[str]]:
     """(index of the surface that shows on each cell, surface names): the
     last layer of surface_layers.json whose mask is set there, layer 0 (the
-    base) where none is. The edge layers themselves are left out, so a
-    second run sees the ground the first one saw."""
+    base) where none is. The late layers themselves (the edge layers, the
+    lush canyon floors) are left out, so a second run sees the ground the
+    first one saw."""
+    from .lushcanyon import SURFACES as LUSH
     with open(os.path.join(hoff, "surface_layers.json")) as f:
         layers = sorted(json.load(f).get("layers", []), key=lambda lyr: lyr.get("order", 0))
-    layers = [lyr for lyr in layers if lyr.get("surface") not in EDGE_SURFACES]
+    layers = [lyr for lyr in layers if lyr.get("surface") not in (*EDGE_SURFACES, *LUSH)]
     names = [str(lyr.get("surface")) for lyr in layers]
     top = np.zeros(shape, "uint8")
     for i, lyr in enumerate(layers[1:], start=1):
@@ -698,5 +700,13 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
             handoff["edges"] = rep
         else:
             handoff.pop("edges", None)
+    # the lush canyon floors over them (output.lush_canyons)
+    from .lushcanyon import write_lush_ground
+    lush = write_lush_ground(bundle, area, output)
+    if isinstance(handoff, dict):
+        if lush:
+            handoff["lush_canyons"] = lush
+        else:
+            handoff.pop("lush_canyons", None)
         sync_handoff_report(hoff, handoff)
     return rep

@@ -121,6 +121,12 @@ def _layers(report: dict) -> tuple[list, dict]:
     else:
         empty["objects"] = "object export not run (enable Export objects)"
 
+    canyons = (report.get("tree_budget") or {}).get("canyons")
+    if isinstance(canyons, dict):                   # output.lush_canyons
+        layers.append({"layer": "canyons", "file": "objects/canyon.csv",
+                       "count": int(canyons.get("pieces", 0) or 0),
+                       "source": "trees, thickets, dead wood and stones of the lush canyon floors"})
+
     feat = report.get("features") or {}
     if feat:
         fc = feat.get("counts", feat)
