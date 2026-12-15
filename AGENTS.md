@@ -693,7 +693,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    on 2.6 km of Highway 1 (20 entities); about 180 lines on the 20 km map.
    **Road bridges** (with `--roads`; `output.bridges: {enabled: true}`, on in
    `point-sur-20k` and `big-sur`; `bridges.py`). A road way mapped
-   `bridge=yes` whose ground falls 2 m or more under the straight line between
+   `bridge=yes` whose ground falls 4 m or more under the straight line between
    its ends (`min_gap_m`; at least 12 m long, a grade under 10%, ground nowhere
    over 1 m above the line) becomes a deck: its spline in `roads.layer` runs
    straight between the road heights 4-14 m behind each end and is marked
@@ -717,9 +717,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    trees, fences and houses are kept off its line like any road. Caps:
    `max_pieces` 200, `max_pillars` 400. `report.json` `roads.bridges` lists
    each deck (pieces, pillars, heights, approach grades) and the bridge ways
-   left on the ground (`not_decked`, why). Point Sur 20 km: 8 decks (Bixby
-   Creek 218 m, Rocky Creek 117 m, the Little Sur and the Big Sur River, four
-   side roads), 24 pieces and 22 pillars.
+   left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
+   Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
+   River, three side roads), 33 pieces and 68 pillars (about 100 entities).
    An end of a road on a deck, where the next spline of the same road takes
    over, or where a paved side road stops on another road's asphalt carries
    `| flush: start|end|start+end |` in its `roads.layer` line
