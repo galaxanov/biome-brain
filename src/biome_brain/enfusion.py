@@ -1437,6 +1437,42 @@ def _count_rows(csv_path: str) -> int:
         return sum(1 for line in f if line.startswith('"'))
 
 
+def open_sand(bundle_dir: str, bounds):
+    """The beach sand the ground paint shows (sand, wet sand) and SAND_CLEAR_M
+    round it, in local metres; None without any. No tree stands there: the
+    riparian strip (roadlayer.riparian_strip) follows a creek over the beach to
+    the sea, and stood tall alders in the open sand at Bixby Creek's mouth."""
+    import shapely
+    from rasterio.features import shapes
+    from rasterio.transform import from_origin
+    from .groundedges import _png, _top_surface
+    hoff = os.path.join(bundle_dir, "handoff")
+    first = _png_shape(os.path.join(hoff, "surface_sand.png"))
+    if first is None or not os.path.exists(os.path.join(hoff, "surface_layers.json")):
+        return None
+    top, names = _top_surface(hoff, first)
+    m = np.isin(top, [i for i, n in enumerate(names) if n in ("sand", "wet_sand")])
+    if not m.any():
+        return None
+    cell = (bounds[2] - bounds[0]) / first[1]
+    t = from_origin(0.0, first[0] * cell, cell, cell)
+    parts = [shapely.geometry.shape(g) for g, _v in shapes(m.astype("uint8"), mask=m, transform=t)]
+    # a cell or two of sand in the hills is a paint crumb, no beach
+    parts = [p for p in parts if p.area >= SAND_MIN_M2]
+    return shapely.unary_union([p.buffer(SAND_CLEAR_M, quad_segs=2) for p in parts]) if parts else None
+
+
+def _png_shape(path: str):
+    if not os.path.exists(path):
+        return None
+    with rio.open_png(path) as im:
+        return im.height, im.width
+
+
+SAND_CLEAR_M = 8.0          # crowns hang over the sand's edge, trunks stand back from it
+SAND_MIN_M2 = 400.0
+
+
 def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                                      canopy: str | None = None,
                                      land_km2: float | None = None,
@@ -1519,6 +1555,9 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         zone = lushcanyon.zone_shape(lush, (bounds[2] - bounds[0]) / lush.shape[1])
         if zone is not None:
             river = zone if river is None else river.union(zone)
+    beach = open_sand(bundle_dir, bounds)
+    if beach is not None:
+        river = beach if river is None else river.union(beach)
     if lidar:
         from . import bundle_trees
         from .forestmerge import CELL_M

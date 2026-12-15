@@ -34,6 +34,7 @@ class BB_FeatureImporter
 	static const string BRIDGE_PREFIX = "BB_Road_Bridge_";
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders sit this deep in the ground
 	static const string HAND_PREFIX = "BB_Obj_handplaced_";
+	static const string ROCK_PREFIX = "BB_Obj_rocks_";       // objects/rocks.csv: boulders, beach props
 	static const string CANYON_PREFIX = "BB_Obj_canyon_";    // objects/canyon.csv: lush canyon floors
 	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
 	// checked in Workbench: a rock on a slope must lean with it; if it leans
@@ -203,9 +204,9 @@ class BB_FeatureImporter
 				}
 				g = 0.5 * (g + low);
 			}
-			else if (src.GetName().StartsWith("BB_Obj_rocks_"))
-				g -= ROCK_SINK_M;   // a boulder sits in the gravel, not on it
-			else if (src.GetName().StartsWith(HAND_PREFIX) || src.GetName().StartsWith(CANYON_PREFIX))
+			else if (src.GetName().StartsWith(ROCK_PREFIX) && !src.GetName().Contains("_z"))
+				g -= ROCK_SINK_M;   // a boulder of an older bundle sits in the gravel, not on it
+			else if (src.GetName().StartsWith(ROCK_PREFIX) || src.GetName().StartsWith(HAND_PREFIX) || src.GetName().StartsWith(CANYON_PREFIX))
 				g += HandOffset(src.GetName());   // placed by hand: its height over the ground
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
@@ -294,6 +295,8 @@ class BB_FeatureImporter
 		int pre = HAND_PREFIX.Length();
 		if (name.StartsWith(CANYON_PREFIX))
 			pre = CANYON_PREFIX.Length();
+		else if (name.StartsWith(ROCK_PREFIX))
+			pre = ROCK_PREFIX.Length();
 		string rest = name.Substring(pre, name.Length() - pre);
 		int at = rest.IndexOf("@");
 		if (at >= 0)
@@ -1905,7 +1908,7 @@ class BB_FeatureImporter
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
 			vector angles = Vector(0, yaw, 0);
-			if (kind == "rocks" && placeholder)
+			if (kind == "rocks" && placeholder && nums.Count() < 8)   // its own sink otherwise
 				pos[1] = pos[1] - ROCK_SINK_M;
 			bool outcrop = kind == "outcrops" && nums.Count() >= 7;
 			if (outcrop)
@@ -1916,7 +1919,7 @@ class BB_FeatureImporter
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if ((kind == "handplaced" || kind == "canyon") && nums.Count() >= 8)
+			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks") && nums.Count() >= 8)
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);

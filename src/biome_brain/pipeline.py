@@ -514,6 +514,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                  ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
         if brep:
             report["beach"] = {**report.get("beach", {}), "props": brep}
+    if "features" in report:
+        from .seating import seat_rocks             # no boulder hangs off a slope
+        report["features"]["rock_seating"] = seat_rocks(bundle, area)
     roadside = None
     if want_objects:
         # the fences the imagery shows beside main roads, as lines beside

@@ -137,6 +137,7 @@ SHRUB_M = 3.0
 WOOD_M = 10.0
 BRIDGE_LOG_M = 70.0         # along the creek, between trunks that lie across it
 STONE_M = 4.5
+STONE_SINK_MOST = 0.8       # of its height: a stone that has to go deeper is left out
 RIB_M = 9.0
 LEDGE_M = 3.5
 STEM_GAP_M = 1.6            # a thicket stem or shrub to a tree trunk
@@ -346,6 +347,7 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     from .groundedges import _png
     from .handplaced import load_clearance
     from .lushcanyon import CANOPY_CAP_M, FLOOR, WALL_V, _cover
+    from .seating import drop, seat
     left, bottom, _r, _t = area.bounds
     ground = _sampler(bundle, area)
     creek, roads = _Creek(bundle, area), _Off(bundle, area)
@@ -499,7 +501,13 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     s, key = s[good], key[good]
     sc = np.array([np.interp(q_, (0, 1), WOOD_SCALE.get(k, (0.7, 1.1)))
                    for k, q_ in zip(key, hash01(ix[s], iz[s], 22))]) if len(s) else np.zeros(0)
-    add("wood", key, x[s], z[s], 360 * hash01(ix[s], iz[s], 23), sc, np.full(len(s), -0.08))
+    # root plates and branch piles have no foot to speak of: down to the low side
+    low = np.full(len(s), 0.08)
+    flat = np.isin(key, ("root_plate", "branches"))
+    if flat.any():
+        size = np.array([MODELS[k][1:] for k in key[flat]], float) * sc[flat, None]
+        low[flat] = np.clip(drop(ground, x[s[flat]], z[s[flat]], 0.6 * size[:, 1]), 0.08, 0.5 * size[:, 0])
+    add("wood", key, x[s], z[s], 360 * hash01(ix[s], iz[s], 23), sc, -low)
     g = w[is_log]
     key = np.array([r_[0] for r_ in LOGS], dtype=object)[
         _pick(LOGS, np.ones(len(g), bool), hash01(ix[g], iz[g], 21))]
@@ -526,7 +534,12 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     key = np.array([r_[0] for r_ in STONES], dtype=object)[
         _pick(STONES, np.ones(len(p), bool), hash01(ix[p], iz[p], 26))]
     sc = 0.25 + 0.55 * hash01(ix[p], iz[p], 27) ** 1.6
-    add("stone", key, x[p], z[p], 360 * hash01(ix[p], iz[p], 28), sc, -0.35 * sc)
+    if len(p):
+        # into a bank until no side of it hangs in the air
+        sink, fits = seat(ground, x[p], z[p], sc * np.array([MODELS[k][2] for k in key]),
+                          sc * np.array([MODELS[k][1] for k in key]), least=0.35 * sc, most=STONE_SINK_MOST)
+        p, key, sc, sink = p[fits], key[fits], sc[fits], sink[fits]
+        add("stone", key, x[p], z[p], 360 * hash01(ix[p], iz[p], 28), sc, -sink)
 
     # --- rock walls: ribs sunk in the face, plants on the ledges
     wx, wz, wi, wj = _candidates(codes, WALL_V, area)

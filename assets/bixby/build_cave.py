@@ -32,6 +32,7 @@ with open(os.path.join(ADDON, "..", "notches", "BB_SeaCave_01.json")) as f:
     NOTCH = json.load(f)
 
 SEED = 8902
+FLAKE = 0.09                             # a flake stands out of the face over the mouth this far at most
 STEP = 0.16                              # the field's grid
 PROUD = 0.55                             # the skin stands this far off the cliff
 DIVE = 2.4                               # and goes this deep into it past its edge
@@ -213,6 +214,16 @@ def cave_mesh():
             soft[1:-1] = (soft[:-2] + 2 * soft[1:-1] + soft[2:]) / 4
             soft = np.moveaxis(soft, 0, k % 3)
         solid = np.minimum(solid, soft + deep + 9 * (1 - where))
+    # and plane off the thin flakes the beds leave standing out of the face over the mouth
+    soft = solid.copy()
+    for k in range(45):
+        soft = np.moveaxis(soft, k % 3, 0)
+        soft[1:-1] = (soft[:-2] + 2 * soft[1:-1] + soft[2:]) / 4
+        soft = np.moveaxis(soft, 0, k % 3)
+    up = np.clip((z - 2.6) / 1.0, 0, 1) * np.clip((room - 0.25) / 0.5, 0, 1)
+    solid = np.where(up > 0, np.maximum(solid, soft - FLAKE - 3 * (1 - up)), solid)
+    # (never below the ground it hides)
+    solid = np.minimum(solid, np.where(m[..., None] > 0.6, (z - t[..., None] - 0.12) / slope[..., None], 9) + 9 * (up <= 0))
     solid = np.maximum(solid, FOOT - z)
     v, f = mesh_of(solid, lo, STEP)
     # drop what nobody can see: under ground the notch leaves alone, and under the floor

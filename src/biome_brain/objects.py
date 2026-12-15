@@ -1960,12 +1960,14 @@ def site_instances(sites, area, reg, mapping, *, buildings=None, cap=None, roads
 def write_object_csv(instances, path):
     """Write the Object Import Tool CSV (Euler layout, space-separated).
 
-    Row: "prefab" PosX PosY PosZ Yaw Pitch Roll Scale  (Pitch=Roll=0).
+    Row: "prefab" PosX PosY PosZ Yaw Pitch Roll Scale  (Pitch=Roll=0), and
+    the metres over the ground (under it: negative) of an instance with "dy".
     A file that already holds exactly these rows is not touched, so its time
     stays and a stopped Workbench build of the bundle can still be resumed."""
     text = "".join(f'"{it["prefab"]}" '
                    f'{it["x"]:.3f} {it["y"]:.3f} {it["z"]:.3f} '
-                   f'{it["yaw"]:.3f} 0 0 {it["scale"]:g}\n' for it in instances)
+                   f'{it["yaw"]:.3f} 0 0 {it["scale"]:g}'
+                   + (f' {it["dy"]:.2f}' if it.get("dy") else "") + "\n" for it in instances)
     _write_if_changed(path, text)
     return path
 

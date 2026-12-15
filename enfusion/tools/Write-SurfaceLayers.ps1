@@ -401,6 +401,8 @@ public static class BBSurfaceWriter
         int sandMat = Array.IndexOf(surfaces, "sand"), duneMat = Array.IndexOf(surfaces, "dune");
         if (sandMat >= 0) sandMat = layerMat[sandMat];
         if (duneMat >= 0) duneMat = layerMat[duneMat];
+        int canyonMat = Array.IndexOf(surfaces, "canyon_floor");
+        if (canyonMat >= 0) canyonMat = layerMat[canyonMat];
         var grows = new bool[M];
         for (int i = 0; i < layerEmats.Length; i++) grows[layerMat[i]] = layerGrows[i];
         long grassCells = 0;
@@ -516,9 +518,10 @@ public static class BBSurfaceWriter
                         for (int k = 0; k < M; k++) if (peak[k] > 0.02f) used.Add(k);
                         if (used.Count == 0) used.Add(layerMat[0]);
                         // at the water the beach is what one looks at: there sand and
-                        // dune count BeachWeight times their paint
+                        // dune count BeachWeight times their paint, and so does the floor
+                        // of a creek canyon that opens on it (Bixby Creek)
                         bool beach = wetMat >= 0 && used.Contains(wetMat);
-                        Func<int, double> weight = k => beach && (k == sandMat || k == duneMat) ? BeachWeight * total[k] : total[k];
+                        Func<int, double> weight = k => beach && (k == sandMat || k == duneMat || k == canyonMat) ? BeachWeight * total[k] : total[k];
                         used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1)
                                           : drop[a] != drop[b] ? drop[a].CompareTo(drop[b])
                                           : weight(b).CompareTo(weight(a)));

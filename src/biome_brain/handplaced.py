@@ -735,6 +735,8 @@ def _read_csv(path) -> list:
                 continue
             rows.append({"prefab": t[1:q], "x": float(v[0]), "y": float(v[1]),
                          "z": float(v[2]), "yaw": float(v[3]), "scale": float(v[6])})
+            if len(v) > 7:                          # a boulder's sink (seating.py)
+                rows[-1]["dy"] = float(v[7])
     return rows
 
 

@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{F6786EB94EC9BC35}Configs/Clutter/BiomeBrain/BB_c_rock_debris_01.conf"
+ Configurations {
+  CONFResourceClass PC {
+  }
+  CONFResourceClass XBOX_ONE : PC {
+  }
+  CONFResourceClass XBOX_SERIES : PC {
+  }
+  CONFResourceClass PS4 : PC {
+  }
+  CONFResourceClass PS5 : PC {
+  }
+  CONFResourceClass HEADLESS : PC {
+  }
+ }
+}

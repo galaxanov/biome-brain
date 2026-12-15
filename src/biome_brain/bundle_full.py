@@ -363,6 +363,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                  ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
         if brep:
             report["beach"] = {**report.get("beach", {}), "props": brep}
+    if "features" in report:
+        from .seating import seat_rocks             # no boulder hangs off a slope
+        report["features"]["rock_seating"] = seat_rocks(out_dir, area)
     roadside = None
     if run_objects:
         # the fences the imagery shows beside main roads (output.objects.roadside_fences)
