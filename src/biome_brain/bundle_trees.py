@@ -621,6 +621,8 @@ def _read_rows(path: str) -> list[dict]:
             rows.append({"prefab": line[1:q], "x": float(v[0]), "y": float(v[1]),
                          "z": float(v[2]), "yaw": float(v[3]),
                          "scale": float(v[6]) if len(v) > 6 else 1.0})
+            if len(v) > 7:                          # its height over the ground
+                rows[-1]["dy"] = float(v[7])
     return rows
 
 
