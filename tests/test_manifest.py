@@ -47,7 +47,7 @@ def test_manifest_core(tmp_path):
     assert m["version"] == __version__
     assert m["crs"] == "EPSG:32610"
     assert m["dem_source"] == "3dep-1m+feature+srtm-bathy"
-    assert m["sea_level_m"] == 0.5
+    assert m["sea_level_m"] == 0.0                         # output.shoreline puts the sea at 0 m
 
 
 def test_manifest_local_origin_offset(tmp_path):

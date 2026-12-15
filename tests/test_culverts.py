@@ -233,3 +233,63 @@ def test_the_builds_hand_their_roads_layer_to_the_rivers():
     from biome_brain import bundle_full, pipeline
     for mod in (pipeline, bundle_full):
         assert re.search(r'roads_layer=os\.path\.join\([^)]*"roads\.layer"\)', inspect.getsource(mod))
+
+
+def test_a_creek_under_a_bridge_deck_flows_on_whole(tmp_path):
+    """A bridge way over the valley becomes a deck (bridges.py): the creek under
+    it keeps its spline whole, its cut, pebbles and boulders; the approach roads
+    at either end are roads like any other."""
+    from PIL import Image
+    from biome_brain import bridges
+    from biome_brain.rio import write_heightmap
+    area = _area()
+    x, z = _grid()            # a valley 13 m deep, a level road bench either side
+    dem = (30.0 - 0.02 * x + 0.3 * np.minimum(np.abs(z - 100.0), 45.0)).astype("float32")
+    odir = tmp_path / "objects"
+    odir.mkdir()
+    # road - bridge - road, north to south across the creek (local z 100)
+    parts = [[(ROAD_X, 5), (ROAD_X, 50)], [(ROAD_X, 50), (ROAD_X, 150)],
+             [(ROAD_X, 150), (ROAD_X, 195)]]
+    roads = gpd.GeoDataFrame({"highway": ["primary"] * 3, "bridge": [None, "yes", None]},
+                             geometry=[LineString([(LEFT + x, TOP - d) for x, d in p])
+                                       for p in parts], crs=area.crs)
+    write_heightmap(dem, area, str(tmp_path / "heightmap.asc"),
+                    tif_path=str(tmp_path / "heightmap.tif"))
+    rrep = roadlayer.write_roads_layer(
+        roads, area, dem, str(tmp_path / "roads.layer"),
+        ref_csv_path=str(odir / "roads_reference.csv"), guardrails=False,
+        bridges=bridges.settings({"bridges": {"enabled": True}}))
+    assert len(rrep["bridges"]["bridges"]) == 1
+    layer = (tmp_path / "roads.layer").read_text()
+    assert layer.count(roadlayer.DECK_MARK) == 1
+    # the painted lines stop at the deck (it carries none)
+    marks = (tmp_path / "road_markings.layer").read_text()
+    o, zs = None, []
+    for ln in marks.splitlines():
+        if ln.startswith(" coords "):
+            o = [float(v) for v in ln.split()[1:4]]
+        elif ln.strip().startswith("Position "):
+            zs.append(o[2] + float(ln.split()[3]))
+    zs = np.array(zs)
+    assert len(zs) and not (np.abs(zs - 100.0) < 40.0).any()
+    with rasterio.open(tmp_path / "heightmap.tif") as ds:
+        graded = ds.read(1)
+    hoff = tmp_path / "handoff"
+    hoff.mkdir()
+    (hoff / "surface_layers.json").write_text(json.dumps({"layers": []}))
+    g = gpd.GeoDataFrame({"kind": ["stream"], "name": ["Creek"]}, geometry=[LineString(
+        [(LEFT + 5, TOP - 100), (LEFT + 195, TOP - 100)])], crs=area.crs)
+    rep = roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"),
+                                       carve_asc=str(tmp_path / "heightmap.asc"),
+                                       rocks_csv=str(odir / "rocks.csv"), handoff=str(hoff),
+                                       roads_layer=str(tmp_path / "roads.layer"))
+    c = rep["culverts"]
+    assert c["decks_over"] == 1 and c["crossings"] == 0 and c["bridges_left"] == 0
+    assert len(_river_splines((tmp_path / "rivers.layer").read_text())) == 1
+    # under the deck the channel is cut and painted as anywhere else
+    under = (np.abs(x - ROAD_X) < 4.0) & (np.abs(z - 100.0) < 2.0)
+    with rasterio.open(tmp_path / "heightmap.tif") as ds:
+        ground = ds.read(1)
+    assert (graded - ground)[under].max() > 0.05
+    paint = np.array(Image.open(hoff / "surface_riverbed.png")) > 0
+    assert paint[under].any()

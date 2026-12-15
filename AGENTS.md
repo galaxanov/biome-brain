@@ -406,11 +406,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    it only runs beside a road its spline stays whole), pieces under 15 m left
    out, and the road bed
    (drawn half width + 1.5 m) gets no channel cut, pebble paint or boulder (a
-   mapped bridge 2 m or more over the water is left alone, and so is any
-   mapped bridge over a river: its road is not lifted onto a deck, so a cut
-   would dam the river; a mapped bridge low over a creek is cut like a road;
-   `report.json` `features.culverts`: `crossings`, `touches`, `beside`,
-   `bridges_left`, `bridges_cut`, `gap_m`);
+   bridge deck, see Road bridges, is a real bridge: the water under it stays
+   whole, cut, painted and with its boulders, and only its approach roads
+   keep them off their beds; with no deck, a mapped bridge 2 m or more over
+   the water is left alone, and so is any mapped bridge over a river: its
+   road is not lifted, so a cut would dam the river; a mapped bridge low over
+   a creek is cut like a road; `report.json` `features.culverts`:
+   `crossings`, `touches`, `beside`, `bridges_left`, `bridges_cut`,
+   `decks_over`, `gap_m`);
    the Workbench plugin adds an `R_RiverMedium_01` generator under each river
    and canal, as wide as the spline's `width:` (a little over the widest cut),
    and under every creek, steep gullies included, marked
@@ -538,9 +541,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road
    and trail, in local metres (SW corner = 0,0, +X east, +Z north),
    terrain-following (Y sampled from the DEM every 5 m, de-spiked, smoothed
-   and held to 25% grade, 50% for trails). Corners sharper than 30 degrees
-   are rounded, spline points sit 4-12 m apart, and foot trails under 20 m
-   are left out, so the road generator builds no invalid segments. Each
+   and held to 25% grade, 50% for trails). The lines are shaped first (Road
+   shape, below); foot trails under 20 m are left out. Each
    entity names its Arma
    Reforger road prefab (`RG_Road_*` / `RG_Trail*`) and the paste-ready
    `{GUID}path.et` form in a `//` comment; `objects/roads_reference.csv`
@@ -549,6 +551,59 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    at import; only a hand import needs a `RoadGeneratorEntity` dragged onto
    each spline. Uses `sources.roads`, so set that
    to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
+   **Road shape** (`output.road_shape`, on by default for every map;
+   `roadshape.py`). OSM draws a road as straight sticks beside the real one,
+   and the game drapes the asphalt on the shipped ground: its road generators
+   level the terrain in the editor only, a tiled build saves none of it. So
+   the lines and the ground are made right before anything reads them. Parts:
+   - `snap`: the line moves sideways onto the flat strip the DEM shows (at
+     most 5 m for motorway to secondary, 4 m for tertiary and residential,
+     3 m for service roads and tracks, foot trails not at all). With no clear
+     strip, on a bridge, or beside a bigger road it stays.
+   - `curve`: ways that go on as one road become one smooth line. The bend
+     changes gradually, no bend is under the class's least radius (25 m main,
+     10 m minor, 6 m service, 4 m track) unless none that wide fits; a
+     hairpin opens to 1.35 x half the road's width. Elsewhere the line stays
+     within 1.2 m of the snapped one. Spline points are 8 m apart on main
+     roads, 5-6 m on the others, closer (2.5 m at least) in tight bends. The
+     painted lines are cut from the same curve. Ways alike in class, bridge,
+     tunnel, layer and direction become one row. A bridge with a model of its
+     own (`bridge_models.py`) never moves: the road comes to it.
+   - `profile`: the road's height along the line, with limited change of grade
+     (0.15% per metre on main roads) within 2.5 m of the ground (1-2 m on
+     small roads). It meets a bridge at its deck's height and a bigger road
+     at that road's height, level with it as long as the two beds overlap.
+     From there it may ramp at 15% past its own limits.
+   - `bed`: the shipped heightmap is set to that height across the asphalt and
+     a shoulder (0.75 of a cell at least); main roads lean up to 4% into
+     their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
+     (at most 9 m), and no road cuts or fills a cell more than 4 m (main),
+     3, 2 or 1.5 m (up to 4 m on a ramp to a bigger road); where two beds
+     overlap the two add up. None under decks, on a mapped bridge
+     that gets no deck (it would dam the water), in the sea, beside the bed at a
+     building, or for foot trails. Only with `--roads`.
+     Biomes, slopes and rock paint come from the ground without the beds.
+   - `joins`: a smaller road ends 0.3 m inside the asphalt of the paved road
+     it meets or crosses, earlier at a slant, so it never covers the edge
+     line; what is left under 5 m is dropped. An unpaved road drawn along
+     another within 1 m for 8 m is drawn once. Roads on a bridge, in a tunnel
+     or on another layer pass over or under; two carriageways both stay.
+     An unpaved lane opens the edge line over its own width only, and not at
+     all where it leaves at under 30 degrees (a gravel turnout: the line runs
+     past it); a paved road opens it as before.
+   `road_shape: false` (or `{enabled: false}`) turns all of it off,
+   `road_shape: {snap: false}` one part; any other key or value stops the
+   profile load. The shaped lines reach the carve masks, road-bed paint,
+   guard rails, fences, objects, rivers and bridges. `run-full` shapes them
+   on the same heights as `bundle-full`, so after an update or a change of
+   this key run `run-full` again (`bundle-full` warns).
+   `report.json` `roads.shape` holds how far lines moved and the beds' hectares,
+   cut and fill; `roads.joins` the cuts; `roads.bad_segments` how many
+   segments the game will log as invalid (a bend tighter than half the
+   RoadWidth, `roadshape.bad_segments`). Point Sur 20 km: 602 such segments on
+   78 roads before (the game logged 568 on 78), 28 on 11 after; Highway 1's
+   sideways slope over 8% on 23% of its length before, 0% after.
+   Not yet seen in Workbench or the game.
    **Painted lines** (with `--roads`). Main roads are striped with the
    game's own line generators, as splines of their own in
    `out/<profile>/road_markings.layer` (`Road_<n>_<kind><k>`, in the world
@@ -582,6 +637,49 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `generator_width_m` and `markings` per road. Guard rails and the objects
    kept off roads follow the drawn width. Point Sur, 2 km window: 10 lines
    on 2.6 km of Highway 1 (20 entities); about 180 lines on the 20 km map.
+   **Road bridges** (with `--roads`; `output.bridges: {enabled: true}`, on in
+   `point-sur-20k` and `big-sur`; `bridges.py`). A road way mapped
+   `bridge=yes` whose ground falls 4 m or more under the straight line between
+   its ends (`min_gap_m`; at least 12 m long, a grade under 10%, ground nowhere
+   over 1 m above the line) becomes a deck: its spline in `roads.layer` runs
+   straight between the road heights 4-14 m behind each end and is marked
+   `| bridge: deck` (before `width:` and `fq:`); the plugin builds no spline
+   and no road generator for it, so nothing reshapes the canyon. The deck is
+   laid from `objects/bridges.csv` (`"prefab" X Y Z Yaw 0 Roll 1`, Y the
+   pivot's absolute height, Roll the deck's rise): the game's
+   `ConcreteBridge_01_Narrow(_Long)_PillarSmall` pieces (26 and 13 m, 10 m
+   wide, own asphalt and railings, a road-network bridge component) end to
+   end over the gap, and under every joint off the ground a pier of stacked
+   `ConcreteBridge_01_Pillar_narrow` (11.35 m each, the lowest 1 m in the
+   ground). In the world they are `BB_Road_Bridge_<n>_Y<mm>`: the height is in
+   the name and every settle puts them back at it. The deck covers the gap
+   only; the rest of the way stays a road on the ground, and an end under 8 m
+   goes on the road that continues there. The heightmap is graded to the deck
+   ends (the road bench over the last 8 m, faded out by 20 m) and bank over
+   the deck's first metres is cut. Road-bed paint stays off the deck, the
+   creek under it flows on uncut (no culvert), a deck gets no painted line
+   (the stock deck has no centre line; a line spline would lie in its plane)
+   and no guard rail (`roads_reference.csv` `bridge` 1; it has railings), and
+   trees, fences and houses are kept off its line like any road. Caps:
+   `max_pieces` 200, `max_pillars` 400. `report.json` `roads.bridges` lists
+   each deck (pieces, pillars, heights, approach grades) and the bridge ways
+   left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
+   Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
+   River, three side roads), 33 pieces and 68 pillars (about 100 entities).
+   A road that ends on a deck carries `| flush: start|end|start+end |` in its
+   `roads.layer` line: the import gives that end no end piece, so the asphalt
+   runs up to the deck instead of fading out 4 m before it.
+   A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
+   Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
+   `_Arch`, `_North`) take the place of the deck pieces and piers in
+   `bridges.csv`. `load_roads` then lays the mapped way on the real deck's line
+   (217.6 m, from the lidar) and bends Highway 1 within 45 m to meet it. On by
+   default for a bridge way with both ends within 30 m of the real ones;
+   `output.bridges.models: {bixby: false}` (or `models: false`) gives the stock
+   deck. The model is used only when its three `.xob` files are in
+   `enfusion/addon` and the prefabs name them (they are, since 15 December
+   2026; seen in the game); without them the bridge is the stock viaduct and `report.json` `roads.bridges.models_not_imported` says so.
+   Build and import steps: `docs/bixby-bridge.md`.
 
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
@@ -764,22 +862,53 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
    terrain and ground paint come from the bundle) or `-Resume` (finishes a
    stopped build; `<AddonDir>/<World>.build_progress.json`). Not both. Other
-   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
+   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoShoreMap -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
    `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
+   `Update-Atmosphere.ps1 -AddonDir <dir> -World <name> [-Weather
+   ca-coast-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
+   [-Fog "Key=value,..."] [-NoOcean] [-WhatIf] [-Force]` puts this checkout's
+   weather and ocean files into a built world and sets its weather, in seconds
+   (and gives its terrain the physics preset `Terrain` where it has none: cars
+   cannot drive in a world built before 15 December 2026):
+   it copies the files and edits a few keys of the world's `.layer` text.
+   Workbench and the game must be closed (`-Force`: neither has this addon
+   open); what it replaces is backed up (the first backup and the newest
+   `-KeepBackups`, default 2, are kept). The swell angle comes from the bundle's
+   manifest (`ocean.swell_from_deg`). `-ShoreMap` also builds the shore map in
+   a Workbench it starts and closes (the game must be closed; a world built
+   from 14 December 2026 on has one already).
+
+   **Models of our own** (`fbximport.py`). With the addon open in Workbench
+   (`Start-Workbench.ps1 -Gproj <addon>/addon.gproj -Module ResourceManager -Wait`)
+   and the `.fbx` files inside it:
+   ```bash
+   biome-brain import-fbx <addon>/Assets/.../*.fbx [--as model|animation] [--check]
+   ```
+   It picks the type from each file and Workbench never asks "model or
+   animation": a mesh without keyframes is a model, an armature with keyframes
+   and no mesh an animation. With both, or neither, the object property
+   `bb_import` in the file (set by the script that builds it) or `--as`
+   decides; without either the step stops, before Workbench is asked anything.
+   A setting the file contradicts is refused. It writes the `.xob.meta` /
+   `.anm.meta` first (materials by the GUID at the end of their names, collider
+   presets from the `usage` property, surface materials, a GUID that depends
+   only on the path in the addon), then calls the plugin's `BB_ImportSource`.
+   An existing `.meta` is kept, so running it again rebuilds the model with the
+   same GUID. `--check` writes nothing. Exit code 1 = not imported, with the reason.
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
-   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`, and
-   `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
+   `import-fbx`, `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
+   `Update-Atmosphere.ps1`, and `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
    again. Never refused: `inspect`, `doctor`, `profiles`, `placements`,
-   `status`, `enfusion` without `--write`, `fetch --dry-run`,
-   `Remove-BiomeBrainImport.ps1 -WhatIf`, `gui`.
+   `status`, `enfusion` without `--write`, `fetch --dry-run`, `import-fbx --check`,
+   `Remove-BiomeBrainImport.ps1 -WhatIf`, `Update-Atmosphere.ps1 -WhatIf`, `gui`.
    ```bash
    biome-brain status --json
    ```
@@ -880,9 +1009,71 @@ min_m2: 2000}` moves the `from` cells where `when:` holds; patches under
 Chaparral ground (`BB_RedSoil_01`) carries Biome Brain's dense shrub clutter
 (`enfusion/addon/Configs/Clutter/BiomeBrain`) and blends in the satellite colour
 past the clutter range. Road and trail beds take `BB_RedSoilBare_01`, the same
-soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell with shore breakers
+soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell
 (`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
 (set the world's `OceanMaterial` / `OceanSimulation` to change it).
+
+Waves are two systems. The shore breakers run toward the land by themselves,
+but only with the world's `ShoreSimulation` set (every import does it where it
+is empty, on old worlds too) and a shore map: `Build-EnfusionMap.ps1` makes it
+last (`BB_BuildShoreMap`: `<World>.smd`, `<World>_SMD.conf`, `.Shore/` beside
+the `.ent`; a warning when Workbench writes none; `-NoShoreMap` leaves it out).
+Build it again when the coast or the sea floor near it changes (a bundle made
+before `output.shoreline` has other heights there, so its map is out of date
+once the new terrain is in). The open-sea swell runs one way over
+the whole map: `output.swell_from_deg` (compass bearing it comes from, 0 to
+360; 315 in `big-sur` and `point-sur-20k`; left out, the side the sea is on)
+goes into the manifest as `ocean: {swell_from_deg, swell_source, wind_angle}`,
+and the build script writes `wind_angle` into the addon's copy of
+`BB_OceanSimSwell_01.emat` (one angle per addon, so two coasts need two
+addons). No sea, or sea all round with no key: the file's own 315 stays. The
+engine's angle was measured in the game (14 December 2026, sea heights read by
+script over 15 s): it counts from east toward north, where the swell goes
+(`ocean.ANGLE_CONVENTION = "math_to"`, the same word in
+`enfusion/tools/OceanAngle.ps1`): angle 0 ran east, 90 north, 315 south-east.
+For a north-west swell that is the same number as a compass bearing, so 315
+was right; other coasts were not. The build and `Update-Atmosphere.ps1` take
+the angle from `ocean.swell_from_deg`, never from the stored `wind_angle`,
+so a bundle made before is written right. The old ocean (angle 90) sent the
+swell north, along the Point Sur beach instead of onto it, and there were no
+breakers: that was the "wrong direction". Results and pictures:
+`docs/workbench-tests/waves.md`.
+
+`output.shoreline` (`shoreline.py`; on for every map, `false` turns it off) lets
+the land run into the sea. The land/sea split calls every sea-connected cell up
+to `sea_level_m` sea, and the sea-floor step gave all of them a floor that began
+1.1 m deep, beside land that kept its 1.0-1.2 m: a wall of 2.0-2.6 m over one
+cell along every coast, with the square outline of the grid. Now:
+- The game's sea is at 0 m. `sea_level_m` (or 5 cm over the lidar's flat water
+  where that is higher) goes to 0 m: the ground beside the sea is lowered by
+  it, less and less up to `top_over_m` (6 m) above it (or
+  `terrain.ocean.sea_to_zero_m`) and from 40 to 120 m inland. The waterline is
+  then a height contour, not cell edges; the land keeps its area. Roads and
+  buildings over 1.5 m keep their heights (12 m blend beside them; a trail on
+  the beach goes down with it), low ground behind the
+  beach stays 5 cm over the sea. `manifest.json` `sea_level_m` is 0.
+- Under the water the lidar's own foreshore goes on, then a floor as steep as
+  the beach above it (5% at least, 1:30 farther out), into the build's own sea
+  floor by `floor_blend_m` (80 m). Past that nothing changes, unless the build
+  found no floor or one under 3 m deep everywhere (a small map): then a shelf
+  to 12 m.
+- A shore that rises over 0.5 (27 degrees) within 12 m of the sea is rocky:
+  the floor goes down with the cliff's slope, rough, and offshore rocks of the
+  lidar stay. Under 0.22 it is sand; between, a mix, and the photo's pale sand
+  or grey rock tips it.
+- Paint: `wet_sand` in the swash (up to `wet_up_m`, 0.8 m, give or take 0.4 m
+  of world-fixed noise) and on the shallow floor off sand, `rock` on a rocky
+  shore and the shallow floor off it, down to 3-5.5 m. `sand` is no longer laid
+  as a 6 m strip under cliffs, and the 30 m beach band behind it ends at 14 to
+  46 m, in world-fixed noise (it copied the coast line as a straight edge). `Write-SurfaceLayers.ps1` paints `SeaBed_01`
+  (dark, weedy) only where no layer paints: on the shallows and the sand's edge
+  it was the black patches and the black rim.
+- A waterway whose last point lies within 60 m of the sea on ground under 6 m
+  runs on into it, so its channel and water cross the beach.
+- `report.json` `shoreline`: `changed_cells`, `floor_raised_cells`. A bad key or
+  value stops the profile load. `output.beach`'s seam ramp
+  (`beach.shore_heights`) only runs with `shoreline: false`; its sand and
+  satellite rules work with both.
 
 `output.dune_fields` (set in `big-sur` and `point-sur-20k`: `el_sur_dunes`
 and `point_sur_tombolo`) marks old dunes that the land cover maps as grass:
@@ -920,7 +1111,7 @@ material, `"{GUID}path.emat"`. Surfaces left out take
 `dry_grass_bare`, `rocky_grass`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
 `pine_floor`, `redwood_floor`, `verge`, `creek_fringe`, `dune`,
-`water_edge`, `gravel`, `asphalt`, `sand`, `cut_bank`, `rock`, `riverbed`,
+`water_edge`, `gravel`, `asphalt`, `sand`, `wet_sand`, `cut_bank`, `rock`, `riverbed`,
 `road_bed` (`verge`, `creek_fringe` and `cut_bank` are the late edge
 layers, `rocky_grass` the headland rule's). A biome's surface comes from
 `enfusion.surface_for`: the listed Big Sur keys, else whole words of the key
@@ -978,8 +1169,9 @@ map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 `BB_OakFloor_01` (the same grass with leaf litter, the same
 `SatMapBlend` and middle texture), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
-ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale, sand
-footsteps, nothing growing), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale grey-buff, sand
+footsteps, nothing growing), `wet_sand` = `BB_WetSand_01` (the same sand, darker
+and smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
 `BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff, with rock debris).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
@@ -989,10 +1181,13 @@ a build from it changes the sand only. Export again (`run`, `bundle-full`)
 for the new ground. Rules: steep land (38°; 55° under scrub and `dry_grass`)
 is `rock`; no-biome land by the sea (within 600 m, under 40 m) is `dune`
 where plants grow and `sand` where the satellite shows bare ground or in the
-30 m beach band. A terrain block (32 cells) holds 5 materials. Where more
-meet, the writer keeps the road and river beds first, drops the `verge`
+30 m beach band; at the water the shore step decides between sand, wet sand
+and rock (`output.shoreline`). A terrain block (32 cells) holds 5 materials. Where more
+meet, the writer keeps the road and river beds, the wet sand and the sea bed first, gives a shore block's sea bed to its wet sand or rock (a straight edge
+in 3-5 m of water, not in the beach), drops the `verge`
 first and the `creek_fringe` next (`DropFirst`), then the others with the
-least paint in the block, gives a dropped material's ground to a like one in
+least paint in the block (beside wet sand, sand and dune
+count 8 times their paint: a beach that went ended at a straight 64 m edge), gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
 `dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,
 `water_edge`, `verge`, `creek_fringe`; `cut_bank` is in no family, so a
@@ -1011,18 +1206,43 @@ manifest key `environment`) turns a new world's fog from grey to a cool
 blue-white coast haze. `output.weather` (manifest key `weather_machine`)
 sets the time-and-weather manager's `WeatherStateMachine` on every import:
 `ca-coast-summer`, `ca-coast-shoulder`, `ca-coast-winter`, or a
-`"{GUID}path.conf"` of your own. No shipped profile sets it yet. The three
+`"{GUID}path.conf"` of your own. `big-sur` and `point-sur-20k` set the summer one. The three
 machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
-one plus a `MarineLayer` state (fog, overcast, light wind), with these
+one plus a `MarineLayer` state, with these
 shares of time, clear / marine layer / cloud / rain: summer (June-September)
-58 / 35 / 7 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
-(November-March) 51 / 10 / 27 / 11. The summer one opens in the marine
-layer, clear by early afternoon, fog building again from the evening to
-dawn. The game's weather has no month or clock input: the season is the
+42 / 34 / 24 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
+(November-March) 51 / 10 / 27 / 11. The summer one opens in fair-weather
+cloud on blue, is clear by the afternoon and evening, and the marine layer
+builds after midnight and breaks up into cloud again around 09:00. The game's weather has no month or clock input: the season is the
 profile's choice, and a scenario that forces its own start hour or weather
-breaks the rhythm. Nothing in this paragraph and none of the new ground
-materials has been seen in Workbench yet; what to look at, with pass and
-fail signs, is in `docs/workbench-tests/ground-and-air.md`.
+breaks the rhythm. `MarineLayer` is a closed grey deck at 500-1400 m (500 is
+the lowest base the editor takes; a deck 300 m thick drew as loose puffs) with
+1-4 m/s of wind; the machine's hours clear it (through `Cloudy` to `Clear`).
+`Clear` is the stock clear sky with the coast's north-west wind and thin high
+cloud in the golden hour. Winter `Rainy` is a 10-15 m/s southerly with heavy
+rain and a 600 m base, no lightning. The configs are written by
+`enfusion/tools/make_weather.py`, which holds every number and what it means:
+edit there, run it, then `Update-Atmosphere.ps1` (states, transitions and
+hours are edited in the `BB_WeatherStates_*.conf` files).
+Seen in the game on 14 and 15 December 2026 (3 km Point Sur world, July date;
+shots and numbers in `docs/workbench-tests/ground-and-air.md`, E5-E8): every
+state loads and forces with no log error naming a weather or ocean file. The
+clear sky at noon measures the same as the stock one (mean RGB 102, 163, 213;
+a fog amount of only 0.03-0.08 had made it milky, so `Clear` has no fog of its
+own). `Cloudy` is white cumulus on blue. The evening is gold at 19:45; the
+game clock keeps summer time, so July sunset is about 20:20. The marine layer
+is a grey lid with mist (`MARINE_MIST`): from 600 m away trees pale, Point Sur
+rock at 1.3 km is a ghost, the hills fade. It needs its own grey for the
+shaded side of the cloud (`MARINE_CLOUDS` 56): the stock blue drew the deck as
+a blue sky from 06:30 to 08:00, as it does the game's own `Overcast`. Not
+possible: a deck lower than 500 m, or a sea of cloud seen from above on ridges
+under it. The wind config counts the heading blown toward from north
+(`GetWindDirection` = value x 360). One fast game day, shot every half hour:
+cloud 09:36-13:30, clear from 15:00, gold and pink from 19:30, marine layer by
+02:00, thinning from 07:30, cloud again at 08:30. The weather runs on the game
+clock, and a world's day lasts 24 real hours unless something sets it faster:
+a short walk sees the opening sky (cloud on blue). Cost against `Clear` in one
+view: marine layer -21%, cloudy -26%, overcast -21%, rain -32%.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,

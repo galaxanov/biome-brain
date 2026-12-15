@@ -178,8 +178,10 @@ too small to read: `MaxScale 1.7` to `2.2`.
 Where: x 1163, z 4955 (the beach north of the river mouth), and the strand
 below Point Sur.
 
-- Pass: pale warm sand (about 200/185/160 in sun), darker where wet near the
-  water, nothing growing, sand footsteps. Same colour near and far.
+- Pass: pale grey-buff sand (about 204/192/167 in sun; it was 217/195/154,
+  too yellow), a darker band at the water (`BB_WetSand_01`, about 163/151/127,
+  up to about 0.8 m over the sea, its upper edge uneven) that goes on under
+  the shallows, nothing growing, sand footsteps. Same colour near and far.
 - Fail signs: seaweed or grass on the beach (the old `SeaBed_01`); brown
   dirt colour; a white glare at noon; a visible repeat of the dirt texture's
   stones in rows.
@@ -242,6 +244,92 @@ there.
 The profile sets `environment: ca-coast`. Each experiment is one thing that
 could not be confirmed from files.
 
+### Seen in the game, 14 December 2026
+
+A 3 km Point Sur world (`point-sur-20k` window 598224,4017200,601296,4020272,
+2 m cells; addon `atmo test`, world `atmotest`), date 24 July, 1280 x 720, a
+bench mod forcing each state and hour (`ForceWeatherTo`, transition 0) and
+shooting from the beach, Highway 1 (toward the rock and toward the hills), the
+pasture terrace, the 370 m hilltop and the rock out to sea. Weather and ocean
+files changed by `Update-Atmosphere.ps1` only, no rebuild.
+
+- **E5 loads**: yes. All five states force; no line in the game's console or
+  error log names a weather, ocean or `BB_` file, and no "not child of master
+  cycle". `Update-Atmosphere.ps1` took the world from the old air and waves
+  (`-Weather stock -NoOcean` plus the road-fixes ocean files) to the new and
+  back many times; each relaunch showed the change.
+- **The clock keeps summer time**: at 18:30 on 24 July the sun stood about 21
+  degrees up (standard time would give 8.5). Dawn about 06:10, golden hour
+  19:30-20:15, sunset about 20:20.
+- **Clear**: the first files made all clear land a washed-out cyan at every
+  hour. Bisected in one launch by putting candidate skies into three states:
+  the cause was the `SunLightingParams` list (`WARM_EVENING_LIGHT`, now off);
+  the sea haze (`COAST_HAZE`) was turned off before that and not shot again
+  alone, so it is not shown to be a cause. The sky was still milky (top of the
+  frame 185, 212, 233 against the stock 102, 163, 213): fixed on 15 December,
+  see below. Then: 17:00 warm; 19:45 gold
+  on the hilltop and the terrace, the sun on the sea from the beach; 20:18 a
+  pink glow over the sea; 20:30 blue dusk.
+- **MarineLayer**: the first deck (500-800 m, coverage following the sun) came
+  out inverted: blue sky with wisps at 07:00 and 19:30, a white sheet at noon.
+  Now a closed deck (500-1400 m, coverage 2 as stock overcast): a flat grey
+  ceiling at 06:15, 09:00, 10:00 and noon, the grass muted gold. At
+  06:45-07:30 the game draws it a dull blue-grey with thin streaks; stock
+  `Overcast` shot at the same views and hours looks the same, so that is the
+  engine's low sun, not this deck. From the
+  hilltop the deck is above you (over-exposed at noon, ground mean 175 against
+  124 for stock overcast: see 15 December): the real look, a white sea of cloud below,
+  is not possible (500 m is the lowest base).
+- **Fog (E7)**: `GetFogAmount` and `GetFogHeightDensity` read 0 in every
+  forced state, stock `Rainy` included. Forced amounts of 0.3, 0.6 and 0.9 at
+  height densities 0.02-0.5 changed only the far headland's haze from the
+  hilltop. No setting gives a fog bank.
+- **Cloudy, Overcast, Rainy**: the stock skies with our winds; cumulus on blue,
+  a grey ceiling, driven rain with a wet road and bent trees. The beach goes
+  pale grey-white in the rain.
+- **Wind**: see "Wind" under E6; fixed in the config and read back in the
+  game: 138.7 in `Clear`, 136.2 in `MarineLayer`, 357.1 in `Rainy`.
+- **Wetness carries over**: a view forced to Overcast or MarineLayer right
+  after Rainy still shows a wet road.
+- **E8, one fast game day** (240 s a day, from the world's 09:36 start, state
+  every half hour): `MarineLayer` 09:36-12:30, `Clear` 13:00 to the end at
+  09:50 the next morning. Clear lasts 6-7 h and then blends 13-15 h toward
+  the marine layer; the state name stays `Clear` until the blend ends, so the
+  return of the fog was not seen. Two days or more are still to run.
+- **Cost** (fps, Highway 1 toward the rock, noon, one launch): Clear 228.0,
+  MarineLayer 180.1 (-21%), Cloudy 169.3 (-26%), Overcast 181.1 (-21%), Rainy
+  155.5 (-32%). The clouds cost the most, as expected.
+- Not done: E1-E4, E9, E10, a dedicated server with a late joiner, the 20 km
+  map's ridges against the deck.
+
+### Seen in the game, 15 December 2026
+
+Four launches of the same world (bench runs `k1` to `k4`), several
+candidate skies put into unused states so one launch compared them.
+
+- **Clear** without a fog pattern of its own: top of the frame 102, 163, 213 at
+  noon, equal to stock. The milky sky came from the fog amount of 0.03-0.08.
+- **Marine layer at 07:00**: blue because the shaded side of the stock cloud is
+  blue (item 56). Near-neutral grey there makes a grey lid at every hour.
+- **Mie haze** (`MieScale` 0.25 and 0.7): hardly fades anything, not used.
+- **Mist**: the fog entity's `DistanceDensity` (item 64) does work when the list
+  is not 0 at fog amount 0. 0.25 and 0.4: nothing to see. 0.6: rock at 1.3 km a
+  ghost. 0.6 rising to 1 with the amount: the rock gone. 2 with no height
+  pattern: a white-out on the beach, the rock standing out of a low bank.
+- **Exposure**: a grey noon needs the exposure held down, or a shaft of sun
+  through the deck burns the ground out (ground mean 191-208). A higher
+  `TargetEVLimitBright` (-4.25 at 80 degrees) and `TargetEV` -0.5 do that:
+  88-95 on the road and the pasture at 12:00 and 14:00, stock overcast 136-138,
+  no burnt pixel. Wrong ways: a weaker sun (223) and `TargetBrightness` -0.5
+  (236), both open the exposure more.
+- **20 km world** (`point sur 20k c`, after `Update-Atmosphere.ps1 -ShoreMap`,
+  73 s in all, Workbench peak 6.0 GB): swell to 133.5 degrees, forward share
+  1.00; breakers run onto both Point Sur beaches, foam lines parallel to the
+  sand. At 07:30 the 970 m ridge stands inside the cloud, not above it.
+- **One game day** (240 s, a shot every half hour): cloud 09:36-13:30, thinning,
+  clear 15:00, sun glow 17:30, high cloud and gold 19:00-20:00, pink 20:30,
+  marine layer 02:00, mist thinning 07:30, cloud 08:30. No bad blend.
+
 ### E1. Fog colour
 
 `Fog_Haze` should show `Color 0.47 0.50 0.55` and `ColorBack 0.29 0.42 0.54`
@@ -292,73 +380,138 @@ Light now has Everon's values (`TargetEV 1.75`, limits `0.5` and `-0.5`,
 - Fail: sand or golden grass burned to white at noon (then first lower the
   materials' `Color`, part 3); brightness pumping while turning the camera.
 
-### E5. The weather set loads (opt-in, off in every profile)
+### E5. The weather set loads
 
-Turn it on for the test only: select `TimeAndWeatherManager` in the world,
-set its weather state machine (property `WeatherStateMachine`) to
-`Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Summer.conf`, save,
-reload. (From a profile: `output.weather: ca-coast-summer`, export, build.)
+**How to put it on a built world.** With Workbench and the game closed:
 
-- Pass: the world reloads with no error naming `WeatherStateMachine`,
-  `BB_WeatherStates` or `MarineLayer`. In play mode the day opens overcast
-  with fog. In Game Master the weather list shows Clear, Cloudy, Overcast,
-  Rainy and a fifth, `Marine layer`, with the overcast icon; choosing each
-  gives that weather.
+```powershell
+enfusion/tools/Update-Atmosphere.ps1 -AddonDir <addon> -World <world> -Weather ca-coast-summer
+```
+
+It copies the weather and ocean files, sets `WeatherStateMachine` on the
+world's time-and-weather manager and backs up what it replaces (seconds, no
+rebuild). `-WhatIf` shows what it would do, `-Weather ca-coast-winter` swaps
+the season, `-Weather stock` goes back to the game's weather, `-NoOcean`
+leaves the sea alone. If it warns that the resource database does not know
+the files (an addon older than 13 December 2026), do what it prints once.
+
+**How to change a number.** Edit "The numbers to tune" in
+`enfusion/tools/make_weather.py`, run it, run `Update-Atmosphere.ps1` again,
+start the game again. The configs are written from that file: an edit in the
+configs themselves is lost (and a test fails).
+
+- Pass: the world loads with no error naming `WeatherStateMachine`,
+  `BB_WeatherStates`, `MarineLayer` or `Weather cycle is not child of master
+  cycle`. The day opens grey with fog. In Game Master the weather list shows
+  Clear, Cloudy, Overcast, Rainy and a fifth, `Marine layer`, with the overcast
+  icon; choosing each gives that weather.
 - Fail: an error on load; the fifth state missing or without a name; Game
   Master choosing one state and getting another.
-- Run it under a Conflict or Game Master game mode too, not only in the bare
-  world. A game mode sets its own start hour (08:00 by default, or random)
-  and can force a random start weather from the list, held for the whole
-  game when weather changes are off: that can be Rainy in summer or the
-  marine layer all day. Note what each setting does; a crash, or a state
-  that never ends with weather changes on, is a fail.
-- Then the same with `..._Shoulder.conf` and `..._Winter.conf` (load only).
-- If it passes: uncomment `weather: ca-coast-summer` in `big-sur.yaml` and
-  `point-sur-20k.yaml`.
+- "Not child of master cycle" names the sky written inside the machine's Clear
+  and Rainy states. The marine layer's own file is built as the stock ones are.
+  Second try: in `clear_body` and `rainy_body` pass an empty list of lists to
+  `sky_lines` (wind, rain and fog stay, the stock sky comes back).
+- Under a Conflict or Game Master game mode too: a game mode sets its own start
+  hour (08:00 by default, or random) and can force a start weather from the
+  list, held for the whole game when weather changes are off. Note what each
+  setting does; a crash, or a state that never ends with weather changes on, is
+  a fail.
+- Then `ca-coast-shoulder` and `ca-coast-winter` (load only).
+- If it fails for good: drop the commit that sets `weather: ca-coast-summer` in
+  `point-sur-20k.yaml` and `big-sur.yaml`, and run `-Weather stock` on the
+  world.
 
-### E6. How the marine layer looks
+### E6. How each state looks
 
-State `MarineLayer` is the stock overcast sky with `FogMinAmount 0.3`,
-`FogMaxAmount 0.6`, `FogMinHeight 1`, `FogMaxHeight 1`, wind 1 to 4 m/s
-(`BB_Variant_MarineLayer.conf`). The fog numbers are the stock Rainy
-state's. This is the weakest part of the air: the real marine layer is a
-fog bank below sunlit ridges, and nothing found in the files gives the fog a
-top. The test of 8 December saw no effect from the height values, and the
-stock cloud deck sits at 850 to 2200 m on a map that rises to 1,347 m. So
-expect fog over the whole map with the ridges inside the cloud: rain weather
-without the rain.
+Force a state and an hour from a script on the server or in single player:
 
-- Pass (what would let the weather set be switched on): at sea level you see
-  200 to 500 m; the hills above about 300 m stand clear, in sun or under a
-  flat grey deck; the sea is calm.
-- Acceptable for a first version, the owner's call: even fog over the whole
-  map on about a third of summer hours, mostly at night and in the morning.
-- Fail: white-out to a few metres; no fog at all.
-- Second tries: too thick: amounts `0.15` and `0.35`. Too thin: `0.5` and
-  `0.8`. For a top to the fog: `FogMinHeight` and `FogMaxHeight` to `0.5`,
-  then `0.1`, then `300`; note whether the number does anything and in what
-  unit. If nothing gives the fog a top, the next thing to try is the fog
-  entity's own `HeightDensity` and `HeightOffset` while the state is on.
+```c
+TimeAndWeatherManagerEntity tw = ChimeraWorld.CastFrom(world).GetTimeAndWeatherManager();
+tw.SetDate(2025, 7, 24, true);              // the sun of the season
+tw.SetIsDayAutoAdvanced(false);
+tw.SetTimeOfTheDay(7.0, true);              // the clock keeps summer time: July sunset about 20:20
+tw.ForceWeatherTo(true, "MarineLayer");     // true: held until the next call
+```
 
-### E7. A lower cloud deck
+States: `Clear`, `Cloudy`, `Overcast`, `Rainy`, `MarineLayer`. On trial:
+`SetFogAmountOverride(true, 0.35)`, `SetFogHeightDensityOverride(true, 0.5)`;
+read back with `GetFogAmount()`, `GetWindSpeed()`, `GetWindDirection()`. Set the
+camera's far plane and the view distance to 5,000 m or more, or the haze and
+the hills are cut off.
 
-`BB_MarineLayer_items.conf` is the stock overcast items with one value
-changed (item 44: 850 and 2200 to 500 and 800), on the guess that item 44 is
-the cloud layer's height. Nothing points at it. To try: in
-`BB_Variant_MarineLayer.conf` replace
-`{8A724B9CBF5DCE1E}Terrains/Common/WeatherPresets/StateMachine/Items/Variant_Overcast_Stratus_items.conf`
-with `{6B7E21C4D5A90312}Terrains/BiomeBrain/WeatherPresets/BB_MarineLayer_items.conf`.
+Views: Highway 1 at Point Sur toward the rock and the horizon (5 km window:
+x 1850, z 2099, yaw 250; 20 km map: x 10554, z 9267), the same place toward the
+hills (yaw 70), the 330 m ridge behind it (x 2846, z 2574, yaw 255), and on the
+20 km map a 970 m summit toward the sea (x 16816, z 10382, yaw 265). **The 5 km
+window ends at 382 m: the cloud deck never touches its land. Judge the deck
+against the ridges on the 20 km map only.**
 
-- Pass: the grey deck sits lower, the ridge tops touch or break it.
-- Fail or no change: put the stock line back; the file can be deleted.
+| state, hour | pass | fail | second try (`make_weather.py`) |
+|---|---|---|---|
+| MarineLayer 07:00, road | a flat grey ceiling, no sun disc, the rock soft, the horizon gone; 500 m to 2 km of sight | white-out under 200 m; a blue sky | `MARINE_MIST` 0.5 or 0.7; a blue sky: item 56 nearer grey |
+| MarineLayer 07:00, hills from the road | the hill tops fade into the grey | cloud pieces standing in the valley; a hard flat cut | base 600 |
+| MarineLayer 07:00, 970 m summit | grey cloud round the ridge, the near trees clear (seen 15 December; a white floor below is not possible, the deck reaches 1400 m) | white-out at arm's length | `MARINE_DECK` top |
+| MarineLayer 12:00 (forced: the summer machine never has it at noon) | a grey ceiling, the ground no brighter than in full sun | blue sky; pale burnt-out grass | `MARINE_CAMERA`: `TargetEVLimitBright` higher |
+| Clear 12:00, road | deep blue sky as stock, near ridges sharp, far ones blue-white one behind the other | milky sky everywhere; grey hills 1 km away | `haze` None, `COAST_HAZE` False |
+| Clear 18:15 | gold on the west slopes, a warm low sky to the west, thin streaks of high cloud | orange everything; a painted ring or seam in the sky; no streaks | `CLEAR_LIGHT_COAST` nearer 1; `cirrus` opacity 0 |
+| Overcast 12:00 (winter) | a high grey sky, wind from the south, clear sight to the far hills | the same picture as the marine layer | |
+| Rainy 12:00 (winter) | heavy rain driven from the left when you look west (from the south), trees and grass worked hard, cloud on the hills | drizzle; no wind | wind (12, 18) |
+| Clear 15:45 (winter, 20 December) | hard clear air, long shadows, no haze | the summer haze | |
+
+**Wind.** Measured 14 December 2026: `GetWindDirection()` is the config value
+x 360, and the shore breakers (which grow with an onshore wind) came up on the
+west-facing beach at 140 and on the south-facing one at 315, so it is the
+compass heading blown toward. The first files counted east 0, north 0.25 and
+gave 309-322 in `Clear` (wind from the south-east). Now the config counts
+north 0, east 0.25: in `Clear` `GetWindDirection()` must give 126 to 144, in
+`Rainy` 340 to 359.
+
+**Cost.** Compare frame times of one view in `Clear`, `MarineLayer` and
+`Rainy`. The volumetric clouds should cost most (`Clear` has none to draw), then rain. Haze, light colour and fog
+should cost nothing you can measure. A deck that costs over 15% of the frame: `MARINE_DECK`
+(500, 700). On the low video setting the clouds may be missing: then the marine
+layer is fog under a blue sky; note what it looks like.
+
+### E7. Does the fog get a top?
+
+The real layer is 250 to 450 m deep with the ridges in the sun. The fog here is
+one value for the whole map; it can only thin out with height. The weather's
+"fog height" is a **height density** from 0 to 1, not metres (Workbench's own
+label), and the test of 8 December saw no change from it. The fog entity also
+has `HeightDensity`, `HeightOffset` and `FogHeightStart` ("zero level of
+fog").
+
+In state `MarineLayer` at 09:00, road (toward the hills) and ridge, one change
+at a time:
+
+1. amount 0.15, 0.35, 0.6 at height density 1: how far you see;
+2. height density 1, 0.5, 0.1, 0 at amount 0.35: does the ridge view clear
+   while the road stays grey?
+3. the entity, world closed: `Update-Atmosphere.ps1 ... -Fog
+   "HeightDensity=0.3"`, then `3`; then `"FogHeightStart=100"` and `-100`; then
+   `"HeightOffset=100"` and `-100`. Put back with
+   `-Fog "HeightDensity=0.94,FogHeightStart=,HeightOffset=0"`.
+
+- Pass: some setting leaves 1 km of sight or less on the road and a clear view
+  from 330 m. Write the numbers down; they go into `ApplyEnvironment`
+  (`BB_Features.c`) for new worlds.
+- No setting does: the deck of E6 carries the look alone. Set `MARINE_FOG`
+  to (0.15, 0.3) so the ridges are not in fog.
+
+Not possible with the game's weather, do not look for it: a fog bank that lies
+offshore while the land is clear (no fog that differs from place to place), and
+a cloud base under 500 m (the editor takes none; what the game does with one
+is not known).
 
 ### E8. A day of summer weather, and a player who joins late
 
-With the summer set on, run two game days at a fast clock.
+With the summer set on, run two game days at a fast clock
+(`SetDayDuration(240)`: four minutes a day) and write down state, hour and fog
+every half hour.
 
 - Expected from the numbers (the set has no clock; one fog night and one
-  clear afternoon add up to 24 h): fog at the 09:36 start, thinning from
-  about 11:00, gone by about 13:00, clear to the evening, fog building
+  clear afternoon add up to 24 h): marine layer at the 09:36 start, opening
+  from about 11:00, gone by about 13:00, clear to the evening, thickening
   through the night to its thickest near dawn. About one day in eight is
   cloudy with no fog. No rain.
 - Fail: the weather never changes; the 13 to 15 hour build-up is cut short

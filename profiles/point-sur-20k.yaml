@@ -402,13 +402,26 @@ output:
   # The air of a NEW Workbench world (an existing world keeps its own):
   # ca-coast is a cool blue-white coast haze in place of the grey default.
   environment: ca-coast
+  # The compass bearing the open-sea swell comes from (315 = northwest, the
+  # usual Pacific swell here). Left out, it is the side the sea is on. The shore
+  # breakers need no setting: they run toward the land.
+  swell_from_deg: 315
   # The world's own weather: ca-coast-summer (June-September: marine layer
   # most nights and mornings, no rain), ca-coast-shoulder (April, May,
-  # October) or ca-coast-winter (November-March: rain). Not yet loaded in
-  # Workbench (docs/workbench-tests/ground-and-air.md, E5): left off.
-  # weather: ca-coast-summer
+  # October) or ca-coast-winter (November-March: rain). A built world changes
+  # with enfusion/tools/Update-Atmosphere.ps1; left out, the game's weather.
+  weather: ca-coast-summer
   # No count limits (output.limits, output.scattered_trees): every crown the
   # lidar shows is a tree, and the forests stand at their canopy cover.
+  # Road bridges (bridges.py): a bridge way the ground falls 4 m or more under
+  # becomes the game's own concrete bridge (ConcreteBridge_01 Narrow decks,
+  # railings built in, on its stacked pillars) held straight between its ends,
+  # with no road generator on the span: no dive into the canyon, no causeway.
+  # Highway 1 here: Bixby Creek, Rocky Creek, the Little Sur and the Big Sur
+  # River, and three side roads. Needs a build that exports the roads (--roads,
+  # bundle-full). The creek under a deck flows on uncut (no culvert); the
+  # deck carries no painted line and no guard rail (it has its own railings).
+  bridges: {enabled: true}
   # Dune fields mapped as grassland (enfusion.dune_field_masks). CALVEG calls
   # Point Sur's old dune field west of Highway 1 annual grass (about 34 ha of
   # NW-SE dune ridges, hummocks and blowouts, bare sand and wet swales between

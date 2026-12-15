@@ -107,8 +107,12 @@ def sea_to_zero_m(profile_raw) -> float:
 
 
 def bundle_sea_level(profile_raw) -> float:
-    """The sea level of the bundle's own heights: 0 when sea_to_zero_m moves
-    the sea_level_m line to the game's ocean, else sea_level_m."""
+    """The sea level of the bundle's own heights: 0 when the shore step
+    (shoreline.py, on by default) or sea_to_zero_m moves the sea_level_m line
+    to the game's ocean, else sea_level_m."""
+    from .shoreline import shoreline_settings
+    if shoreline_settings((profile_raw or {}).get("output")) is not None:
+        return 0.0
     if sea_to_zero_m(profile_raw):
         return 0.0
     ocean = ((profile_raw or {}).get("terrain") or {}).get("ocean") or {}

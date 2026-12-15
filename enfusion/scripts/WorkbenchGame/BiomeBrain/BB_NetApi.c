@@ -448,6 +448,65 @@ class BB_RegisterResource : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
+class BB_ImportSourceRequest : JsonApiStruct
+{
+	string AbsPath;       // the .fbx, inside the open addon
+	string OutPath;       // the game file it becomes (.xob or .anm); its .meta is there already
+
+	void BB_ImportSourceRequest()
+	{
+		RegV("AbsPath");
+		RegV("OutPath");
+	}
+}
+
+//! Build the game file of an .fbx whose .meta is already written (by
+//! `biome-brain import-fbx`, which chose model or animation). It never registers
+//! a file without a .meta: Workbench would stop on its "model or animation"
+//! question. It touches no file itself (FileIO would bring up Workbench's
+//! script permission box). Answers with the resource's name, {GUID}path.
+class BB_ImportSource : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_ImportSourceRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_ImportSourceRequest req = BB_ImportSourceRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		ResourceManager rm = Workbench.GetModule(ResourceManager);
+		if (!rm)
+		{
+			Workbench.OpenModule(ResourceManager);
+			rm = Workbench.GetModule(ResourceManager);
+		}
+		if (!rm)
+		{
+			resp.Result = "ERROR: no Resource Manager";
+			return resp;
+		}
+		MetaFile meta = rm.GetMetaFile(req.OutPath);
+		string via = "out";
+		if (!meta)
+		{
+			meta = rm.GetMetaFile(req.AbsPath);
+			via = "source";
+		}
+		if (!meta)
+		{
+			resp.Result = "ERROR: Workbench does not see " + req.OutPath + ".meta";
+			return resp;
+		}
+		string name = meta.GetResourceID();
+		resp.Result = name + " (" + via + ", source " + meta.GetSourceFilePath() + ")";
+		rm.RebuildResourceFile(req.AbsPath, "PC", false);
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
 //! Height of every imported object above the terrain under it, per kind.
 class BB_GroundCheck : NetApiHandler
 {
@@ -642,6 +701,110 @@ class BB_Settle : NetApiHandler
 		return resp;
 	}
 }
+//------------------------------------------------------------------------------
+//! Build the open world's shore map (the menu's "Build shore map"): the distance
+//! to the shore the breakers run along. It is written beside the world
+//! (<world>.smd, <world>_SMD.conf, .Shore) and has to be built again when the
+//! coast changes. The world must be saved first.
+class BB_BuildShoreMap : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_EmptyRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		BaseWorld world = api.GetWorld();
+		if (!world || !world.IsOcean())
+		{
+			resp.Result = "shore map: the world has no ocean (skipped)";
+			return resp;
+		}
+		api.BuildShoreMap();
+		resp.Result = "shore map: build asked for";
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
+class BB_OceanProbeRequest : JsonApiStruct
+{
+	string Grid;        // "x0 z0 step count" in map metres (a string: whole numbers do not parse into floats)
+
+	void BB_OceanProbeRequest()
+	{
+		RegV("Grid");
+	}
+}
+
+//! Wave heights right now on a square grid of open sea: a line
+//! "ticks_ms world_ms", then one line per row from south to north, each from
+//! west to east, in mm. Measure-OceanDirection.ps1 calls it again and again to
+//! find out which way the swell runs.
+class BB_OceanProbe : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_OceanProbeRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_OceanProbeRequest req = BB_OceanProbeRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		WorldEditor we = Workbench.GetModule(WorldEditor);
+		WorldEditorAPI api;
+		if (we)
+			api = we.GetApi();
+		if (!api)
+		{
+			resp.Result = "no World Editor API (open a world)";
+			return resp;
+		}
+		BaseWorld world = api.GetWorld();
+		if (!world || !world.IsOcean())
+		{
+			resp.Result = "ERROR: the world has no ocean";
+			return resp;
+		}
+		array<string> tok = {};
+		req.Grid.Split(" ", tok, true);
+		if (tok.Count() != 4)
+		{
+			resp.Result = "ERROR: Grid must be \"x0 z0 step count\", got \"" + req.Grid + "\"";
+			return resp;
+		}
+		float x0 = tok[0].ToFloat();
+		float z0 = tok[1].ToFloat();
+		float step = tok[2].ToFloat();
+		int count = tok[3].ToInt();
+		string s = string.Format("%1 %2\n", System.GetTickCount(), world.GetWorldTime());
+		for (int r = 0; r < count; r++)
+		{
+			string row = "";
+			for (int c = 0; c < count; c++)
+			{
+				int mm = Math.Round(world.GetOceanHeight(x0 + c * step, z0 + r * step) * 1000);
+				row += mm.ToString() + " ";
+			}
+			s += row + "\n";
+		}
+		resp.Result = s;
+		return resp;
+	}
+}
+
 //------------------------------------------------------------------------------
 //! List the open world's entities that are not Biome Brain imports:
 //! name, class, prefab, position.

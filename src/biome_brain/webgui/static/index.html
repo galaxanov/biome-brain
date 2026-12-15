@@ -1124,7 +1124,7 @@
                       enfusion_write: "Forest outlines", trees: "Single trees",
                       doctor: "Look check", workbench_build: "Workbench",
                       fetch: "Fetch data", build_dem: "Build DEM", lidar_canopy: "Lidar canopy",
-                      remove_import: "Remove import" };
+                      remove_import: "Remove import", update_atmosphere: "Weather and sea" };
   let where = "place";
   function setWhere(w) {
     if (!["place", "area", "files"].includes(w)) w = "place";
@@ -2651,6 +2651,7 @@
       build_dem: "The DEM was built.",
       lidar_canopy: "The canopy height file was written.",
       remove_import: "The Biome Brain import was taken out of the world.",
+      update_atmosphere: "The world has the new weather and sea files.",
     };
     el.taskMsg.textContent = (TXT[kind] || "Finished.") + " " + tookText();
     if (kind === "bundle_full" || (kind === "run_full" && bname)) setStats(await bundleNumbers(id));

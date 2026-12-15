@@ -142,7 +142,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     osm_cfg = profile.sources.get("osm", {}) or {}
     cache_dir = osm_cfg.get("cache_dir") or os.path.join("data", "osm_cache")
     vectors = prefetch_vectors(profile, area, cache_dir, osm_cfg.get("cache_days", 30),
-                               debug=debug, use_osm=use_osm)
+                               debug=debug, use_osm=use_osm, ground=dem, hold=(hold := {}))
     _tile_landcover(reg, area, profile, vectors)
     for k in ("calveg_polyid", "calveg_canopy"):
         reg.pop(k, None)                                  # not read by the exports
@@ -185,6 +185,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         print(f"  imagery: NDVI {'ok' if ndvi is not None else 'none'}, satellite "
               f"{'ok' if rgb_grid is not None else 'none'} ({t['imagery']:.0f}s)")
 
+    # --- road beds: from here on the heights have the roads in them; `elev` and
+    # the slopes stay the bare ground the biomes were made on (roadshape.py)
+    shaped = hold.get("roads")
+    if run_roads:
+        from .roadshape import lay
+        dem = reg["dem"] = lay(shaped, dem, profile, ocean=ocean, buildings=reg.get("buildings"),
+                               sea_level_m=params.sea_level_m)
+
     # --- heightmap (with a real sea floor) and the phase-1 rasters -----------
     t0 = time.time()
     # the waterline ramp on sand shores and the game's sea level at 0 m
@@ -192,12 +200,15 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     # rivers and objects stand on the heights the heightmap ships
     from .beach import beach_settings, bundle_sea_level, shore_heights
     beach_cfg = beach_settings(profile.output)
-    zs, beach_rep = shore_heights(dem, land, ocean, area.cell_m, profile, biome_id=biome_id,
-                                  reg=reg, ndvi=ndvi, rgb=rgb_grid)
-    if beach_rep:
-        dem[...] = zs
-        report["beach"] = beach_rep
-    del zs
+    # only with output.shoreline: false (else shoreline.apply_shore, below)
+    from .shoreline import apply_shore, shoreline_settings
+    if shoreline_settings(profile.output) is None:
+        zs, beach_rep = shore_heights(dem, land, ocean, area.cell_m, profile, biome_id=biome_id,
+                                      reg=reg, ndvi=ndvi, rgb=rgb_grid)
+        if beach_rep:
+            dem[...] = zs
+            report["beach"] = beach_rep
+        del zs
     hm = dem
     if seabed and (profile.output or {}).get("seabed", True) and ocean.any():
         try:
@@ -214,6 +225,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                 print(f"  seabed : real sea floor on {int(filled.sum())} ocean cells")
         except Exception as e:                         # network/data failure: flat sea
             print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
+    # the land runs into the sea at the game's 0 m without a step, in `dem`
+    # too, so the roads, rivers and objects stand on the heights shipped
+    hm, shore_rep = apply_shore(reg, area, profile, void=nod, sea_level_m=params.sea_level_m,
+                                heightmap=None if hm is dem else hm)
+    if hm is None:
+        hm = dem
+    if shore_rep:
+        report["shoreline"] = shore_rep
     tif = os.path.join(out_dir, "heightmap.tif")
     rio.write_gtiff(tif, np.asarray(hm, "float32"), area, nodata=area.nodata, dtype="float32")
     if hm is not dem:
@@ -286,24 +305,35 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         obj_unknown = write_object_sources(src, area, odir)
         del src
         t["objects"] = time.time() - t0
+    if not run_roads:
+        from .bridges import clear_csv
+        clear_csv(odir)
     if run_roads or run_objects:
         # the object export needs the road lines too, roads exported or not:
         # it keeps fences, poles and houses off them
         t0 = time.time()
         from .roads import load_roads
         try:
-            rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
+            if shaped is not None:              # the lines the masks were carved with
+                rgdf = shaped.roads
+            else:
+                rgdf = load_roads(profile, area, cache_dir=cache_dir, use_osm=use_osm, debug=debug)
         except Exception as e:
             if run_roads:
                 raise
             print(f"  objects: WARNING: roads load FAILED ({type(e).__name__}: {e}); "
                   "fences, poles and houses are not kept off roads")
         if run_roads:
+            from .bridges import settings as bridges_settings
             from .roadlayer import write_roads_layer
             report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
                                                 ref_csv_path=os.path.join(odir, "roads_reference.csv"),
                                                 debug=debug, guardrails=False,
-                                                stripes=(profile.output or {}).get("road_stripes"))
+                                                stripes=(profile.output or {}).get("road_stripes"),
+                                                bridges=bridges_settings(profile.output),
+                                                shape=shaped.cfg if shaped is not None else None)
+            if shaped is not None:
+                report["roads"]["shape"] = shaped.report
         from .objects import write_road_lines
         write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0
@@ -317,6 +347,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                roads_layer=os.path.join(out_dir, "roads.layer") if run_roads else None)
         report["features"] = frep
         t["features"] = time.time() - t0
+
     if beach_cfg:
         # stairs, driftwood and granite stones (output.beach.props) into
         # rocks.csv, and the river boulders off the open sand (after the

@@ -1,0 +1,16 @@
+MatPBR2Layers {
+ Color 0.4 0.355 0.285 1
+ RoughnessScale 1.2
+ MetalnessScale 0
+ BCRMap "{A2A79511EE59A8AD}Assets/_SharedData/Concrete/ST_Concrete_Wood_01_BCR.edds"
+ NMOMap "{9A7F2E83372EFA33}Assets/_SharedData/Concrete/ST_Concrete_Wood_01_NMO.edds"
+ MaskMap "{68CF530039E6EFAD}Assets/_SharedData/DetailMask/ST_Leaks_02_Mask1.edds"
+ MaskMapUVTransform MatUVTransform "{B1B5B7A1C0DE0101}" {
+  TilingU 0.23
+  TilingV 0.23
+ }
+ MaskScale 0.65
+ Color2 0.17 0.135 0.1 1
+ BCRMap2 "{029A84113517FD09}Assets/_SharedData/Concrete/ST_Concrete_Clean_01_BCR.edds"
+ MetalnessScale2 0
+}

@@ -1,0 +1,82 @@
+MetaFileClass {
+ Name "{FA6FCA772C6B9C65}Assets/Structures/BiomeBrain/BixbyBridge_01/BB_BixbyBridge_01_Arch.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{8085DA95E6CD9223}" {
+     SourceMaterial "BB_Bixby_Concrete_01_B1B5B7A1C0DE0001"
+     AssignedMaterial "{B1B5B7A1C0DE0001}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Concrete_01.emat"
+    }
+    MaterialAssignClass "{5613B20B25A11788}" {
+     SourceMaterial "BB_Bixby_Concrete_Weathered_01_B1B5B7A1C0DE0002"
+     AssignedMaterial "{B1B5B7A1C0DE0002}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Concrete_Weathered_01.emat"
+    }
+    MaterialAssignClass "{B551303929BC627F}" {
+     SourceMaterial "BB_Bixby_Asphalt_01_B1B5B7A1C0DE0004"
+     AssignedMaterial "{B1B5B7A1C0DE0004}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Asphalt_01.emat"
+    }
+    MaterialAssignClass "{A89FD117DC486EAC}" {
+     SourceMaterial "BB_Bixby_Line_White_01_B1B5B7A1C0DE0005"
+     AssignedMaterial "{B1B5B7A1C0DE0005}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Line_White_01.emat"
+    }
+    MaterialAssignClass "{5B009B7A3EB0BAB0}" {
+     SourceMaterial "BB_Bixby_Line_Yellow_01_B1B5B7A1C0DE0006"
+     AssignedMaterial "{B1B5B7A1C0DE0006}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Line_Yellow_01.emat"
+    }
+    MaterialAssignClass "{749A8779E80369DC}" {
+     SourceMaterial "BB_Bixby_Rail_Far_01_B1B5B7A1C0DE0003"
+     AssignedMaterial "{B1B5B7A1C0DE0003}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Rail_Far_01.emat"
+    }
+   }
+   MeshParams {
+    MeshParam BB_BixbyBridge_01_Arch {
+    }
+   }
+   GeometryParams {
+    GeometryParam UTM_BB_BixbyBridge_01_Arch {
+     LayerPreset "Building"
+     SurfaceProperties {
+      "{1A05231C3FD1627A}Common/Materials/Game/concrete.gamemat"
+      "{1780FBB7FA2F25FC}Common/Materials/Game/asphalt.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UTM_BB_BixbyBridge_01_Arch_FireGeo {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{1A05231C3FD1627A}Common/Materials/Game/concrete.gamemat"
+      "{1780FBB7FA2F25FC}Common/Materials/Game/asphalt.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{7D104240EDC44704}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "4.5.10 LTS"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{9C838343EFBF97BE}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{E12E59D9D06754E5}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{365096B97C5EE523}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{B20858B01B791F7D}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{CFF2B4B16E675187}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}
