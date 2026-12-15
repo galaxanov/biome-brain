@@ -51,7 +51,7 @@ import math
 import os
 import re
 
-from . import stockmodels
+from . import prefab_sizes, stockmodels
 
 CSV = "handplaced.csv"                 # objects/: the rows the plugin imports
 GEOJSON = "handplaced.geojson"         # objects/: the footprints
@@ -105,6 +105,13 @@ def is_known(prefab: str) -> bool:
     return prefab in KNOWN
 
 
+def has_size(prefab: str) -> bool:
+    """Whether footprint() knows the ground the model covers (a stock model
+    of stockmodels.py or one measured in prefab_sizes.py), rather than a
+    guessed circle."""
+    return prefab in KNOWN or prefab in prefab_sizes.MEASURED
+
+
 def is_structure(prefab: str) -> bool:
     """A building or a structure that stands in for one: a stock building, a
     lighthouse, tank, water tower or mast, or an unknown model under
@@ -143,6 +150,9 @@ def footprint(prefab: str, easting: float, northing: float, yaw: float, scale: f
         return rect(val * s / 2.0, 0.0, val * s / 2.0, 0.3)
     if kind == "site" and val in stockmodels.SITE_WIDTH_M:
         return Point(easting, northing).buffer(stockmodels.SITE_WIDTH_M[val] * s / 2.0, 16)
+    if prefab in prefab_sizes.MEASURED:            # a stock model measured for hand placement
+        sx, sz, ox, oz, _h = prefab_sizes.MEASURED[prefab]
+        return rect(ox * s, oz * s, max(sx, 0.2) / 2.0 * s, max(sz, 0.2) / 2.0 * s)
     radius = STRUCTURE_RADIUS_M if (kind is None and is_structure(prefab)) else PROP_RADIUS_M
     return Point(easting, northing).buffer(radius * s, 16)
 
@@ -248,7 +258,7 @@ def parse_site(text: str, site: str):
                              "msg": f"{prefab}: '{prefab[len('PLACEHOLDER_'):].lower()}' is "
                                     "not a key of the built-in prefab_mapping.json: the row "
                                     "is skipped at import unless the bundle's mapping has it"})
-        if not is_known(prefab) and not prefab.startswith("PLACEHOLDER_"):
+        if not has_size(prefab) and not prefab.startswith("PLACEHOLDER_"):
             problems.append({**where, "level": "warning",
                              "msg": f"prefab not known to Biome Brain (placed all the same, "
                                     f"size taken as a {'structure' if is_structure(prefab) else 'prop'}"
@@ -520,7 +530,7 @@ def instances(files: dict, area, dem, *, cap=None):
             if len(rows) >= cap:
                 rep["over_cap"] += 1
                 continue
-            if not is_known(r["prefab"]) and not r["prefab"].startswith("PLACEHOLDER_"):
+            if not has_size(r["prefab"]) and not r["prefab"].startswith("PLACEHOLDER_"):
                 rep["unknown_prefabs"][r["prefab"]] = rep["unknown_prefabs"].get(r["prefab"], 0) + 1
             rows.append({"prefab": r["prefab"], "kind": "handplaced",
                          "x": r["e"] - left, "z": r["n"] - bottom,
