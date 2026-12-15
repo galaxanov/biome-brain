@@ -1153,7 +1153,7 @@ class _Roads:
 
     def __init__(self, lines):
         from shapely import STRtree
-        from .roadlayer import FOOT_TRAILS, drawn_half_width, road_stripes
+        from .roadlayer import FOOT_TRAILS, base_class, drawn_half_width, road_stripes
         table = road_stripes(None)
         self.lines, self.half, self.foot = [], [], []
         halves = {}
@@ -1165,7 +1165,7 @@ class _Roads:
                 if ln.length > 0:
                     self.lines.append(ln)
                     self.half.append(halves[hw])
-                    self.foot.append((hw or "") in FOOT_TRAILS)
+                    self.foot.append(base_class(hw) in FOOT_TRAILS)
         self.tree = STRtree(self.lines) if self.lines else None
         self.widest = max(self.half, default=0.0)
 

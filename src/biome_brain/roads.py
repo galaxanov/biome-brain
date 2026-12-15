@@ -97,6 +97,8 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
     # asphalt, gravel or dirt: OSM's surface tag before the rule by class
     gdf = roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
                               use_osm=use_osm, own_tags=src == "overpass")
+    from .townstreets import pave_walks           # town profiles: sidewalks
+    gdf = pave_walks(gdf, area, getattr(profile, "output", None))
     return with_drawn(gdf, drawn, area)
 
 

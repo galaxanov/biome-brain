@@ -1,4 +1,4 @@
-"""The planted median of a divided town street (townstreets.py)."""
+"""The planted median of a divided town street and its sidewalks (townstreets.py)."""
 import geopandas as gpd
 import numpy as np
 from rasterio.transform import from_origin
@@ -89,7 +89,9 @@ def test_the_median_is_mulch_on_a_paved_shopping_street():
     bed = np.zeros(area.shape, bool)
     bed[27:31] = True
     reg = {"land": ones, "slope_deg": np.zeros(area.shape), "road_bed": bed}
-    town = {"mask": ones, "ground": {"asphalt": ones}, "median": median}
+    shops = ones.copy()
+    shops[:30] = False
+    town = {"mask": ones, "ground": {"asphalt": shops, "dirt": ~shops}, "median": median}
     m = E.build_surface_masks(np.zeros(area.shape, "uint8"), reg, area, [], town=town)
     assert (m[TS.MEDIAN_SURFACE] > 0).sum() == median.sum()
     assert (m["asphalt"][median] == 0).all() and (m["road_bed"][median] == 0).all()
@@ -102,3 +104,99 @@ def test_only_a_town_profile_looks_for_medians():
     assert reg == {}
     TS.street_ground(reg, _roads(*OCEAN), {"town_green": {}}, _area())
     assert len(reg["medians"]) == 1
+
+
+# --- sidewalks ---------------------------------------------------------------
+
+def _shops(tmp_path, *boxes):
+    path = str(tmp_path / "osm.gpkg")
+    gpd.GeoDataFrame({"landuse": ["commercial"] * len(boxes)},
+                     geometry=[box(X + a, Y + b, X + c, Y + d) for a, b, c, d in boxes],
+                     crs=CRS).to_file(path, layer="landuse", driver="GPKG")
+    return {"town_green": {"paved": {"path": path}}}
+
+
+def _walks(*rows):
+    """rows: (highway, surface, footway tag, points)"""
+    g = _roads(*((hw, "", "B", p) for hw, _s, _w, p in rows))
+    g["surface_tag"] = [r[1] for r in rows]
+    g["walk_tag"] = [r[2] for r in rows]
+    return g
+
+
+def test_sidewalks_are_paved_by_their_tags_or_the_shops_around_them(tmp_path):
+    out = _shops(tmp_path, (0, 0, 60, 60))
+    rows = [("footway", "", "sidewalk", [(100, 100), (150, 100)]),
+            ("footway", "paving_stones", "", [(100, 110), (150, 110)]),
+            ("footway", "", "", [(5, 20), (55, 20)]),              # among the shops
+            ("footway", "", "", [(100, 130), (150, 130)]),         # a path elsewhere
+            ("path", "dirt", "", [(5, 40), (55, 40)]),             # says it is dirt
+            ("footway", "ground", "sidewalk", [(100, 150), (150, 150)]),
+            ("residential", "", "", [(5, 70), (195, 70)])]
+    got = TS.pave_walks(_walks(*rows), _area(), out)
+    assert got["highway"].tolist() == ["footway:paved"] * 3 + ["footway", "path", "footway",
+                                                              "residential"]
+    # no street gets a sidewalk nobody mapped, and no profile without a town any
+    assert len(got) == len(rows)
+    assert TS.pave_walks(_walks(*rows), _area(), {})["highway"].tolist() == [r[0] for r in rows]
+
+
+def test_a_sidewalk_stops_at_the_asphalt_it_crosses(tmp_path):
+    out = _shops(tmp_path, (0, 0, 10, 10))
+    rows = [("footway", "", "sidewalk", [(10, 50), (190, 50)]),
+            ("footway", "", "crossing", [(100, 60), (106, 60)]),
+            ("residential", "", "", [(103, 10), (103, 190)]),
+            ("service", "", "", [(50, 10), (50, 190)])]
+    got = TS.pave_walks(_walks(*rows), _area(), out)
+    parts = sorted((g.bounds[0] - X, g.bounds[2] - X) for g, hw in zip(got.geometry, got["highway"])
+                   if hw == "footway:paved")
+    assert len(parts) == 2                          # the crossing is the street's asphalt
+    assert parts[0][0] == 10 and 99.5 < parts[0][1] < 100.5
+    assert 105.5 < parts[1][0] < 106.5 and parts[1][1] == 190
+
+
+def test_a_paved_walk_is_drawn_as_concrete_slabs(tmp_path):
+    from biome_brain import roadlayer as RL
+    area = _area()
+    roads = _roads(("footway:paved", "", "B", [(10, 50), (25, 50)]),
+                   ("footway", "", "B", [(10, 80), (25, 80)]),      # a dirt trail stub: left out
+                   ("footway", "", "B", [(10, 90), (80, 90)]))
+    path = str(tmp_path / "roads.layer")
+    rep = RL.write_roads_layer(roads, area, np.zeros(area.shape, "float32"), path)
+    heads = [h for h, _p in RL._layer_splines(path)]
+    assert len(heads) == 2 and rep["counts"]["trails"] == 2
+    assert "prefab: RG_ConcretePanelRow_01_A | width: 2.25 | fq: {FBD760529B765632}" \
+           "PrefabLibrary/DefaultLibrary/Generators/Decals/ConcretePanels/" in heads[0]
+    assert "RG_TrailDirt_01" in heads[1]
+    assert TS.is_paved_walk("footway:paved") and not TS.is_paved_walk("residential:paved")
+
+
+def test_no_soil_shows_along_a_paved_walk():
+    from biome_brain import enfusion as E
+    area = _area(60)
+    ones = np.ones(area.shape, bool)
+    walk = TS.walk_mask(_roads(("footway:paved", "", "B", [(0, 61), (120, 61)])), area)
+    assert walk[29].all() and not walk[:27].any()
+    bed = np.zeros(area.shape, bool)
+    bed[10:14] = True                                # a street among the houses
+    bed[28:31] = True
+    reg = {"land": ones, "slope_deg": np.zeros(area.shape), "road_bed": bed}
+    m = E.build_surface_masks(np.zeros(area.shape, "uint8"), reg, area, [],
+                              town={"mask": ones, "ground": {"dirt": ones}, "walks": walk})
+    assert (m["asphalt"][walk] > 0).all() and (m["road_bed"][walk] == 0).all()
+    assert (m["road_bed"][10:14] > 0).all()
+
+
+def test_the_sidewalk_tag_is_read_from_the_tags_file(tmp_path):
+    from biome_brain import roadsurface as RS
+    roads = _roads(("footway", "", "B", [(10, 50), (60, 50)]),
+                   ("residential", "", "B", [(10, 70), (60, 70)]))
+    roads["osm_id"] = ["11", "12"]
+    tags = roads.copy()
+    tags["footway"] = ["sidewalk", None]
+    path = str(tmp_path / "tags.gpkg")
+    tags.to_crs(4326).to_file(path, layer="roads", driver="GPKG")
+    got = RS.resolve(roads, _area(), {"tags_file": {"path": path, "layer": "roads"},
+                                      "surface_lookup": False})
+    assert got["walk_tag"].tolist() == ["sidewalk", ""]
+    assert got["highway"].tolist() == ["footway", "residential"]

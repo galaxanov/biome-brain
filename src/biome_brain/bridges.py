@@ -401,12 +401,12 @@ def fit(pts, highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
 def _neighbour(lines: list, i: int, k: int):
     """(line number, which end) of the road that goes on where line i ends (k 0:
     its start, -1: its end): the same class first, then the straightest."""
-    from .roadlayer import FOOT_TRAILS
+    from .roadlayer import FOOT_TRAILS, base_class
     hw, _, xy = lines[i]
     out = xy[0] - xy[1] if k == 0 else xy[-1] - xy[-2]
     best = None
     for j, (other, _b, q) in enumerate(lines):
-        if j == i or other in FOOT_TRAILS:
+        if j == i or base_class(other) in FOOT_TRAILS:
             continue
         for e in (0, -1):
             if np.hypot(*(q[e] - xy[k])) > JOINT_M:

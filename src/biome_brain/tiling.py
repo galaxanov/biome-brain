@@ -375,7 +375,7 @@ def _tile_landcover(reg, tile_area: TerrainArea, profile, vectors: dict) -> bool
     if "building" in carve:
         reg["buildings"] = carve["building"]      # footprint mask, for the preview
     from .townstreets import street_ground
-    street_ground(reg, vectors.get("highway"), profile.output, tile_area)   # town profiles only
+    street_ground(reg, vectors.get("highway"), getattr(profile, "output", None), tile_area)   # towns only
     return has_veg
 
 

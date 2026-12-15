@@ -94,6 +94,7 @@ PREFAB_GUIDS = {
     "RG_Road_Forest_01":               "6C770E9E60A49C05",
     "RG_TrailDirt_01":                 "47E7068FE332800D",
     "RG_TrailGravel_01":               "98DF2267CDD17758",
+    "RG_ConcretePanelRow_01_A":        "FBD760529B765632",
 }
 KNOWN_ROAD_PREFABS = frozenset(PREFAB_GUIDS)
 
@@ -103,7 +104,7 @@ PREFAB_SURFACE = {
     "RG_Road_Asphalt_E_03": "asphalt", "RG_Road_Cobblestone_01": "cobblestone",
     "RG_Road_Dirt_01": "dirt", "RG_Road_Dirt_02": "dirt",
     "RG_Road_Forest_01": "gravel", "RG_TrailDirt_01": "dirt",
-    "RG_TrailGravel_01": "gravel",
+    "RG_TrailGravel_01": "gravel", "RG_ConcretePanelRow_01_A": "concrete",
 }
 
 # OSM highway -> typical width (m), surface, and the closest Atlas 2 prefab.
@@ -146,6 +147,12 @@ _DEFAULT_TAG = {"width": 4, "surface": "asphalt", "prefab": "RG_Road_Asphalt_E_0
 SURFACE_PREFAB = {"dirt": "RG_Road_Forest_01", "gravel": "RG_Road_Dirt_02",
                   "grass": "RG_Road_Dirt_01"}
 LINED_PREFAB = "RG_Road_Asphalt_E_01_DashedLine"
+# A paved foot way (`footway:paved`, townstreets.pave_walks): a row of square concrete
+# slabs with joints, the game's flat "Not-a-road" decal (it moves no ground and is no
+# road to an AI driver), at the width of a village sidewalk.
+PAVED_WALK = "RG_ConcretePanelRow_01_A"
+PAVED_WALK_M = 2.25
+MIN_WALK_M = 2.0              # (a dirt trail: MIN_TRAIL_M)
 # How wide an unpaved road of a class is (RoadWidth, m) where OSM does not say: a
 # county dirt road lets two cars pass slowly, one and a half to two lanes.
 UNPAVED_ROAD_M = {"motorway": 7.0, "trunk": 7.0, "primary": 7.0, "secondary": 6.5,
@@ -195,6 +202,8 @@ def tag_for_highway(highway: str) -> dict:
     if surface in SURFACE_PREFAB:
         t.update(prefab=SURFACE_PREFAB[surface], surface=surface,
                  width=width or UNPAVED_ROAD_M.get(key, 5.0))
+    elif surface == "paved" and key in FOOT_TRAILS:
+        t.update(prefab=PAVED_WALK, surface="concrete", width=width or PAVED_WALK_M)
     elif surface == "lined":
         t.update(prefab=LINED_PREFAB, width=width or t["width"])
     elif surface:
@@ -221,6 +230,8 @@ def fully_qualified_road_prefab(prefab_name: str) -> str | None:
     if guid is None:
         return None
     surface = PREFAB_SURFACE.get(prefab_name, "asphalt")
+    if prefab_name == PAVED_WALK:
+        return f"{{{guid}}}{WALK_PREFAB_BASE}/{prefab_name}.et"
     subdir = {"asphalt": "Asphalt", "cobblestone": "Cobblestone"}.get(surface, "Dirt")
     return f"{{{guid}}}{ROAD_PREFAB_BASE}/{subdir}/{prefab_name}.et"
 
@@ -241,6 +252,7 @@ def fully_qualified_road_prefab(prefab_name: str) -> str | None:
 # roads.layer, so nothing that reads roads.layer (rails, corridors, fences,
 # forests) takes them for roads, and a plugin without markings ignores them.
 MARKINGS_FILE = "road_markings.layer"
+WALK_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Decals/ConcretePanels"
 LINE_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Decals/Runway"
 LINE_PREFAB_GUIDS = {                       # game resourceDatabase.rdb
     "RG_Runway_Line50_01":        "84A7EE8056C08185",   # white, SortBias 4
@@ -432,7 +444,7 @@ def road_generator(hw: str, table: dict) -> tuple[str, float | None]:
             spec.pop("road_width_m", None)
     prefab = spec.get("road") or tag_for_highway(hw)["prefab"]
     w = spec.get("road_width_m")
-    if w is None and is_unpaved_road(hw):
+    if w is None and (is_unpaved_road(hw) or prefab == PAVED_WALK):
         w = tag_for_highway(hw)["width"]
     elif w is None and prefab in STOCK_ROAD_WIDTH_M:
         w = ROAD_WIDTH_M.get(base_class(hw))
@@ -1402,7 +1414,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         for rno, (_, row) in enumerate(roads_gdf.iterrows()):
             hw = str(row.get("highway", "") or "")
             g = row.geometry
-            if hw in NO_JUNCTION or g is None or g.is_empty:
+            if base_class(hw) in NO_JUNCTION or g is None or g.is_empty:
                 continue
             g = affinity.translate(clip(g), -left, -bottom)
             for c in _iter_lines(g):
@@ -1495,12 +1507,14 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
             flush = planner.ends(pts) if planner and not deck and len(pts) > 1 else ""
             if not deck:
                 pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
+                                      or prefab == PAVED_WALK
                                       else MAX_GRADE_ROAD)
                 if planner and len(pts) > 1:
                     pts = planner.meet(pts)
-            if hw in FOOT_TRAILS and sum(
+            if base_class(hw) in FOOT_TRAILS and sum(
                     math.hypot(q["x"] - p["x"], q["z"] - p["z"])
-                    for p, q in zip(pts, pts[1:])) < MIN_TRAIL_M:
+                    for p, q in zip(pts, pts[1:])) < (MIN_WALK_M if prefab == PAVED_WALK
+                                                      else MIN_TRAIL_M):
                 report["skipped"] += 1
                 continue
             even_m = None
@@ -1579,7 +1593,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                     report["markings"]["lines"] += 1
                 report["markings"]["length_m"] += float(sum(
                     math.hypot(q["x"] - p["x"], q["z"] - p["z"]) for p, q in zip(mpts, mpts[1:])))
-            if tag["prefab"].startswith("RG_TrailDirt"):
+            if tag["prefab"].startswith("RG_TrailDirt") or prefab == PAVED_WALK:
                 report["counts"]["trails"] += 1
             else:
                 report["counts"]["roads"] += 1

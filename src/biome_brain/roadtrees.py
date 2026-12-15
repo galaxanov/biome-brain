@@ -49,6 +49,16 @@ def drawn_half(head: str) -> float:
     return max(half, DECK_HALF_M + DECK_CLEAR_M) if DECK_MARK in head else half
 
 
+def drawn_corridors(layer_path: str, margin_m: float = 0.0):
+    """The roads of a roads.layer as drawn, grown by margin_m, as one polygon in
+    local metres. None without roads."""
+    import shapely
+    from shapely.geometry import LineString
+    parts = [LineString(pts).buffer(drawn_half(head) + margin_m)
+             for head, pts in _layer_splines(layer_path)]
+    return shapely.union_all(parts) if parts else None
+
+
 def town_roads(bundle: str) -> dict | None:
     """The roads of a bundle's roads.layer for to_road_edge: their lines (local
     metres), and the room a trunk keeps from each centreline, plain and beside

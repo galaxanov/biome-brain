@@ -845,10 +845,17 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
             m[town_cells] = 0
         for name, m in (town.get("ground") or {}).items():
             _add(name, np.asarray(m, bool) & town_cells)
+        if town.get("walks") is not None:
+            walks = town["walks"] & town_cells         # paved ground under every sidewalk
+            for m in masks.values():
+                m[walks] = 0
+            _add("asphalt", walks)
         if town.get("median") is not None:
             # the planted strip of a divided street, over its paved lots
             from .townstreets import MEDIAN_SURFACE
             median = town["median"] & town_cells
+            if town.get("walks") is not None:
+                median &= ~town["walks"]
             for m in masks.values():
                 m[median] = 0
             _add(MEDIAN_SURFACE, median)
@@ -928,7 +935,11 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     if bed is not None and bed.shape == biome_id.shape:
         bed = bed.astype(bool) & land
         if town_cells is not None and town.get("median") is not None:
-            bed &= ~(town["median"] & town_cells)      # no bare soil rim on a planted median
+            bed &= ~(town["median"] & town_cells)      # no bare soil rim on a planted one
+        if town_cells is not None and "asphalt" in masks:
+            # nor along the streets and sidewalks of paved town land, where no
+            # grass grows that a bed would keep down
+            bed &= ~((masks["asphalt"] > 0) & town_cells)
         for m in masks.values():
             m[bed] = 0
         _add("road_bed", bed)
@@ -2000,9 +2011,10 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
             chm = town_mod.chm_on_grid(canopy, area)
             from .townstreets import planted_median
             median = planted_median(reg.get("medians") or [], area, ndvi, chm)
-            town = {"mask": tm, "median": median, "ground": town_mod.town_ground(
+            paved = town_mod.paved_mask(tset["paved"], area)
+            town = {"mask": tm, "median": median, "walks": reg.get("walks"), "ground": town_mod.town_ground(
                 tm, buildings=blds, chm=chm, ndvi=ndvi,
-                paved=town_mod.paved_mask(tset["paved"], area), cell_m=area.cell_m,
+                paved=paved, cell_m=area.cell_m,
                 bright=town_mod.satellite_brightness(os.path.dirname(os.path.abspath(out_dir)),
                                                      biome_id.shape))}
             del chm
