@@ -447,14 +447,15 @@ def test_the_mottled_grass_materials_and_their_family():
     assert "c_set_MountainGrass_01.conf" not in green and "cp_MountainGrass_01.emat" not in green
     assert "BB_cp_GreenGrass_01.emat" in green and "BB_c_set_GoldenGrass_01.conf" in green
     r, g, b = (float(v) for v in re.search(r"^ Color (\S+) (\S+) (\S+)", green, re.M).groups())
-    assert r > g > b                                  # warmer than the stock texture
+    assert g > r                                      # out of a brown texture, the photo's green (test_grasscolor)
     cp_green, cp_gold0 = _mat("BB_cp_GreenGrass_01.emat"), _mat("BB_cp_GoldenGrass_01.emat")
     tint = lambda s: [float(v) for v in re.search(r"^ Color (\S+) (\S+) (\S+)", s, re.M).groups()]
     assert tint(cp_green)[0] / tint(cp_green)[1] < tint(cp_gold0)[0] / tint(cp_gold0)[1]   # less orange
-    # the green patches are green pasture in the photo: blades taking 0.6 of
-    # their colour from it came out mint green in game, so they take less
+    # the blades take the photo's colour as much as the golden ones do: the
+    # ground follows the photo (an earlier green, with the stock grass set's own
+    # blades, read as mint in the game; look again when this one is seen there)
     lerp = lambda s: float(re.search(r"^ SatMapLerp (\S+)", s, re.M).group(1))
-    assert lerp(cp_green) < lerp(cp_gold0)
+    assert lerp(cp_green) == lerp(cp_gold0) == 0.6
     strip = lambda s: re.sub(r"^ (Color|SatMapLerp) .*$", "", s, flags=re.M)
     assert strip(cp_green) == strip(cp_gold0)         # the same blades otherwise
     # bare: red-brown soil, short sparse golden blades, no clutter
@@ -466,7 +467,7 @@ def test_the_mottled_grass_materials_and_their_family():
     # both grow blades (Write-SurfaceLayers reads PlantMat in our own files)
     assert re.search(r"^\s*PlantMat\s", green, re.M) and re.search(r"^\s*PlantMat\s", bare, re.M)
     assert "BB_GoldenGrass_01" not in green + bare and gold
-    # the three grasses blend the (season-graded) satellite map alike, so a
+    # the three grasses blend the satellite map alike, so a
     # green or bare patch shows no step in tone against the gold far away
     sat = lambda s, k: float(re.search(r"^ %s (\S+)" % k, s, re.M).group(1))
     assert sat(green, "SatMapBlend") == sat(bare, "SatMapBlend") == sat(gold, "SatMapBlend")
@@ -489,7 +490,14 @@ def test_footsteps_and_ground_cover_of_each_material():
     # and satellite blend), not as brown polygons on the gold
     same = lambda key: re.search(r"^ %s .*$" % key, grass, re.M).group(0) == re.search(r"^ %s .*$" % key, oak, re.M).group(0)
     assert all(same(k) for k in ("PlantMat", "BCRMap", "BCRMiddleMap", "MiddleColor", "MiddleBCRBlend",
-                                 "SatMapBlend", "SatMapBrightness"))
+                                 "SatMapBlend", "SatMapBrightness")
+               if k not in ("PlantMat", "MiddleColor"))
+    # the forest floors kept their own tint when the grass was set to the photo
+    # (test_grasscolor): the oak floor has the golden blades and far colour the
+    # grass had before
+    old, new = _mat("BB_cp_OakGrass_01.emat"), _mat("BB_cp_GoldenGrass_01.emat")
+    assert "BB_cp_OakGrass_01.emat" in oak and "\n MiddleColor 1.2 0.92 0.64 1" in oak.replace("\r", "")
+    assert re.sub(r"^ Color .*$", "", old, flags=re.M) == re.sub(r"^ Color .*$", "", new, flags=re.M)
     litter = _read(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_collection_oak_floor_01.conf")
     assert "c_fallen_leaves_02.conf" in litter and "c_fallen_leaves_01.conf" in litter
     # nothing grows on sand or on a road bed
@@ -572,7 +580,7 @@ def test_golden_grass_breaks_into_tussocks_dead_stalks_and_mounds():
     # on where the clutter ends (about 100 m), instead of a plain colour
     assert 0 < num(grass, "MiddleBCRBlend") <= 1
     r, g, b = (float(v) for v in re.search(r"^ MiddleColor (\S+) (\S+) (\S+)", grass, re.M).groups())
-    assert r > g > b and b / r < 0.7
+    assert b > r      # the straw of the photo out of a browner texture (test_grasscolor)
     assert "MountainGrass_01_Middle_aut_BCR" in grass
 
 

@@ -358,13 +358,18 @@ only where the lidar sees no shrub there either (mean canopy under 0.4 m,
 under a fifth of it 0.5 m or taller; `open_chm_max_m`, `open_shrub_max`,
 `open_shrub_min_m`, `open_lidar: false` to turn it off).
 
-`sources.imagery.satmap_grade: {season: summer, strength: 0.7}` (on in
-`big-sur` and `point-sur-20k`) gives the satellite map's grass its
-dry-season colour: the photo is spring green, the grass clutter summer gold,
-so the far fields used to turn green. Grass pixels move toward a golden
-colour ratio at their own brightness; green fields (NDVI over 0.30), bare
-sand, bright pixels, the dune fields, and every scrub, forest, built or sea
-pixel keep the photo's colour.
+The grass follows the satellite photo: where the photo shows it green, the
+ground at your feet is green, where it shows it gold, gold. A season is a
+choice: `output.season` in the profile, `--season`, or on a finished map
+
+```bash
+biome-brain season out/<profile> indian-summer
+```
+
+`satellite` (the photo, default), `spring`, `early-summer`, `summer` and
+`indian-summer` change the grass on the satellite map and on the ground
+together, and the weather with it. Trees, scrub, rock and sand stay. What the
+real months look like, with sources: [docs/seasons.md](docs/seasons.md).
 
 With imagery on, the satellite map (`satellite_map.png`, what the terrain shows
 from a distance) is NAIP at 1 m per pixel, twice as sharp as the editor's
@@ -393,9 +398,8 @@ it is bare. `output.dune_fields` marks old dunes the land cover maps as grass
 painted `dune`, bare `sand` and damp swale (the olive `dry_grass_green`) by
 the satellite, their edges frayed in clumps over 6-18 m so sand and dune grass
 interlock instead of meeting along a line. Built-up land with no biome
-(CALVEG `URB`, OSM urban) is `grass`, never dune (golden `dry_grass` on a
-map that paints it, olive `dry_grass_green` where the satellite shows green
-turf, as for green pasture: the stock lawn read as a spring meadow). Bare
+(CALVEG `URB`, OSM urban) is `grass`, never dune (on a map that
+paints dry grass: green or gold as the satellite photo shows it, like pasture). Bare
 patches under 14 m across stay golden. A headland named in the profile
 (`output.headlands`; the Point Sur rock) is painted rock from 32 degrees,
 and steep, bare golden grass elsewhere becomes `rocky_grass` (the gold with
@@ -416,9 +420,9 @@ again to get them.
 
 A new Workbench world also gets its air: Everon's light settings, a sky
 probe, and, for the Big Sur profiles (`output.environment: ca-coast`), a cool
-blue-white haze in place of the grey. Three weather sets for the Big Sur
-coast (summer with a marine layer at dawn, cloud in the morning and a clear evening, a shoulder season, a
-rainy winter) ship with the addon and are switched on per profile with
+blue-white haze in place of the grey. Four weather sets for the Big Sur
+coast (summer with a marine layer at dawn, cloud in the morning and a clear evening, a warm, clear Indian
+summer not yet tried in the game, a shoulder season, a rainy winter) ship with the addon and are switched on per profile with
 `output.weather`. `enfusion/tools/Update-Atmosphere.ps1` puts them into a world
 that is already built, without a rebuild:
 

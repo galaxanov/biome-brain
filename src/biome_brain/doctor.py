@@ -95,7 +95,7 @@ def inventory(profile, out_root: str = "out") -> dict:
         "enabled": bool(img.get("enabled")), "year": img.get("year"),
         "satmap_m_per_px": float(img.get("satmap_m_per_px", SATMAP_M_PER_PX)),
         "satmap_file": sfile, "satmap_file_present": _exists(sfile) if sfile else None,
-        "satmap_grade": img.get("satmap_grade") or None,
+        "season": ((profile.output or {}).get("season") or "satellite"),
         "hint": ("NAIP NDVI on (presence + density refine); satellite map "
                  + (f"from {os.path.basename(sfile)}" if sfile else "from NAIP")
                  + (" (file MISSING: NAIP is used)" if sfile and not _exists(sfile) else "") + ".")

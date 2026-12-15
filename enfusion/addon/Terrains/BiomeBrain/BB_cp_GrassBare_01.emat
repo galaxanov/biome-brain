@@ -1,5 +1,5 @@
 Grass {
- Color 1.45 1.08 0.85 1
+ Color 1.16 1.07 1.29 1
  SpecularIBL 0.502 0.502 0.502 1
  Diffuse 0.109 0.109 0.109 1
  BCRMap "{09D8A8EA66FDF93D}Assets/Clutter/Procedural/Data/polyplane_MountainGrass_01_aut_BCR.edds"

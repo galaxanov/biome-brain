@@ -12,10 +12,11 @@ does not: docs/workbench-tests/ground-and-air.md, section 5.
 What it writes
   BB_MarineLayer_items.conf   the sky of the marine layer, whole file
   BB_Variant_MarineLayer.conf its wind and fog, whole file
+  BB_Variant_OffshoreWind.conf the warm land wind of Indian summer, whole file
   BB_WeatherStates_*.conf     only the body of each state's WeatherVariant0
                               (wind, fog, rain, sky). States, transitions and
                               hours are edited in those files by hand.
-No new resource files, on purpose: a world built before keeps finding them.
+A world built before finds a new file after Update-Atmosphere.ps1 copied it.
 
 The item lists. Enfusion keeps a sky as flat lists of five numbers: item id,
 component, key number, x, value. The names below were read from the string
@@ -53,6 +54,7 @@ STOCK = "Terrains/Common/WeatherPresets/StateMachine/Items/"
 # version counted east 0, north 0.25, which put the everyday wind in from the
 # south-east and the winter storms in from the west.
 NW = (126, 144)             # the coast's everyday wind, with the swell
+OFFSHORE = (215, 235)       # a north-east wind off the hot land (autumn)
 SOUTHERLY = (340, 359)      # a winter storm comes up the coast from the south (no wrap past 0)
 
 # Fog: amount 0..1, low and high. Height density 1 as in every stock state (a
@@ -92,6 +94,19 @@ SEASONS = {
         "cloudy": {"wind": (4, 8, NW)},
         "overcast": {"wind": (4, 8, SOUTHERLY)},
         "rainy": {"wind": (7, 11, SOUTHERLY), "rain": (0.4, 0.9), "fog": (0.2, 0.45)},
+    },
+    # Indian summer, September and October: the warmest, clearest and calmest
+    # weeks on this coast (docs/seasons.md). Weak sea wind, the marine layer
+    # rare and short, now and then a warm land wind ("offshore", a state of its
+    # own: the stock clear sky with a north-east wind). Not seen in the game yet.
+    "IndianSummer": {
+        "clear": {"wind": (2, 5, NW), "haze": None, "deck": MARINE_DECK,
+                  "cirrus": (0.3, 14.5, 16.5, 18.5, 19.5)},
+        "cloudy": {"wind": (2, 5, NW)},
+        "overcast": {"wind": (3, 6, SOUTHERLY)},
+        "rainy": {"wind": (5, 9, SOUTHERLY), "rain": (0.3, 0.7), "fog": (0.2, 0.4)},
+        "offshore": {"wind": (3, 7, OFFSHORE), "haze": None, "deck": MARINE_DECK,
+                     "cirrus": (0.3, 14.5, 16.5, 18.5, 19.5)},
     },
     # Winter: a southerly builds, rain with a low base, then a hard clear
     # north-wester. Crisp air, no haze. No lightning (under 3% of days).
@@ -437,9 +452,20 @@ def marine_variant() -> str:
     return "\n".join(["WeatherVariant {", ' VariantName "Stratus"'] + [" " + line for line in body] + ["}"])
 
 
+def offshore_variant() -> str:
+    """The stock clear sky as the coast's Clear has it, with the land wind."""
+    body = clear_body(SEASONS["IndianSummer"]["offshore"])
+    cut = next(i for i, line in enumerate(body) if line.startswith("WeatherItems"))
+    body = body[:cut] + CLEAR_TRANSITIONS.splitlines() + body[cut:]
+    head = ('WeatherVariant : "{15F7DB9A715C980E}Terrains/Common/WeatherPresets/StateMachine/'
+            'Variants/Variant_Clear_Cirrus.conf" {')
+    return "\n".join([head] + [" " + line for line in body] + ["}"])
+
+
 def build(read) -> dict[str, str]:
     """{file name: text}; read(name) gives the text of a file as it is now."""
-    out = {"BB_MarineLayer_items.conf": marine_items(), "BB_Variant_MarineLayer.conf": marine_variant()}
+    out = {"BB_MarineLayer_items.conf": marine_items(), "BB_Variant_MarineLayer.conf": marine_variant(),
+           "BB_Variant_OffshoreWind.conf": offshore_variant()}
     for season in SEASONS:
         name = f"BB_WeatherStates_{season}.conf"
         out[name] = machine(read(name), season)

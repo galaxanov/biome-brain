@@ -164,10 +164,13 @@ DUNE_SWALE_SURFACE = "dry_grass_green"
 # Golden grass mottling (needs NDVI): one golden material on 41.5% of Point
 # Sur's land, in patches up to 165 ha, where the real terrace is 10-40 m
 # patches of green, gold and bare brown (NAIP: green 24%, near-bare 16%).
-# dry_grass cells split by the satellite NDVI, smoothed (Gaussian sigma
-# GRASS_SMOOTH_M) and cleaned by a 3 x 3 majority: dry_grass_green over
-# GRASS_GREEN_NDVI_MIN, dry_grass_bare under GRASS_BARE_NDVI_MAX (bare soil,
-# trails and cattle tracks), golden dry_grass between.
+# With the bundle's satellite map the photo's own colour decides green against
+# gold (grasscolor.py: the material nearer the photo's colour), and the NDVI
+# only tells bare soil from dry grass. Without a photo, the NDVI alone splits
+# the dry_grass cells, smoothed (Gaussian sigma GRASS_SMOOTH_M) and cleaned by
+# a 3 x 3 majority: dry_grass_green over GRASS_GREEN_NDVI_MIN, dry_grass_bare
+# under GRASS_BARE_NDVI_MAX (bare soil, trails and cattle tracks), golden
+# dry_grass between.
 GRASS_SMOOTH_M = 3.0
 GRASS_GREEN_NDVI_MIN = 0.25
 GRASS_BARE_NDVI_MAX = 0.0
@@ -181,10 +184,9 @@ GRASS_EDGE_NOISE = 0.05
 GRASS_BARE_MIN_WIDTH_M = 14.0
 GRASS_BARE_FRAY_M = 10.0
 # On a map that paints golden dry_grass, built land with no biome (a ranch, a
-# light station) and pasture take the golden grass, and where the satellite
-# shows them green (NDVI over LAWN_NDVI_MIN) its olive green split
-# (dry_grass_green), not the stock lawn (Grass_01): that read as a mint-green
-# spring meadow. A wet meadow keeps the stock grass.
+# light station) and pasture are split as the dry grass is, not painted the
+# stock lawn (Grass_01): that read as a mint-green spring meadow. Without a
+# photo they are green over LAWN_NDVI_MIN. A wet meadow keeps the stock grass.
 LAWN_NDVI_MIN = 0.25
 # grass-kind biomes that keep the stock green grass under the pasture rule:
 # a key with one of these whole words (wet_meadow, salt_marsh, seep_meadow...)
@@ -491,7 +493,8 @@ def fray_edges(mask, cell_m: float, width_m: float, rnd, allowed=None):
     return out
 
 
-def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None) -> dict:
+def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None,
+                     photo=None) -> dict:
     """The profile's dune fields (profile.dune_fields) on the grid: {} without
     any, else {"field", "sand", "swale", "dune"} (bool), and three for the paint
     alone: "green" (dune grass over DUNE_GREEN_NDVI_MIN, painted as swale),
@@ -501,7 +504,8 @@ def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None
     max_elev_m, whose ground is rougher than its relief_m (_relief_std) or
     lies within DUNE_FIELD_REACH_M of such ground (relief_m 0: all of it).
     With NDVI it splits into bare sand, wet swale and dune grass (constants
-    above); without, all of it is dune grass."""
+    above); without, all of it is dune grass. With `photo` (grasscolor.
+    photo_grid) the photo's colour, not the NDVI, says where it is green."""
     if not fields:
         return {}
     import rasterio.features
@@ -565,6 +569,11 @@ def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None
         return {}
     sand = np.zeros(shape, bool)
     swale = np.zeros(shape, bool)
+    turf = None                                    # green in the photo
+    if photo is not None:
+        from . import grasscolor
+        turf = grasscolor.photo_index(photo[b], field[b], cell,
+                                      ndvi[b] if ndvi is not None else None) > grasscolor.GREEN_INDEX_MIN
     if ndvi is not None and ndvi.shape == shape:
         fb = field[b]
         nd = ndvi[b]
@@ -585,7 +594,8 @@ def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None
         # interlocking edges: sand and dune grass dithered across a band
         sb = fray_edges(sb, cell, DUNE_SAND_FRAY_M, clump_random(area.transform, b[0], b[1], seed=22),
                         allowed=fb & (ndf < limit + DUNE_SAND_FRAY_NDVI))
-        wb = fb & ~sb & (np.nan_to_num(nd, nan=-1.0) > DUNE_SWALE_NDVI_MIN)
+        wet = np.nan_to_num(nd, nan=-1.0) > DUNE_SWALE_NDVI_MIN if turf is None else turf
+        wb = fb & ~sb & wet
         if hollow is not None:
             wb &= hollow
         wb = fray_edges(wb, cell, DUNE_SWALE_FRAY_M, clump_random(area.transform, b[0], b[1], seed=23),
@@ -593,7 +603,9 @@ def dune_field_masks(biome_id, reg, area: TerrainArea, biomes, fields, ndvi=None
         sand[b], swale[b] = sb, wb
     dune = field & ~sand & ~swale
     green = np.zeros(shape, bool)
-    if ndvi is not None and ndvi.shape == shape:
+    if turf is not None:
+        green[b] = dune[b] & turf
+    elif ndvi is not None and ndvi.shape == shape:
         green = dune & (np.nan_to_num(ndvi, nan=-1.0) > DUNE_GREEN_NDVI_MIN)
     # scrub and field interlock as well
     sp = int(np.ceil(DUNE_SCRUB_FRAY_M / cell)) + 2
@@ -638,21 +650,28 @@ def _fray_dune_paint(masks: dict, field: dict, biome_id, surf_of_code: dict, add
         add("dune", field["scrub_out"])
 
 
-def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048, transform=None):
+def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048, transform=None, photo=None):
     """(green, bare) bool grids splitting the golden-grass cells `dry` by the
-    satellite: the NDVI smoothed with a Gaussian of sigma GRASS_SMOOTH_M
-    (cells with no NDVI left out of the mean; cells with none near stay
-    golden), green over GRASS_GREEN_NDVI_MIN, bare under GRASS_BARE_NDVI_MAX,
-    then a 3 x 3 majority of the three, so patches are at least about 50 m2.
-    With the grid's `transform` both limits are warped by GRASS_EDGE_NOISE of
+    satellite. With `photo` (the satellite map on the grid, grasscolor.
+    photo_grid) a cell is green where the photo's own colour is nearer the
+    green material's than the golden one's (grasscolor.photo_index over
+    GREEN_INDEX_MIN), and bare where it is not green and the NDVI, smoothed
+    with a Gaussian of sigma GRASS_SMOOTH_M, is under GRASS_BARE_NDVI_MAX.
+    Without a photo it is green where that NDVI is over GRASS_GREEN_NDVI_MIN.
+    `ndvi` may be None with a photo: then nothing is bare. Cells nothing is
+    known of stay golden. Then a 3 x 3 majority of the three, so patches are
+    at least about 50 m2. With the grid's `transform` the limits are warped by
     world-fixed noise (edge_noise). Worked in strips of rows (a 20 km map is
     10240 cells a side)."""
     from scipy import ndimage
+    from . import grasscolor
     rows = dry.shape[0]
     green = np.zeros(dry.shape, bool)
     bare = np.zeros(dry.shape, bool)
     sigma = GRASS_SMOOTH_M / cell_m
     pad = int(np.ceil(4 * sigma)) + 2
+    if photo is not None:
+        pad = max(pad, grasscolor.index_reach(cell_m))
     if transform is not None:                     # the bare patches' opening and fray
         pad += int(np.ceil((GRASS_BARE_MIN_WIDTH_M + GRASS_BARE_FRAY_M) / cell_m)) + 2
     for a in range(0, rows, strip):
@@ -661,17 +680,26 @@ def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048, transform=Non
         d = dry[pa:pb]
         if not d[a - pa:b - pa].any():
             continue
-        nd = np.asarray(ndvi[pa:pb], "float32")
-        ok = np.isfinite(nd)
-        num = ndimage.gaussian_filter(np.where(ok, nd, 0).astype("float32"), sigma)
-        den = ndimage.gaussian_filter(ok.astype("float32"), sigma)
-        sm = np.full(nd.shape, np.nan, "float32")
-        np.divide(num, den, out=sm, where=den > 0.05)
-        del num, den, nd, ok
+        noise = 0.0
         if transform is not None:
-            sm -= GRASS_EDGE_NOISE * edge_noise(transform, slice(pa, pb),
-                                                slice(0, dry.shape[1]), seed=7)
-        is_green, is_bare = sm > GRASS_GREEN_NDVI_MIN, sm < GRASS_BARE_NDVI_MAX
+            noise = edge_noise(transform, slice(pa, pb), slice(0, dry.shape[1]), seed=7)
+        sm = np.full(d.shape, np.nan, "float32")
+        if ndvi is not None:
+            nd = np.asarray(ndvi[pa:pb], "float32")
+            ok = np.isfinite(nd)
+            num = ndimage.gaussian_filter(np.where(ok, nd, 0).astype("float32"), sigma)
+            den = ndimage.gaussian_filter(ok.astype("float32"), sigma)
+            np.divide(num, den, out=sm, where=den > 0.05)
+            del num, den, nd, ok
+            sm -= GRASS_EDGE_NOISE * noise
+        if photo is not None:
+            idx = grasscolor.photo_index(photo[pa:pb], d, cell_m,
+                                         None if ndvi is None else ndvi[pa:pb])
+            is_green = idx - grasscolor.INDEX_EDGE_NOISE * noise > grasscolor.GREEN_INDEX_MIN
+            is_bare = (sm < GRASS_BARE_NDVI_MAX) & ~is_green
+            del idx
+        else:
+            is_green, is_bare = sm > GRASS_GREEN_NDVI_MIN, sm < GRASS_BARE_NDVI_MAX
         votes = [ndimage.uniform_filter((d & ~is_green & ~is_bare).astype("float32"), 3),
                  ndimage.uniform_filter((d & is_green).astype("float32"), 3),
                  ndimage.uniform_filter((d & is_bare).astype("float32"), 3)]
@@ -703,7 +731,7 @@ ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not r
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
                         ndvi=None, dune_fields=None, headlands=None, info=None,
-                        town=None, beach=None, rgb=None):
+                        town=None, beach=None, rgb=None, photo=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
     `info` (a dict) gets "dune_field": the cells the dune fields paint (the
     field and the scrub frayed into it), for the late edge layers.
@@ -714,8 +742,9 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     degree slopes), so scrub cells turn to rock only from scrub_rock_slope_deg.
     So do dry-grass cells: golden grass is under ROCK_NDVI_MAX all summer, so
     the satellite cannot tell it from rock, and it covers slopes that steep.
-    With NDVI the golden grass is mottled green, gold and bare (grass_mottling)
-    and the lawn kept to green turf (LAWN_NDVI_MIN); `dune_fields`
+    The dry grass, the pasture and the built land are green, gold or bare as
+    the satellite map `photo` shows them (grass_mottling, grasscolor.py), or by
+    the NDVI alone without one; `dune_fields`
     (profile.dune_fields) repaints the grass of hand-drawn dune fields as
     dune, sand and swale (dune_field_masks). `headlands` (profile
     output.headlands) and the bare-scrub and rocky-grass rules: headland.py;
@@ -736,6 +765,8 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     if beach:
         from .beach import sand_mask
         beach_sand = sand_mask(biome_id, reg, ndvi if has_ndvi else None, beach, rgb)
+    if photo is not None and photo.shape[:2] != biome_id.shape:
+        photo = None
 
     def _add(name, m):
         if m.any():
@@ -746,16 +777,24 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     for code, name in surf_of_code.items():
         _add(name, (biome_id == code) & land)
     field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
-                             ndvi if has_ndvi else None)
+                             ndvi if has_ndvi else None, photo=photo)
     dune = dune_mask(biome_id, reg, ndvi, field, sand=beach_sand)
     built = developed_mask(reg, biome_id.shape)
     # built-up land with no biome (a ranch, a light station) is grass between the
     # buildings; unpainted it shows the terrain's bare base layer as a pale block.
-    # On a map of golden dry grass it is that grass, as are pasture cells the
-    # satellite shows dry: the stock lawn only where the turf is green.
+    # On a map of dry grass it is that grass, as is the pasture: green, gold or
+    # bare as the satellite shows it, never the stock lawn.
     built_ground = land & (biome_id == 0) & built
     if "dry_grass" in surf_of_code.values():
-        if has_ndvi:
+        if photo is not None:
+            _add("dry_grass", built_ground)
+            if "grass" in masks:
+                # pasture only (grass-kind biomes): a wet meadow keeps its green
+                past = (masks["grass"] > 0) & np.isin(biome_id, [
+                    b.code for b in biomes if getattr(b, "kind", None) == "grass" and not is_wet_grass(b)])
+                masks["grass"][past] = 0
+                _add("dry_grass", past)
+        elif has_ndvi:
             lawn = np.nan_to_num(ndvi, nan=-1.0) > LAWN_NDVI_MIN
             green_turf = built_ground & lawn
             _add("dry_grass", built_ground & ~lawn)
@@ -771,13 +810,13 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
             _add("dry_grass", built_ground)
     else:
         _add("grass", built_ground)
-    if has_ndvi and "dry_grass" in masks:
-        green, bare = grass_mottling(masks["dry_grass"] > 0, ndvi, area.cell_m,
-                                     transform=area.transform)
+    if (has_ndvi or photo is not None) and "dry_grass" in masks:
+        green, bare = grass_mottling(masks["dry_grass"] > 0, ndvi if has_ndvi else None,
+                                     area.cell_m, transform=area.transform, photo=photo)
         masks["dry_grass"][green | bare] = 0
         _add("dry_grass_green", green)
         _add("dry_grass_bare", bare)
-    if has_ndvi and "dry_grass" in surf_of_code.values():
+    if has_ndvi and photo is None and "dry_grass" in surf_of_code.values():
         _add("dry_grass_green", green_turf)       # olive, not the stock lawn
     if field:
         for name in GRASS_SURFACES:
@@ -962,6 +1001,9 @@ def build_surface_layers(masks: dict, materials: dict | None = None) -> dict:
                 "An empty material_prefab takes Write-SurfaceLayers.ps1's default "
                 "for the surface; set one per surface in the profile's "
                 "output.surface_materials. Masks must be N x N on the square terrain.",
+        # so that a change of season (season.py) finds the material of a grass
+        # this map had none of before
+        "grass_materials": {n: str(materials[n]) for n in GRASS_SURFACES if materials.get(n)},
         "layers": layers,
     }
 
@@ -1781,12 +1823,13 @@ def canopy_path(profile) -> str | None:
 
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
                     out_dir: str, *, ndvi=None, veg=None, outlines: bool = True,
-                    rgb=None) -> dict:
+                    rgb=None, photo=None) -> dict:
     """Write the full Enfusion handoff into out_dir. Returns a small report.
     `veg`, the vegetation polygons when already traced (run-full stitches them
     tile by tile), saves tracing the whole map again. outlines=False leaves
     vegetation_outlines.txt to write_bundle_vegetation_outlines, for a caller
-    that runs it once the rivers and roads are known."""
+    that runs it once the rivers and roads are known. `photo`: the bundle's
+    satellite map on the grid (grasscolor.photo_grid), which the grass follows."""
     os.makedirs(out_dir, exist_ok=True)
     if veg is None:
         veg = build_vegetation_features(biome_id, area, profile.biomes, density_class,
@@ -1838,7 +1881,8 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
                                 dune_fields=dune_fields(profile.output),
                                 headlands=(profile.output or {}).get("headlands"), info=info,
-                                town=town, beach=beach_settings(profile.output), rgb=rgb)
+                                town=town, beach=beach_settings(profile.output), rgb=rgb,
+                                photo=photo)
     del town
     # the dune fields, so the late edge layers (groundedges) keep off them
     df = info.get("dune_field")

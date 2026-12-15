@@ -248,14 +248,6 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             report["satellite_map"].update(sc)
             print(f"  satmap : sea floor coloured on {sc['sea_px']} px, "
                   f"{sc['shore_fixed_px']} shore px cleaned")
-        # dry-season colour on the grass (sources.imagery.satmap_grade), as `run`
-        # (the dune fields keep the photo's colour)
-        from .imagery import dune_field_cells, grade_bundle_satmap, headland_grade_weights
-        gr = grade_bundle_satmap(out_dir, img, biome_id, ndvi, profile.biomes, area.cell_m,
-                                 exclude=dune_field_cells(biome_id, reg, area, profile, ndvi),
-                                 headland=headland_grade_weights(area, profile.output, reg))
-        if gr:
-            report["satellite_map"]["grade"] = gr
     import shutil
     for f in ("biome_id.tif", "density_class.tif", "zone.tif", "preview.png"):
         src = os.path.join(full_dir, f)
@@ -283,10 +275,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     veg = gpd.read_file(os.path.join(full_dir, "biome_forests.geojson")).to_crs(area.crs)
     # the forest outlines are written once, last: river water, bank trees and
     # roads are cut in, and the lone trees share their tree total
+    from . import season
+    from .grasscolor import photo_grid
+    season.forget(out_dir)
+    photo = photo_grid(out_dir, area) if report.get("satellite_map") else None
     report["handoff"] = export_enfusion(reg, biome_id, density_class, area, profile,
                                         os.path.join(out_dir, "handoff"), ndvi=ndvi, veg=veg,
-                                        outlines=False, rgb=rgb_grid)
-    del veg
+                                        outlines=False, rgb=rgb_grid, photo=photo)
+    del veg, photo
     t["handoff"] = time.time() - t0
     print(f"  handoff: {len(report['handoff']['surface_masks'])} ground masks ({t['handoff']:.0f}s)")
 
@@ -435,6 +431,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         json.dump(report, f, indent=2, default=str)
     from .manifest import write_manifest
     write_manifest(out_dir, report, profile, area, reg, dem_source="run-full")
+    season.finish_build(out_dir, profile)                 # output.season
     from .enfusion_import import write_sheet
     write_sheet(out_dir)
     print("  timings: " + "  ".join(f"{k}={v:.0f}s" for k, v in t.items())

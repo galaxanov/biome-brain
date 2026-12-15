@@ -615,6 +615,15 @@
             <input class="txt" id="imageryYear" inputmode="numeric" maxlength="4" placeholder="newest">
             <label class="lbl" for="imagerySatmap" style="margin-top:9px">Your own satellite image for the ground colour</label>
             <input class="txt" id="imagerySatmap" type="text" placeholder="full path of a GeoTIFF (optional)">
+            <label class="lbl" for="season" style="margin-top:9px">Season of the grass</label>
+            <select id="season">
+              <option value="">As set in the look (recommended)</option>
+              <option value="satellite">As in the aerial photo</option>
+              <option value="spring">Spring: nearly all green</option>
+              <option value="early-summer">Early summer: turning gold</option>
+              <option value="summer">Summer: gold, green near the sea</option>
+              <option value="indian-summer">Indian summer: dry gold, clear weather</option>
+            </select>
           </div>
           <div class="toggle"><div><label class="lbl" for="osm">Keep plants off roads, water and houses</label>
             <div class="desc">Off: terrain and plants only, with nothing read from OpenStreetMap.</div></div>
@@ -2304,6 +2313,7 @@
       features: el.features.checked, roads: el.roads.checked, seabed: el.seabed.checked,
       use_osm: el.osm.checked, imagery: el.imagery.checked,
       imagery_year: el.imageryYear.value.trim(), imagery_satmap: el.imagerySatmap.value.trim(),
+      season: el.season.value,
       limit_tiles: el.limitTiles.value.trim(), remake: el.remake.checked,
       stop_after_files: el.stopAfter.checked, workbench: workbenchChoices(),
     };

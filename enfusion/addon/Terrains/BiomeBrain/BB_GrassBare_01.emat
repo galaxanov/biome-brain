@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 1.05 0.88 0.68 1
+ Color 0.84 0.92 0.92 1
  SpecularIBL 0.502 0.502 0.502 1
  SurfaceProperties "{4FB14A96BBC10CBF}Common/Materials/Game/grass_dry_low_density.gamemat"
  BCRMap "{0C466CD605DB7E38}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_BCR.edds"
@@ -13,7 +13,7 @@ TerrainMaterial {
  DetailBlendDistance 80
  PlantMat "{4B761C8B59942CF2}Terrains/BiomeBrain/BB_cp_GrassBare_01.emat"
  DebugColor 0.62 0.48 0.32 1
- MiddleColor 0.062 0.078 0.042 1
+ MiddleColor 0.067 0.063 0.052 1
  BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"
  NHOMiddleMap "{2E8FF726AA0A6DDE}Terrains/Common/Surfaces/Data/Dirt_01_Middle_NHO.edds"
  MiddleScaleUV 75

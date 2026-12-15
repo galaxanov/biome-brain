@@ -23,6 +23,10 @@ import sys
 from . import __version__
 
 
+# season.NAMES, written out so that `--help` loads no numpy
+SEASON_NAMES = ("satellite", "spring", "early-summer", "summer", "indian-summer")
+
+
 def _scattered_arg(text: str) -> float:
     """--scattered N: the same check as the profile's output.scattered_trees;
     `none` takes a bundle's number away (infinity)."""
@@ -100,6 +104,10 @@ def main(argv: list[str] | None = None) -> int:
                        help="skip the real sea floor on the exported heightmap "
                             "(ocean keeps the flat fill). The seabed step fetches "
                             "CUDEM/GEBCO and runs only when the map has ocean.")
+    p_run.add_argument("--season", choices=SEASON_NAMES, default=None,
+                       help="colour of the grass: satellite (as the photo shows it), "
+                            "spring, early-summer, summer or indian-summer; also sets that "
+                            "season's weather. Default: output.season of the profile")
     p_run.add_argument("--debug", action="store_true")
 
     p_full = sub.add_parser("run-full",
@@ -119,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     p_full.add_argument("--bundle", action="store_true",
                         help="then write the full Enfusion bundle (bundle-full with "
                              "objects, features and roads) into <out>/<profile>/")
+    p_full.add_argument("--season", choices=SEASON_NAMES, default=None,
+                        help="with --bundle: the season of the grass and the weather, as in run")
     p_full.add_argument("--debug", action="store_true")
 
     p_bf = sub.add_parser("bundle-full",
@@ -137,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
                       default=None,
                       help="override sources.osm.source, as in run-full "
                            "(default: profile setting)")
+    p_bf.add_argument("--season", choices=SEASON_NAMES, default=None,
+                      help="the season of the grass and the weather, as in run")
     p_bf.add_argument("--debug", action="store_true")
 
     p_doc = sub.add_parser("doctor",
@@ -193,6 +205,17 @@ def main(argv: list[str] | None = None) -> int:
                                 "guard rail models after editing objects/prefab_mapping.json "
                                 "(no download, no re-run)")
     p_obj.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
+    p_sea = sub.add_parser("season",
+                           help="Give a built bundle another season: grass colour on the "
+                                "satellite map, grass paint and weather, from the satellite "
+                                "photo it was built with (no download, no re-run)")
+    p_sea.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
+    p_sea.add_argument("season", choices=SEASON_NAMES,
+                       help="satellite puts the photo's own colours back")
+    p_sea.add_argument("--strength", type=float, default=1.0, metavar="0..1",
+                       help="how far from the photo toward the season (default: 1)")
+    p_sea.add_argument("--keep-weather", action="store_true",
+                       help="leave the weather as the profile has it")
     p_plc = sub.add_parser("placements",
                            help="Check hand-placed object site files (placements/<profile>/"
                                 "<site>.csv) and print their problems (read-only)")
@@ -239,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
     # Checked before the build lock is taken: a typing mistake is not a build.
     if args.cmd == "build-dem" and not args.bathy:
         parser.error("build-dem needs at least one --bathy source")
+    if args.cmd == "season" and not 0.0 <= args.strength <= 1.0:
+        parser.error("--strength must be from 0 to 1")
     if args.cmd == "run" and args.window:
         try:
             parts = [float(x) for x in args.window.split(",")]
@@ -290,6 +315,10 @@ def _lock_plan(args) -> tuple[str, str, dict] | None:
         b = os.path.abspath(args.bundle)
         return "objects", f"Object models: {os.path.basename(b)}", {
             "out_dir": b, "bundle": os.path.basename(b)}
+    if c == "season":
+        b = os.path.abspath(args.bundle)
+        return "season", f"Season {args.season}: {os.path.basename(b)}", {
+            "out_dir": b, "bundle": os.path.basename(b)}
     if c == "fetch" and not args.dry_run:
         return "fetch", f"Fetch data: {args.dest}", {"out_dir": os.path.abspath(args.dest)}
     if c == "import-fbx" and not args.check:
@@ -310,6 +339,13 @@ def _note_profile(prof, out_root: str, sub: str = "") -> None:
     from . import runlock
     runlock.note(profile=prof.name,
                  out_dir=os.path.join(os.path.abspath(out_root), prof.name + sub))
+
+
+def _season(prof, args) -> None:
+    """--season over the profile's output.season."""
+    if args.season:
+        prof.output["season"] = args.season
+        print(f"  output.season overridden -> {args.season}")
 
 
 def _dispatch(args, parser) -> int:
@@ -375,6 +411,18 @@ def _dispatch(args, parser) -> int:
             from .counts import summary_line
             print(summary_line(rep["totals"]))
         return 0
+    if args.cmd == "season":
+        from .season import apply_season
+        if not os.path.exists(os.path.join(args.bundle, "manifest.json")):
+            print(f"error: no manifest.json in {args.bundle} (point at a built bundle directory)")
+            return 1
+        try:
+            apply_season(args.bundle, {"name": args.season, "strength": args.strength,
+                                       "weather": not args.keep_weather})
+        except ValueError as e:
+            print(f"error: {e}")
+            return 1
+        return 0
     if args.cmd == "placements":
         import json
         from .handplaced import check
@@ -426,6 +474,7 @@ def _dispatch(args, parser) -> int:
         from .profile import load_profile
         prof = load_profile(args.profile)
         _note_profile(prof, args.out)
+        _season(prof, args)
         window = args.window or None       # parsed in main(), before the lock
         print(f"biome-brain run: {prof.name}")
         return run_pipeline(prof, dem_path=args.dem, window=window,
@@ -442,6 +491,7 @@ def _dispatch(args, parser) -> int:
         from .profile import load_profile
         prof = load_profile(args.profile)
         _note_profile(prof, args.out, "" if args.bundle else "_full")
+        _season(prof, args)
         if args.osm_source:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")
@@ -458,6 +508,7 @@ def _dispatch(args, parser) -> int:
         from .profile import load_profile
         prof = load_profile(args.profile)
         _note_profile(prof, args.out)
+        _season(prof, args)
         if args.osm_source:
             prof.sources.setdefault("osm", {})["source"] = args.osm_source
             print(f"  osm.source overridden -> {args.osm_source}")

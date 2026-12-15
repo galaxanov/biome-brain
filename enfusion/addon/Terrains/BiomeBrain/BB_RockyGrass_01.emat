@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 1.08 0.86 0.62 1
+ Color 0.84 0.83 1.03 1
  SpecularIBL 0.502 0.502 0.502 1
  Diffuse 1 1 1 1
  SurfaceProperties "{40AF1E7ECBAADFAA}Common/Materials/Game/grass_dry_tall.gamemat"
