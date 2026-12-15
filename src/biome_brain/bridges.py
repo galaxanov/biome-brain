@@ -29,7 +29,7 @@ becomes a deck:
     the hillside beside a deck's first metres cut down to it.
 
 A bridge way only becomes a deck when the ground under it falls more than
-`min_gap_m` (2 m) below the straight line between its ends, it is at least
+`min_gap_m` (4 m) below the straight line between its ends, it is at least
 `min_length_m` long and no steeper than `max_grade`; a low bridge or a culvert
 stays a road on the ground, as before. The deck covers the gap only; where the
 way runs on over solid ground its ends stay a road (an end under 8 m goes on the
@@ -103,8 +103,7 @@ PIER_BURY_M = 1.0             # the lowest pillar reaches this far into the grou
 
 DEFAULTS = {
     "enabled": False,
-    "min_gap_m": 2.0,         # the ground this far under the deck line: a span (at 4 the
-                              # Old Coast Road ran through the Little Sur)
+    "min_gap_m": 4.0,         # the ground this far under the deck line: a span
     "min_length_m": 12.0,
     "max_over_m": 1.0,        # ground this far OVER the deck line: no deck
     "max_grade": 0.10,        # a steeper deck (abutments read off a slope) stays a road
