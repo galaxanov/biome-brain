@@ -121,16 +121,13 @@ MARINE_CLOUDS = {
     # grey makes it a grey lid at every hour.
     56: "ShadowHazeColor 0.42:0.5 0.7:0.7 | 0.42:0.54 0.7:0.74 | 0.42:0.6 0.7:0.79",
 }
-# The camera: half a stop under stock overcast once the sun is up, or the lid is
-# bright white by noon (ground mean 152 stock, 120-129 so; full sun 137). Not
-# TargetBrightness: -0.5 there burnt the ground out. A first version let the
-# exposure open with the sun and was brighter than full sun.
-MARINE_CAMERA = {11: "TargetEV 0:0 40:-0.5"}
-
-# The sun under the deck: 1.5 stops weaker at a high sun. The deck lets shafts
-# of full sun through, and with the exposure open for a grey day such a patch
-# burnt the ground out at noon (ground mean 208 against 137 in full sun).
-MARINE_LIGHT = {1: "DirectLightLV 30:10 50:8.5"}
+# The camera from 40 degrees of sun up: stock overcast makes a white noon with
+# burnt ground wherever the deck lets a shaft of sun through (mean 191-208
+# against 137 in full sun). Seen in the game: a HIGHER TargetEVLimitBright is a
+# darker picture, and so is TargetEV -0.5. Wrong ways, both tried: a weaker sun
+# (DirectLightLV) and TargetBrightness -0.5, each opens the exposure more.
+MARINE_CAMERA = {11: "TargetEV 0:0 40:-0.5",
+                 12: "TargetEVLimitBright -10:-3 0:-7.25 8:-6.25 30:-5.7 45:-4.8 80:-4.25"}
 
 # Clear weather: sea haze. Stock air has its haze 2.2 km deep and thin, so near
 # and far ridges look alike. Salt haze lies low (about 0.9 km): over twice the
@@ -418,7 +415,7 @@ def machine(text: str, season: str) -> str:
 
 
 def marine_items() -> str:
-    lists = [item_list("SunLightingParams", OVERCAST_LIGHT, MARINE_LIGHT), ["MoonLightingParams +{", "}"],
+    lists = [item_list("SunLightingParams", OVERCAST_LIGHT), ["MoonLightingParams +{", "}"],
              item_list("SunCameraParams", OVERCAST_CAMERA, MARINE_CAMERA),
              item_list("SunAtmosphereParams", OVERCAST_AIR, CLEAR_AIR_COAST if COAST_HAZE else None), ["MoonAtmosphereParams +{", "}"],
              item_list("CloudsParams", OVERCAST_CLOUDS, MARINE_CLOUDS),
