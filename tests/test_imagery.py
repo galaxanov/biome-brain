@@ -275,7 +275,15 @@ def test_the_scrub_the_lidar_keeps_adds_no_bush(tmp_path, monkeypatch):
     assert (gated == 2).sum() > (ndvi_only == 2).sum()
     reg = {"land": np.ones((n, n), bool), "slope_deg": np.zeros((n, n), "float32"),
            "dem": np.zeros((n, n), "float32")}
-    chm_file = tmp_path / "chm.tif"; chm_file.write_bytes(b"x")
+    # the canopy raster itself (uint8 half metres at 1 m): the open-ground
+    # bushes stand on its shrub stands (stands.py)
+    import rasterio
+    chm_file = tmp_path / "chm.tif"
+    raw = np.kron(np.rint(chm / 0.5).astype("uint8"), np.ones((2, 2), "uint8"))
+    with rasterio.open(str(chm_file), "w", driver="GTiff", width=2 * n, height=2 * n, count=1,
+                       dtype="uint8", crs=CRS.from_epsg(26910), nodata=255,
+                       transform=from_origin(0, n * 2.0, 1.0, 1.0)) as ds:
+        ds.write(raw, 1)
     prof = SimpleNamespace(biomes=biomes, output={},
                            sources={"canopy": {"path": str(chm_file)},
                                     "imagery": {"enabled": True, "open_scrub_to": "annual_grassland"}})

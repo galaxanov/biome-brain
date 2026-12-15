@@ -5,7 +5,7 @@ TerrainMaterial {
  BCRMap "{6E61C800EDD4C693}Terrains/Common/Surfaces/Data/Ground_Granite_01_BCR.edds"
  NHOMap "{49568344EE928084}Terrains/Common/Surfaces/Data/Ground_Granite_01_NHO.edds"
  ParallaxScale 0.015
- SatMapBlend 0
+ SatMapBlend 0.3
  LocalShadowBias 0.2
  CavityFromAO 0.4
  DetailMaxDistance 150

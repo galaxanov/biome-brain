@@ -5,6 +5,8 @@ Config model adapted from GameRealisticMap (Julien Etelain), MIT.
 
 from __future__ import annotations
 
+import os
+
 import warnings
 from dataclasses import dataclass, field
 
@@ -61,6 +63,7 @@ class Profile:
     output: dict
     raw: dict = field(default_factory=dict)
     refine: tuple = ()        # RefineRule, applied in order
+    source_path: str | None = None   # the YAML file it was loaded from
 
     @property
     def fallback_code(self) -> int:
@@ -129,6 +132,7 @@ def load_profile(path: str, allowed: frozenset = PHASE1_RASTERS) -> Profile:
         output=raw.get("output", {}) or {},
         raw=raw,
         refine=tuple(refine),
+        source_path=os.path.abspath(path),
     )
     _validate(prof)
     return prof
@@ -269,10 +273,39 @@ def _validate(prof: Profile) -> None:
                     f"[{prof.name}] CALVEG claim {code!r} is in two biomes: "
                     f"{seen[code]!r} and {b.key!r} (a claim must be unique)")
             seen[code] = b.key
+    # output.headlands and output.objects.outcrops: a bad zone or cap stops the
+    # load, not the object step at the end of a long build
+    from .headland import headland_zones
+    from .outcrops import check_outcrop_setting
+    try:
+        headland_zones(prof.output if isinstance(prof.output, dict) else None)
+        check_outcrop_setting(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.objects.handplaced_max / placements: checked here, not at the end
+    # of a long build
+    from .handplaced import check_handplaced_settings
+    try:
+        check_handplaced_settings(prof.output if isinstance(prof.output, dict) else None)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.road_stripes: the painted lines of the main roads (roadlayer)
+    if isinstance(prof.output, dict) and "road_stripes" in prof.output:
+        from .roadlayer import road_stripes
+        try:
+            road_stripes(prof.output.get("road_stripes"))
+        except ValueError as e:
+            raise ProfileError(f"[{prof.name}] {e}") from None
     # output.environment / output.weather: a wrong name should stop the load,
     # not the end of a long build
     from .manifest import air_block
     try:
         air_block(prof.output if isinstance(prof.output, dict) else None)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.verge / cut_bank / creek_fringe: the late edge paint
+    from .groundedges import validate_edges
+    try:
+        validate_edges(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None

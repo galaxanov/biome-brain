@@ -94,12 +94,23 @@ $defaults = @{
     oak_floor     = '{9704643F689FB8A1}Terrains/BiomeBrain/BB_OakFloor_01.emat'
     redwood_floor = '{2BFC1CA69740A225}Terrains/BiomeBrain/BB_RedwoodFloor_01.emat'
     sage_scrub    = '{8D3E940C889C935E}Terrains/BiomeBrain/BB_SageScrub_01.emat'
+    # rocky_grass: the golden grass on steep bare slopes with loose stones and
+    # rock debris in its clutter and a stony middle texture (headland.py)
+    rocky_grass   = '{43236F0D0C8412D1}Terrains/BiomeBrain/BB_RockyGrass_01.emat'
     dune         = '{FA496A6CA63EEB3D}Terrains/Common/Surfaces/BeachGrass_01.emat'
     dirt         = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
     road_bed     = '{B7455636ABA4F383}Terrains/Common/Surfaces/Dirt_01.emat'
     # riverbed: golden-brown gravel (Pebbles_01 tinted warm, as the Big Sur
     # River bed shows through its clear water)
     riverbed     = '{878A3CA79940D73B}Terrains/BiomeBrain/BB_RiverBed_01.emat'
+    # late edge layers (groundedges.py): ungrazed tall grass beside roads and
+    # fences (the golden grass, taller, oat grass, thistle, dock); raw
+    # orange-brown regolith on creek cut banks, the bluff, road cuts and
+    # steep bare grass (Dirt_03 tinted, small stones, nothing growing); the
+    # green rush, nettle and dock strip along open creeks
+    verge        = '{5212C62EBDCEE3F5}Terrains/BiomeBrain/BB_Verge_01.emat'
+    cut_bank     = '{D7A3D3A0F1C4B802}Terrains/BiomeBrain/BB_CutBank_01.emat'
+    creek_fringe = '{A3A0FFF937A8D2AF}Terrains/BiomeBrain/BB_CreekFringe_01.emat'
 }
 
 $json = Get-Content (Join-Path $Handoff 'surface_layers.json') -Raw | ConvertFrom-Json
@@ -156,12 +167,23 @@ public static class BBSurfaceWriter
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
     static readonly string[] KeepFirst = { "road_bed", "riverbed" };
+    // What goes first: crumbs, a material on under CrumbShare of the block that
+    // has a stronger relative there to take its ground (a few bare spots in the
+    // golden grass, a corner of another forest floor). Then the edge strips
+    // (groundedges.py), creek fringe before verge: narrow strips are always the
+    // weakest of a block, and one that goes ends the strip at a straight
+    // 64 m block edge, which shows more than a missing crumb. Then the rest.
+    const double CrumbShare = 0.08;
+    static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
-        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge" },
+        new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "dune" },
         new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
+    // cut_bank is in no family: a dropped cut bank falls to the ground around
+    // it (grass or scrub), never to the always-kept pebble riverbed or road bed
+    // beside it (a 30-degree creek bank turned golden pebbles)
 
     // Grass cells: the engine splits a terrain block into n x n cells of about
     // 10 m. A material grows grass in a cell where its paint passes GrassMin
@@ -248,27 +270,54 @@ public static class BBSurfaceWriter
         }
     }
 
-    // Separable box blur of a size x size grid, radius r, clamped at the edges.
-    static void Blur(byte[] g, int size, int r)
+    // One layer's rows z0 .. z0+rows-1 of the N x N layer grid (row 0 = south):
+    // the mask `src` (w x h, row 0 = north) resampled (bilinear) and softened by
+    // a box blur of radius r, clamped at the map's edges. Only these rows and
+    // the r on either side are worked out, so a big map never holds a whole
+    // layer: 19 layers of a 20 km map are 8 GB at 20480 x 20480, and 2 GB as
+    // masks. The values are those of blurring the whole grid.
+    static void LayerBand(byte[] src, int w, int h, int N, int r, int z0, int rows, byte[] band, byte[] near)
     {
-        if (r <= 0) return;
-        int n = 2 * r + 1;
-        var tmp = new byte[size];
-        for (int pass = 0; pass < 2; pass++)
+        int n = 2 * r + 1, a = Math.Max(0, z0 - r), b = Math.Min(N, z0 + rows + r);
+        // near (the caller's, (rows + 2r) x N): rows a .. b-1, blurred along the row
+        var line = new byte[N];
+        var ux = new int[N]; var uf = new double[N];
+        for (int x = 0; x < N; x++)
         {
-            int step = pass == 0 ? 1 : size;        // along a row, then down a column
-            for (int line = 0; line < size; line++)
+            double u = (x + 0.5) * w / N - 0.5;
+            ux[x] = Math.Max(0, Math.Min(w - 2, (int)Math.Floor(u))); uf[x] = Math.Max(0, Math.Min(1, u - ux[x]));
+        }
+        for (int z = a; z < b; z++)
+        {
+            double v = (N - 1 - z + 0.5) * h / N - 0.5;
+            int y0 = Math.Max(0, Math.Min(h - 2, (int)Math.Floor(v))); double fy = Math.Max(0, Math.Min(1, v - y0));
+            for (int x = 0; x < N; x++)
             {
-                int start = pass == 0 ? line * size : line;
-                int s = 0;
-                for (int i = -r; i <= r; i++) s += g[start + Math.Max(0, Math.Min(size - 1, i)) * step];
-                for (int i = 0; i < size; i++)
-                {
-                    tmp[i] = (byte)((s + n / 2) / n);
-                    s += g[start + Math.Min(size - 1, i + r + 1) * step] - g[start + Math.Max(0, i - r) * step];
-                }
-                for (int i = 0; i < size; i++) g[start + i * step] = tmp[i];
+                int o = y0 * w + ux[x]; double fx = uf[x];
+                line[x] = (byte)Math.Round((src[o] * (1 - fx) + src[o + 1] * fx) * (1 - fy)
+                                         + (src[o + w] * (1 - fx) + src[o + w + 1] * fx) * fy);
             }
+            int at = (z - a) * N, s = 0;
+            for (int i = -r; i <= r; i++) s += line[Math.Max(0, Math.Min(N - 1, i))];
+            for (int x = 0; x < N; x++)
+            {
+                near[at + x] = (byte)((s + n / 2) / n);
+                s += line[Math.Min(N - 1, x + r + 1)] - line[Math.Max(0, x - r)];
+            }
+        }
+        var sum = new int[N];                       // down the columns
+        for (int i = -r; i <= r; i++)
+        {
+            int at = (Math.Max(0, Math.Min(N - 1, z0 + i)) - a) * N;
+            for (int x = 0; x < N; x++) sum[x] += near[at + x];
+        }
+        for (int z = z0; z < z0 + rows; z++)
+        {
+            int to = (z - z0) * N;
+            for (int x = 0; x < N; x++) band[to + x] = (byte)((sum[x] + n / 2) / n);
+            if (z + 1 == z0 + rows) break;
+            int add = (Math.Min(N - 1, z + r + 1) - a) * N, sub = (Math.Max(0, z - r) - a) * N;
+            for (int x = 0; x < N; x++) sum[x] += near[add + x] - near[sub + x];
         }
     }
 
@@ -324,11 +373,13 @@ public static class BBSurfaceWriter
         int seaMat = mats.IndexOf(seabed);
         if (seaMat < 0) { seaMat = mats.Count; mats.Add(seabed); }
         int M = mats.Count;
-        var keep = new bool[M]; var family = new int[M];
+        var keep = new bool[M]; var family = new int[M]; var drop = new int[M];
         for (int k = 0; k < M; k++) family[k] = -1;
         for (int i = 0; i < layerEmats.Length; i++)
         {
             if (Array.IndexOf(KeepFirst, surfaces[i]) >= 0) keep[layerMat[i]] = true;
+            int d = Array.IndexOf(DropFirst, surfaces[i]);
+            if (d >= 0) drop[layerMat[i]] = d + 1;      // 1 = kept longer than 2
             for (int f = 0; f < Families.Length; f++)
                 if (family[layerMat[i]] < 0 && Array.IndexOf(Families[f], surfaces[i]) >= 0) family[layerMat[i]] = f;
         }
@@ -337,29 +388,17 @@ public static class BBSurfaceWriter
         long grassCells = 0;
         if (family[seaMat] < 0) family[seaMat] = 3;      // the sea floor's relatives are the beach
 
-        // masks resampled to the layer grid (row 0 = south), softened
-        var layers = new byte[maskPaths.Length][];
+        // the masks as they are; each tile row takes its own rows of the layer
+        // grid from them (LayerBand)
+        var src = new byte[maskPaths.Length][]; var band = new byte[maskPaths.Length][];
+        var maskW = new int[maskPaths.Length]; var maskH = new int[maskPaths.Length];
         for (int l = 1; l < maskPaths.Length; l++)      // layer 0 is the base: covers everything
         {
-            int w, h;
-            byte[] src = LoadMask(maskPaths[l], out w, out h);
-            var g = new byte[N * N];
-            for (int z = 0; z < N; z++)
-            {
-                double v = (N - 1 - z + 0.5) * h / N - 0.5;
-                int y0 = Math.Max(0, Math.Min(h - 2, (int)Math.Floor(v))); double fy = Math.Max(0, Math.Min(1, v - y0));
-                for (int x = 0; x < N; x++)
-                {
-                    double u = (x + 0.5) * w / N - 0.5;
-                    int x0 = Math.Max(0, Math.Min(w - 2, (int)Math.Floor(u))); double fx = Math.Max(0, Math.Min(1, u - x0));
-                    int o = y0 * w + x0;
-                    g[z * N + x] = (byte)Math.Round((src[o] * (1 - fx) + src[o + 1] * fx) * (1 - fy)
-                                                  + (src[o + w] * (1 - fx) + src[o + w + 1] * fx) * fy);
-                }
-            }
-            Blur(g, N, blurPx);
-            layers[l] = g;
+            src[l] = LoadMask(maskPaths[l], out maskW[l], out maskH[l]);
+            band[l] = new byte[TexSize * N];
         }
+        blurPx = Math.Max(0, blurPx);
+        var near = new byte[(TexSize + 2 * blurPx) * N];
 
         // heights, for the seabed
         var hgt = new float[verts, verts];
@@ -379,11 +418,18 @@ public static class BBSurfaceWriter
         var count = new long[M];
         int painted = 0, maxInBlock = 0, overBlocks = 0, maxWanted = 0; double lostPx = 0, movedPx = 0;
         var w8 = new float[M];
+        // per-pixel weights of every material over one tile: one array for all
+        // (every pixel is written again for each tile), as is the layer image.
+        // 6400 tiles of a 20 km map would leave 35 GB of them to collect
+        var W = new float[TexSize * TexSize, M];
+        byte[] pix = new byte[TexSize * TexSize * 4];
         for (int tz = 0; tz < tiles; tz++)
+        {
+            GC.Collect();       // the last row's tile files (some 100 MB), and at first what reading the masks left
+            for (int l = 1; l < src.Length; l++)
+                LayerBand(src[l], maskW[l], maskH[l], N, blurPx, tz * TexSize, TexSize, band[l], near);
             for (int tx = 0; tx < tiles; tx++)
             {
-                // per-pixel weights of every material over this tile
-                var W = new float[TexSize * TexSize, M];
                 for (int py = 0; py < TexSize; py++)
                     for (int px = 0; px < TexSize; px++)
                     {
@@ -396,9 +442,9 @@ public static class BBSurfaceWriter
                         // five materials spent on it. So the layers share what
                         // their masks cover between them.
                         float rest = 1, cover = 0;
-                        for (int l = 1; l < layers.Length; l++)
+                        for (int l = 1; l < band.Length; l++)
                         {
-                            float a = layers[l][gz * N + gx] / 255f;
+                            float a = band[l][py * N + gx] / 255f;
                             if (a <= 0) continue;
                             for (int k = 0; k < M; k++) w8[k] *= 1 - a;
                             w8[layerMat[l]] += a;
@@ -430,7 +476,7 @@ public static class BBSurfaceWriter
                 var tmat = new MemoryStream();
                 var gctd = new MemoryStream(); var gw = new BinaryWriter(gctd);
                 gw.Write((ushort)(1 + gn * gn));
-                byte[] pix = new byte[TexSize * TexSize * 4];
+                Array.Clear(pix, 0, pix.Length);
 
                 for (int bz = 0; bz < blocks; bz++)
                     for (int bx = 0; bx < blocks; bx++)
@@ -446,8 +492,18 @@ public static class BBSurfaceWriter
                         var used = new List<int>();
                         for (int k = 0; k < M; k++) if (peak[k] > 0.02f) used.Add(k);
                         if (used.Count == 0) used.Add(layerMat[0]);
-                        used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1) : total[b].CompareTo(total[a]));
+                        used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1)
+                                          : drop[a] != drop[b] ? drop[a].CompareTo(drop[b])
+                                          : total[b].CompareTo(total[a]));
                         maxWanted = Math.Max(maxWanted, used.Count);
+                        if (used.Count > MaxPerBlock)
+                        {
+                            // crumbs to the end of the list, the strongest first among them
+                            var crumb = used.FindAll(k => !keep[k] && drop[k] == 0 && family[k] >= 0
+                                && total[k] < CrumbShare * bpx * bpx
+                                && used.Exists(o => o != k && !keep[o] && drop[o] == 0 && family[o] == family[k] && total[o] > total[k]));
+                            used.RemoveAll(k => crumb.Contains(k)); used.AddRange(crumb);
+                        }
                         if (used.Count > MaxPerBlock)
                         {
                             overBlocks++;                  // the engine holds 5 per block: the weakest go
@@ -541,6 +597,7 @@ public static class BBSurfaceWriter
                 File.WriteAllBytes(Path.Combine(data, name + "_" + n + ".ttile"), WriteForm(kt, tile));
                 File.WriteAllBytes(Path.Combine(data, name + "_" + n + "_layer.edds"), LayerEdds(pix));
             }
+        }
 
         // material list and layer resolution in the .terr
         var ms = new MemoryStream(); var mw = new BinaryWriter(ms);

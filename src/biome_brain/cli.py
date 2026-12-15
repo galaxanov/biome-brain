@@ -4,7 +4,7 @@ Build: run (one window -> bundle), run-full (big map, tile by tile),
 bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
 (import sheet; --write rewrites the vegetation outlines), trees (re-place
 satellite trees), objects (re-pick building, fence and pole models). Check:
-profiles, doctor, status. Data: inspect, fetch, build-dem, lidar-canopy.
+profiles, doctor, status, placements (hand-placed object site files). Data: inspect, fetch, build-dem, lidar-canopy.
 Front ends: gui (web control panel), wizard (terminal).
 Add --help to any command for its flags. README.md is for people,
 AGENTS.md for scripts and agents.
@@ -197,6 +197,13 @@ def main(argv: list[str] | None = None) -> int:
                                 "guard rail models after editing objects/prefab_mapping.json "
                                 "(no download, no re-run)")
     p_obj.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
+    p_plc = sub.add_parser("placements",
+                           help="Check hand-placed object site files (placements/<profile>/"
+                                "<site>.csv) and print their problems (read-only)")
+    p_plc.add_argument("paths", nargs="+", help="site files or folders of them")
+    p_plc.add_argument("--bundle", default=None,
+                       help="a built bundle: also say which rows lie off its map square")
+    p_plc.add_argument("--json", action="store_true", help="emit the result as JSON")
     p_lid = sub.add_parser("lidar-canopy",
                            help="Canopy height (1 m) from USGS 3DEP lidar point clouds "
                                 "(EPT on AWS), for real tree density")
@@ -382,6 +389,23 @@ def _dispatch(args, parser) -> int:
         print(f"objects: {sum(rep['counts'].values())} rows + {rails} guard rail pieces "
               f"-> {os.path.join(args.bundle, 'objects')}")
         return 0
+    if args.cmd == "placements":
+        import json
+        from .handplaced import check
+        bounds = None
+        if args.bundle:
+            with open(os.path.join(args.bundle, "manifest.json"), encoding="utf-8") as f:
+                bounds = json.load(f)["grid"]["bounds"]
+        res = check(args.paths, bounds=bounds)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            for p in res["problems"]:
+                where = f"{p['site']}:{p['line']}" if p["line"] else p["site"]
+                print(f"{where}: {p['level']}: {p['msg']}")
+            print(f"placements: {res['files']} files, {res['rows']} rows, "
+                  f"{res['errors']} errors, {res['warnings']} warnings")
+        return 1 if res["errors"] else 0
     if args.cmd == "fetch":
         import yaml
         from .fetch import fetch

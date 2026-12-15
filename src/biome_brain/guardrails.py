@@ -27,8 +27,12 @@ from .roadlayer import tag_for_highway
 
 RAIL_CLASSES = frozenset({"motorway", "motorway_link", "trunk", "trunk_link",
                           "primary", "primary_link", "secondary", "secondary_link"})
-# Half the paved width of the road generator each class uses, from the game's
-# prefabs (RoadWidth). Others: half the class width of roadlayer.OSM_ROAD_TAGS.
+# Half the paved width of the road generator a road names, from the game's
+# prefabs (RoadWidth), or half the RoadWidth its roads.layer line sets
+# (`width:`): the rail stands RAIL_OFFSET_M past it. Others: half the class
+# width of roadlayer.OSM_ROAD_TAGS. The drop is looked for past the class's
+# own generator (tag_for_highway), not the drawn width: a road drawn wider
+# (Highway 1, RoadWidth 10) keeps the rails it had.
 PAVED_HALF_M = {"RG_Road_Asphalt_E_01": 6.0, "RG_Road_Asphalt_E_02": 4.0,
                 "RG_Road_Asphalt_E_03": 4.0}
 RAIL_OFFSET_M = 0.75          # the rail stands this far outside the paved edge
@@ -120,7 +124,16 @@ def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
         hw, tag, number = heads[i]
         if hw not in RAIL_CLASSES or number in bridges:
             continue
-        half = PAVED_HALF_M.get(tag["prefab"], float(tag["width"]) / 2)
+        # The drop is looked for past the class's own stock generator (the
+        # decision does not change with how wide the asphalt is drawn); the
+        # rail stands just off the asphalt the line draws: the generator it
+        # names (a striped road may take another one, roadlayer.ROAD_STRIPES)
+        # at its RoadWidth when the line gives one.
+        pm = re.search(r"\| prefab: (\S+)", head)
+        wm = re.search(r"\| width: ([\d.]+)", head)
+        look = PAVED_HALF_M.get(tag["prefab"], float(tag["width"]) / 2)
+        half = (float(wm.group(1)) / 2 if wm else
+                PAVED_HALF_M.get(pm.group(1) if pm else tag["prefab"], float(tag["width"]) / 2))
         s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(p[:, 0]), np.diff(p[:, 2])))])
         if s[-1] < MIN_RUN_M:
             continue
@@ -146,7 +159,7 @@ def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
         cut = shapely.unary_union(cutters) if cutters else None
         for side in (1.0, -1.0):
             nx, nz = side * tz, -side * tx
-            low = np.fmin.reduce([_ground(dem, area, x + nx * (half + r), z + nz * (half + r))
+            low = np.fmin.reduce([_ground(dem, area, x + nx * (look + r), z + nz * (look + r))
                                   for r in DROP_REACH_M])
             need = (yc - low) > drop_m
             # close short gaps
