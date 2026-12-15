@@ -548,3 +548,16 @@ def test_no_cut_bank_on_a_headland(tmp_path):
     inside = np.hypot(x - zone["center"][0], y - zone["center"][1]) <= zone["radius_m"]
     assert inside.sum() > 40 and not (cut & inside).any()
     assert cut[60:71, 0:50].any()
+
+
+def test_a_slope_the_profile_names_is_cut_bank_though_green(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    zone = {"x": LEFT + 2 * 75, "y": TOP - 2 * 66, "r_m": 12.0}      # steep, NDVI 0.30
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": True})
+    before = _mask(bundle, "cut_bank")
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": {"include": [zone]}})
+    after = _mask(bundle, "cut_bank")
+    near = np.hypot(LEFT + (cols + .5) * CELL - zone["x"], TOP - (rows + .5) * CELL - zone["y"]) <= 8
+    assert not before[near].all() and after[near].all()
+    far = np.hypot(LEFT + cols * CELL - zone["x"], TOP - rows * CELL - zone["y"]) > 16
+    assert (before[far] == after[far]).all()

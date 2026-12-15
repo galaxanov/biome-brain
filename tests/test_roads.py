@@ -146,3 +146,30 @@ def test_file_backend_keeps_the_bridge_column(tmp_path):
     prof = _Prof({"roads": {"source": "file", "file": {"path": str(p)}}})
     g = roads.load_roads(prof, _area())
     assert sorted(g["bridge"]) == ["F", "T"]
+
+
+# --- roads drawn by hand (sources.roads.drawn) ---
+STRIP = {"highway": "service:paved:7", "line": [[598410, 4025810], [598440, 4025810]], "instead_of": [7]}
+
+
+def test_a_drawn_road_takes_the_place_of_the_ways_it_names(tmp_path):
+    from shapely.geometry import LineString
+    area = _area(e0=598400.0, n1=4025900.0)
+    path = tmp_path / "r.gpkg"
+    _write_lines(str(path), "EPSG:26910", [
+        {"fclass": "service", "osm_id": "7", "geometry": LineString([(598410, 4025820), (598450, 4025820)])},
+        {"fclass": "primary", "osm_id": "8", "geometry": LineString([(598410, 4025840), (598450, 4025840)])}])
+    far = {"highway": "service", "line": [[500000, 4000000], [500010, 4000000]]}
+    cfg = {"source": "file", "file": {"path": str(path)}, "surface_lookup": False, "drawn": [STRIP, far]}
+    g = roads.load_roads(_Prof({"roads": cfg}), area, use_osm=False)
+    assert sorted(g["highway"]) == ["primary", "service:paved:7"]
+    assert g[g["highway"] != "primary"].geometry.iloc[0].length == 30
+
+
+@pytest.mark.parametrize("bad", [
+    {"highway": "lane"}, {"highway": "service:tarmac:7"}, {"highway": "service:paved:70"},
+    {"highway": "service:paved:wide"}, {"line": [[1, 2]]}, {"line": [[10, 20], [30, 40]]}, {"line": "x"},
+    {"instead_of": ["way"]}, {"width": 7}])
+def test_a_wrong_drawn_road_is_named(bad):
+    with pytest.raises(ValueError, match=r"drawn\[0\]"):
+        roads.drawn_roads({"drawn": [{**STRIP, **bad}]})

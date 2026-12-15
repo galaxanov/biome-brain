@@ -24,6 +24,7 @@ Why not OSM everywhere? Overpass rate-limits bulk queries hard (minutes/query).
 from __future__ import annotations
 
 import glob
+import math
 import os
 import socket
 import zipfile
@@ -90,11 +91,83 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
         raise ValueError(f"unknown roads.source {src!r} (use tiger|file|geofabrik|overpass)")
     # a bridge with a model of its own lies where the real one does
     from . import bridge_models, bridges, roadsurface
-    gdf = bridge_models.fit_roads(_finish(gdf, area), area,
-                                  bridges.settings(getattr(profile, "output", None)))
+    drawn = drawn_roads(cfg)
+    gdf = without(_finish(gdf, area), drawn)
+    gdf = bridge_models.fit_roads(gdf, area, bridges.settings(getattr(profile, "output", None)))
     # asphalt, gravel or dirt: OSM's surface tag before the rule by class
-    return roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
-                               use_osm=use_osm, own_tags=src == "overpass")
+    gdf = roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
+                              use_osm=use_osm, own_tags=src == "overpass")
+    return with_drawn(gdf, drawn, area)
+
+
+# --------------------------------------------------------------------------- #
+# Roads drawn by hand (sources.roads.drawn)
+# --------------------------------------------------------------------------- #
+def drawn_roads(cfg) -> list[dict]:
+    """sources.roads.drawn, checked: [{highway, line, instead_of, name}]. A road
+    OSM has wrong or as an area (a parking strip is mapped by its outline) is
+    drawn by its middle line; instead_of names the OSM ways it replaces. highway
+    is a class with its surface and width, `service:paved:7`. ValueError says
+    what is wrong."""
+    from .roadlayer import OSM_ROAD_TAGS, _surface_word, base_class
+    out = []
+    drawn = (cfg or {}).get("drawn") or []
+    if not isinstance(drawn, list):
+        raise ValueError("sources.roads.drawn must be a list of roads")
+    for i, d in enumerate(drawn):
+        at = f"sources.roads.drawn[{i}]"
+        if not isinstance(d, dict) or set(d) - {"highway", "line", "instead_of", "name"}:
+            raise ValueError(f"{at}: the keys are highway, line, instead_of, name")
+        hw = d.get("highway")
+        word = hw.split(":") if isinstance(hw, str) else []
+        try:
+            wide = float(word[2]) if len(word) > 2 else 5.0
+        except ValueError:
+            wide = 0.0
+        if not word or base_class(hw) not in OSM_ROAD_TAGS or len(word) > 3 \
+                or (len(word) > 1 and _surface_word(hw)[0] is None) or not 2 <= wide <= 20:
+            raise ValueError(f"{at}.highway must be a road class with a surface and a width of 2 to 20 m, "
+                             f"as service:paved:7, not {hw!r}")
+        line = d.get("line")
+        try:
+            pts = [(float(e), float(n)) for e, n in line]
+        except (TypeError, ValueError):
+            pts = []
+        if len(pts) < 2 or min(min(p) for p in pts) < 1000 or not all(map(math.isfinite, sum(pts, ()))):
+            raise ValueError(f"{at}.line must be two or more [easting, northing] in the map's CRS")
+        ids = d.get("instead_of") or []
+        if not isinstance(ids, list) or not all(str(v).isdigit() for v in ids):
+            raise ValueError(f"{at}.instead_of must be a list of OSM way ids")
+        out.append({"highway": hw, "line": pts, "instead_of": {str(v) for v in ids}, "name": d.get("name") or ""})
+    return out
+
+
+def without(gdf, drawn: list[dict]):
+    """gdf less the OSM ways that drawn roads replace."""
+    gone = set().union(*(d["instead_of"] for d in drawn)) if drawn else set()
+    if not gone or "osm_id" not in gdf.columns:
+        return gdf
+    return gdf[~gdf["osm_id"].astype(str).str.replace(r"\.0$", "", regex=True).isin(gone)].copy()
+
+
+def with_drawn(gdf, drawn: list[dict], area):
+    """gdf with the drawn roads that touch the map."""
+    import geopandas as gpd
+    import pandas as pd
+    from shapely.geometry import LineString, box
+    here = box(*area.bounds)
+    rows = [d for d in drawn if LineString(d["line"]).intersects(here)]
+    if not rows:
+        return gdf
+    new = {"highway": [d["highway"] for d in rows]}
+    for k, v in (("bridge", "F"), ("tunnel", "F"), ("oneway", "B"), ("layer", 0), ("osm_id", ""),
+                 ("surface_tag", "drawn"), ("surface_from", "drawn")):
+        if k in gdf.columns:
+            new[k] = [v] * len(rows)
+    if "name" in gdf.columns:
+        new["name"] = [d["name"] for d in rows]
+    add = gpd.GeoDataFrame(new, geometry=[LineString(d["line"]) for d in rows], crs=area.crs)
+    return gpd.GeoDataFrame(pd.concat([gdf, add], ignore_index=True), crs=gdf.crs) if len(gdf) else add
 
 
 # --------------------------------------------------------------------------- #

@@ -379,6 +379,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      more, and patches under `min_m2` (100 m2) are left out.
      `exclude: [{x, y, r_m}]` circles in the map CRS get none, and neither
      does any `output.headlands` zone (Point Sur's dark rock is not soil).
+     `include: [{x, y, r_m}]` circles make every grass, scrub and rock slope of
+     24 degrees or more in them cut bank, whatever the imagery shows.
    - `creek_fringe` (`BB_CreekFringe_01`): lush grass with nettle, dock and
      oat grass, 3 m (`near_m`) beyond the cut of every creek through grass,
      and out to 6 m (`far_m`) where NDVI is 0.18 (`ndvi_min`) or more.
@@ -550,7 +552,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    reach (a city) take Overture Maps' `road_surface`, one query by OSM way id
    (`overture`; needs duckdb). `docs/road-sources.md` has what the other
    sources (TIGER, county, Forest Service, HPMS) are worth.
-   `sources.roads.surface_lookup: false` turns it off. TIGER has no OSM ids
+   `sources.roads.drawn: [{highway: "service:paved:7", line: [[e, n], ...], instead_of: [<OSM way id>],
+   name}]` draws a road by its middle line in the map's CRS and leaves out the
+   OSM ways it replaces (a car park OSM has as an outline); a mistake stops the
+   profile load. `sources.roads.surface_lookup: false` turns it off. TIGER has no OSM ids
    and no surface: the class rule.
    - Untagged pieces of one name that join take the surface their tagged
      neighbours agree on (`neighbour`); between asphalt and dirt, and
