@@ -239,6 +239,12 @@ def _validate(prof: Profile) -> None:
         dune_fields(prof.output)
     except ValueError as e:
         raise ProfileError(f"output.dune_fields {e}") from None
+    # output.town_green: town ground, trees and garden shrubs (towngreen.py)
+    from .towngreen import town_settings
+    try:
+        town_settings(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"output.town_green {e}") from None
     # sources.imagery.satmap_grade: checked at load, not after a long build
     img = prof.sources.get("imagery") if isinstance(prof.sources, dict) else None
     if isinstance(img, dict) and img.get("satmap_grade"):

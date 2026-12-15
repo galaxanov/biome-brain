@@ -257,7 +257,13 @@ def grove_ground(ground: np.ndarray, area: TerrainArea, shape, cell_m: float) ->
     from the map's SW corner, row 0 north): everywhere `ground` (tree_ground,
     on the terrain grid of `area`) has no objection. Tall "canopy" on a rock
     face, in the surf or on bare ground is not a wood."""
-    ok = ground == 0
+    return on_merge_grid(ground == 0, area, shape, cell_m)
+
+
+def on_merge_grid(mask: np.ndarray, area: TerrainArea, shape, cell_m: float) -> np.ndarray:
+    """A grid of the terrain (`area`) on the forest merge grid (`shape`,
+    cell_m cells from the map's SW corner, row 0 north), nearest cell."""
+    ok = mask
     if ok.shape == tuple(shape) and abs(area.cell_m - cell_m) < 1e-6:
         return ok
     rows, cols = shape
@@ -405,6 +411,16 @@ def _water_shapes(bundle: str, area: TerrainArea) -> list:
     return shapes
 
 
+def _water_grid(bundle: str, area: TerrainArea, grid) -> np.ndarray:
+    """Cells of river and lake water and of the painted river bed."""
+    from .forestmerge import _burn
+    water = _burn([(g, 1) for g in _water_shapes(bundle, area)], grid, all_touched=True) > 0
+    bed = _png_mask(os.path.join(bundle, "handoff", "surface_riverbed.png"), area.shape)
+    if bed is not None:
+        water |= bed > 0
+    return water
+
+
 def _building_mask(bundle: str, area: TerrainArea, grid, notes: list) -> np.ndarray | None:
     """Cells on or against a building: handoff/buildings_mask.png (the build's
     footprints) grown one cell, and objects/buildings.geojson (the object
@@ -436,7 +452,8 @@ def _building_mask(bundle: str, area: TerrainArea, grid, notes: list) -> np.ndar
 
 def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: str,
                       max_count: int, *, sea_level_m: float | None = None,
-                      ground: np.ndarray | None = None) -> dict:
+                      ground: np.ndarray | None = None, town: np.ndarray | None = None,
+                      town_cfg: dict | None = None) -> dict:
     """Write objects/trees.csv: the mapped trees of objects/trees_osm.csv plus
     one tree per lidar crown top (lidar_tree_tops), at most max_count in all.
 
@@ -453,7 +470,15 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     Scrub bushes inside a tree area or within LONE_BUSH_GAP_M
     of a tree are taken out of objects/scrub.csv (from objects/scrub_all.csv,
     every bush the export placed, so a re-run starts from the same bushes).
-    Returns the counts."""
+
+    `town` and `town_cfg` (profile output.town_green, towngreen.town_settings;
+    the town mask on the terrain grid): a crown in town needs only
+    towngreen.TOWN_TRUNK_CLEAR_M off a building outline, and with trees: all
+    every one stands, outside max_count (reported as `town_trees`); tall
+    canopy far from any crown top gets more (towngreen.canopy_fill), each
+    tree a stock model of its species (towngreen.species_for, tree_models),
+    and the town's garden shrubs and hedges join scrub.csv
+    (towngreen.garden_bushes). Returns the counts."""
     from rasterio.transform import from_origin
     from scipy import ndimage
     from scipy.spatial import cKDTree
@@ -501,14 +526,12 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     if roads is not None:
         drop("on a road", roads[row, col])
     del roads
-    water = _burn([(g, 1) for g in _water_shapes(bundle, area)], grid, all_touched=True) > 0
-    bed = _png_mask(os.path.join(hoff, "surface_riverbed.png"), area.shape)
-    if bed is not None:
-        water |= bed > 0
+    water = _water_grid(bundle, area, grid)
     drop("in water", water[row, col])
-    del water, bed
+    del water
     if ground is None:
         ground = tree_ground(bundle, area, sea_level_m)
+    ground_full = ground
     ground = ground[row, col]
     drop("in the sea or on its edge", ground == SEA)
     drop("on a rock face", (ground == CLIFF) | ((ground == STEEP) & ~sure))
@@ -517,10 +540,23 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     if not os.path.exists(os.path.join(hoff, NDVI_PNG)):
         notes.append("no NDVI in this bundle (handoff/ndvi.png): dead or burnt stands "
                      "and bare ground under tall lidar returns are not told from trees")
+    in_town = np.zeros(len(x), bool)
+    houses: list = []
+    if town_cfg is not None and town is not None and town.shape == area.shape:
+        from . import towngreen
+        in_town = town[row, col]
+        houses = towngreen.building_outlines_local(bundle, area)
     built = _building_mask(bundle, area, grid, notes)
     if built is not None:
-        drop("on or against a building", built[row, col])
+        hit = built[row, col]
+        if houses:
+            hit &= ~in_town               # the town's trees: by the outlines, below
+        drop("on or against a building", hit)
     del built
+    house_m = np.full(len(x), np.inf)
+    if houses:
+        house_m = towngreen.distance_to(houses, x, z)
+        drop("in or against a house in town", in_town & (house_m < towngreen.TOWN_TRUNK_CLEAR_M))
 
     xz = np.c_[x, z]
     if mapped and len(xz):
@@ -546,44 +582,129 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     # the cap: each square of the map takes its turn; within a square the
     # open-country trees go first, then the forest-edge ones, best first
     room = max(0, int(max_count) - len(mapped))
-    square = (z[idx] // LONE_SPREAD_M).astype("int64") * 1_000_000 + (x[idx] // LONE_SPREAD_M)
-    order = np.lexsort((-score[idx], at_edge[idx], square))
+    # output.town_green trees: all: every crown in town stands, outside the cap
+    free = in_town[idx] if town_cfg and town_cfg.get("trees") == "all" \
+        else np.zeros(len(idx), bool)
+    town_idx, idx_c = idx[free], idx[~free]
+    square = (z[idx_c] // LONE_SPREAD_M).astype("int64") * 1_000_000 + (x[idx_c] // LONE_SPREAD_M)
+    order = np.lexsort((-score[idx_c], at_edge[idx_c], square))
     s_sorted = square[order]
     first = np.r_[0, np.nonzero(s_sorted[1:] != s_sorted[:-1])[0] + 1] if len(order) else []
-    turn = np.empty(len(idx), "int64")
+    turn = np.empty(len(idx_c), "int64")
     if len(order):
         turn[order] = np.arange(len(order)) - np.repeat(first, np.diff(np.r_[first, len(order)]))
-    chosen = idx[np.lexsort((-score[idx], at_edge[idx], turn))[:room]]
+    chosen = idx_c[np.lexsort((-score[idx_c], at_edge[idx_c], turn))[:room]]
+    chosen = np.r_[chosen, town_idx].astype("int64")
     chosen = chosen[np.lexsort((x[chosen], -z[chosen]))]          # north to south, west to east
 
     prefab = mapped[0]["prefab"] if mapped else DEFAULT_TREE_PREFAB
+    tx, tz, th = x[chosen], z[chosen], height[chosen]
+    t_town = in_town[chosen]
+    n_fill = 0
+    town_rep: dict = {}
+    if town_cfg is not None and town is not None and town.shape == area.shape:
+        from . import towngreen
+        # tall canopy farther than canopy_fill_m from every crown top: more trees
+        if town_cfg.get("canopy_fill_m"):
+            okg = town & ((ground_full == 0) | (ground_full == STEEP))
+            for m in (_road_mask(bundle, area), _water_grid(bundle, area, grid)):
+                if m is not None:
+                    okg &= ~m
+            bpng = _png_mask(os.path.join(hoff, "buildings_mask.png"), area.shape)
+            if bpng is not None:
+                okg &= ~(bpng > 0)
+            fx, fz, fh = towngreen.canopy_fill(chm_path, area.bounds, okg, cell,
+                                               # every crown top found (a dropped one
+                                               # over a road or roof stays dropped)
+                                               np.r_[np.c_[x, z], mapped_xz].reshape(-1, 2),
+                                               town_cfg["canopy_fill_m"])
+            if len(fx) and houses:
+                far = towngreen.distance_to(houses, fx, fz) >= towngreen.TOWN_TRUNK_CLEAR_M
+                fx, fz, fh = fx[far], fz[far], fh[far]
+            n_fill = len(fx)
+            tx, tz, th = np.r_[tx, fx], np.r_[tz, fz], np.r_[th, fh]
+            t_town = np.r_[t_town, np.ones(n_fill, bool)]
+        town_rep = {"crown_tops_in_town": int(in_town.sum()), "trees_on_crowns": int(len(town_idx)),
+                    "canopy_fill": n_fill}
     y = _sample_heights(os.path.join(bundle, "heightmap.tif"),
-                        (height_m - z[chosen]) / cell - 0.5, x[chosen] / cell - 0.5)
-    yaw = np.random.default_rng(0).uniform(0, 360, len(chosen))
-    found = [{"prefab": prefab, "kind": "tree", "x": float(x[i]), "z": float(z[i]),
-              "y": float(y[k]), "yaw": float(yaw[k]),
-              "scale": round(float(np.clip(height[i] / LONE_TREE_HEIGHT_M, 0.7, 1.4)), 2)}
-             for k, i in enumerate(chosen)]
+                        (height_m - tz) / cell - 0.5, tx / cell - 0.5)
+    yaw = np.random.default_rng(0).uniform(0, 360, len(tx))
+    if town_cfg is not None and town_cfg.get("tree_species") == "monterey" and len(tx):
+        from . import towngreen
+        tr, tc = cells(tx, tz)
+        ftg = towngreen.forest_type_grid(bundle, area)
+        ft = None if ftg is None else np.array(
+            [None] + list(towngreen.TYPE_NAMES), dtype=object)[ftg[tr, tc]]
+        coast = towngreen.coast_distance(bundle, area, _sea_level(bundle, sea_level_m))
+        sp = towngreen.species_for(th, forest_type=ft,
+                                   coast_m=None if coast is None else coast[tr, tc], x=tx, z=tz)
+        bm = towngreen.distance_to(houses, tx, tz) if houses else None
+        models = towngreen.tree_models(th, sp, building_m=bm, x=tx, z=tz)
+        town_rep["species"] = {s: int((sp == s).sum()) for s in ("pine", "cypress", "oak", "small")}
+        found = [{"prefab": p, "kind": "tree", "x": float(tx[k]), "z": float(tz[k]),
+                  "y": float(y[k]), "yaw": float(yaw[k]), "scale": s}
+                 for k, (p, s) in enumerate(models)]
+    else:
+        found = [{"prefab": prefab, "kind": "tree", "x": float(tx[k]), "z": float(tz[k]),
+                  "y": float(y[k]), "yaw": float(yaw[k]),
+                  "scale": round(float(np.clip(th[k] / LONE_TREE_HEIGHT_M, 0.7, 1.4)), 2)}
+                 for k in range(len(tx))]
     os.makedirs(obj, exist_ok=True)
     trees_csv = os.path.join(obj, "trees.csv")
     write_object_csv(mapped + found, trees_csv)
 
-    if len(bushes):
-        trees_xz = np.r_[mapped_xz, xz[chosen].reshape(-1, 2)]
-        if len(trees_xz):
+    trees_xz = np.r_[mapped_xz, np.c_[tx, tz].reshape(-1, 2)]
+    garden = []
+    if town_cfg is not None and town_cfg.get("bushes") and town is not None \
+            and town.shape == area.shape:
+        from . import towngreen
+        okb = town.copy()
+        for m in (_road_mask(bundle, area), _water_grid(bundle, area, grid)):
+            if m is not None:
+                okb &= ~m
+        okb &= ground_full != SEA
+        gb = towngreen.garden_bushes(chm_path, area.bounds, area.crs, okb, cell,
+                                     towngreen.ndvi_from_png(hoff, area.shape), trees_xz,
+                                     parcels=town_cfg.get("parcels"),
+                                     bush_spacing_m=town_cfg["bush_spacing_m"],
+                                     hedge_spacing_m=town_cfg["hedge_spacing_m"])
+        if gb and houses:
+            d = towngreen.distance_to(houses, [b[0] for b in gb], [b[1] for b in gb])
+            gb = [b for b, di in zip(gb, d) if di >= towngreen.BUSH_HOUSE_CLEAR_M]
+        if gb:
+            gy = _sample_heights(os.path.join(bundle, "heightmap.tif"),
+                                 np.array([(height_m - b[1]) / cell - 0.5 for b in gb]),
+                                 np.array([b[0] / cell - 0.5 for b in gb]))
+            garden = towngreen.bush_rows(gb, gy)
+        town_rep["garden_bushes"] = sum(1 for b in gb if b[3] == "garden")
+        town_rep["hedge_bushes"] = sum(1 for b in gb if b[3] == "hedge")
+    if len(bushes) or garden:
+        if len(bushes) and len(trees_xz):
             near, _ = cKDTree(trees_xz).query(bush_xz)
             bush_gone |= near < LONE_BUSH_GAP_M
-        write_object_csv([b for b, gone in zip(bushes, bush_gone) if not gone], scrub_csv)
+        write_object_csv([b for b, gone in zip(bushes, bush_gone) if not gone] + garden,
+                         scrub_csv)
     rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
            "crown_tops": int(len(x)),
            "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,
            "open_country": int((~at_edge[chosen]).sum()),
            "big_crowns_on_bare_or_steep": int(big_kept[chosen].sum()),
            "bushes_removed": int(bush_gone.sum()) if len(bushes) else 0, "notes": notes}
+    if town_rep:
+        # the town's own trees stand outside the map's tree total (trees: all)
+        rep["town_trees"] = int(len(town_idx) + n_fill) if town_cfg.get("trees") == "all" else 0
+        rep["town"] = town_rep
     for note in notes:
         print(f"  trees  : note: {note}")
     print(f"  trees  : {len(found):,} lone trees on lidar crowns ({len(idx):,} fit, room for "
           f"{room:,}) + {len(mapped):,} mapped -> {trees_csv}")
+    if town_rep:
+        print(f"  town   : {town_rep['trees_on_crowns']:,} trees on the town's "
+              f"{town_rep['crown_tops_in_town']:,} crown tops + {n_fill:,} on wide canopy"
+              + (f" ({', '.join(f'{k} {v:,}' for k, v in town_rep['species'].items())})"
+                 if town_rep.get("species") else "")
+              + (f"; {town_rep.get('garden_bushes', 0):,} garden shrubs + "
+                 f"{town_rep.get('hedge_bushes', 0):,} hedge bushes" if "garden_bushes" in town_rep else ""))
     return rep
 
 
