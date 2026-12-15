@@ -1286,7 +1286,7 @@ RIVER_BAR_UP_M = 0.8
 # RIVER_ROCK_EVERY_M along the channel, RIVER_ROCK_STEEP_X times as often where
 # it falls faster than RIVER_ROCK_STEEP_GRADE; a cobble every
 # RIVER_COBBLE_EVERY_M at the water's edge. Canals are dug channels and get
-# none. Every stone is an entity: at most RIVER_ROCK_MAX per map.
+# none. No count limit unless the profile sets output.limits.river_boulders.
 RIVER_ROCK_EVERY_M = {"river": 7.0, "canal": 0.0, "stream": 20.0}
 RIVER_ROCK_CLUSTER = {"river": (1, 4), "canal": (1, 1), "stream": (1, 3)}
 RIVER_ROCK_STEEP_GRADE = 0.02
@@ -1295,7 +1295,6 @@ RIVER_ROCK_SCALE = {"river": (0.5, 1.2), "canal": (0.5, 1.0), "stream": (0.4, 0.
 RIVER_ROCK_ON_BAR = 0.25      # share of a river's stones up on the gravel bars
 RIVER_COBBLE_EVERY_M = {"river": 4.0, "canal": 0.0, "stream": 0.0}
 RIVER_COBBLE_SCALE = (0.3, 0.6)
-RIVER_ROCK_MAX = 4000
 # Bank trees (vegetation_outlines 'riparian': alder and crack willow): about
 # this far beyond each side of the water, a thin broken line hugging the bank
 # as on the Big Sur River. Streams only where no forest stands already. The
@@ -1685,13 +1684,14 @@ def riverbed_mask(channels: list, area: TerrainArea, dem: np.ndarray) -> np.ndar
     return mask
 
 
-def river_rocks(channels: list, area: TerrainArea, dem: np.ndarray, *, seed: int = 7) -> list[dict]:
+def river_rocks(channels: list, area: TerrainArea, dem: np.ndarray, *, seed: int = 7,
+                max_count: int | None = None) -> list[dict]:
     """Boulders for objects/rocks.csv: a few in each channel and, on rivers,
     on the gravel bars beside it. A spot every RIVER_ROCK_EVERY_M along the
     channel, RIVER_ROCK_STEEP_X times as often where it falls faster than
     RIVER_ROCK_STEEP_GRADE (riffles and cascades); each spot a cluster of
     RIVER_ROCK_CLUSTER, plus cobbles along a river's edges; at most
-    RIVER_ROCK_MAX. Rows use the PLACEHOLDER_ROCK_* keys mapped in
+    `max_count` of them (None: no limit). Rows use the PLACEHOLDER_ROCK_* keys mapped in
     prefab_mapping.json."""
     rng = np.random.default_rng(seed)
     size = area.cols * float(area.cell_m)
@@ -1745,8 +1745,8 @@ def river_rocks(channels: list, area: TerrainArea, dem: np.ndarray, *, seed: int
                             "scale": round(float(rng.uniform(lo, hi)), 2)})
             pos += every / (RIVER_ROCK_STEEP_X if steep else 1.0) * rng.uniform(0.6, 1.4)
         out += _edge_cobbles(xy, y, widths, s, seg, kind, area, dem, size, rng)
-    if len(out) > RIVER_ROCK_MAX:               # keep the entity count bounded
-        keep = np.sort(rng.choice(len(out), RIVER_ROCK_MAX, replace=False))
+    if max_count is not None and len(out) > max_count:
+        keep = np.sort(rng.choice(len(out), max_count, replace=False))
         out = [out[i] for i in keep]
     return out
 
@@ -2025,12 +2025,13 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
 
 def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
                        *, debug: bool = False, carve_asc: str | None = None,
-                       rocks_csv: str | None = None, handoff: str | None = None) -> dict:
+                       rocks_csv: str | None = None, handoff: str | None = None,
+                       max_rocks: int | None = None) -> dict:
     """Write `rivers.layer` from waterway LINES in the grid CRS (a `kind` column
     holds the OSM waterway value). With `carve_asc` (the bundle's
     heightmap.asc), the channels are also cut into it (carve_channels) and its
     heightmap.tif twin rewritten. With `rocks_csv`, boulders in and beside the
-    channels (river_rocks); with `handoff` (a bundle's handoff folder), the
+    channels (river_rocks, at most `max_rocks`); with `handoff` (a bundle's handoff folder), the
     pebble riverbed is added to its terrain paint (write_riverbed_surface).
     Returns a report dict."""
     report = {"counts": {"rivers": 0, "splines": 0}, "files": {}, "skipped": 0}
@@ -2167,7 +2168,7 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                 write_heightmap(carved, area, carve_asc)
     if rocks_csv:
         from .objects import write_object_csv
-        rocks = river_rocks(channels, area, dem)
+        rocks = river_rocks(channels, area, dem, max_count=max_rocks)
         write_object_csv(rocks, rocks_csv)
         report["counts"]["rocks"] = len(rocks)
         report["files"]["rocks.csv"] = os.path.basename(rocks_csv)

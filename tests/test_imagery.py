@@ -248,10 +248,10 @@ def test_profile_load_checks_the_scrub_gate_keys(tmp_path):
         load_profile(str(f))
 
 
-def test_the_scrub_the_lidar_keeps_adds_no_bush(tmp_path, monkeypatch):
+def test_the_scrub_the_lidar_keeps_takes_bushes_like_any_scrub(tmp_path, monkeypatch):
     # the lidar gate gives dormant sage back to scrub; the scrub fill grew
-    # into it while its cap was not full (+107 bushes in the 5 km window).
-    # The bushes stay at what the NDVI rule alone gives
+    # into it, and was held to what the NDVI rule alone gives until there were
+    # no count limits (2026-12-15)
     from types import SimpleNamespace
     from rasterio.crs import CRS
     from rasterio.transform import from_origin
@@ -293,13 +293,8 @@ def test_the_scrub_the_lidar_keeps_adds_no_bush(tmp_path, monkeypatch):
                           max_count=40000)
     now = F.export_scrub(reg, area, str(tmp_path), profile=prof, biome_id=gated, ndvi=ndvi,
                          max_count=40000)
-    # (the NDVI-only grid is rebuilt from the gated one: within a few bushes)
-    assert total(base) * 0.97 <= total(now) <= total(base) + max(5, total(base) * 0.002)
-    # without the gate (no canopy raster) the fill grows as it always did
-    monkeypatch.setattr(E, "canopy_path", lambda p: None)
-    free = F.export_scrub(reg, area, str(tmp_path), profile=prof, biome_id=gated, ndvi=ndvi,
-                          max_count=40000)
-    assert total(free) > total(now)
+    assert now["counts"]["scrub_bushes"] == pytest.approx(
+        base["counts"]["scrub_bushes"] * (gated == 2).sum() / (ndvi_only == 2).sum(), rel=0.05)
 
 
 def test_flat_lidar_water_above_sea_level_is_sea_but_beaches_stay_land():

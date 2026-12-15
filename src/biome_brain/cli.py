@@ -23,8 +23,11 @@ from . import __version__
 
 
 def _scattered_arg(text: str) -> float:
-    """--scattered N: the same check as the profile's output.scattered_trees."""
+    """--scattered N: the same check as the profile's output.scattered_trees;
+    `none` takes a bundle's number away (infinity)."""
     from .profile import scattered_count
+    if text.strip().lower() == "none":
+        return float("inf")
     try:
         return scattered_count(text)
     except ValueError as e:
@@ -83,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
                             "power and sites always come from OSM.")
     p_run.add_argument("--features", action="store_true",
                        help="also export water, rivers, named places, lone trees "
-                            "(a tenth of the map's tree total unless the profile "
-                            "sets output.scattered_trees), bushes (max 40,000) and river boulders "
+                            "bushes and river boulders (no count limit unless the "
+                            "profile sets output.limits or output.scattered_trees) "
                             "under out/<profile>/objects/, plus rivers.layer; "
                             "carves the channels into heightmap.asc")
     p_run.add_argument("--roads", action="store_true",
@@ -163,16 +166,16 @@ def main(argv: list[str] | None = None) -> int:
                             "into the bundle, and with a lidar canopy its lone trees "
                             "(objects/trees.csv), as the build did")
     p_enf.add_argument("--scattered", type=_scattered_arg, default=None, metavar="N",
-                       help="with --write, for a bundle built with a lidar canopy: trees "
-                            "outside the mapped forests (groves plus lone trees), out of the "
-                            "map's tree total; 0 for none; default: what the bundle was "
+                       help="with --write, for a bundle built with a lidar canopy: the most trees "
+                            "outside the mapped forests (groves plus lone trees); 0 for no "
+                            "such trees, none for no limit; default: what the bundle was "
                             "built with")
 
     p_trees = sub.add_parser("trees",
                              help="Re-place a built bundle's lone trees, no re-run needed: on "
                                   "lidar crowns when it was built with a lidar canopy, else "
                                   "from satellite imagery (NAIP NDVI + colour). Rewrites the "
-                                  "forest outlines to match: one tree total covers both")
+                                  "forest outlines to match")
     p_trees.add_argument("bundle", help="path to a built bundle dir (the one holding heightmap.asc)")
     p_trees.add_argument("--ndvi", default=None,
                          help="NDVI GeoTIFF covering the bundle (e.g. a naip_cache/ndvi_*.tif); "
@@ -181,8 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     p_trees.add_argument("--dark-max", type=float, default=None,
                          help="brightness (0-255) a crown must stay under; default: automatic")
     p_trees.add_argument("--scattered", type=_scattered_arg, default=None, metavar="N",
-                         help="trees outside the mapped forests (groves plus lone trees), out "
-                              "of the map's tree total; 0 for none (mapped trees stay); "
+                         help="the most trees outside the mapped forests (groves plus lone "
+                              "trees); 0 for no such trees (mapped ones stay), none for no limit; "
                               "default: what the bundle was built with")
     p_obj = sub.add_parser("objects",
                            help="Re-pick a built bundle's building, fence, wall, pole and "
@@ -322,6 +325,10 @@ def _dispatch(args, parser) -> int:
             out = write_sheet(args.bundle)
             print(f"\n(wrote {out})")
             areas = write_bundle_vegetation_outlines(args.bundle, scattered=args.scattered)
+            from .counts import refresh_totals, summary_line
+            totals = refresh_totals(args.bundle)
+            if totals:
+                print(summary_line(totals))
             if areas is not None:
                 print(f"(wrote handoff/{VEG_OUTLINES}: {areas} vegetation areas for the "
                       "Workbench plugin)")
@@ -331,14 +338,18 @@ def _dispatch(args, parser) -> int:
         from .bundle_trees import refresh_bundle_trees
         rep = refresh_bundle_trees(args.bundle, ndvi_path=args.ndvi, year=args.year,
                                    dark_max=args.dark_max, scattered=args.scattered)
+        from .counts import refresh_totals, summary_line
+        totals = refresh_totals(args.bundle)
+        if totals:
+            print(summary_line(totals))
         print(f"trees: {rep['osm']} from OpenStreetMap + {rep['found']} from "
               f"{'the lidar canopy' if rep['source'] == 'lidar' else 'imagery'} "
               f"= {rep['total']} -> {rep['trees_csv']}")
         if rep.get("note"):
             print(f"note: {rep['note']}")
         if rep.get("areas") is not None:
-            print(f"forests: {rep['areas']} areas rewritten for {rep['forest_trees']:,} trees "
-                  f"(map total {rep['map_total']:,})")
+            print(f"forests: {rep['areas']} areas rewritten for {rep['forest_trees']:,} trees"
+                  + (f" (map total {rep['map_total']:,})" if rep.get("map_total") else ""))
         return 0
     if args.cmd == "objects":
         from .objects import refresh_bundle_objects
@@ -346,6 +357,9 @@ def _dispatch(args, parser) -> int:
         rails = (rep.get("guardrails") or {}).get("pieces", 0)
         print(f"objects: {sum(rep['counts'].values())} rows + {rails} guard rail pieces "
               f"-> {os.path.join(args.bundle, 'objects')}")
+        if rep.get("totals"):
+            from .counts import summary_line
+            print(summary_line(rep["totals"]))
         return 0
     if args.cmd == "placements":
         import json

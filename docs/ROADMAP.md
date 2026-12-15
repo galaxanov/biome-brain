@@ -141,6 +141,8 @@ the 2 km map. They do not scale to a full map. The plan:
    material clutter (batched, cheap), not one entity per bush. Keep single bushes
    and trees for landmarks: windbreaks, lone oaks, forest edges.
 3. **Per-km² budgets.** Replace the per-map caps with trees and bushes per km².
+   *2026-12-15:* the caps are off by default (`output.limits` turns them on)
+   until the limits are known; `report.json` `totals` has the counts.
    Measure Everon's vegetation density in Workbench first and match it, so the
    numbers come from a shipped map, not a guess.
 4. **Size check.** The full Big Sur AOI is about 40 × 40 km, roughly ten times

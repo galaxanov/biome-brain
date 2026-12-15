@@ -331,7 +331,7 @@ def test_vegetation_outlines_carry_the_density_scale(tmp_path):
         crs="EPSG:32610")
     out = tmp_path / "v.txt"
     n = write_vegetation_outlines(veg, "EPSG:32610", (600000, 4018000, 602000, 4020000),
-                                  str(out), tree_budget=40_000)
+                                  str(out), limits={"trees": 40_000})
     assert n == 2
     lines = [l for l in out.read_text().splitlines() if l.startswith("AREA ")]
     # 100 ha * 800 = 80,000 at full; 40,000 = 80,000 * (0.25 + 0.75 * s) -> s = 1/3
@@ -364,7 +364,7 @@ def test_forest_areas_merge_by_type_and_keep_their_clearings(tmp_path):
                             crs="EPSG:32610")                  # 400 m2: dropped
     out = tmp_path / "v.txt"
     n = write_vegetation_outlines(gpd.pd.concat([gdf, tiny]), "EPSG:32610",
-                                  (L, B, L + 2000, B + 2000), str(out), tree_budget=0)
+                                  (L, B, L + 2000, B + 2000), str(out))
     assert 2 <= n <= 4                         # 30 tiles + 1 patch -> a few pieces
     text = out.read_text()
     assert text.count("AREA coniferous") == n and "redwood" in text
@@ -476,12 +476,11 @@ def _chm(path, bounds, cover_of):
         ds.write(a, 1)
 
 
-def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_path, monkeypatch):
+def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_path):
     # real tree density: each area's scale is its lidar canopy cover, not its
-    # share of a per-map budget; the per-km2 ceiling thins every area alike
+    # share of a map total; a per-km2 limit (off by default) thins every area alike
     import geopandas as gpd
     from shapely.geometry import box
-    from biome_brain import enfusion
     from biome_brain.enfusion import write_vegetation_outlines
     bounds = (600000, 4018000, 602000, 4020000)
     chm = tmp_path / "chm.tif"
@@ -494,7 +493,6 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
         geometry=[box(600000, 4018000, 601000, 4019000), box(601000, 4018000, 602000, 4019000)],
         crs="EPSG:32610")
     out = tmp_path / "v.txt"
-    monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 1e9)       # no ceiling
     write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
     scales = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
               if l.startswith("AREA ")}
@@ -502,8 +500,8 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
     assert scales["deciduous"] == pytest.approx(0.9, abs=0.02)
     # a ceiling of 14,000 trees per km2 over the 4 km2 map: the full 140 ha
     # (0.5 + 0.9) * 100 ha * 500 = 70,000 trees > 56,000 -> both thinned by 0.8
-    monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 14_000.0)
-    write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
+    write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm),
+                              limits={"trees_per_km2": 14_000})
     capped = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
               if l.startswith("AREA ")}
     assert capped["redwood"] / scales["redwood"] == pytest.approx(0.8, abs=0.02)

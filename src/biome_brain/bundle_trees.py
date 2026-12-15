@@ -30,6 +30,7 @@ import numpy as np
 from .area import TerrainArea
 from .features import (DEFAULT_TREE_PREFAB, TREE_MIN_GAP_M, cap_lone_trees,
                        crown_instances, drop_near, find_tree_crowns)
+from .objectrows import read_object_csv
 from .objects import write_object_csv
 
 from .enfusion import TREE_FOREST_TYPES
@@ -69,7 +70,7 @@ LONE_NDVI_REACH_M = 4.0
 LONE_SURE_HEIGHT_M = 10.0
 LONE_SURE_CROWN_M2 = 30.0
 LONE_BUILDING_M = 2.5          # not against a wall
-# Under the cap every square of LONE_SPREAD_M takes its turn, so no district
+# Under a count limit every square of LONE_SPREAD_M takes its turn, so no district
 # is emptied, and in each square trees out in the open go before those within
 # LONE_FOREST_EDGE_M of a forest area (the forest reads as forest without
 # them; the open hillside does not), the tallest, broadest crowns first.
@@ -435,10 +436,11 @@ def _building_mask(bundle: str, area: TerrainArea, grid, notes: list) -> np.ndar
 
 
 def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: str,
-                      max_count: int, *, sea_level_m: float | None = None,
+                      max_count: int | None = None, *, sea_level_m: float | None = None,
                       ground: np.ndarray | None = None) -> dict:
     """Write objects/trees.csv: the mapped trees of objects/trees_osm.csv plus
-    one tree per lidar crown top (lidar_tree_tops), at most max_count in all.
+    one tree per lidar crown top (lidar_tree_tops), at most max_count in all
+    (None: no limit, every crown that fits).
 
     `blocks` are the final forest areas (enfusion.forest_blocks): no tree goes
     inside a tree area, so the lone trees and the forest generators never
@@ -449,7 +451,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     or against a building, or within LONE_TREE_GAP_M of a mapped tree. `ground`
     is tree_ground when the caller has it already. The mapped trees
     themselves are written as they are, wherever they stand (the count of
-    those inside a forest area is reported). Under the cap see LONE_SPREAD_M.
+    those inside a forest area is reported). Under a limit see LONE_SPREAD_M.
     Scrub bushes inside a tree area or within LONE_BUSH_GAP_M
     of a tree are taken out of objects/scrub.csv (from objects/scrub_all.csv,
     every bush the export placed, so a re-run starts from the same bushes).
@@ -484,8 +486,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     scrub_csv, all_csv = os.path.join(obj, "scrub.csv"), os.path.join(obj, "scrub_all.csv")
     if not os.path.exists(all_csv) and os.path.exists(scrub_csv):
         shutil.copyfile(scrub_csv, all_csv)
-    bushes = _read_rows(all_csv)
-    bush_xz = np.array([[b["x"], b["z"]] for b in bushes], "float64").reshape(-1, 2)
+    bushes = read_object_csv(all_csv, "scrub")
+    bush_xz = bushes.xz
 
     forest = _burn([(b["local"], 1) for b in blocks if b["type"] != "scrub"], grid,
                    all_touched=True) > 0
@@ -522,7 +524,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         drop("on or against a building", built[row, col])
     del built
 
-    # nor on an object placed by hand (handplaced.py): dropped before the cap,
+    # nor on an object placed by hand (handplaced.py): dropped before a limit,
     # so the room goes to other crowns and the counts are those written
     from .handplaced import TREE_CLEAR_M, load_clearance
     clear = load_clearance(obj, area)
@@ -555,9 +557,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         drop("too close to a taller one", close)
         idx = idx[keep[idx]]
 
-    # the cap: each square of the map takes its turn; within a square the
+    # a limit: each square of the map takes its turn; within a square the
     # open-country trees go first, then the forest-edge ones, best first
-    room = max(0, int(max_count) - len(mapped))
+    room = None if max_count is None else max(0, int(max_count) - len(mapped))
     square = (z[idx] // LONE_SPREAD_M).astype("int64") * 1_000_000 + (x[idx] // LONE_SPREAD_M)
     order = np.lexsort((-score[idx], at_edge[idx], square))
     s_sorted = square[order]
@@ -585,12 +587,13 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         if len(trees_xz):
             near, _ = cKDTree(trees_xz).query(bush_xz)
             bush_gone |= near < LONE_BUSH_GAP_M
-        write_object_csv([b for b, gone in zip(bushes, bush_gone) if not gone], scrub_csv)
+        write_object_csv(bushes.take(~bush_gone), scrub_csv)
     from .handplaced import prune_bundle_rows      # off the hand-placed objects
     hand = prune_bundle_rows(obj, area)
     rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
            "crown_tops": int(len(x)),
-           "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,
+           "candidates": int(len(idx)), "budget": None if max_count is None else int(max_count),
+           "dropped": dropped,
            "open_country": int((~at_edge[chosen]).sum()),
            "big_crowns_on_bare_or_steep": int(big_kept[chosen].sum()),
            "bushes_removed": int(bush_gone.sum()) if len(bushes) else 0, "notes": notes}
@@ -600,8 +603,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         rep["handplaced_cleared"] = hand
     for note in notes:
         print(f"  trees  : note: {note}")
-    print(f"  trees  : {len(found):,} lone trees on lidar crowns ({len(idx):,} fit, room for "
-          f"{room:,}) + {len(mapped):,} mapped -> {trees_csv}")
+    print(f"  trees  : {len(found):,} lone trees on lidar crowns ({len(idx):,} fit"
+          + (")" if room is None else f", room for {room:,})")
+          + f" + {len(mapped):,} mapped -> {trees_csv}")
     return rep
 
 
@@ -646,7 +650,7 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
                          scattered: float | None = None) -> dict:
     """`biome-brain trees <bundle>`: place the bundle's lone trees again and
     rewrite its forest outlines to match (the forests get the map's tree total
-    less the lone trees). A bundle built with a lidar canopy takes its trees
+    less the lone trees, when a total is set). A bundle built with a lidar canopy takes its trees
     from the lidar, as the build did (no imagery needed; `ndvi_path`, when
     given, becomes the bundle's handoff/ndvi.png first). Any other bundle
     finds them in the imagery. `scattered` replaces the bundle's recorded
@@ -712,15 +716,20 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
     found = drop_near(found, osm, min_gap_m)
     if scattered is None:
         scattered = enfusion._scattered_setting(hoff)
-    cap = int(enfusion.scattered_budget(enfusion.tree_total(None), scattered))
-    osm, found = cap_lone_trees(osm, found, cap)
+    elif scattered == float("inf"):
+        scattered = None                   # --scattered none: no limit
+    inputs = enfusion._read_forest_inputs(hoff)
+    cap = enfusion.scattered_budget(enfusion.tree_total(
+        inputs.get("limits"), inputs.get("land_km2"), list(area.bounds)), scattered)
+    osm, found = cap_lone_trees(osm, found, None if cap is None else int(cap))
     for t in osm:
         t.setdefault("kind", "tree")
     write_object_csv(osm + found, trees_csv)
     from .handplaced import prune_bundle_rows      # off the hand-placed objects
     prune_bundle_rows(os.path.dirname(trees_csv), area)
-    # the forests get the map's tree total less these
-    areas = enfusion.write_bundle_vegetation_outlines(bundle, scattered=scattered)
+    # under a tree total the forests get it less these
+    areas = enfusion.write_bundle_vegetation_outlines(
+        bundle, scattered=float("inf") if scattered is None else scattered)
     rep = enfusion.tree_budget_report(bundle) if areas is not None else {}
     return {"source": "imagery", "osm": len(osm), "found": len(found),
             "total": len(osm) + len(found), "trees_csv": trees_csv, "areas": areas,

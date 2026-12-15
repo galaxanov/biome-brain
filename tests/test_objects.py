@@ -464,7 +464,7 @@ def test_sites_models_and_the_outline_under_a_structure():
     assert len(b) == 1 and abs(b[0]["centre"][0] - (E0 + 305)) < 1
 
 
-def test_a_camp_ground_gets_a_table_per_600_m2_at_most_ten():
+def test_a_camp_ground_gets_a_table_per_600_m2():
     area = _area(1000)
     sites = _gdf([box(E0 + 100, N0 + 100, E0 + 160, N0 + 140),      # 2,400 m2
                   box(E0 + 400, N0 + 400, E0 + 600, N0 + 600)],     # 40,000 m2
@@ -472,7 +472,11 @@ def test_a_camp_ground_gets_a_table_per_600_m2_at_most_ten():
     rows, _s = site_instances(sites, area, _reg(area), objects.default_mapping())
     small = [r for r in rows if r["x"] < 200 and r["site"] == "picnic_table"]
     big = [r for r in rows if r["x"] > 300 and r["site"] == "picnic_table"]
-    assert len(small) == 4 and len(big) == objects.CAMP_SET_MAX
+    assert len(small) == 4 and len(big) > 40               # as many as stand clear, up to 67
+    m = objects.default_mapping()
+    m["_settings"]["limits"] = {"camp_tables": 10}
+    few, _s = site_instances(sites, area, _reg(area), m)
+    assert sum(r["x"] > 300 and r["site"] == "picnic_table" for r in few) == 10
     again, _s = site_instances(sites, area, _reg(area), objects.default_mapping())
     assert [(r["x"], r["z"]) for r in rows] == [(r["x"], r["z"]) for r in again]
 

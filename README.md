@@ -123,9 +123,8 @@ Workbench* below) places them for you. They also work with the Arma Reforger
 **Object Import Tool** (or *Import Objects Extended*) if you import by hand:
 - `buildings.csv`: one building per footprint, turned to its longest wall. Each
   gets a house, cabin, barn, shed or garage from the game that fits its
-  outline, so a village is not the same house over and over. A town with
-  more doors, windows and furniture than the entity budget gets plainer
-  houses (still houses, with walls), and the export says how many.
+  outline, so a village is not the same house over and over. Only when you
+  set a limit on doors, windows and furniture does a town get plainer houses.
 - `fences.csv`, `walls.csv`: fence and wall pieces laid end to end along each
   mapped line, open where the line crosses a road, and moved to the roadside
   where a line mapped along a road would stand on it.
@@ -133,8 +132,7 @@ Workbench* below) places them for you. They also work with the Arma Reforger
   on and the satellite refine): the fences beside main roads that the map
   data leaves out, only through grassland and only where the aerial imagery
   shows one fence line along the road at a steady distance
-  (`objects/roadside_fences.geojson`), in a lighter post fence with a piece
-  cap of its own. Not where the imagery could not be read, not under tall
+  (`objects/roadside_fences.geojson`), in a lighter post fence. Not where the imagery could not be read, not under tall
   lidar canopy, not across streams (the waterways are loaded for this even
   without *Export features*). Open-field fences come from the map data only.
 - `powerlines.csv`: poles along each power line (no wires yet), one per spot
@@ -252,25 +250,32 @@ same `objects/` folder:
   open-ground bushes stand on the real shrub stands the lidar shows (a bush
   at each stand's top, more on big stands, the model and size by the canopy
   height), not on an even grid; without one they keep the grid. Each bush is
-  its own World Editor entity, so a map holds at most 40,000
-  (`SCRUB_MAX_BUSHES`): the open ground gets at most a quarter of them with a
-  canopy (a tenth without), the big stands' tops first, and past the rest
-  the scrub fill's spacing widens evenly over the whole map.
+  its own World Editor entity, and the spacing decides how many there are.
 - `handplaced.csv`: **objects placed by hand**, from the site files in
   `placements/<profile>/<site>.csv` (prefab, easting, northing, height,
   yaw, scale, note; see AGENTS.md). They survive every rebuild, and
   generated buildings, fences, trees and bushes make room for them.
   `biome-brain placements <files>` checks site files without building.
 
-**Tree budget.** Reforger's forest generators plant about 1,000 trees a
-hectare. Big Sur village (260 ha of forest) grew 205,000 trees and Workbench
-ran out of GPU memory, and every one is a static entity each player loads on
-joining. So `handoff/vegetation_outlines.txt` gives each forest area a density
-scale that keeps a map near 60,000 trees (`FOREST_TREE_BUDGET`), with sparse
-ground thinned more than dense ground, and the plugin scales the generator's
-densities to match. Redwood stands are closed canopy, so redwood keeps 2.5
-times the share of other forest and riparian 1.5 times (`FOREST_TYPE_WEIGHT`);
-the oak and pine woodland around them gives up the difference. On large merged areas a generator plants about 500 trees
+**No count limits.** A build does not thin anything because of a total: forests
+stand as dense as their density class or the lidar canopy says, bushes at their
+natural spacing, and every mapped building, fence and pole gets its model. How
+much Workbench and a server can hold is still being measured (Big Sur village,
+205,000 trees on 260 ha, ran Workbench out of GPU memory when it was imported in
+one piece; big maps are imported tile by tile). `report.json` `totals` counts
+every class, per km² and in the fullest 1024 m square, and the build prints the
+totals in one line. To limit a class, set it in the profile:
+
+```yaml
+output:
+  limits: {trees_per_km2: 6000, bushes: 40000, building_entities: 60000}
+```
+
+All keys, and the numbers that were built in before, are in AGENTS.md (*Count
+limits*).
+
+**Forest areas.** `handoff/vegetation_outlines.txt` gives each forest area a
+density scale and the plugin scales the generator's densities to match. On large merged areas a generator plants about 500 trees
 a hectare per unit of scale (`FOREST_TREES_PER_HA`); the rebuilt village
 planted 58,170. Workbench's memory also grows with every generator, so the
 areas of one forest type are merged into a few large ones, cut apart at every
@@ -279,19 +284,16 @@ clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
 another tree type is planted by that neighbour instead, so the village has 38
 forest generators.
 
-**Scattered trees.** The lone trees of `trees.csv` come out of the same tree
-budget as the forests, not on top of it: the forests are thinned a little to
-pay for them, so the number of trees on a map stays the same. A profile says
-how many trees may stand outside the mapped forests with
-`output.scattered_trees: <number>`; left out, it is a tenth of the map's
-total (6,000 on a map without lidar). It is a number of trees for the whole
-map, not a share (0.1 is refused); 0 means none. A test build of a window of
-the map, or a build on a PC that lacks the profile's lidar raster, uses the
-tenth instead and says so. Trees mapped in OpenStreetMap always stay, also
+**Scattered trees.** The lone trees of `trees.csv` are every crown found
+outside the forests. `output.scattered_trees: <number>` limits how many trees
+may stand outside the mapped forests: a number of trees for the whole map, not
+a share (0.1 is refused); 0 means none. A test build of a window of the map, or
+a build on a PC that lacks the profile's lidar raster, leaves the number aside
+and says so. Trees mapped in OpenStreetMap always stay, also
 inside a forest, and count towards the number.
 
 With a lidar canopy-height raster (`sources.canopy.path`, made by
-`biome-brain lidar-canopy`) the map's total is 6,000 trees per km² of land, each
+`biome-brain lidar-canopy`) each
 forest area's density is its real canopy cover, and the trees outside the
 forests are read from the lidar too:
 
@@ -306,16 +308,15 @@ forests are read from the lidar too:
   image shows bare. Power lines, poles and tall brush are left out. A big
   crown (10 m tall or more) is kept on bare ground, and on steep ground that
   is green: these are real trees, often leafless in the summer air photo.
-- Groves are paid first from the scattered-tree number, lone trees from the
+- Under a scattered-tree number groves are paid first, lone trees from the
   rest. If there are more crowns than that, every 250 m square of the map
   keeps its best trees in turn, trees out in the open before trees at a
-  forest's edge, the biggest first. What the crowns do not use goes back to
-  the forests. If the groves alone need more than the number, they are still
-  planted, no lone trees are, and the map's total holds.
+  forest's edge, the biggest first. If the groves alone need more than the
+  number, they are still planted and no lone trees are.
 
 `handoff/tree_budget.json` in the bundle shows the sums, with a note when a
 number could not be used as given. `biome-brain trees <bundle> --scattered
-<number>` tries another number on a built bundle in a few minutes, forests
+<number>` (or `none`) tries another number on a built bundle in a few minutes, forests
 included. Lone trees are part of the feature export (`--features`): a bundle
 built without it has none.
 

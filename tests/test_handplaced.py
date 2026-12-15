@@ -398,10 +398,10 @@ def test_the_default_folder_is_the_repos_placements_of_the_profile():
 def test_the_cap_and_the_mapping_setting(tmp_path, monkeypatch):
     many = HEAD + "".join(_row(TABLE, E0 + 10 + 3 * i, N0 + 300) for i in range(20))
     b, _area_, _folder, rep = _build(tmp_path, monkeypatch, sites={"many": many})
-    assert rep["handplaced"]["rows"] == 20 and rep["handplaced"]["cap"] == objects.HANDPLACED_MAX
+    assert rep["handplaced"]["rows"] == 20 and rep["handplaced"]["cap"] is None
     path = b / "objects" / objects.MAPPING_FILE
     m = json.load(open(path))
-    assert m["_settings"]["handplaced_max"] == objects.HANDPLACED_MAX
+    assert "handplaced_max" not in m["_settings"]
     m["_settings"]["handplaced_max"] = 5
     json.dump(m, open(path, "w"), indent=2)
     rep = objects.refresh_bundle_objects(str(b))
@@ -444,7 +444,7 @@ def test_the_lidar_trees_step_takes_its_trees_off_the_footprints():
     assert "prune_bundle_rows" in src
     # the crowns on a footprint are dropped before the cap: the room is spent
     # elsewhere and the counts are those written
-    assert src.index('drop("on an object placed by hand"') < src.index("room = max(0")
+    assert src.index('drop("on an object placed by hand"') < src.index("room = None if")
     assert "prune_bundle_rows" in inspect.getsource(bundle_trees.refresh_bundle_trees)
 
 

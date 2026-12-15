@@ -51,6 +51,8 @@ import os
 import zlib
 
 from . import stockmodels
+from .limits import OBJECT_LIMITS, check_limits, count_limit
+from .objectrows import ObjectRows
 
 # Footprint-area buckets (m^2) -> a prefab key. Order matters: first match wins.
 SIZE_BUCKETS = [
@@ -88,14 +90,11 @@ OUTBUILDING_TAGS = frozenset({"garage", "garages", "shed", "barn", "farm_auxilia
                               "greenhouse", "roof", "service", "toilets", "carport",
                               "stable", "cowshed", "sty", "warehouse", "industrial",
                               "hangar", "storage_tank", "kiosk", "guardhouse"})
-# Entities nested in all buildings together (doors, windows, furniture). Over
-# it, the buildings with the most take the plainest model of their kind (a
-# house stays a house), then the plainest model with walls of any kind, then
-# the smallest are left out. `output.objects.building_entity_budget` changes it.
-BUILDING_ENTITY_BUDGET = 60000
-# Rows of objects/handplaced.csv per map (handplaced.py: the objects placed by
-# hand in placements/<profile>/*.csv). `output.objects.handplaced_max` changes it.
-HANDPLACED_MAX = 3000
+# Counts are not limited unless the profile or prefab_mapping.json says so
+# (limits.py: output.limits). Under a `building_entities` limit the buildings
+# with the most doors, windows and furniture take the plainest model of their
+# kind (a house stays a house), then the plainest model with walls of any kind,
+# then the smallest are left out.
 
 # --- pieces along a line -----------------------------------------------------
 CORNER_DEG = 20.0             # a sharper turn starts a new straight run
@@ -104,23 +103,16 @@ RUN_END_GAP_M = 0.3           # a gap this short at a run's end is left as it is
 PIECE_OVERLAP_M = 0.3         # two pieces of a run share at most this much
 PIECE_OVERHANG = 0.2          # a run's end pieces reach this share of the
                               # shortest piece past its ends, at most
-FENCE_MAX = 6000              # pieces per map; the fences farthest from any
-WALL_MAX = 1500               # building go first
-ROADSIDE_FENCE_MAX = 3000     # road-side fence pieces per map (roadfence.py,
-                              # roadside_fences.csv): the longest lines go first
 ROAD_GAP_M = 1.0              # a fence or wall stops this far from a road's edge
 PATH_GAP_M = 0.5              # ... and this far from a foot path's
 ROAD_SIDE_M = 0.5             # a fence or wall along a road is moved out to
                               # this far past its edge (half width + this
                               # from the centreline)
-POLE_MAX = 1500               # power poles per map, on lines and loose together
 POLE_ON_LINE_M = 2.0          # a mapped pole this close to a line belongs to it
 POLE_SAME_M = 2.0             # two poles this close are one
 POLE_ROAD_GAP_M = 1.0         # a filled-in pole stands this far off a road's edge
 POLE_SLIDE_M = 15.0           # ... and is moved up to this far along its line for it
-SITE_MAX = 500
 CAMP_SET_M2 = 600.0           # one picnic table per this much camp ground
-CAMP_SET_MAX = 10
 CAMP_ROAD_GAP_M = 2.0         # a camp table stands this far off a road's edge,
 CAMP_WATER_GAP_M = 4.0        # this far from a waterway
 CAMP_SLOPE_MAX = 0.25         # and on ground no steeper than this
@@ -174,56 +166,50 @@ MAPPING_NOTES = {
                      "\"lengths_m\" gives each piece's length (or \"spacing_m\" for "
                      "one piece). A longer piece is used only where the ground "
                      "rises under \"slope_tol_m\" along it."),
-    "_note_max": ("\"max\" caps a class's pieces per map; 0 turns the class off. "
-                  "power_pole's \"max\" counts every power pole of the map."),
+    "_note_max": ("No class has a count limit unless one is set: \"max\": <number> "
+                  "in fence, wall, roadside_fence, guardrail or power_pole (all poles "
+                  "of the map), or _settings.limits. 0 turns a class off."),
     "_note_roadside": ("roadside_fence: the fences the imagery shows beside main roads "
-                       "(output.objects.roadside_fences), in roadside_fences.csv with a "
-                       "\"max\" of their own."),
+                       "(output.objects.roadside_fences), in roadside_fences.csv."),
     "_note_fire": ("Camp and picnic sites get a table. For a campfire beside it "
                    "add a \"fireplace\" entry; the game's only one, "
                    "{D9842C11742C00CF}Prefabs/Props/Civilian/Fireplace_01.et, "
                    "burns from the start."),
-    "_note_settings": ("_settings: building_entity_budget caps the doors, windows "
-                       "and furniture inside all buildings together. power_wires "
-                       "true is a trial: it writes powerlines.layer instead of "
-                       "pole rows, and the build script does not import that file "
-                       "yet."),
-    "_note_handplaced": ("_settings.handplaced_max caps the rows of handplaced.csv: the "
-                         "objects placed by hand in placements/<profile>/<site>.csv."),
+    "_note_settings": ("_settings.limits: count limits of this map, for example "
+                       "{\"building_entities\": 60000} (empty: none; classes: "
+                       "limits.py). power_wires true is a trial: powerlines.layer "
+                       "instead of pole rows, not imported yet."),
 }
 
 
 def default_mapping() -> dict:
     """The built-in prefab mapping: every class filled with models that ship
     with the game (stockmodels.py)."""
-    def pieces(rows, tol, cap, **more):
+    def pieces(rows, tol, **more):
         e = {"prefab": [p for p, _l in rows], "lengths_m": [l for _p, l in rows],
-             "slope_tol_m": tol, "yaw_offset": 270.0, "scale": 1.0, "max": cap}
+             "slope_tol_m": tol, "yaw_offset": 270.0, "scale": 1.0}
         e.update(more)
         return e
 
     m = {
-        "_settings": {"power_wires": False,
-                      "building_entity_budget": BUILDING_ENTITY_BUDGET,
-                      "handplaced_max": HANDPLACED_MAX},
+        "_settings": {"power_wires": False, "limits": {}},
     }
     m.update(MAPPING_NOTES)
     # Buildings: models per footprint-area bucket.
     for _hi, key in SIZE_BUCKETS:
         m[key] = {"prefab": stockmodels.buildings_for(key, SIZE_BUCKETS),
                   "yaw_offset": 0.0, "scale": 1.0}
-    m["fence"] = pieces(stockmodels.FENCE_PIECES, 0.3, FENCE_MAX)
-    m["wall"] = pieces(stockmodels.WALL_PIECES, 0.3, WALL_MAX)
-    # Road-side fences (roadfence.py): a lighter post fence, its own cap.
-    m["roadside_fence"] = pieces(stockmodels.ROADSIDE_FENCE_PIECES, 0.3, ROADSIDE_FENCE_MAX)
+    m["fence"] = pieces(stockmodels.FENCE_PIECES, 0.3)
+    m["wall"] = pieces(stockmodels.WALL_PIECES, 0.3)
+    # Road-side fences (roadfence.py): a lighter post fence.
+    m["roadside_fence"] = pieces(stockmodels.ROADSIDE_FENCE_PIECES, 0.3)
     # Guard rails (guardrails.py): where a main road has a drop of drop_m
     # beside it. Bohemia's own Everon barrier is stockmodels.GUARDRAIL_ALT.
-    m["guardrail"] = pieces(stockmodels.GUARDRAIL_PIECES, 0.25, 3000, drop_m=3.0)
+    m["guardrail"] = pieces(stockmodels.GUARDRAIL_PIECES, 0.25, drop_m=3.0)
     # Power: a pole at each mapped pole and every spacing_m between them.
     for key, (pole, spacing, gen) in stockmodels.POWER.items():
         m[key] = {"prefab": pole, "spacing_m": spacing, "yaw_offset": 0.0,
                   "scale": 1.0, "wire_generator": gen}
-    m["power_pole"]["max"] = POLE_MAX        # all poles of the map together
     # Single structures and camp furniture (objects/sites.csv). No "fireplace":
     # the game's only one burns from the start (stockmodels.FIREPLACE_LIT).
     for key, res in stockmodels.SITES.items():
@@ -373,17 +359,49 @@ def _profile_part(profile) -> dict:
     entries = {MAPPING_ALIASES.get(k, k): dict(v)
                for k, v in (p.get("mapping") or {}).items() if isinstance(v, dict)}
     settings = dict(p.get("settings") or {})
-    for key in ("power_wires", "building_entity_budget", "handplaced_max"):
+    for key in ("power_wires", "building_entity_budget", "handplaced_max", "limits"):
         if key in p:
             settings[key] = p[key]
     return {"mapping": entries, "settings": settings}
+
+
+# The count limits every mapping file of a build before 2026-12-15 holds without
+# anyone having set them: resolve_mapping takes them for no limit.
+_OLD_MAX = {"fence": 6000, "wall": 1500, "roadside_fence": 3000, "guardrail": 3000,
+            "power_pole": 1500}
+_OLD_SETTINGS = {"building_entity_budget": 60000, "handplaced_max": 3000}
+# limit (limits.py) -> the mapping entry whose "max" sets it for one class
+_ENTRY_OF = {"fences": "fence", "walls": "wall", "roadside_fences": "roadside_fence",
+             "guardrails": "guardrail", "power_poles": "power_pole"}
+_SETTING_OF = {"building_entities": "building_entity_budget", "handplaced": "handplaced_max"}
+
+
+def limit_of(mapping, name):
+    """The count limit `name` (limits.OBJECT_LIMITS) of a mapping, or None for
+    no limit. A class's own setting (its entry's "max",
+    _settings.building_entity_budget, _settings.handplaced_max) wins over
+    _settings.limits, also when it says none. ValueError for a wrong value."""
+    settings = (mapping or {}).get("_settings") or {}
+    entry = (mapping or {}).get(_ENTRY_OF.get(name)) or {}
+    if "max" in entry:
+        return count_limit(entry["max"], f'the "max" of {_ENTRY_OF[name]}')
+    own = _SETTING_OF.get(name)
+    if own and settings.get(own) is not None:
+        return count_limit(settings[own], f"_settings.{own}")
+    return check_limits(settings.get("limits"), "_settings.limits").get(name)
+
+
+def mapping_limits(mapping) -> dict:
+    """Every count limit in force in a mapping, {} for none."""
+    got = {name: limit_of(mapping, name) for name in OBJECT_LIMITS}
+    return {k: v for k, v in got.items() if v is not None}
 
 
 def resolve_mapping(out_dir, profile=None) -> Mapping:
     """The mapping for an export into out_dir: the built-in models, then the
     entries the user changed in out_dir's prefab_mapping.json, then what the
     profile sets (`output.objects`: `mapping`, `power_wires`,
-    `building_entity_budget`).
+    `building_entity_budget`; `limits`: the profile's output.limits).
 
     profile: the profile's `output.objects` dict. None (a re-pick, the guard
     rails: no profile at hand) means what the profile set at the last export.
@@ -395,13 +413,24 @@ def resolve_mapping(out_dir, profile=None) -> Mapping:
     untouched entry follows a newer built-in mapping. A file from before that
     snapshot existed: an entry is the user's when its prefab is filled in.
 
-    A prefab_mapping.json that does not parse raises MappingError."""
+    The count limits a file from before 2026-12-15 holds because every export
+    wrote them (_OLD_MAX, _OLD_SETTINGS) are not the user's and are dropped;
+    a limit the user changed stays.
+
+    A prefab_mapping.json that does not parse, or holds a count limit that is
+    no number, raises MappingError."""
     mapping = Mapping(default_mapping())
     old = _read_json(os.path.join(out_dir, MAPPING_FILE), must_parse=True)
     snap = _read_json(os.path.join(out_dir, MAPPING_DEFAULTS_FILE))
     part = _profile_part((snap or {}).get("_profile") if profile is None else profile)
+    snap_settings = (snap or {}).get("_settings") or {}
+    limits = {}
     for key, value in ((old or {}).get("_settings") or {}).items():
-        if snap is None or value != (snap.get("_settings") or {}).get(key):
+        if key == "limits" and isinstance(value, dict):
+            was = snap_settings.get("limits") or {}
+            limits = {k: v for k, v in value.items() if k not in was or v != was[k]}
+        elif (value != snap_settings.get(key) if snap is not None
+              else value != _OLD_SETTINGS.get(key)):
             mapping["_settings"][key] = value
     for key, entry in (old or {}).items():
         if key.startswith("_") or not isinstance(entry, dict):
@@ -411,11 +440,21 @@ def resolve_mapping(out_dir, profile=None) -> Mapping:
         else:
             changed = bool(_models(entry)) and not _is_placeholder(_models(entry)[0])
         if changed:
-            mapping[MAPPING_ALIASES.get(key, key)] = dict(entry)
+            name, entry = MAPPING_ALIASES.get(key, key), dict(entry)
+            if name in _OLD_MAX and entry.get("max") == _OLD_MAX[name] and (
+                    snap is None or (snap.get(key) or {}).get("max") == entry["max"]):
+                del entry["max"]             # the old built-in limit, not an edit
+            mapping[name] = entry
     for key, entry in part["mapping"].items():
         mapping[key] = dict(entry)
     mapping["_settings"].update(part["settings"])
+    mapping["_settings"]["limits"] = {**limits, **(part["settings"].get("limits") or {})}
     mapping.profile = part
+    try:
+        mapping_limits(mapping)
+    except ValueError as e:
+        raise MappingError(f"error: {os.path.join(out_dir, MAPPING_FILE)}: {e}. "
+                           "Nothing was written.") from None
     return mapping
 
 
@@ -885,7 +924,8 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
     pivot), yaw (deg), scale, area_m2, bucket, model, nested, poly (the
     footprint). Left out, and counted in `dropped` (a dict): footprints off the
     map, under MIN_FOOTPRINT_M2, or touching an `exclude` geometry (a structure
-    placed from sites.csv), and the smallest buildings over the entity `budget`.
+    placed from sites.csv), and the smallest buildings over the entity `budget`
+    (None: no limit).
 
     Over the budget, buildings first take plainer models (see pick_building's
     `lean`). A model that would stand in its neighbour or on a road (`roads`,
@@ -893,7 +933,7 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
     placed by hand) is fitted again inside its own outline. `notes` (a dict)
     gets the counts: `plainer`, `refitted`."""
     mapping = mapping or DEFAULT_MAPPING
-    budget = BUILDING_ENTITY_BUDGET if budget is None else budget
+    budget = float("inf") if budget is None else budget
     dropped = {} if dropped is None else dropped
     notes = {} if notes is None else notes
     fps = []
@@ -1402,7 +1442,8 @@ def _cap_lines(per_line, cap, near):
 def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=None,
                    notes=None):
     """Fence or wall pieces along each line of gdf (see walk_pieces), clipped
-    to the map and capped at `cap` (the entry's "max" when it has one).
+    to the map and held to `cap` pieces (the entry's "max" when it has one;
+    None: no limit).
 
     roads (a _Roads): a line is opened where it crosses a road or trail, as
     wide as the road plus a margin, so a mapped gate or cattle grid does not
@@ -1418,8 +1459,8 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
     pieces = _entry_pieces(entry)
     if not pieces:
         return []
-    cap = (entry or {}).get("max", cap)
-    if cap is not None and int(cap) <= 0:
+    cap = count_limit((entry or {}).get("max", cap), f'the "max" of {kind}')
+    if cap == 0:
         return []                                # "max": 0 turns the class off
     tol = (entry or {}).get("slope_tol_m")
     inside = box(*area.bounds)
@@ -1584,7 +1625,7 @@ def power_instances(lines, nodes, area, reg, mapping, *, cap=None, roads=None, n
     into many ways that share their end poles.
 
     cap: poles of the whole map, lines and loose together (default: the
-    power_pole entry's "max", else POLE_MAX). Over it the filled-in spans
+    power_poles limit of the mapping, else none). Over it the filled-in spans
     widen, then every k-th pole is kept. A filled-in pole that would stand on
     a road (`roads`, a _Roads) slides along its line until it is clear.
     `notes` (a dict) gets `left_out` and `moved_off_road`."""
@@ -1593,7 +1634,7 @@ def power_instances(lines, nodes, area, reg, mapping, *, cap=None, roads=None, n
     from shapely.geometry import box
     notes = {} if notes is None else notes
     if cap is None:
-        cap = (mapping.get("power_pole") or {}).get("max", POLE_MAX)
+        cap = limit_of(mapping, "power_poles")
     left, bottom, _r, _t = area.bounds
     inside = box(*area.bounds)
     by_kind = {}
@@ -1831,12 +1872,14 @@ def site_instances(sites, area, reg, mapping, *, buildings=None, cap=None, roads
     (`waters`, a geometry) and stands on ground no steeper than
     CAMP_SLOPE_MAX; a camp site mapped as a point is moved up to
     CAMP_SHIFT_M for it, else left out. `notes` (a dict) gets `camp_moved`,
-    `camp_left_out`. cap: rows per map (default: SITE_MAX)."""
+    `camp_left_out`. cap: rows per map, and the mapping's camp_tables limit:
+    tables per camp ground (None: no limit)."""
     import shapely
     from shapely import STRtree
     from shapely.geometry import Point
     notes = {} if notes is None else notes
-    cap = SITE_MAX if cap is None else cap
+    cap = limit_of(mapping, "sites") if cap is None else cap
+    camp_max = limit_of(mapping, "camp_tables")
     left, bottom, _r, _t = area.bounds
     rows, structures, seen = [], [], []
     if sites is None or len(sites) == 0:
@@ -1941,7 +1984,8 @@ def site_instances(sites, area, reg, mapping, *, buildings=None, cap=None, roads
             for poly in (geom.geoms if hasattr(geom, "geoms") else [geom]):
                 if poly.geom_type != "Polygon":
                     continue
-                n_sets = int(min(CAMP_SET_MAX, max(1, round(poly.area / CAMP_SET_M2))))
+                n_sets = max(1, round(poly.area / CAMP_SET_M2))
+                n_sets = n_sets if camp_max is None else min(camp_max, n_sets)
                 pc = poly.centroid
                 spots = _camp_spots(poly, n_sets, _hash(pc.x, pc.y), ok=camp_ok)
                 if not spots:
@@ -1963,6 +2007,10 @@ def write_object_csv(instances, path):
     Row: "prefab" PosX PosY PosZ Yaw Pitch Roll Scale  (Pitch=Roll=0).
     A file that already holds exactly these rows is not touched, so its time
     stays and a stopped Workbench build of the bundle can still be resumed."""
+    if isinstance(instances, ObjectRows):
+        text = "".join(instances.csv_chunks())
+        _write_if_changed(path, text)
+        return path
     text = "".join(f'"{it["prefab"]}" '
                    f'{it["x"]:.3f} {it["y"]:.3f} {it["z"]:.3f} '
                    f'{it["yaw"]:.3f} 0 0 {it["scale"]:g}\n' for it in instances)
@@ -2234,8 +2282,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     hrows, clear, cleared = [], hp.Clearance([]), {}
     if handplaced is not None:
         hrows, hrep = hp.instances(handplaced, area, reg.get("dem"),
-                                   cap=hp.handplaced_cap(settings.get("handplaced_max",
-                                                                      HANDPLACED_MAX)))
+                                   cap=limit_of(mapping, "handplaced"))
         clear = hp.Clearance([r["poly"] for r in hrows])
         c["handplaced"] = len(hrows)
         hp.write_rows(hrows, path(hp.CSV))
@@ -2278,12 +2325,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     binst = []
     if footprints is not None:
         dropped, bnotes = {}, {}
-        budget = settings.get("building_entity_budget")
+        budget = limit_of(mapping, "building_entities")
         hand_nested = (report.get("handplaced") or {}).get("nested_entities", 0)
-        if hand_nested:
+        if hand_nested and budget is not None:
             # the hand-placed buildings' doors and furniture count first
-            budget = max(0, int(BUILDING_ENTITY_BUDGET if budget is None else budget)
-                         - hand_nested)
+            budget = max(0, budget - hand_nested)
         binst = building_instances(
             footprints, area, reg, mapping, dropped=dropped, roads=roads, notes=bnotes,
             budget=budget,
@@ -2330,7 +2376,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
             continue
         lnotes = {}
         inst = line_instances(src[cls], area, reg, mapping.get(cls), kind=cls, near=near,
-                              cap=FENCE_MAX if cls == "fence" else WALL_MAX,
+                              cap=limit_of(mapping, cls + "s"),
                               roads=roads, notes=lnotes)
         if lnotes:
             notes[cls] = lnotes
@@ -2347,7 +2393,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
         rnotes = {}
         entry = mapping.get("roadside_fence") or mapping.get("fence")
         rinst = line_instances(src["roadside_fence"], area, reg, entry, kind="fence",
-                               cap=ROADSIDE_FENCE_MAX, roads=roads, notes=rnotes)
+                               cap=limit_of(mapping, "roadside_fences"), roads=roads, notes=rnotes)
         rinst = make_room("roadside_fence", rinst, shape_of=piece_shape)
         report["roadside_fences"] = {
             "lines": int(len(src["roadside_fence"])),
@@ -2413,12 +2459,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     b = notes.get("buildings") or {}
     over = (report.get("dropped") or {}).get("over_budget", 0)
     if b.get("plainer") or over:
-        budget = settings.get("building_entity_budget", BUILDING_ENTITY_BUDGET)
         print(f"           the buildings hold more doors, windows and furniture than the "
-              f"budget of {budget}: {b.get('plainer', 0)} took a plainer model"
+              f"limit of {limit_of(mapping, 'building_entities')}: {b.get('plainer', 0)} took a plainer model"
               + (f" and {over} of the smallest were left out" if over else "")
-              + ". Raise _settings.building_entity_budget in prefab_mapping.json "
-              "(or output.objects.building_entity_budget) for the full models.")
+              + ". Take the building_entities limit out (output.limits, or "
+              "_settings.limits in prefab_mapping.json) for the full models.")
     rf = report.get("roadside_fences")
     if rf:
         print(f"           {rf['pieces']} road-side fence pieces ({rf['lines']} lines, "
@@ -2426,12 +2471,12 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     for label, cap_note in (("mapped fence", (notes.get("fence") or {}).get("left_out_cap")),
                             ("road-side fence", (rf or {}).get("left_out_cap"))):
         if cap_note:
-            print(f"           {cap_note} {label} pieces left out: over the class's \"max\" "
-                  "in prefab_mapping.json")
+            print(f"           {cap_note} {label} pieces left out: over the class's "
+                  "limit (output.limits, or \"max\" in prefab_mapping.json)")
     pw = notes.get("power") or {}
     if pw.get("left_out"):
         print(f"           {pw['left_out']} power poles left out: the map holds more "
-              "than power_pole's \"max\" in prefab_mapping.json")
+              "than the power_poles limit")
     if report["placeholders"]:
         print(f"           {report['placeholders']} rows name a PLACEHOLDER: "
               f"put real prefab names in {report['files']['mapping']}")
@@ -2449,8 +2494,8 @@ def _print_handplaced(h, out_dir):
     if off:
         print(f"           {off} hand-placed rows lie off this map square and are left out")
     if h["over_cap"]:
-        print(f"           {h['over_cap']} hand-placed rows left out: over the cap of "
-              f"{h['cap']} (_settings.handplaced_max)")
+        print(f"           {h['over_cap']} hand-placed rows left out: over the limit of "
+              f"{h['cap']} (output.limits.handplaced)")
     if h["unknown_prefabs"]:
         print(f"           {sum(h['unknown_prefabs'].values())} hand-placed rows name a "
               f"prefab Biome Brain does not know ({len(h['unknown_prefabs'])} names): "
@@ -2495,7 +2540,9 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
     if not isinstance(out_cfg, dict):
         out_cfg = {}
     source = out_cfg.get("source", source)
-    mapping = resolve_mapping(out_dir, out_cfg)
+    from .limits import object_limits
+    limits = object_limits(profile)
+    mapping = resolve_mapping(out_dir, {**out_cfg, "limits": limits} if limits else out_cfg)
     if profile is not None:
         from .handplaced import record_source       # where the site files are
         record_source(out_dir, profile)
@@ -2695,7 +2742,8 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
             report["outcrops"] = orep
             print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
                   f"(headland {orep['pieces_by_place']['headland']}, shore "
-                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
+                  f"{orep['pieces_by_place']['shore']}"
+                  + (f"; limit {orep['cap']})" if orep["cap"] is not None else ")"))
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
@@ -2726,6 +2774,8 @@ def refresh_bundle_objects(bundle: str) -> dict:
     report.json and manifest.json."""
     report = place_bundle_objects(bundle)
     _update_bundle_report(bundle, report)
+    from .counts import refresh_totals
+    report["totals"] = refresh_totals(bundle)
     return report
 
 

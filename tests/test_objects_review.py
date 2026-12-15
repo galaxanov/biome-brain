@@ -122,9 +122,8 @@ def test_no_osm_keeps_what_the_last_export_read(tmp_path, monkeypatch):
         assert again["counts"][cls] == first["counts"][cls], cls
 
 
-def test_a_fence_entry_without_max_still_has_the_cap(monkeypatch):
+def test_a_fence_entry_without_max_takes_the_limit_of_the_settings():
     area = _area(1000)
-    monkeypatch.setattr(objects, "FENCE_MAX", 20)
     lines = _gdf([LineString([(E0 + 10, N0 + 10 + 10 * i), (E0 + 25, N0 + 10 + 10 * i)])
                   for i in range(10)])                  # 5 pieces each, 50 in all
     src = {"fence": lines, "wall": lines.iloc[0:0], "buildings": None, "site": None,
@@ -134,18 +133,26 @@ def test_a_fence_entry_without_max_still_has_the_cap(monkeypatch):
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         rep = objects.place_objects(src, area, _reg(area), objects.Mapping(m), d)
-    assert 0 < rep["counts"]["fence"] <= 20
+        assert rep["counts"]["fence"] == 50                  # no limit by default
+        m["_settings"]["limits"] = {"fences": 20}
+        rep = objects.place_objects(src, area, _reg(area), objects.Mapping(m), d)
+        assert 0 < rep["counts"]["fence"] <= 20
+        m["fence"]["max"] = "none"                           # the class's own setting wins
+        rep = objects.place_objects(src, area, _reg(area), objects.Mapping(m), d)
+        assert rep["counts"]["fence"] == 50
 
 
-def test_site_cap(monkeypatch):
+def test_site_cap():
     area = _area(1000)
     pts = [Point(E0 + 20 + 15 * (i % 50), N0 + 20 + 15 * (i // 50)) for i in range(120)]
     rows, _s = site_instances(_gdf(pts, kind=["picnic_table"] * 120), area, _reg(area),
                               objects.default_mapping(), cap=50)
     assert len(rows) == 50
-    monkeypatch.setattr(objects, "SITE_MAX", 30)
-    rows, _s = site_instances(_gdf(pts, kind=["picnic_table"] * 120), area, _reg(area),
-                              objects.default_mapping())
+    m = objects.default_mapping()
+    rows, _s = site_instances(_gdf(pts, kind=["picnic_table"] * 120), area, _reg(area), m)
+    assert len(rows) == 120
+    m["_settings"]["limits"] = {"sites": 30}
+    rows, _s = site_instances(_gdf(pts, kind=["picnic_table"] * 120), area, _reg(area), m)
     assert len(rows) == 30
 
 
@@ -176,7 +183,7 @@ def test_the_export_says_when_buildings_got_plainer(tmp_path, monkeypatch, capsy
     objects.export_objects(_reg(area), area, _Prof({"building_entity_budget": 5}),
                            str(tmp_path / "o"), source="osm")
     out = capsys.readouterr().out
-    assert "building_entity_budget" in out and "plainer" in out
+    assert "building_entities limit" in out and "plainer" in out
 
 
 def test_a_model_takes_most_of_its_outline():
