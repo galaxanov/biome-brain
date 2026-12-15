@@ -89,6 +89,10 @@ def _present(bundle_dir: str):
     items.append(("Roads + trails", has("roads.layer"),
                   f"roads.layer ({roads.get('splines', '?')} splines)"
                   if has("roads.layer") else "roads.layer (run with --roads)"))
+    marks = (j.get("roads") or {}).get("markings") or {}
+    if has("road_markings.layer") and marks.get("lines"):
+        items.append(("Painted road lines", True,
+                      f"road_markings.layer ({marks['lines']} lines)"))
     items.append(("Buildings", has("objects/buildings.csv"),
                   f"objects/buildings.csv ({objs.get('buildings', '?')})"
                   if has("objects/buildings.csv") else "objects/buildings.csv (--objects)"))
@@ -201,8 +205,10 @@ def build_sheet(bundle_dir: str) -> str:
              "`handoff/surface_layers.json` (base first).")
     L.append("5. Load `roads.layer`; drag a `RoadGeneratorEntity` onto each spline "
              "as a direct child (never nest it in the file - it hangs the editor at "
-             "4%). After the roads edit terrain, **Manage -> Rebuild Height Map** "
-             "(or Bake Selection).")
+             "4%). A line that gives `width:` needs that RoadWidth on its "
+             "generator. `road_markings.layer` holds the painted lines the same "
+             "way (one runway line generator per spline). After the roads edit "
+             "terrain, **Manage -> Rebuild Height Map** (or Bake Selection).")
     L.append("6. Feed the `objects/*.csv` to the Object Import Tool: buildings, fences, "
              "walls, power poles, guard rails and sites already name models that "
              "ship with the game. To use other models, edit "

@@ -448,7 +448,7 @@ try {
                 Step "tile $tag ($x0..$x1 m east, $z0..$z1 m north)"
                 $t = Get-Date
                 $report = @((Call BB_Import @{ BundleDir = $src; Heights = $false; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation; Tile = $tag; TileRect = "$x0 $z0 $x1 $z1" } -TimeoutMs ($TileTimeoutMinutes * 60000)) -split "`n")
-                $report | Where-Object { $_ -match '^(OK: )?(tile|roads:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } | Write-Host
+                $report | Where-Object { $_ -match '^(OK: )?(tile|roads:|road lines:|rivers:|vegetation:|objects:)' -and $_ -notmatch 'clipped to the map edge' } | Write-Host
                 $made = Get-TileChanges $report
                 if ($made.Total -eq 0) {
                     # open sea or an empty corner: nothing was made or removed,

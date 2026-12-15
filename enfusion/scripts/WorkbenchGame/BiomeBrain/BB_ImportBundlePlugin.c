@@ -153,6 +153,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		if (m_bRoads)
 		{
 			features.ImportRoads(dir + "/roads.layer", layerId);
+			features.ImportRoadMarkings(dir + "/road_markings.layer", layerId);
 			features.ImportRivers(dir + "/rivers.layer", layerId);
 		}
 		if (m_bVegetation)

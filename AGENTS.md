@@ -136,7 +136,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      barrier pieces (12, 6, 3 m) beside motorway, trunk, primary and secondary
      roads where the ground within 6 m of the paved edge lies over 3 m
      (`guardrail.drop_m`) under the road, in runs of 24 m or more, open where
-     another road joins, none on bridges. At most 3,000 pieces
+     another road joins, none on bridges. The paved edge of the drop search
+     is the class's own stock generator (Highway 1: 4 m off the centre), not
+     the drawn asphalt, while the rail stands 0.75 m off the drawn asphalt
+     (5.75 m on the 10 m wide striped Highway 1). At most 3,000 pieces
      (`guardrail.max`; over that the drop is raised 0.5 m at a time). A mapped
      `barrier=guard_rail` is laid as mapped. With no rail the file is written
      empty (not deleted), so an `-Update` build does not place the old rails
@@ -457,6 +460,39 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    at import; only a hand import needs a `RoadGeneratorEntity` dragged onto
    each spline. Uses `sources.roads`, so set that
    to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
+   **Painted lines** (with `--roads`). Main roads are striped with the
+   game's own line generators, as splines of their own in
+   `out/<profile>/road_markings.layer` (`Road_<n>_<kind><k>`, in the world
+   `BB_Road_*`, so `-Update` and `Remove-BiomeBrainImport.ps1` take them);
+   `Build-EnfusionMap.ps1` imports them after the roads. `primary` and `trunk`
+   (Highway 1) take `RG_Road_Asphalt_E_01` at RoadWidth 10 (8.85 m of
+   asphalt; was `E_02` at 8 m) with a double yellow centre (two
+   `RG_Runway_Line50_01_Yellow`, 0.12 m wide, 0.12 m apart) and white edge
+   lines (`RG_Runway_Line50_01`, 0.15 m, 3.675 m out). `secondary` gets a
+   double yellow centre, `tertiary` a single one, `motorway` white edges;
+   residential and unclassified keep the dashed `E_01_DashedLine`. A one-way
+   road has no centre line and a yellow edge on the left of its travel
+   (OSM `-1`/Geofabrik `T` run against the line). Side roads are drawn
+   narrower than Highway 1 (`roadlayer.ROAD_WIDTH_M`: secondary RoadWidth 8,
+   tertiary, residential, unclassified and links 7, living_street 6; stock
+   was 12): the plugin sets RoadWidth from the `| width: <m> |` of a road's
+   roads.layer line, before `fq:`. Lines open where another road (not a foot
+   trail, track or cycleway) meets them, over its drawn asphalt plus 2 m
+   each side, where its centreline crosses that line: the edge on its side,
+   every line where a road crosses (none under or over a bridge, tunnel or
+   another OSM layer). The next way of the same class within 45 degrees of
+   straight goes on as the same road, its lines joined; lines stop 2 m short
+   of a dead end. A side road with its own painted lines
+   (`E_01_DashedLine`) that ends on a striped road stops at that road's
+   asphalt edge (less 0.3 m), so its white lines do not cross the highway's
+   lane. A profile changes it per class with
+   `output.road_stripes: {primary: {centre: double_yellow|yellow|none,
+   edges: white|none, road: <asphalt RG_Road_*>, road_width_m: <m>},
+   tertiary: false}`, or `output.road_stripes: false` for no lines (Highway 1
+   then is `E_02` again). `objects/roads_reference.csv` has
+   `generator_width_m` and `markings` per road. Guard rails and the objects
+   kept off roads follow the drawn width. Point Sur, 2 km window: 10 lines
+   on 2.6 km of Highway 1 (20 entities); about 180 lines on the 20 km map.
 
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and

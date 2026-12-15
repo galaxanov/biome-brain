@@ -420,7 +420,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         rrep = write_roads_layer(
             rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
             ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
-            guardrails=False)
+            guardrails=False, stripes=(profile.output or {}).get("road_stripes"))
         report["roads"] = rrep
     if want_roads or want_objects:
         from .objects import write_road_lines
