@@ -55,8 +55,11 @@ BEACH_DEFAULTS = {
     "seam_slope": 0.06,         # waterline ramp (m per m)
     "seam_max_raise_m": 1.5,    # never raise the sea floor more than this
     "seam_reach_m": 30.0,       # ...nor farther than this from the sand
+    "toe_slope": 0.1,           # sand by the sea held under this slope from the water
 }
 SEAM_SMOOTH_M = 3.0             # the waterline ramp's raise is smoothed over this
+TOE_REACH_M = 10.0              # the toe reaches this far up the sand...
+TOE_MAX_LOWER_M = 0.6           # ...and lowers it by at most this
 SEA_UNDER_M = 0.05              # sea cells stay at least this far under the game's ocean
 LAND_OVER_M = 0.05              # an inland hollow under sea_level_m stays this far over it
 
@@ -156,7 +159,7 @@ def shore_cells(land, ocean, sand):
     return land & sand & ndimage.binary_dilation(ocean, structure=np.ones((3, 3), bool))
 
 
-def seam_ramp(z, land, ocean, sand, cell_m, cfg):
+def seam_ramp(z, land, ocean, sand, cell_m, cfg, ceiling=None):
     """Sea cells next to a sand shore raised toward a ramp falling
     cfg['seam_slope'] from the nearest shore cell's height (see the module
     text): by at most seam_max_raise_m, fading out toward seam_reach_m, and
@@ -173,7 +176,10 @@ def seam_ramp(z, land, ocean, sand, cell_m, cfg):
     near_shore = shore[idx[0], idx[1]]
     edge = z[idx[0], idx[1]]
     reach = cfg["seam_reach_m"]
-    want = np.clip(edge - cfg["seam_slope"] * d - z, 0.0, cfg["seam_max_raise_m"])
+    ramp = edge - cfg["seam_slope"] * d
+    if ceiling is not None:                   # the sea stays sea
+        ramp = np.minimum(ramp, ceiling)
+    want = np.clip(ramp - z, 0.0, cfg["seam_max_raise_m"])
     t = np.clip(d / max(reach, 1e-6), 0.0, 1.0)
     fade = 1.0 - t * t * (3.0 - 2.0 * t)
     r = np.where(ocean & near_shore, want * fade, 0.0).astype("float32")
@@ -182,6 +188,9 @@ def seam_ramp(z, land, ocean, sand, cell_m, cfg):
     num = ndimage.gaussian_filter(r, sig)
     den = ndimage.gaussian_filter(oc, sig)
     rs = np.where(ocean & (den > 1e-3), num / np.maximum(den, 1e-3), 0.0)
+    # the smoothing would pull the ramp down at the waterline itself (a step
+    # again); keep the full ramp there, the smoothed one only spills sideways
+    rs = np.maximum(rs, r)
     rs = np.minimum(rs, np.maximum(edge - z, 0.0))        # never over the shore
     up = ocean & (rs > 0.005)
     out = z.copy()
@@ -207,22 +216,14 @@ def to_zero(z, ocean, sea_level_m, top_m):
 def shore_heights(dem, land, ocean, cell_m, profile, *, biome_id=None, reg=None,
                   ndvi=None, rgb=None, log=print):
     """The heightmap's heights for a profile with output.beach and/or
-    terrain.ocean.sea_to_zero_m: the waterline ramp on sand shores, then the
-    move of the sea_level_m line to 0 m. Returns (heights, report); the input
+    terrain.ocean.sea_to_zero_m: the move of the sea_level_m line to 0 m, then
+    the waterline ramp on sand shores, held SEA_UNDER_M under the sea level. Returns (heights, report); the input
     unchanged (and an empty report) when the profile sets neither."""
     cfg = beach_settings(getattr(profile, "output", None))
     top = sea_to_zero_m(profile.raw)
     rep = {}
     z = np.asarray(dem, "float32")
-    if cfg and biome_id is not None and reg is not None:
-        sand = sand_mask(biome_id, reg, ndvi, cfg, rgb)
-        z2, up = seam_ramp(z, land, ocean, sand, cell_m, cfg)
-        if up.any():
-            rep["seam_cells"] = int(up.sum())
-            rep["seam_mean_raise_m"] = round(float((z2 - z)[up].mean()), 3)
-            log(f"  beach  : waterline ramp on {int(up.sum())} sea cells by sand "
-                f"(mean raise {rep['seam_mean_raise_m']} m)")
-        z = z2
+    sea = 0.0
     if top:
         ocean_cfg = (profile.raw.get("terrain") or {}).get("ocean") or {}
         sea = float(ocean_cfg.get("sea_level_m", 0.0))
@@ -230,6 +231,37 @@ def shore_heights(dem, land, ocean, cell_m, profile, *, biome_id=None, reg=None,
         rep["sea_to_zero"] = {"sea_level_m": sea, "top_m": top}
         log(f"  beach  : heights moved so {sea} m is the game's sea level (0 m), "
             f"blended up to {top} m")
+        sea = 0.0
+    if cfg and biome_id is not None and reg is not None:
+        # the ramp in the heights the game gets, held under its sea level
+        sand = sand_mask(biome_id, reg, ndvi, cfg, rgb)
+        if not top:
+            sea = float(((profile.raw.get("terrain") or {}).get("ocean") or {})
+                        .get("sea_level_m", 0.0))
+        z2, up = seam_ramp(z, land, ocean, sand, cell_m, cfg, ceiling=sea - SEA_UNDER_M)
+        if up.any():
+            rep["seam_cells"] = int(up.sum())
+            rep["seam_mean_raise_m"] = round(float((z2 - z)[up].mean()), 3)
+            log(f"  beach  : waterline ramp on {int(up.sum())} sea cells by sand "
+                f"(mean raise {rep['seam_mean_raise_m']} m)")
+        z = z2
+        # the sand's own toe: the lidar's edge stands 0.2-0.5 m over the sea
+        # (its water surface on the survey day); sand within reach of the sea
+        # is held under a toe_slope line from the sea's edge, so the beach
+        # runs into the water instead of ending on a small step
+        if cfg.get("toe_slope", 0) > 0:
+            from scipy import ndimage
+            d = ndimage.distance_transform_edt(~ocean) * cell_m - 0.5 * cell_m
+            toe = sea + np.maximum(cfg["toe_slope"] * d, LAND_OVER_M)
+            low = land & sand & (z > toe) & (d < TOE_REACH_M)
+            if low.any():
+                # fully at the water, not at all TOE_REACH_M up the beach, and
+                # never more than TOE_MAX_LOWER_M: a bluff by the water stays
+                w = np.clip(1.0 - d / TOE_REACH_M, 0.0, 1.0)
+                cut = np.minimum(z - toe, TOE_MAX_LOWER_M) * w
+                rep["toe_cells"] = int(low.sum())
+                rep["toe_mean_lower_m"] = round(float(cut[low].mean()), 3)
+                z = np.where(low, z - cut, z).astype("float32")
     return z, rep
 
 
@@ -496,6 +528,14 @@ def write_beach_props(bundle, area, profile, *, biome_id, reg, ndvi=None, rgb=No
     from .objects import bundle_ground, write_object_csv
     z = bundle_ground(bundle, area)
     sand = sand_mask(biome_id, reg, ndvi, cfg, rgb)
+    # all the sand the ground paint shows (the beach band and the bare coast
+    # of enfusion's own rules too), so nothing stands on any painted sand
+    png = os.path.join(bundle, "handoff", "surface_sand.png")
+    if os.path.exists(png):
+        from PIL import Image
+        painted = np.asarray(Image.open(png)) > 0
+        if painted.shape == sand.shape:
+            sand = sand | (painted & reg["land"])
     bed = reg.get("road_bed")
     open_sand = sand & ~(bed.astype(bool) if bed is not None and bed.shape == sand.shape else False)
     odir = os.path.join(bundle, "objects")

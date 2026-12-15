@@ -211,6 +211,33 @@ def test_shore_heights_for_carmel():
     assert out[0, -1] == pytest.approx(z[0, -1])           # 4.1 m: over top_m
 
 
+def test_the_ramp_runs_under_the_games_sea_level():
+    """Carmel: lidar edge at 1.16 m, CoNED at 0 m, sea level 1.0 m. In the
+    game's heights the edge is 0.21 m; the sea by it must stay under 0 and
+    meet it with no more than the 0.26 m left between 0.21 and -0.05."""
+    p = load_profile(os.path.join(ROOT, "profiles", "carmel.yaml"))
+    n = 40
+    z = np.zeros((8, n), "float32")
+    z[:, 20:] = 1.16 + 0.05 * np.arange(n - 20)[None, :]
+    z[:, :20] = 0.0
+    land = z >= 1.0
+    bid = np.zeros(z.shape, "uint8")
+    reg = {"land": land, "ocean": ~land, "dem": z, "elev": z,
+           "dist_coast_m": np.where(land, 40.0, 0.0).astype("float32"),
+           "developed": np.zeros(z.shape, bool)}
+    ndvi = np.where(land, -0.02, 0.0).astype("float32")
+    rgb = np.full(z.shape + (3,), 240, "uint8")
+    out, rep = BE.shore_heights(z, land, ~land, 2.0, p, biome_id=bid, reg=reg,
+                                ndvi=ndvi, rgb=rgb, log=lambda *a: None)
+    assert rep["seam_cells"] > 0
+    assert (out[~land] <= -BE.SEA_UNDER_M + 1e-6).all()
+    assert out[4, 20] == pytest.approx(0.11, abs=0.01)    # the toe: 0.1 x 1 m, 0.9 of it
+    assert out[4, 20] - out[4, 19] < 0.2
+    assert rep["toe_cells"] > 0
+    assert (out[4, 20:] > 0).all()                         # the land stays land
+    assert (np.diff(out[4, 10:21]) >= -1e-6).all()
+
+
 # --------------------------------------------------------------------------- #
 # the satellite map's shore
 # --------------------------------------------------------------------------- #
