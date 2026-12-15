@@ -540,7 +540,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
    Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
    River, three side roads), 33 pieces and 68 pillars (about 100 entities).
-   Not yet seen in Workbench or the game.
+   A road that ends on a deck carries `| flush: start|end|start+end |` in its
+   `roads.layer` line: the import gives that end no end piece, so the asphalt
+   runs up to the deck instead of fading out 4 m before it.
    A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
    Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
    `_Arch`, `_North`) take the place of the deck pieces and piers in
@@ -549,8 +551,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    default for a bridge way with both ends within 30 m of the real ones;
    `output.bridges.models: {bixby: false}` (or `models: false`) gives the stock
    deck. The model is used only when its three `.xob` files are in
-   `enfusion/addon` and the prefabs name them; until then the bridge is the
-   stock viaduct and `report.json` `roads.bridges.models_not_imported` says so.
+   `enfusion/addon` and the prefabs name them (they are, since 15 December
+   2026; seen in the game); without them the bridge is the stock viaduct and `report.json` `roads.bridges.models_not_imported` says so.
    Build and import steps: `docs/bixby-bridge.md`.
 
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
@@ -701,7 +703,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Update-Atmosphere.ps1 -AddonDir <dir> -World <name> [-Weather
    ca-coast-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
    [-Fog "Key=value,..."] [-NoOcean] [-WhatIf] [-Force]` puts this checkout's
-   weather and ocean files into a built world and sets its weather, in seconds:
+   weather and ocean files into a built world and sets its weather, in seconds
+   (and gives its terrain the physics preset `Terrain` where it has none: cars
+   cannot drive in a world built before 15 December 2026):
    it copies the files and edits a few keys of the world's `.layer` text.
    Workbench and the game must be closed (`-Force`: neither has this addon
    open); what it replaces is backed up (the first backup and the newest

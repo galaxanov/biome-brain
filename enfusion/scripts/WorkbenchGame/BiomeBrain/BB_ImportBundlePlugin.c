@@ -227,6 +227,18 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 				PrintFormat("[BiomeBrain] moved GenericTerrainEntity from %1 to 0,0,0", pos);
 			}
 		}
+		// the physics layers every stock terrain has (GenericTerrain_Default.et). A
+		// bare GenericTerrainEntity has none: people stand on it, but the wheels
+		// of vehicles find no ground and no car can drive.
+		string preset;
+		terrain.Get("LayerPreset", preset);
+		if (preset.IsEmpty())
+		{
+			if (api.SetVariableValue(terrain, null, "LayerPreset", "Terrain"))
+				Print("[BiomeBrain] terrain: LayerPreset set to Terrain (vehicles can drive)");
+			else
+				Print("[BiomeBrain] terrain: could not set LayerPreset to Terrain: vehicles will not drive", LogLevel.WARNING);
+		}
 		api.EndEntityAction("Biome Brain terrain entity");
 		api.SetEntitySelection(terrain);
 		return true;

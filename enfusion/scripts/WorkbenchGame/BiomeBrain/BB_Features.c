@@ -86,11 +86,15 @@ class BB_FeatureImporter
 	}
 
 	//! True if x,z is in the current tile (always, with no tile). A tile's
-	//! east and north edges belong to the next tile, except at the map edge.
+	//! east and north edges belong to the next tile, except at the map edge. A
+	//! point a little off the map (a painted line beside a road that starts on
+	//! the edge) belongs to the edge tile: no tile took it before.
 	bool InTile(float x, float z)
 	{
 		if (m_sTile.IsEmpty())
 			return true;
+		x = Math.Clamp(x, 0, m_fMapSize);
+		z = Math.Clamp(z, 0, m_fMapSize);
 		bool inX = x >= m_fTX0 && (x < m_fTX1 || m_fTX1 >= m_fMapSize);
 		bool inZ = z >= m_fTZ0 && (z < m_fTZ1 || m_fTZ1 >= m_fMapSize);
 		return inX && inZ;
@@ -644,6 +648,7 @@ class BB_FeatureImporter
 		float width;
 		vector origin;
 		bool inEntity, deck;
+		string flush = ""; // "start", "end", "start+end": the ends that meet a bridge deck
 		ref array<vector> pts = {};
 		array<float> nums = {};
 		while (f.ReadLine(line) >= 0)
@@ -655,12 +660,21 @@ class BB_FeatureImporter
 				// nothing reshapes the canyon; ImportBridges lays the deck itself
 				if (inEntity && deck)
 					decks++;
-				else if (inEntity && CreateRoad(name, prefab, width, origin, pts, layerId, generators))
+				else if (inEntity && CreateRoad(name, prefab, width, origin, pts, layerId, generators, flush))
 					splines++;
 				else if (inEntity)
 					failed++;
 				inEntity = true;
 				deck = t.Contains("| bridge: deck");
+				flush = "";
+				int fl = t.IndexOf("| flush: ");
+				if (fl >= 0)
+				{
+					flush = t.Substring(fl + 9, t.Length() - fl - 9);
+					int bar = flush.IndexOf("|");
+					if (bar >= 0)
+						flush = flush.Substring(0, bar);
+				}
 				pts.Clear();
 				origin = vector.Zero;
 				array<string> tok = {};
@@ -696,7 +710,7 @@ class BB_FeatureImporter
 		}
 		if (inEntity && deck)
 			decks++;
-		else if (inEntity && CreateRoad(name, prefab, width, origin, pts, layerId, generators))
+		else if (inEntity && CreateRoad(name, prefab, width, origin, pts, layerId, generators, flush))
 			splines++;
 		else if (inEntity)
 			failed++;
@@ -1023,7 +1037,7 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateRoad(string name, string prefab, float width, vector origin, array<vector> pts, int layerId, inout int generators)
+	protected bool CreateRoad(string name, string prefab, float width, vector origin, array<vector> pts, int layerId, inout int generators, string flush = "")
 	{
 		if (pts.Count() < 2)
 			return false;
@@ -1054,13 +1068,18 @@ class BB_FeatureImporter
 			if (r > 0)
 				piece = name + "_" + (r + 1).ToString();
 			if (runs[r].Count() >= 2)
-				CreateRoadPiece(Tagged(piece), prefab, width, runs[r], layerId, generators);
+			{
+				// flush: the road's own first/last point only, not a cut at the map edge
+				bool first = flush.Contains("start") && vector.DistanceXZ(runs[r][0], world[0]) < 0.2;
+				bool last = flush.Contains("end") && vector.DistanceXZ(runs[r][runs[r].Count() - 1], world[world.Count() - 1]) < 0.2;
+				CreateRoadPiece(Tagged(piece), prefab, width, runs[r], layerId, generators, first, last);
+			}
 		}
 		return true;
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateRoadPiece(string name, string prefab, float width, array<vector> world, int layerId, inout int generators)
+	protected bool CreateRoadPiece(string name, string prefab, float width, array<vector> world, int layerId, inout int generators, bool flushStart = false, bool flushEnd = false)
 	{
 		// anchor at the first point, on the ground
 		vector p0 = world[0];
@@ -1095,7 +1114,30 @@ class BB_FeatureImporter
 		generators++;
 		if (width > 0)
 			SetRoadWidth(gen, width, name);
+		if (flushStart)
+			NoEndPiece(gen, "BeginningPiece", name);
+		if (flushEnd)
+			NoEndPiece(gen, "EndPiece", name);
 		return true;
+	}
+
+	//------------------------------------------------------------------------
+	//! No fade-out segment at a road's end that meets a bridge deck ("flush:" in
+	//! roads.layer): the stock asphalt thins out over its last 4 m, which left a
+	//! strip of dirt before the deck.
+	protected void NoEndPiece(IEntitySource gen, string key, string name)
+	{
+		bool done = false;
+		for (int c = 0; c < gen.GetNumChildren(); c++)
+		{
+			IEntitySource ch = gen.GetChild(c);
+			if (ch && ch.GetClassName() == "RoadEntity" && m_API.SetVariableValue(ch, null, key, "none"))
+				done = true;
+		}
+		if (done)
+			Print("roads: " + name + " meets a bridge deck, no fade at its " + key);
+		else
+			Note("roads: could not set the " + key + " of " + name);
 	}
 
 	//------------------------------------------------------------------------

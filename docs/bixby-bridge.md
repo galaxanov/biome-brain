@@ -1,7 +1,8 @@
 # Bixby Creek Bridge model
 
 Biome Brain's first model of its own. Built by script from the real bridge's
-measures; no model file is kept in the repo.
+measures. The imported models (`.xob`) are kept in `enfusion/addon`, the FBX
+files are not.
 
 | File | What it is |
 |---|---|
@@ -43,42 +44,53 @@ Triangles, LOD 0 / 1 / 2 / 3: South 7,252 / 2,364 / 612 / 208; Arch 19,032 /
 (preset Building; 500 / 1,276 / 730) and `UTM_<name>_FireGeo` (FireView;
 2,236 / 5,632 / 4,106).
 
-## Workbench import, in order
+## Workbench import, as it was done
 
-Nothing below has been done yet.
+Done on 14 and 15 December 2026 in the addon `bixby test`. The same steps serve
+any later model.
 
-1. Copy `enfusion/addon/*` into a test addon. Run the build with `--fbx` into
-   that addon's `Assets/Structures/BiomeBrain/BixbyBridge_01`. Let the Resource
-   Browser scan.
-2. Open the six `.emat` files in `Data`. They are hand-written: check that each
-   loads without an error in the log, and that its GUID is the one in its `.meta`
-   (`B1B5B7A1C0DE0001` to `0006`).
-3. Open the three `.et.meta` files' prefabs. The class name
-   `EntityTemplateResourceClass` in the `.meta` is not proven. If Workbench
-   rejects it, let it register the prefab again **and keep the GUIDs
-   `B1B5B7A1C0DE0011` to `0013`**: `bridges.csv` names them.
-4. Register and import the three FBX files as models. Workbench makes
-   `BB_BixbyBridge_01_{South,Arch,North}.xob` and `.xob.meta`: these six files
-   cannot be written by hand.
-5. In each model check: four levels of detail; two colliders with the layer
-   presets Building and FireView (set them in the import settings if they came in
-   empty); concrete and asphalt game materials on the colliders; every slot on
-   its `BB_Bixby_*` material.
-6. Copy the six files back to
-   `enfusion/addon/Assets/Structures/BiomeBrain/BixbyBridge_01` and run
-   `python assets/bixby/write_resources.py`. It writes the models' GUIDs into the
-   prefabs and must print `models in place: True`. That turns the model on.
-7. Export a window with the bridge again. `objects/bridges.csv` must hold three
-   `BB_BixbyBridge_01` rows and no pier for Bixby. Build it.
-8. Look: the arch spans the creek and both ends curve toward the sea (if one
-   bends inland the model is mirrored); no step where Highway 1 meets the deck;
-   no tower or column foot in the air; no double road surface.
-9. Try: drive across both ways, walk across and lean on the railing, shoot
-   through a railing opening and at a rib, walk under the arch, send an AI
-   vehicle across (the prefabs carry a `RoadNetworkBridgeComponent` whose points
-   follow the deck).
-10. Then tune by eye: concrete colour and streaks in `write_resources.py`, and
-    the distances at which the levels change.
+1. Put the `.fbx` into the addon, under the `Assets/...` folder where the model
+   is to live, beside its materials (`.emat`) and prefabs with their `.meta`
+   files (here: copy `enfusion/addon/*`, then export with `--fbx` into
+   `Assets/Structures/BiomeBrain/BixbyBridge_01`).
+2. Open the addon in Workbench (`enfusion/tools/Start-Workbench.ps1 -Gproj ...
+   -Wait`), then run `biome-brain import-fbx <addon>/Assets/.../*.fbx`. It
+   reads each file, decides model or animation, writes the import settings
+   (`.xob.meta`: colliders, levels, material slots) first and then asks
+   Workbench to import. Workbench shows no question. `--check` only says what
+   it would do.
+3. Check each model: levels of detail, collider presets (Building and
+   FireView), game materials, and every slot on its own material.
+4. Copy the `.xob` and `.xob.meta` files back to the same folder under
+   `enfusion/addon` and run `python assets/bixby/write_resources.py`. It writes
+   the models' GUIDs into the prefabs and must print `models in place: True`.
+   Keep the GUIDs: the prefabs and `bridges.csv` name them.
+5. Export the window again (`objects/bridges.csv`: three `BB_BixbyBridge_01`
+   rows, no pier for Bixby) and build it with `Build-EnfusionMap.ps1`, which
+   copies the files into the map's addon.
+
+Sizes: South 0.48 MB, Arch 1.07 MB, North 0.88 MB.
+
+A colour change needs no import: edit `write_resources.py`, run it and copy the
+`Data` folder into the addon.
+
+## Seen in the game
+
+2.5 km window, 2 m cells, 15 December 2026.
+
+- Rays down on the deck: 1,085 for each of three collision kinds. All hit the
+  bridge, at most 5 mm off the planned height. The road meets the deck within
+  4 cm.
+- A UAZ driven by script under its own engine at about 30 km/h crossed both
+  ways, upright, its wheels on the bridge. A soldier walked 73 m on the deck,
+  and the railing held him.
+- Projectile rays pass the railing's openings; rays for vehicles and people
+  do not.
+- The arch, towers and columns stand at every distance tried from 100 to
+  2,000 m (still pictures: a jump while moving would not show).
+- Columns and towers reach at least 1.1 m into the ground.
+
+Not tried: an AI vehicle crossing, a multiplayer server, live weapon fire.
 
 ## Not modelled
 

@@ -56,15 +56,15 @@ def plain(color, tex, extra=""):
 
 
 MATERIALS = {
-    "BB_Bixby_Concrete_01": ("B1B5B7A1C0DE0001", streaked("1 0.92 0.77", "0.74 0.64 0.5", 0.45)),
+    "BB_Bixby_Concrete_01": ("B1B5B7A1C0DE0001", streaked("0.4 0.355 0.285", "0.17 0.135 0.1", 0.65)),
     "BB_Bixby_Concrete_Weathered_01": ("B1B5B7A1C0DE0002",
-                                       streaked("0.95 0.84 0.67", "0.5 0.41 0.31", 0.6)),
-    "BB_Bixby_Rail_Far_01": ("B1B5B7A1C0DE0003", plain("0.7 0.64 0.53", WOOD)),
+                                       streaked("0.37 0.315 0.245", "0.14 0.115 0.09", 0.7)),
+    "BB_Bixby_Rail_Far_01": ("B1B5B7A1C0DE0003", plain("0.32 0.285 0.23", WOOD)),
     "BB_Bixby_Asphalt_01": ("B1B5B7A1C0DE0004", plain(
         "1 1 1", f'"{{BD1F5882DBFD56B5}}{ROADS}BCR.edds"',
         f' NMOMap "{{85C7E310028A042B}}{ROADS}NMO.edds"\n')),
-    "BB_Bixby_Line_White_01": ("B1B5B7A1C0DE0005", plain("1 1 1", MID)),
-    "BB_Bixby_Line_Yellow_01": ("B1B5B7A1C0DE0006", plain("1 0.62 0.05", MID)),
+    "BB_Bixby_Line_White_01": ("B1B5B7A1C0DE0005", plain("0.7 0.7 0.68", MID)),
+    "BB_Bixby_Line_Yellow_01": ("B1B5B7A1C0DE0006", plain("0.72 0.4 0.03", MID)),
 }
 
 

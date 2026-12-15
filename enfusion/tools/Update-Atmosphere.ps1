@@ -6,11 +6,14 @@
 .DESCRIPTION
   Copies Biome Brain's weather (Terrains/BiomeBrain/WeatherPresets) and ocean
   (Terrains/BiomeBrain/BB_Ocean*) from this checkout into the addon, then edits
-  four entities in the world's .layer text, nothing else:
+  five entities in the world's .layer text, nothing else:
     time-and-weather manager  WeatherStateMachine (-Weather)
     fog                       the keys given with -Fog
     world                     ShoreSimulation, where the ocean is Biome Brain's
                               and none is set yet (the shore breakers need it)
+    terrain                   LayerPreset "Terrain", where none is set: without
+                              it the wheels of cars do not touch the ground
+                              (worlds built before 15 December 2026)
   The terrain, the ground paint, the plants, the objects and your own entities
   are not touched.
 
@@ -203,6 +206,8 @@ foreach ($pair in @($Fog | ForEach-Object { $_ -split ',' } | Where-Object { $_.
 if (-not $NoOcean) {
     $edits.Add([string[]]@('GenericWorldEntity', 'ShoreSimulation', ('"' + $shoreSim + '"'), 'missing', 'BB_OceanSimSwell_01.emat'))
 }
+
+$edits.Add([string[]]@('GenericTerrainEntity', 'LayerPreset', '"Terrain"', 'missing', ''))
 
 # Copies of this checkout's files, as they should be in the addon
 $own = Join-Path (Split-Path $PSScriptRoot) 'addon'

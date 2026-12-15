@@ -1146,6 +1146,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                           for e, n in ((float(c[0]), float(c[1])) for c in coords)], None))
         for pts, deck in runs:
             bridge = is_bridge if deck is None else int(deck)
+            flush = planner.ends(pts) if planner and not deck and len(pts) > 1 else ""
             if not deck:
                 pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
                                       else MAX_GRADE_ROAD)
@@ -1178,15 +1179,19 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                                                       cont=cont, level=level),
                                        continuation_dirs(centre, near, cont))
             kinds = "+".join(k for k, *_ in mlines)
-            # `width:` and the deck mark go before `fq:`: the plugin reads the
-            # prefab to the line's end
-            head = (f'{hw or "road"} | prefab: {prefab}'
-                    + (f" | {bridgemod.MARK}" if deck else "")
-                    + (f" | width: {gen_width:g}" if gen_width else "")
-                    + (f" | fq: {fq}" if fq else ""))
+            # `width:`, `flush:` (the ends at a deck, bridges.Planner.ends) and the
+            # deck mark go before `fq:`: the plugin reads the prefab to the line's end
             for part, chunk in enumerate(chunks):
                 idx += 1
                 name = f"Road_{idx}" + (f"_part{part + 1}" if len(chunks) > 1 else "")
+                here = "+".join(k for k, on in (
+                    ("start", part == 0 and flush in ("start", "both")),
+                    ("end", part == len(chunks) - 1 and flush in ("end", "both"))) if on)
+                head = (f'{hw or "road"} | prefab: {prefab}'
+                        + (f" | {bridgemod.MARK}" if deck else "")
+                        + (f" | flush: {here}" if here else "")
+                        + (f" | width: {gen_width:g}" if gen_width else "")
+                        + (f" | fq: {fq}" if fq else ""))
                 entities.append(_spline_entity(name, head, chunk))
                 report["counts"]["splines"] += 1
                 csv_rows.append(f'{idx},{hw},{tag["surface"]},{tag["width"]},'

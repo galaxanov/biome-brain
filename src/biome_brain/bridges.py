@@ -592,6 +592,15 @@ class Planner:
                            for p, di in zip(pts, d)]
         return pts
 
+    def ends(self, pts: list[dict]) -> str:
+        """Which ends of a road meet a deck: "", "start", "end" or "both". The
+        plugin gives those no end piece: the game's asphalt fades out over its
+        last 4 m, which left dirt between the road and the deck."""
+        at = [any(math.hypot(pts[k]["x"] - e["x"], pts[k]["z"] - e["z"]) <= 0.2
+                  for deck in self.decks for e in (deck["line"][0], deck["line"][-1]))
+              for k in (0, -1)]
+        return "both" if all(at) else "start" if at[0] else "end" if at[1] else ""
+
     def report(self) -> dict:
         wait = bridge_models.waiting(self.cfg, self.area)
         return {"bridges": self.bridges, "pieces": self.pieces, "pillars": self.pillars,
@@ -630,7 +639,8 @@ def _graded(g: np.ndarray, r0: int, c0: int, deck: dict, area) -> np.ndarray:
     """The heights g (a window of the map's grid from row r0, column c0) graded to
     a deck. Behind each end the road bench is set to the deck's height, carried
     on at the road's own rise: level across the carriageway over the last
-    APPROACH_FLAT_M (and one cell under the deck, BANK_UNDER_M lower), faded into
+    APPROACH_FLAT_M (and one cell under the deck, falling to BANK_UNDER_M lower:
+    lower at once, the 2 m grid left a 7 cm dip at the joint), faded into
     the ground by APPROACH_M and to the sides. Beside the deck, ground within
     BANK_M of its line that stands over it is cut to BANK_UNDER_M under it (at
     Bixby and Rocky Creek 2 m of bank stood on one lane of the first 5-10 m)."""
@@ -650,14 +660,15 @@ def _graded(g: np.ndarray, r0: int, c0: int, deck: dict, area) -> np.ndarray:
         lead = 2 * cell
         ln = LineString(way.many(sv + out * np.arange(-lead, APPROACH_M + 2.1, 1.0)))
         d = shapely.line_locate_point(ln, cells) - lead         # metres behind the deck's end
-        to = np.where(d >= 0, y + rise * d, y - inward * d - BANK_UNDER_M)
+        to = np.where(d >= 0, y + rise * d, y - inward * d - BANK_UNDER_M * np.clip(-d / cell, 0, 1))
         w = np.clip((APPROACH_M - d) / (APPROACH_M - APPROACH_FLAT_M), 0, 1) * (d >= -cell)
         w = w * np.clip((APPROACH_HALF_M + APPROACH_FADE_M - shapely.distance(ln, cells))
                         / APPROACH_FADE_M, 0, 1)
         new = np.where(solid, new + (to - new) * w, new)
     ln = LineString([(p["x"], p["z"]) for p in deck["line"]])
-    top = deck["y0"] + grade * length * shapely.line_locate_point(ln, cells) / max(ln.length, 1e-9) \
-        - BANK_UNDER_M
+    along = shapely.line_locate_point(ln, cells)
+    top = deck["y0"] + grade * length * along / max(ln.length, 1e-9) \
+        - BANK_UNDER_M * np.clip(np.minimum(along, ln.length - along) / cell, 0, 1)
     high = solid & (new > top) & shapely.contains(ln.buffer(BANK_M, cap_style="flat"), cells)
     new[high] = top[high]
     return np.where(np.abs(new - g) > 1e-3, new, g).astype(g.dtype)

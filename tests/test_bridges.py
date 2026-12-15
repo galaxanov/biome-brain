@@ -174,6 +174,13 @@ def test_roads_layer_marks_the_deck_and_writes_bridges_csv(tmp_path):
     ends = [q for h, p in blocks if bridges.MARK not in h for q in (p[0], p[-1])]
     for e in (marked[0][1][0], marked[0][1][-1]):           # a road meets each end of the deck
         assert min(np.linalg.norm(e - q) for q in ends) < 0.6
+    # ... and says which of its ends does, so the plugin lets the asphalt run up to it
+    flush = [(re.search(r"\| flush: (start|end|start\+end) \| .*fq: ", h).group(1), q)
+             for h, q in blocks if "flush" in h]
+    assert len(flush) == 2
+    for where, q in flush:
+        at = q[0] if where == "start" else q[-1]
+        assert min(np.linalg.norm(at - e) for e in (marked[0][1][0], marked[0][1][-1])) < 0.3
     head, p = marked[0]
     assert "| prefab: " in head and "fq: " in head          # the other readers still parse it
     # the deck spline is straight at the abutments' height, not down in the canyon
@@ -283,6 +290,19 @@ def test_a_bank_over_the_deck_is_cut_in_the_heightmap(tmp_path):
     assert np.abs(moved[:, 0] - row).max() <= 9 and moved[:, 1].min() >= 120   # the deck and its approach only
     assert after[row - 3, 155] < 80.0 and after[row - 3, 100] == dem[row - 3, 100]
     assert np.allclose(read_asc(str(asc)), after, atol=0.01)
+
+
+def test_the_ground_meets_the_deck_s_edge_without_a_dip():
+    """0.1 m lower one cell under the deck must not pull down the ground at the
+    joint itself: the terrain is a 2 m grid, and a 7 cm lip stood there."""
+    way = bridges._way([{"x": float(x), "z": 40.5, "y": 0.0} for x in range(0, 200, 2)])
+    deck = {"way": way, "a": 60.0, "b": 140.0, "y0": 80.0, "y1": 80.0, "rise0": 0.0, "rise1": 0.0,
+            "line": [{"x": 60.0, "z": 40.5, "y": 80.0}, {"x": 140.0, "z": 40.5, "y": 80.0}]}
+    out = bridges.grade_dem([deck], _area(), np.full((SIZE, SIZE), 81.0, "float32"))
+    row = SIZE - 1 - 40
+    cells = {x: float(out[row, x]) for x in range(56, 64)}           # centres at x + 0.5
+    assert all(abs(cells[x] - 80.0) < 1e-3 for x in range(56, 60))    # the road
+    assert 79.93 < cells[60] < 79.96 and cells[61] < 79.91           # under the deck, falling
 
 
 def test_the_build_script_counts_the_placed_pieces():
