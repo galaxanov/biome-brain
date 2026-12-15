@@ -248,7 +248,7 @@ JUNCTION_TOUCH_M = 2.5            # the road's spline is simplified 2 m off its 
 JUNCTION_MARGIN_M = 2.0
 LANE_MIN_SIN = 0.5                 # an unpaved lane that leaves under 30 degrees is a turnout
 # (a shaped side road may run in along the main one before it leaves it)
-SHAPED_SIDE = {"reach_m": (8.0, 15.0, 25.0, 40.0), "clear_m": 2.0, "lane_sin": LANE_MIN_SIN}
+SHAPED_SIDE = {"reach_m": (8.0, 15.0, 25.0, 40.0), "clear_m": 2.0}
 JUNCTION_MIN_SIN = 0.35
 # the side road's direction: from the junction to a point this far along it
 # (the next reach when that point still lies on the striped road)
@@ -488,7 +488,7 @@ def continuation_dirs(line, others, cont=None) -> tuple:
 
 def _junction_cuts(line, others, *, on_edge, cont=(None, None),
                    level: bool = False, reach_m=JUNCTION_SIDE_REACH_M,
-                   clear_m: float = 0.5, lane_sin: float | None = None) -> list[dict]:
+                   clear_m: float = 0.5, lane_m: float | None = None) -> list[dict]:
     """Where other roads meet `line` (a LineString, local metres): a list of
     {"s": metres along the line, "b": {side: (cot, reach)}} per junction, a
     side ("l"/"r", of the line's direction) for each branch of the other road
@@ -498,9 +498,10 @@ def _junction_cuts(line, others, *, on_edge, cont=(None, None),
     of the ways that continue the line at its start and end (continuations),
     no junction. A crossing of a grade-separated way (a bridge over, a
     tunnel under) is none either. A branch is looked at the first of reach_m
-    metres along it where it is clear_m off the line. lane_sin: an unpaved lane
-    opens its own width only, and nothing where it runs in flatter than this
-    (a gravel turnout beside the road: the edge line goes on past it)."""
+    metres along it where it is clear_m off the line. lane_m: an unpaved lane is
+    looked at where it is this far off the line (clear of the asphalt); it opens
+    its own width only, and nothing where it gets there flatter than
+    LANE_MIN_SIN, or never (a gravel turnout: the edge line goes on past it)."""
     from shapely.geometry import Point
     L = line.length
     cuts = []
@@ -549,7 +550,8 @@ def _junction_cuts(line, others, *, on_edge, cont=(None, None),
                     if abs(t - t0) < 3.0:
                         break                    # it ends here
                     q = o.interpolate(t)
-                    if q.distance(line) < clear_m:
+                    lane = lane_m is not None and not w.paved
+                    if q.distance(line) < (lane_m if lane else clear_m):
                         continue                 # still on the line: further
                     ux, uz = q.x - j.x, q.y - j.y
                     du = math.hypot(ux, uz) or 1.0
@@ -559,8 +561,8 @@ def _junction_cuts(line, others, *, on_edge, cont=(None, None),
                     sf = math.copysign(max(abs(sin), JUNCTION_MIN_SIN), sin)
                     side = "l" if sin > 0 else "r"
                     reach = (w.half + JUNCTION_MARGIN_M) / abs(sf)
-                    if lane_sin is not None and not w.paved:
-                        if abs(sin) < lane_sin:
+                    if lane:
+                        if abs(sin) < LANE_MIN_SIN:
                             break
                         reach = w.half / abs(sf)
                     cot = cos / sf
@@ -1368,7 +1370,9 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 pieces = road_markings(fine, mlines,
                                        _junction_cuts(centre, near, on_edge=on_edge,
                                                       cont=cont, level=level,
-                                                      **(SHAPED_SIDE if even_m else {})),
+                                                      **({**SHAPED_SIDE, "lane_m":
+                                                          drawn_half_width(hw, table) + 1.0}
+                                                         if even_m else {})),
                                        continuation_dirs(centre, near, cont), even_m)
             kinds = "+".join(k for k, *_ in mlines)
             # `width:` and the deck mark go before `fq:`: the plugin reads the

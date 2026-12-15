@@ -463,6 +463,10 @@ def test_a_gravel_lane_opens_the_edge_line_only_at_a_true_mouth(tmp_path):
     _rep, out = _layer(tmp_path, [main, ({"highway": "service"}, [
         (300, 200), (309, 230), (312, 260), (312, 300), (309, 330), (300, 360)])])
     assert _edge_gaps(out, 1) == [] and _edge_gaps(out, -1) == []
+    # drawn across the middle line but never out of the asphalt on the far side
+    _rep, out = _layer(tmp_path, [main, ({"highway": "service"}, [
+        (320, 240), (310, 270), (299, 280), (298, 290), (301, 300), (315, 330)])])
+    assert _edge_gaps(out, -1) == []
     # a lane that joins: its own width; a paved side road: as before, with a margin
     _rep, out = _layer(tmp_path, [main, ({"highway": "service"}, [(300, 300), (480, 300)])])
     (at, lane), = _edge_gaps(out, 1)
