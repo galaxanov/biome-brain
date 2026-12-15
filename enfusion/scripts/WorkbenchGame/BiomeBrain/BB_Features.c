@@ -3,9 +3,11 @@
 // Roads: reads the bundle's roads.layer (one SplineShapeEntity per road, local
 // metres from the SW corner, generator prefab named in a "fq:" comment) and
 // creates each spline in the editor, then a RoadGeneratorEntity prefab as its
-// direct child. Creating the generator in the editor avoids the 4% load hang a
-// generator nested in a .layer file causes. Spline Y is snapped to the live
-// terrain, not taken from the file.
+// direct child (its RoadWidth set when the line gives "width:"). Creating the
+// generator in the editor avoids the 4% load hang a generator nested in a
+// .layer file causes. Spline Y is snapped to the live terrain, not taken from
+// the file. road_markings.layer (the painted lines beside the main roads)
+// goes the same way, each spline with a stock runway line generator.
 //
 // Rivers: reads rivers.layer the same way and puts an R_RiverMedium_01 river
 // generator under each spline, its Width from the file. Spline Y is the
@@ -478,29 +480,72 @@ class BB_FeatureImporter
 			return true;
 		}
 
+		// the painted lines (road_markings.layer) are named BB_Road_<n>_<kind>: they go too
 		int removed = DeleteByPrefix("BB_Road_");
 		if (removed > 0)
-			Note(string.Format("roads: removed %1 roads from a previous import", removed));
+			Note(string.Format("roads: removed %1 roads and road lines from a previous import", removed));
 		m_iElsewhere = 0;
 
 		if (!m_API.AreGeneratorEventsEnabled())
 			m_API.ToggleGeneratorEvents(true);
 
+		int roads = 0, generators = 0, failed = 0;
+		m_API.BeginEntityAction("Biome Brain roads");
+		ReadRoadSplines(f, layerId, roads, generators, failed);
+		m_API.EndEntityAction("Biome Brain roads");
+		f.Close();
+
+		Note(string.Format("roads: %1 splines created, %2 road generators attached, %3 failed", roads - m_iElsewhere, generators, failed) + Elsewhere());
+		return failed == 0;
+	}
+
+	//------------------------------------------------------------------------
+	//! Painted lines: road_markings.layer beside roads.layer, in its format.
+	//! Each spline gets the stock line generator its "fq:" names (a runway
+	//! line, RoadGeneratorEntity "Not-a-road") with RoadWidth = its "width:".
+	//! Run after ImportRoads, which deletes the lines of an earlier import.
+	bool ImportRoadMarkings(string layerPath, int layerId)
+	{
+		FileHandle f = FileIO.OpenFile(layerPath, FileMode.READ);
+		if (!f)
+		{
+			Note("road lines: no " + layerPath + " (skipped)");
+			return true;
+		}
+		m_iElsewhere = 0;
+		if (!m_API.AreGeneratorEventsEnabled())
+			m_API.ToggleGeneratorEvents(true);
+
+		int lines = 0, generators = 0, failed = 0;
+		m_API.BeginEntityAction("Biome Brain road lines");
+		ReadRoadSplines(f, layerId, lines, generators, failed);
+		m_API.EndEntityAction("Biome Brain road lines");
+		f.Close();
+
+		if (lines > 0 || failed > 0)
+			Note(string.Format("road lines: %1 lines created, %2 line generators attached, %3 failed", lines - m_iElsewhere, generators, failed) + Elsewhere());
+		return failed == 0;
+	}
+
+	//------------------------------------------------------------------------
+	//! The SplineShapeEntity blocks of a roads.layer-format file: the name, the
+	//! generator prefab ("fq:", to the line's end), its RoadWidth ("width:",
+	//! before "fq:"; none = the prefab's own) and the points.
+	protected void ReadRoadSplines(FileHandle f, int layerId, inout int splines, inout int generators, inout int failed)
+	{
 		string line, name, prefab;
+		float width;
 		vector origin;
 		bool inEntity;
 		ref array<vector> pts = {};
 		array<float> nums = {};
-		int roads = 0, generators = 0, failed = 0;
-
-		m_API.BeginEntityAction("Biome Brain roads");
 		while (f.ReadLine(line) >= 0)
 		{
 			string t = line.Trim();
 			if (t.StartsWith("SplineShapeEntity "))
 			{
-				if (inEntity && CreateRoad(name, prefab, origin, pts, layerId, generators))
-					roads++;
+				if (inEntity && CreateRoad(name, prefab, width, origin, pts, layerId, generators))
+					splines++;
 				else if (inEntity)
 					failed++;
 				inEntity = true;
@@ -513,6 +558,16 @@ class BB_FeatureImporter
 				int fq = t.IndexOf("fq: ");
 				if (fq >= 0)
 					prefab = t.Substring(fq + 4, t.Length() - fq - 4).Trim();
+				width = 0;
+				int wi = t.IndexOf("width: ");
+				if (wi >= 0 && (fq < 0 || wi < fq))
+				{
+					string rest = t.Substring(wi + 7, t.Length() - wi - 7);
+					array<string> wtok = {};
+					rest.Split(" ", wtok, true);
+					if (wtok.Count() > 0)
+						width = wtok[0].ToFloat();
+				}
 			}
 			else if (inEntity && t.StartsWith("coords "))
 			{
@@ -527,15 +582,10 @@ class BB_FeatureImporter
 					pts.Insert(Vector(nums[0], nums[1], nums[2]));
 			}
 		}
-		if (inEntity && CreateRoad(name, prefab, origin, pts, layerId, generators))
-			roads++;
+		if (inEntity && CreateRoad(name, prefab, width, origin, pts, layerId, generators))
+			splines++;
 		else if (inEntity)
 			failed++;
-		m_API.EndEntityAction("Biome Brain roads");
-		f.Close();
-
-		Note(string.Format("roads: %1 splines created, %2 road generators attached, %3 failed", roads - m_iElsewhere, generators, failed) + Elsewhere());
-		return failed == 0;
 	}
 
 	//------------------------------------------------------------------------
@@ -767,7 +817,7 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateRoad(string name, string prefab, vector origin, array<vector> pts, int layerId, inout int generators)
+	protected bool CreateRoad(string name, string prefab, float width, vector origin, array<vector> pts, int layerId, inout int generators)
 	{
 		if (pts.Count() < 2)
 			return false;
@@ -798,13 +848,13 @@ class BB_FeatureImporter
 			if (r > 0)
 				piece = name + "_" + (r + 1).ToString();
 			if (runs[r].Count() >= 2)
-				CreateRoadPiece(Tagged(piece), prefab, runs[r], layerId, generators);
+				CreateRoadPiece(Tagged(piece), prefab, width, runs[r], layerId, generators);
 		}
 		return true;
 	}
 
 	//------------------------------------------------------------------------
-	protected bool CreateRoadPiece(string name, string prefab, array<vector> world, int layerId, inout int generators)
+	protected bool CreateRoadPiece(string name, string prefab, float width, array<vector> world, int layerId, inout int generators)
 	{
 		// anchor at the first point, on the ground
 		vector p0 = world[0];
@@ -831,11 +881,32 @@ class BB_FeatureImporter
 			return true;
 		}
 		IEntitySource gen = m_API.CreateEntity(prefab, "", layerId, spline, vector.Zero, vector.Zero);
-		if (gen)
-			generators++;
-		else
+		if (!gen)
+		{
 			Note("roads: could not create generator " + prefab + " under " + name);
+			return true;
+		}
+		generators++;
+		if (width > 0)
+			SetRoadWidth(gen, width, name);
 		return true;
+	}
+
+	//------------------------------------------------------------------------
+	//! A road or line generator's width: its RoadWidth (what the stock
+	//! RG_Road_Asphalt_E_01_Narrow changes against E_01), and the Width of the
+	//! RoadEntity the prefab carries under it, when the editor shows one.
+	protected void SetRoadWidth(IEntitySource gen, float width, string name)
+	{
+		string w = width.ToString();
+		if (!m_API.SetVariableValue(gen, null, "RoadWidth", w))
+			Note("roads: could not set the RoadWidth of " + name);
+		for (int c = 0; c < gen.GetNumChildren(); c++)
+		{
+			IEntitySource ch = gen.GetChild(c);
+			if (ch && ch.GetClassName() == "RoadEntity")
+				m_API.SetVariableValue(ch, null, "Width", w);
+		}
 	}
 
 	//------------------------------------------------------------------------

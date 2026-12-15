@@ -406,22 +406,11 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         obj_unknown = write_object_sources(src, area, odir)
         del src
 
-    # Optional: water bodies, rivers, and named locations (OSM) into the same
-    # handoff folder. Off by default; enable with output.features or run_features.
-    want_features = bool(run_features or (profile.output or {}).get("features"))
-    if want_features:
-        from .features import export_features
-        cache_dir = _osm_cache_dir(profile, dem_path)
-        frep = export_features(reg, area, profile, odir,
-                               cache_dir=cache_dir, debug=debug,
-                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
-                               density_class=density_class)
-        report["features"] = frep
-
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same
     # roads source as the vegetation carve (sources.roads), so trails come
-    # through when that source is Geofabrik/OSM. The object export loads the
+    # through when that source is Geofabrik/OSM. Written before the features:
+    # the rivers pass under its roads (roadlayer.CULVERT_MARGIN_M). The object export loads the
     # road lines too when no roads are exported: it keeps things off them.
     if want_roads or want_objects:
         from .roads import load_roads
@@ -439,15 +428,31 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         rrep = write_roads_layer(
             rgdf, area, reg["dem"], os.path.join(bundle, "roads.layer"),
             ref_csv_path=os.path.join(odir, "roads_reference.csv"), debug=debug,
-            guardrails=False)
+            guardrails=False, stripes=(profile.output or {}).get("road_stripes"))
         report["roads"] = rrep
     if want_roads or want_objects:
         from .objects import write_road_lines
         write_road_lines(None if want_roads else rgdf, area, odir)
+
+    # Optional: water bodies, rivers, and named locations (OSM) into the same
+    # handoff folder. Off by default; enable with output.features or run_features.
+    # After the roads: the rivers pass under them through culverts.
+    want_features = bool(run_features or (profile.output or {}).get("features"))
+    if want_features:
+        from .features import export_features
+        cache_dir = _osm_cache_dir(profile, dem_path)
+        frep = export_features(reg, area, profile, odir,
+                               cache_dir=cache_dir, debug=debug,
+                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
+                               density_class=density_class,
+                               roads_layer=os.path.join(bundle, "roads.layer") if want_roads else None)
+        report["features"] = frep
+
     from .beach import beach_settings, write_beach_props
     if beach_settings(profile.output):
         # stairs, driftwood and granite stones (output.beach.props) into
-        # rocks.csv, and the river boulders off the open sand
+        # rocks.csv, and the river boulders off the open sand (after the
+        # features export, which writes rocks.csv)
         brep = write_beach_props(bundle, area, profile, biome_id=biome_id, reg=reg,
                                  ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
         if brep:

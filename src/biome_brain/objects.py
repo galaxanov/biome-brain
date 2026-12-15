@@ -1072,18 +1072,24 @@ class _Roads:
     """The map's road and trail lines (grid CRS) with their widths, to keep
     fences, poles, camp tables and house models off them.
 
-    lines: [(LineString, highway value)]. Widths are those of roads.layer
-    (roadlayer.tag_for_highway); foot paths count as roads only where asked."""
+    lines: [(LineString, highway value)]. Widths are the asphalt the game
+    draws (roadlayer.drawn_half_width: the generator's RoadWidth, never under
+    the class width); foot paths count as roads only where asked."""
 
     def __init__(self, lines):
         from shapely import STRtree
-        from .roadlayer import FOOT_TRAILS, tag_for_highway
+        from .roadlayer import FOOT_TRAILS, drawn_half_width, road_stripes
+        table = road_stripes(None)
         self.lines, self.half, self.foot = [], [], []
+        halves = {}
         for geom, hw in lines or []:
+            hw = hw or ""
+            if hw not in halves:
+                halves[hw] = drawn_half_width(hw, table)
             for ln in _lines_of(geom):
                 if ln.length > 0:
                     self.lines.append(ln)
-                    self.half.append(float(tag_for_highway(hw or "")["width"]) / 2.0)
+                    self.half.append(halves[hw])
                     self.foot.append((hw or "") in FOOT_TRAILS)
         self.tree = STRtree(self.lines) if self.lines else None
         self.widest = max(self.half, default=0.0)

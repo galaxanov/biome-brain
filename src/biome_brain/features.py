@@ -183,9 +183,11 @@ def _write_geojson(gdf, cols, path):
 
 
 def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
-                 dem=None, shp_dir=None):
+                 dem=None, shp_dir=None, roads_layer=None):
     """Write water.geojson (polygons) + rivers.geojson (lines). Report dict.
-    With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir."""
+    With `dem`, also rivers.layer (river splines) in the bundle folder above out_dir,
+    passing under the roads of `roads_layer` (this build's roads.layer) through
+    culverts."""
     rep = {"counts": {}, "files": {}}
 
     polys = _fetch(area, WATER_POLY_TAGS, "water_poly", cache_dir=cache_dir,
@@ -218,13 +220,16 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
         rrep = write_rivers_layer(lines, area, dem, os.path.join(bundle, "rivers.layer"),
                                   debug=debug, carve_asc=os.path.join(bundle, "heightmap.asc"),
                                   rocks_csv=os.path.join(out_dir, "rocks.csv"),
-                                  handoff=os.path.join(bundle, "handoff"))
+                                  handoff=os.path.join(bundle, "handoff"),
+                                  roads_layer=roads_layer)
         rep["counts"]["river_splines"] = rrep["counts"]["splines"]
         if "carve" in rrep:
             rep["counts"]["river_carved_cells"] = rrep["carve"]["cells"]
         for k in ("rocks", "riverbed_cells", "wet_stream_m"):
             if k in rrep["counts"]:
                 rep["counts"][f"river_{k}"] = rrep["counts"][k]
+        if "culverts" in rrep:
+            rep["culverts"] = rrep["culverts"]
         if "rocks.csv" in rrep["files"]:
             rep["files"]["rocks_csv"] = rrep["files"]["rocks.csv"]
         rep["files"]["rivers_layer"] = rrep["files"]["rivers.layer"]
@@ -853,14 +858,17 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
 
 
 def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
-                    ndvi=None, biome_id=None, rgb=None, density_class=None):
+                    ndvi=None, biome_id=None, rgb=None, density_class=None,
+                    roads_layer=None):
     """Water + rivers + named locations + lone trees + scrub bushes into out_dir.
 
     Returns a combined report. `ndvi`/`biome_id` (optional) turn on the
     satellite tree detector on top of OSM trees; `rgb` (true colour on the
     same grid) lets it find every crown, not just small isolated blobs. A
     profile with a lidar canopy (sources.canopy) gets its lone trees from that
-    instead, later, in enfusion.write_bundle_vegetation_outlines."""
+    instead, later, in enfusion.write_bundle_vegetation_outlines. With
+    `roads_layer` (this build's roads.layer, written first) the rivers pass
+    under its roads through culverts (roadlayer.CULVERT_MARGIN_M)."""
     from .enfusion import canopy_path, lone_tree_cap
     lidar = canopy_path(profile) is not None
     land = reg.get("land")
@@ -869,7 +877,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
     os.makedirs(out_dir, exist_ok=True)
     shp_dir = _extract_dir(profile, area, cache_dir, debug=debug)
     water = export_water(area, out_dir, cache_dir=cache_dir, debug=debug,
-                         dem=reg.get("dem"), shp_dir=shp_dir)
+                         dem=reg.get("dem"), shp_dir=shp_dir, roads_layer=roads_layer)
     locs = export_locations(reg, area, out_dir, cache_dir=cache_dir, debug=debug,
                             shp_dir=shp_dir)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
@@ -885,6 +893,8 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
               "files": {**water["files"], **locs["files"], **trees["files"],
                         **scrub["files"]},
               "tree_sources": trees["sources"]}
+    if "culverts" in water:
+        report["culverts"] = water["culverts"]
     c = report["counts"]
     ts = trees["sources"]
     print(f"  features: {c['water_polygons']} water + {c['waterways']} waterway "

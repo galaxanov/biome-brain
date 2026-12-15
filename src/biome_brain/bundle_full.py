@@ -276,14 +276,6 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         obj_unknown = write_object_sources(src, area, odir)
         del src
         t["objects"] = time.time() - t0
-    if run_features:
-        t0 = time.time()
-        from .features import export_features
-        frep = export_features(reg, area, profile, odir, cache_dir=cache_dir, debug=debug,
-                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
-                               density_class=density_class)
-        report["features"] = frep
-        t["features"] = time.time() - t0
     if run_roads or run_objects:
         # the object export needs the road lines too, roads exported or not:
         # it keeps fences, poles and houses off them
@@ -300,13 +292,25 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             from .roadlayer import write_roads_layer
             report["roads"] = write_roads_layer(rgdf, area, dem, os.path.join(out_dir, "roads.layer"),
                                                 ref_csv_path=os.path.join(odir, "roads_reference.csv"),
-                                                debug=debug, guardrails=False)
+                                                debug=debug, guardrails=False,
+                                                stripes=(profile.output or {}).get("road_stripes"))
         from .objects import write_road_lines
         write_road_lines(None if run_roads else rgdf, area, odir)
         t["roads"] = time.time() - t0
+    if run_features:
+        # after the roads: the rivers pass under them through culverts
+        t0 = time.time()
+        from .features import export_features
+        frep = export_features(reg, area, profile, odir, cache_dir=cache_dir, debug=debug,
+                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
+                               density_class=density_class,
+                               roads_layer=os.path.join(out_dir, "roads.layer") if run_roads else None)
+        report["features"] = frep
+        t["features"] = time.time() - t0
     if beach_cfg:
         # stairs, driftwood and granite stones (output.beach.props) into
-        # rocks.csv, and the river boulders off the open sand
+        # rocks.csv, and the river boulders off the open sand (after the
+        # features export, which writes rocks.csv)
         from .beach import write_beach_props
         brep = write_beach_props(out_dir, area, profile, biome_id=biome_id, reg=reg,
                                  ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
