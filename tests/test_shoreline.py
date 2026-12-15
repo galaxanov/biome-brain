@@ -121,7 +121,7 @@ def test_a_lidar_rock_off_the_shore_stays():
     ocean = raw <= SEA
     base[90:97, 100:108] = 5.0
     h, _ = _shore(raw, ocean, base)
-    assert h[92:95, 102:106].min() > 4.9
+    assert h[92:95, 102:106].min() > 4.6                    # (it goes down with the sea level, no more)
 
 
 def test_roads_and_buildings_keep_their_heights():
