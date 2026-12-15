@@ -93,6 +93,9 @@ OUTBUILDING_TAGS = frozenset({"garage", "garages", "shed", "barn", "farm_auxilia
 # house stays a house), then the plainest model with walls of any kind, then
 # the smallest are left out. `output.objects.building_entity_budget` changes it.
 BUILDING_ENTITY_BUDGET = 60000
+# Rows of objects/handplaced.csv per map (handplaced.py: the objects placed by
+# hand in placements/<profile>/*.csv). `output.objects.handplaced_max` changes it.
+HANDPLACED_MAX = 3000
 
 # --- pieces along a line -----------------------------------------------------
 CORNER_DEG = 20.0             # a sharper turn starts a new straight run
@@ -185,6 +188,8 @@ MAPPING_NOTES = {
                        "true is a trial: it writes powerlines.layer instead of "
                        "pole rows, and the build script does not import that file "
                        "yet."),
+    "_note_handplaced": ("_settings.handplaced_max caps the rows of handplaced.csv: the "
+                         "objects placed by hand in placements/<profile>/<site>.csv."),
 }
 
 
@@ -199,7 +204,8 @@ def default_mapping() -> dict:
 
     m = {
         "_settings": {"power_wires": False,
-                      "building_entity_budget": BUILDING_ENTITY_BUDGET},
+                      "building_entity_budget": BUILDING_ENTITY_BUDGET,
+                      "handplaced_max": HANDPLACED_MAX},
     }
     m.update(MAPPING_NOTES)
     # Buildings: models per footprint-area bucket.
@@ -367,7 +373,7 @@ def _profile_part(profile) -> dict:
     entries = {MAPPING_ALIASES.get(k, k): dict(v)
                for k, v in (p.get("mapping") or {}).items() if isinstance(v, dict)}
     settings = dict(p.get("settings") or {})
-    for key in ("power_wires", "building_entity_budget"):
+    for key in ("power_wires", "building_entity_budget", "handplaced_max"):
         if key in p:
             settings[key] = p[key]
     return {"mapping": entries, "settings": settings}
@@ -806,11 +812,12 @@ def _model_rect(fp, c):
                     for a, s in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
 
-def _crowding(fps, picks, roads=None) -> set:
+def _crowding(fps, picks, roads=None, obstacles=None) -> set:
     """The footprints whose model should be fitted again with no room to
     spare: the larger model of every two that share more than OVERLAP_MAX_M2,
-    and every model that reaches that much farther onto a road than its
-    outline does."""
+    every model that reaches that much farther onto a road than its outline
+    does, and every model that shares that much with `obstacles` (a shapely
+    geometry: the objects placed by hand, handplaced.py)."""
     from shapely import STRtree
     rects = [_model_rect(fp, c) for fp, c in zip(fps, picks)]
     idx = [i for i, r in enumerate(rects) if r is not None]
@@ -824,6 +831,10 @@ def _crowding(fps, picks, roads=None) -> set:
             i, j = idx[ia], idx[ib]
             if rects[i].intersection(rects[j]).area > OVERLAP_MAX_M2:
                 out.add(i if rects[i].area >= rects[j].area else j)
+    if obstacles is not None and not obstacles.is_empty:
+        for i in idx:
+            if rects[i].intersection(obstacles).area > OVERLAP_MAX_M2:
+                out.add(i)
     if roads is not None:
         for i in idx:
             corridor = roads.corridor(rects[i], vehicles=True)
@@ -867,7 +878,7 @@ def _building_row(fp, c, area, reg):
 
 
 def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=None,
-                       dropped=None, roads=None, notes=None):
+                       dropped=None, roads=None, notes=None, obstacles=None):
     """Turn footprint polygons into placeable instances, one model each.
 
     Returns a list of dicts: prefab, x, y, z (Enfusion world metres; the model's
@@ -878,8 +889,9 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
 
     Over the budget, buildings first take plainer models (see pick_building's
     `lean`). A model that would stand in its neighbour or on a road (`roads`,
-    a _Roads) is fitted again inside its own outline. `notes` (a dict) gets
-    the counts: `plainer`, `refitted`."""
+    a _Roads) or on one of the `obstacles` (a shapely geometry: the objects
+    placed by hand) is fitted again inside its own outline. `notes` (a dict)
+    gets the counts: `plainer`, `refitted`."""
     mapping = mapping or DEFAULT_MAPPING
     budget = BUILDING_ENTITY_BUDGET if budget is None else budget
     dropped = {} if dropped is None else dropped
@@ -942,7 +954,7 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
     # house next door or onto the road: those are fitted again, twice at most
     tight = set()
     for _round in range(2):
-        again = _crowding(fps, picks, roads) - tight
+        again = _crowding(fps, picks, roads, obstacles) - tight
         if not again:
             break
         for i in again:
@@ -2153,7 +2165,7 @@ def _note_mapping_used(path):
 
 
 def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
-                  waters=None) -> dict:
+                  waters=None, handplaced=None) -> dict:
     """Choose models for the sources in `src` and write the CSVs, GeoJSON and
     mapping into out_dir. Returns the report dict.
 
@@ -2170,7 +2182,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
 
     The lines and points are written to vectors.geojson first and read back,
     so an export and a later re-pick of the same files (refresh_bundle_objects)
-    give the same rows."""
+    give the same rows.
+
+    handplaced: {site: text} of the site files (handplaced.py), or None to
+    leave objects/handplaced.csv as it is. Their rows go to handplaced.csv,
+    and the generated objects make room for them (see handplaced.py)."""
     import shapely
     os.makedirs(out_dir, exist_ok=True)
     settings = mapping.get("_settings") or {}
@@ -2207,6 +2223,33 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
 
     footprints = None if src.get("buildings") is None else _footprints(src["buildings"], area)
 
+    # --- objects placed by hand: first, the generated ones make room ---
+    from . import handplaced as hp
+    hrows, clear, cleared = [], hp.Clearance([]), {}
+    if handplaced is not None:
+        hrows, hrep = hp.instances(handplaced, area, reg.get("dem"),
+                                   cap=hp.handplaced_cap(settings.get("handplaced_max",
+                                                                      HANDPLACED_MAX)))
+        clear = hp.Clearance([r["poly"] for r in hrows])
+        c["handplaced"] = len(hrows)
+        hp.write_rows(hrows, path(hp.CSV))
+        report["files"]["handplaced_csv"] = path(hp.CSV)
+        hp.write_geojson(hrows, area, path(hp.GEOJSON))
+        report["handplaced"] = hrep
+        hrep["cleared"] = cleared
+
+    def make_room(cls, rows, **kw):
+        if not clear:
+            return rows
+        rows, gone = clear.keep(rows, area, **kw)
+        if gone:
+            cleared[cls] = cleared.get(cls, 0) + gone
+        return rows
+
+    def piece_shape(r):
+        return hp.footprint(r["prefab"], r["x"] + area.bounds[0], r["z"] + area.bounds[1],
+                            r["yaw"], r["scale"])
+
     # --- sites first: a lighthouse or tank replaces the outline under it ---
     structures = []
     if src.get("site") is not None:
@@ -2217,6 +2260,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
             roads=roads, waters=waters, notes=snotes)
         if snotes:
             notes["sites"] = snotes
+        rows = make_room("sites", rows, shape_of=piece_shape)
         c["sites"] = len(rows)
         report["files"]["sites_csv"] = write_object_csv(rows, path("sites.csv"))
         all_inst = list(rows)
@@ -2228,12 +2272,32 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     binst = []
     if footprints is not None:
         dropped, bnotes = {}, {}
+        budget = settings.get("building_entity_budget")
+        hand_nested = (report.get("handplaced") or {}).get("nested_entities", 0)
+        if hand_nested:
+            # the hand-placed buildings' doors and furniture count first
+            budget = max(0, int(BUILDING_ENTITY_BUDGET if budget is None else budget)
+                         - hand_nested)
         binst = building_instances(
             footprints, area, reg, mapping, dropped=dropped, roads=roads, notes=bnotes,
-            budget=settings.get("building_entity_budget"),
-            exclude=shapely.unary_union(structures) if structures else None)
+            budget=budget,
+            exclude=shapely.unary_union(structures) if structures else None,
+            obstacles=shapely.unary_union([r["poly"] for r in hrows]) if hrows else None)
         if bnotes:
             notes["buildings"] = bnotes
+        if hrows:
+            # an outline a hand-placed building covers gets no model, and no
+            # model stands on a hand-placed footprint
+            covered = set(hp.covered_outlines([it["poly"] for it in binst], hrows))
+            kept = [it for i, it in enumerate(binst) if i not in covered]
+            if len(kept) < len(binst):
+                dropped["under_handplaced"] = len(binst) - len(kept)
+                cleared["buildings"] = len(binst) - len(kept)
+            binst = make_room("buildings", kept, margin=0.0, min_m2=hp.BUILDING_OVERLAP_M2,
+                              shape_of=lambda it: _model_rect(
+                                  {"e": it["centre"][0], "n": it["centre"][1],
+                                   "bearing": it["bearing"]},
+                                  {"long": it["long_m"], "short": it["short_m"]}))
         c["buildings"] = len(binst)
         report["files"]["buildings_csv"] = write_object_csv(binst, path("buildings.csv"))
         report["files"]["buildings_geojson"] = write_objects_geojson(
@@ -2241,8 +2305,12 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
         models = {}
         for it in binst:
             models[it["model"]] = models.get(it["model"], 0) + 1
+        for r in hrows:                          # the hand-placed buildings too
+            if hp.nested(r["prefab"]):
+                m = stockmodels.short_name(r["prefab"])
+                models[m] = models.get(m, 0) + 1
         report["models"] = dict(sorted(models.items(), key=lambda kv: -kv[1]))
-        report["nested_entities"] = sum(it["nested"] for it in binst)
+        report["nested_entities"] = sum(it["nested"] for it in binst) + hand_nested
         report["dropped"] = dropped
         all_inst += binst
     else:
@@ -2260,6 +2328,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
                               roads=roads, notes=lnotes)
         if lnotes:
             notes[cls] = lnotes
+        inst = make_room(cls, inst, shape_of=piece_shape)
         c[cls] = len(inst)
         report["files"][csv_name] = write_object_csv(inst, path(csv_name))
         all_inst += inst
@@ -2273,6 +2342,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
         entry = mapping.get("roadside_fence") or mapping.get("fence")
         rinst = line_instances(src["roadside_fence"], area, reg, entry, kind="fence",
                                cap=ROADSIDE_FENCE_MAX, roads=roads, notes=rnotes)
+        rinst = make_room("roadside_fence", rinst, shape_of=piece_shape)
         report["roadside_fences"] = {
             "lines": int(len(src["roadside_fence"])),
             "length_m": round(float(src["roadside_fence"].geometry.length.sum()), 1),
@@ -2295,6 +2365,8 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
                                                     notes=pnotes)
         if pnotes:
             notes["power"] = pnotes
+        pl_inst = make_room("powerline", pl_inst)
+        pt_inst = make_room("powertower", pt_inst)
         report["wires"] = 0
         if settings.get("power_wires"):
             # the generator sets its own poles, so ours are left out
@@ -2313,6 +2385,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
 
     report["files"]["mapping"] = write_mapping(mapping, path(MAPPING_FILE))
     _note_mapping_used(path(MAPPING_FILE))
+    if handplaced is not None:
+        # lone trees, bushes and boulders off the hand-placed footprints
+        for name, gone in hp.prune_bundle_rows(out_dir, area, clear).items():
+            cleared[name[:-4]] = gone
+        _print_handplaced(report["handplaced"], out_dir)
     report["placeholders"] = sum(
         1 for it in all_inst if str(it["prefab"]).startswith("PLACEHOLDER"))
 
@@ -2355,6 +2432,34 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     return report
 
 
+def _print_handplaced(h, out_dir):
+    """The console lines of the hand-placed objects (handplaced.py)."""
+    if not h["sites"] and not h.get("problems"):
+        return
+    print(f"  objects: {h['rows']} hand-placed objects from {len(h['sites'])} site files"
+          + (f" ({', '.join(f'{s} {n}' for s, n in h['sites'].items())})" if h["sites"] else "")
+          + f" -> {os.path.join(out_dir, 'handplaced.csv')}")
+    off = sum(h["outside"].values())
+    if off:
+        print(f"           {off} hand-placed rows lie off this map square and are left out")
+    if h["over_cap"]:
+        print(f"           {h['over_cap']} hand-placed rows left out: over the cap of "
+              f"{h['cap']} (_settings.handplaced_max)")
+    if h["unknown_prefabs"]:
+        print(f"           {sum(h['unknown_prefabs'].values())} hand-placed rows name a "
+              f"prefab Biome Brain does not know ({len(h['unknown_prefabs'])} names): "
+              "placed all the same")
+    cl = {k: v for k, v in h.get("cleared", {}).items() if v}
+    if cl:
+        print("           made room for them: "
+              + ", ".join(f"{n} {k}" for k, n in cl.items()) + " left out")
+    for line in h.get("problems", [])[:10]:
+        print(f"           {line}")
+    if h["errors"]:
+        print(f"           {h['errors']} hand-placed rows have errors and are left out "
+              "(biome-brain placements <folder> lists them)")
+
+
 def _kind_col(gdf, col, default):
     """geometry + `kind` from an OSM tag column (None stays None)."""
     import geopandas as gpd
@@ -2385,6 +2490,9 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
         out_cfg = {}
     source = out_cfg.get("source", source)
     mapping = resolve_mapping(out_dir, out_cfg)
+    if profile is not None:
+        from .handplaced import record_source       # where the site files are
+        record_source(out_dir, profile)
 
     shp_dir = None
     if profile is not None:
@@ -2569,12 +2677,35 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
             src["site"] = gpd.GeoDataFrame({"kind": []}, geometry=[], crs=area.crs)
         for cls in unknown:
             src[cls] = None
+        from .handplaced import sync_snapshot
+        roads = bundle_roads(bundle, area)
         report = place_objects(src, area, {"dem": dem}, mapping, odir, debug=debug,
-                               roads=bundle_roads(bundle, area))
+                               roads=roads, handplaced=sync_snapshot(bundle))
+        # granite outcrops on the headlands and the shore (off unless the
+        # profile turns them on: objects/outcrops.json)
+        from .outcrops import write_bundle_outcrops
+        orep = write_bundle_outcrops(bundle, area, dem, roads=_Roads(roads))
+        if orep is not None:
+            report["outcrops"] = orep
+            print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
+                  f"(headland {orep['pieces_by_place']['headland']}, shore "
+                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
         rep = write_guardrails(layer, dem, area, odir, mapping=mapping)
+        from . import handplaced as hp
+        clear = hp.load_clearance(odir, area)
+        gpath = os.path.join(odir, "guardrails.csv")
+        if clear and rep["pieces"] and os.path.exists(gpath):
+            # no rail through an object placed by hand
+            kept, gone = clear.keep(hp._read_csv(gpath), area, shape_of=lambda r: hp.footprint(
+                r["prefab"], r["x"] + area.bounds[0], r["z"] + area.bounds[1], r["yaw"],
+                r["scale"]))
+            if gone:
+                write_object_csv(kept, gpath)
+                rep["pieces"] -= gone
+                rep["handplaced_cleared"] = gone
         if rep["pieces"]:
             print(f"  guard rails: {rep['pieces']} pieces on {rep['length_m']:.0f} m of main "
                   f"road with a drop over {rep['drop_m']:g} m beside it")
@@ -2594,7 +2725,7 @@ def refresh_bundle_objects(bundle: str) -> dict:
 
 # manifest.json layer rows the object export and the guard rails write
 _OBJECT_LAYERS = ("buildings", "fences", "roadside_fences", "walls", "powerlines",
-                  "powertowers", "sites", "guardrails")
+                  "powertowers", "sites", "handplaced", "guardrails", "outcrops")
 
 
 def _update_bundle_report(bundle, report):
@@ -2615,6 +2746,8 @@ def _update_bundle_report(bundle, report):
             obj[key] = old[key]
     new = dict(full)
     new["objects"] = {**old, **obj}
+    if "outcrops" not in obj:       # outcrops off, outcrops.csv removed: no stale row
+        new["objects"].pop("outcrops", None)
     if "guardrails" in report:
         new["roads"] = {**(full.get("roads") or {}), "guardrails": report["guardrails"]}
     if new != full:

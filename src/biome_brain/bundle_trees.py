@@ -522,6 +522,18 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         drop("on or against a building", built[row, col])
     del built
 
+    # nor on an object placed by hand (handplaced.py): dropped before the cap,
+    # so the room goes to other crowns and the counts are those written
+    from .handplaced import TREE_CLEAR_M, load_clearance
+    clear = load_clearance(obj, area)
+    hand_mapped = 0
+    if clear:
+        drop("on an object placed by hand", clear.mask(x, z, area, TREE_CLEAR_M))
+        on = clear.mask(mapped_xz[:, 0], mapped_xz[:, 1], area, TREE_CLEAR_M)
+        hand_mapped = int(on.sum())
+        if hand_mapped:
+            mapped = [t for t, o in zip(mapped, on) if not o]
+            mapped_xz = mapped_xz[~on]
     xz = np.c_[x, z]
     if mapped and len(xz):
         near, _ = cKDTree(mapped_xz).query(xz)
@@ -574,12 +586,18 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
             near, _ = cKDTree(trees_xz).query(bush_xz)
             bush_gone |= near < LONE_BUSH_GAP_M
         write_object_csv([b for b, gone in zip(bushes, bush_gone) if not gone], scrub_csv)
+    from .handplaced import prune_bundle_rows      # off the hand-placed objects
+    hand = prune_bundle_rows(obj, area)
     rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
            "crown_tops": int(len(x)),
            "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,
            "open_country": int((~at_edge[chosen]).sum()),
            "big_crowns_on_bare_or_steep": int(big_kept[chosen].sum()),
            "bushes_removed": int(bush_gone.sum()) if len(bushes) else 0, "notes": notes}
+    if hand_mapped:
+        hand["trees_osm"] = hand_mapped
+    if hand:
+        rep["handplaced_cleared"] = hand
     for note in notes:
         print(f"  trees  : note: {note}")
     print(f"  trees  : {len(found):,} lone trees on lidar crowns ({len(idx):,} fit, room for "
@@ -699,6 +717,8 @@ def refresh_bundle_trees(bundle: str, *, ndvi_path: str | None = None,
     for t in osm:
         t.setdefault("kind", "tree")
     write_object_csv(osm + found, trees_csv)
+    from .handplaced import prune_bundle_rows      # off the hand-placed objects
+    prune_bundle_rows(os.path.dirname(trees_csv), area)
     # the forests get the map's tree total less these
     areas = enfusion.write_bundle_vegetation_outlines(bundle, scattered=scattered)
     rep = enfusion.tree_budget_report(bundle) if areas is not None else {}

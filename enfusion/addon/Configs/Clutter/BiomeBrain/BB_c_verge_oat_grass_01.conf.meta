@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{D1D19C9EC69791D7}Configs/Clutter/BiomeBrain/BB_c_verge_oat_grass_01.conf"
+ Configurations {
+  CONFResourceClass PC {
+  }
+  CONFResourceClass XBOX_ONE : PC {
+  }
+  CONFResourceClass XBOX_SERIES : PC {
+  }
+  CONFResourceClass PS4 : PC {
+  }
+  CONFResourceClass PS5 : PC {
+  }
+  CONFResourceClass HEADLESS : PC {
+  }
+ }
+}
