@@ -250,8 +250,9 @@ def test_the_build_picks_the_objects_after_the_features_and_roads(module):
                                           "write_roads_layer", "write_road_lines",
                                           "export_roadside_fences", "place_bundle_objects",
                                           "write_bundle_vegetation_outlines")}
-    assert (at["gather_objects"] < at["export_features"] < at["write_roads_layer"]
-            < at["write_road_lines"] < at["export_roadside_fences"]
+    # roads before the features: the rivers pass under them (culverts)
+    assert (at["gather_objects"] < at["write_roads_layer"] < at["write_road_lines"]
+            < at["export_features"] < at["export_roadside_fences"]
             < at["place_bundle_objects"]
             < at["write_bundle_vegetation_outlines"])
     # the rails are laid by the object step, on the shipped heights

@@ -394,22 +394,11 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         obj_unknown = write_object_sources(src, area, odir)
         del src
 
-    # Optional: water bodies, rivers, and named locations (OSM) into the same
-    # handoff folder. Off by default; enable with output.features or run_features.
-    want_features = bool(run_features or (profile.output or {}).get("features"))
-    if want_features:
-        from .features import export_features
-        cache_dir = _osm_cache_dir(profile, dem_path)
-        frep = export_features(reg, area, profile, odir,
-                               cache_dir=cache_dir, debug=debug,
-                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
-                               density_class=density_class)
-        report["features"] = frep
-
     # Optional: roads + trails as an Enfusion World Editor layer (roads.layer).
     # Off by default; enable with output.roads or run_roads. Uses the same
     # roads source as the vegetation carve (sources.roads), so trails come
-    # through when that source is Geofabrik/OSM. The object export loads the
+    # through when that source is Geofabrik/OSM. Written before the features:
+    # the rivers pass under its roads (roadlayer.CULVERT_MARGIN_M). The object export loads the
     # road lines too when no roads are exported: it keeps things off them.
     if want_roads or want_objects:
         from .roads import load_roads
@@ -437,6 +426,21 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
     if want_roads or want_objects:
         from .objects import write_road_lines
         write_road_lines(None if want_roads else rgdf, area, odir)
+
+    # Optional: water bodies, rivers, and named locations (OSM) into the same
+    # handoff folder. Off by default; enable with output.features or run_features.
+    # After the roads: the rivers pass under them through culverts.
+    want_features = bool(run_features or (profile.output or {}).get("features"))
+    if want_features:
+        from .features import export_features
+        cache_dir = _osm_cache_dir(profile, dem_path)
+        frep = export_features(reg, area, profile, odir,
+                               cache_dir=cache_dir, debug=debug,
+                               ndvi=ndvi, biome_id=biome_id, rgb=rgb_grid,
+                               density_class=density_class,
+                               roads_layer=os.path.join(bundle, "roads.layer") if want_roads else None)
+        report["features"] = frep
+
     roadside = None
     if want_objects:
         # the fences the imagery shows beside main roads, as lines beside
