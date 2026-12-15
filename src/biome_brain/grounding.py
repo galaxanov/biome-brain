@@ -406,7 +406,7 @@ def too_steep(rows, ground, *, file="") -> np.ndarray:
     got = seat_rows([r["prefab"] for r in rows], *([r.get(k, 1.0 if k == "scale" else 0.0) for r in rows]
                                                    for k in ("x", "z", "yaw", "scale")),
                     ground, offset=off, file=file)
-    return np.nan_to_num(got["gap"], nan=-1.0) > WARN_M
+    return np.nan_to_num(got["gap"], nan=-1.0) > WARN_M - 0.02      # (a CSV rounds to the cm)
 
 
 def check_bundle(bundle: str, area, *, log=print) -> dict:
