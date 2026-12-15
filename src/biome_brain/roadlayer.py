@@ -1149,6 +1149,8 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
             if not deck:
                 pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
                                       else MAX_GRADE_ROAD)
+                if planner and len(pts) > 1:
+                    pts = planner.meet(pts)
             if hw in FOOT_TRAILS and sum(
                     math.hypot(q["x"] - p["x"], q["z"] - p["z"])
                     for p, q in zip(pts, pts[1:])) < MIN_TRAIL_M:

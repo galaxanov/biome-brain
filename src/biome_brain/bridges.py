@@ -37,9 +37,10 @@ road that continues there, which starts where the last piece ends). The sizes we
 the game's own files (.xob bounds and colliders, .et prefabs). No piece is
 scaled.
 
-What this cannot do with stock pieces: an arch. Bixby Creek's 100 m open
-spandrel arch becomes a concrete viaduct on stacked pillars (the game has no
-taller pier and no long span).
+What this cannot do with stock pieces: an arch. A bridge with a model of its own
+(bridge_models.py: Bixby Creek) is laid with that model's sections instead, on
+the model's own line and height, once Workbench has imported it; until then it
+too is a concrete viaduct on stacked pillars.
 """
 from __future__ import annotations
 
@@ -47,6 +48,8 @@ import math
 import os
 
 import numpy as np
+
+from . import bridge_models
 
 # --- the stock pieces (Arma Reforger 1.x, read from addons/data) ----------- #
 # ConcreteBridge_01_Narrow_long.xob: X -0.01..26.01 (along), Y -1.33..0.13,
@@ -90,6 +93,7 @@ SEAT_HALF_M = 3.0             # ... the middle of the ground this far to each si
 SEAT_MAX_GRADE = 0.15         # ... carried on to the deck; a steeper one is a slope, not a road: no deck
 APPROACH_FLAT_M, APPROACH_M = 8.0, 20.0     # graded whole / faded out, behind a deck
 APPROACH_HALF_M, APPROACH_FADE_M = 6.0, 3.0 # ... and to each side
+MEET_M = 15.0                 # a road's end comes to the deck's height over this length
 BEND_DROP_M = 0.01            # every second piece on a bend: no two decks in one plane
 BANK_M = 8.0                  # ground over the deck this near its line is cut ...
 BANK_UNDER_M = 0.1            # ... to this far under the carriageway
@@ -104,6 +108,7 @@ DEFAULTS = {
     "max_grade": 0.10,        # a steeper deck (abutments read off a slope) stays a road
     "max_pieces": 200,        # deck pieces per map
     "max_pillars": 400,       # pillars per map
+    "models": True,           # bridges with a model of their own; {bixby: false} turns one off
     "classes": ["motorway", "motorway_link", "trunk", "trunk_link", "primary",
                 "primary_link", "secondary", "secondary_link", "tertiary",
                 "tertiary_link", "unclassified", "residential", "living_street",
@@ -318,7 +323,9 @@ def lay_deck(deck: dict, dem, area) -> tuple[list, list]:
     """(deck rows, pillar rows) of a deck (fit), at y0 and y1 at its ends; a pier
     under each joint off the ground. Rows: prefab, x, y (absolute: the pivot),
     z, yaw (clockwise from north; the piece's +X along the road), roll (degrees,
-    the deck's rise along +X), kind."""
+    the deck's rise along +X), kind. A bridge with its own model: its sections."""
+    if deck.get("model"):
+        return bridge_models.rows(deck["model"], area), []
     way, pieces, a, y0 = deck["way"], deck["pieces"], deck["a"], deck["y0"]
     grade = (deck["y1"] - y0) / max(deck["b"] - a, 1e-9)
     decks, pillars, low = [], [], False
@@ -365,6 +372,18 @@ def fit(pts, highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
     away from each (rise0, rise1)."""
     way = _way(pts)
     sp = span(way, dem, area)
+    site = bridge_models.match(cfg, area, way.many([0.0, way.L]) + area.bounds[:2]) \
+        if highway in cfg["classes"] else None
+    # only a way laid on the model's line (bridge_models.fit_roads, in load_roads)
+    if site and sp["ok"] and abs(way.L - (site["s1"] - site["s0"])) < 1.0:
+        ends = [(float(bridge_models.height(site, site[k])), r)
+                for k, r in zip(("s0", "s1"), site["away"])]
+        if np.hypot(*(way.at(0.0) + area.bounds[:2] - bridge_models.axis(site, site["s0"])[0])) \
+                > bridge_models.NEAR_M:
+            ends.reverse()                             # drawn from north to south
+        (y0, rise0), (y1, rise1) = ends
+        return sp, {"way": way, "pieces": [], "a": 0.0, "b": way.L, "y0": y0, "y1": y1,
+                    "rise0": rise0, "rise1": rise1, "model": site}
     if not wants_deck(highway, sp, cfg):
         return sp, None
     pieces = layout(way, *gap_range(way, sp, dem, area))
@@ -498,6 +517,7 @@ class Planner:
         self.rows += decks + pillars
         self.bridges.append({**where, "y0": round(y0, 2), "y1": round(y1, 2),
                              "ground_min": round(sp["low_m"], 1), "deck_m": round(b - a, 1),
+                             **({"model": deck["model"]["key"]} if deck.get("model") else {}),
                              "pieces": len(decks), "pillars": len(pillars),
                              "piers": len({(p["x"], p["z"]) for p in pillars}),
                              "grade_pct": round(100 * (y1 - y0) / (b - a), 2),
@@ -556,8 +576,26 @@ class Planner:
             out.append([(add[0] + pts + add[1][::-1], None)])
         return out
 
+    def meet(self, pts: list[dict]) -> list[dict]:
+        """A road's points with the end that meets a deck at the deck's height,
+        eased in over MEET_M: the smoothing of a road that rises behind the deck
+        lifts its end (18 cm at Bixby's north end: a kerb across the road)."""
+        for deck in self.decks:
+            for e in (deck["line"][0], deck["line"][-1]):
+                for k in (0, -1):
+                    if math.hypot(pts[k]["x"] - e["x"], pts[k]["z"] - e["z"]) > 0.2:
+                        continue
+                    by = e["y"] - pts[k]["y"]
+                    s = _along(np.array([(p["x"], p["z"]) for p in pts]))
+                    d = s if k == 0 else s[-1] - s
+                    pts = [{**p, "y": p["y"] + by * max(0.0, 1 - float(di) / MEET_M)}
+                           for p, di in zip(pts, d)]
+        return pts
+
     def report(self) -> dict:
+        wait = bridge_models.waiting(self.cfg, self.area)
         return {"bridges": self.bridges, "pieces": self.pieces, "pillars": self.pillars,
+                **({"models_not_imported": wait} if wait else {}),
                 "not_decked": self.skipped, "open_ends": self.open_ends, "file": CSV_NAME}
 
 

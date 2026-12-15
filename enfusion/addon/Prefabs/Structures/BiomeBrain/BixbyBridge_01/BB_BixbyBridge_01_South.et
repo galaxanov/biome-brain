@@ -1,0 +1,18 @@
+SCR_DestructibleBuildingEntity : "{A43A100E3C377DB2}Prefabs/Structures/Core/Building_Base.et" {
+ ID "B1B5B7A1C0DE0011"
+ components {
+  MeshObject "{506EDA9D46FC6C06}" {
+   Object "Assets/Structures/BiomeBrain/BixbyBridge_01/BB_BixbyBridge_01_South.xob"
+   ClutterOccluder 0
+  }
+  RoadNetworkBridgeComponent "{5CCE97D5ED9A7BC7}" {
+   Points {
+    -19.454 -0.410 7.908 -11.904 -0.246 4.187 -4.033 -0.082 1.205 4.086 0.082 -1.011 12.381 0.246 -2.442 20.774 0.410 -3.073
+   }
+   BridgeWidth 7.0
+  }
+ }
+ Flags 0x403 0x80000
+ HouseNumber -3
+ IsBuilding 0
+}

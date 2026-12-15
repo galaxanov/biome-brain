@@ -17,6 +17,8 @@ dist/
 
 # Large GIS data — never commit source rasters or generated masks
 data/
+# the addon's own Data folders (Windows ignores case)
+!enfusion/addon/**/Data/
 *.tif
 *.tiff
 *.vrt

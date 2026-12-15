@@ -1,0 +1,6 @@
+MatPBRBasic {
+ Color 0.7 0.64 0.53 1
+ RoughnessScale 1.2
+ MetalnessScale 0
+ BCRMap "{A2A79511EE59A8AD}Assets/_SharedData/Concrete/ST_Concrete_Wood_01_BCR.edds"
+}

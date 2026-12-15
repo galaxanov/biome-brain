@@ -540,8 +540,18 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
    Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
    River, three side roads), 33 pieces and 68 pillars (about 100 entities).
-   No arch: Bixby's open-spandrel arch is a viaduct on wall piers. Not yet
-   seen in Workbench or the game.
+   Not yet seen in Workbench or the game.
+   A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
+   Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
+   `_Arch`, `_North`) take the place of the deck pieces and piers in
+   `bridges.csv`. `load_roads` then lays the mapped way on the real deck's line
+   (217.6 m, from the lidar) and bends Highway 1 within 45 m to meet it. On by
+   default for a bridge way with both ends within 30 m of the real ones;
+   `output.bridges.models: {bixby: false}` (or `models: false`) gives the stock
+   deck. The model is used only when its three `.xob` files are in
+   `enfusion/addon` and the prefabs name them; until then the bridge is the
+   stock viaduct and `report.json` `roads.bridges.models_not_imported` says so.
+   Build and import steps: `docs/bixby-bridge.md`.
 
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and

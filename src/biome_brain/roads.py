@@ -88,7 +88,10 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
                                  keep_geom="line")
     else:
         raise ValueError(f"unknown roads.source {src!r} (use tiger|file|geofabrik|overpass)")
-    return _finish(gdf, area)
+    # a bridge with a model of its own lies where the real one does
+    from . import bridge_models, bridges
+    return bridge_models.fit_roads(_finish(gdf, area), area,
+                                   bridges.settings(getattr(profile, "output", None)))
 
 
 # --------------------------------------------------------------------------- #
