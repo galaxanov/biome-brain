@@ -35,7 +35,8 @@
   build runs. -WhatIf changes nothing, so it runs at any time.
 
 .PARAMETER Weather
-  ca-coast-summer, ca-coast-shoulder, ca-coast-winter (clear, marine layer,
+  ca-coast-summer, ca-coast-indian-summer (September and October), ca-coast-shoulder,
+  ca-coast-winter (clear, marine layer,
   cloud and rain in that season's shares), stock (the game's own weather), or a
   state machine of your own as "{GUID}path.conf". Left out: the world keeps the
   weather it has; only the files are brought up to date.
@@ -72,6 +73,7 @@ $ErrorActionPreference = 'Stop'
 $machines = @{
     'ca-coast-summer'   = '{6B7E21C4D5A90321}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Summer.conf'
     'ca-coast-shoulder' = '{6B7E21C4D5A90322}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Shoulder.conf'
+    'ca-coast-indian-summer' = '{6B7E21C4D5A90324}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_IndianSummer.conf'
     'ca-coast-winter'   = '{6B7E21C4D5A90323}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Winter.conf'
 }
 $shoreSim = '{FF44213235FE9E4C}Terrains/Common/Water/Ocean/Simulation/ShoreSim_base.emat'

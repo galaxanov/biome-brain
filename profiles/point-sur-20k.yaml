@@ -102,11 +102,6 @@ sources:
     # whole scrub hillsides, but the real slopes are grass with shrub patches.
     open_scrub_to: annual_grassland
     open_ndvi_max: 0.15
-    # Dry-season colour on the satellite map's grass (imagery.satmap_grade):
-    # the photo is spring green, the grass clutter summer gold. Grass-kind
-    # cells move toward the season's R:G:B ratio at their own brightness,
-    # strength falling with NDVI (none over 0.30: irrigated fields, swales).
-    satmap_grade: {season: summer, strength: 0.7}
     cache_dir: data/point-sur/naip_cache
 
 terrain:
@@ -406,9 +401,15 @@ output:
   # usual Pacific swell here). Left out, it is the side the sea is on. The shore
   # breakers need no setting: they run toward the land.
   swell_from_deg: 315
+  # The season of the grass. satellite: green and gold as the satellite photo
+  # shows them, and the weather below. spring, early-summer, summer and
+  # indian-summer move the grass (only the grass) to those months and bring
+  # their weather (docs/seasons.md). A finished bundle changes in a minute or
+  # two with `biome-brain season <bundle> <name>`.
+  season: satellite
   # The world's own weather: ca-coast-summer (June-September: marine layer
-  # most nights and mornings, no rain), ca-coast-shoulder (April, May,
-  # October) or ca-coast-winter (November-March: rain). A built world changes
+  # most nights and mornings, no rain), ca-coast-indian-summer (September,
+  # October: warm and clear), ca-coast-shoulder (April, May, October) or ca-coast-winter (November-March: rain). A built world changes
   # with enfusion/tools/Update-Atmosphere.ps1; left out, the game's weather.
   weather: ca-coast-summer
   # Trees outside the mapped forests: the groves the lidar shows in scrub and

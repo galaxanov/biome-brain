@@ -1,5 +1,4 @@
-"""Fixes after the second ground batch was seen in the game: the headland's
-far colour, frayed bare-scrub rock, the dune-field mask for the edge layers,
+"""Fixes after the second ground batch was seen in the game: frayed bare-scrub rock, the dune-field mask for the edge layers,
 the wet-grass rule and the hand-placed settings."""
 
 from __future__ import annotations
@@ -13,43 +12,8 @@ rasterio = pytest.importorskip("rasterio")
 
 from biome_brain import enfusion as E                      # noqa: E402
 from biome_brain import headland as hl                     # noqa: E402
-from biome_brain import imagery as I                       # noqa: E402
 
 from test_ground_surfaces import _BIOMES, _area, _dune_scene   # noqa: E402
-
-
-def _headland_scene(n=100):
-    area = _area(n=n)
-    slope = np.zeros((n, n), "float32")
-    slope[30:70, 30:70] = 40.0
-    reg = {"land": np.ones((n, n), bool), "slope_deg": slope,
-           "elev": np.full((n, n), 20.0), "dem": np.full((n, n), 20.0)}
-    zone = {"name": "t", "center": [100.0, 100.0], "radius_m": 150.0}
-    return area, reg, zone
-
-
-def test_the_headland_is_graded_rock_on_its_rock_and_summer_grass_around():
-    area, reg, zone = _headland_scene()
-    w = I.headland_grade_weights(area, {"headlands": [zone]}, reg)
-    assert w is not None
-    rock, land = w
-    painted = hl.headland_rock(area, hl.headland_zones({"headlands": [zone]}), reg["slope_deg"],
-                               reg["elev"], reg["land"])
-    assert ((rock > 0) == painted).all() and not ((rock > 0) & (land > 0)).any()
-    assert rock.max() <= I.HEADLAND_ROCK_STRENGTH + 1e-6
-    assert land[5, 50] > 0 or land[50, 5] > 0
-    assert I.headland_grade_weights(area, {}, reg) is None
-    far = {"name": "far", "center": [9000.0, 9000.0], "radius_m": 100.0}
-    assert I.headland_grade_weights(area, {"headlands": [far]}, reg) is None
-
-
-def test_green_rock_turns_grey_buff_at_its_own_brightness():
-    rgb = np.zeros((4, 4, 3), "uint8")
-    rgb[...] = (100, 130, 80)
-    out, n = I.grade_satellite(rgb, np.full((4, 4), I.HEADLAND_ROCK_STRENGTH, "float32"),
-                               I.HEADLAND_ROCK_RATIO)
-    r, g, b = (int(v) for v in out[0, 0])
-    assert n == 16 and r > g > b and abs((r + g + b) / 3 - 103.3) < 1.5
 
 
 def test_bare_scrub_rock_frays_into_the_scrub_and_keeps_its_size():

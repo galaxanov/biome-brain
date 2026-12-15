@@ -23,6 +23,9 @@ WB_TILE_M = 1024
 # coarser cell) up to this many points a side: 1.7 GB for one copy.
 FINE_FETCH_MAX = 20480
 
+# The seasons of the grass (season.NAMES; tests/test_season.py holds the two equal).
+SEASONS = ("satellite", "spring", "early-summer", "summer", "indian-summer")
+
 # Windows will not make a folder with one of these names.
 _RESERVED = {"con", "prn", "aux", "nul"} | {f"{d}{i}" for d in ("com", "lpt")
                                             for i in range(1, 10)}

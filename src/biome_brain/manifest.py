@@ -173,6 +173,7 @@ ENVIRONMENTS = ("ca-coast",)
 WEATHER_MACHINES = {
     "ca-coast-summer": "{6B7E21C4D5A90321}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Summer.conf",
     "ca-coast-shoulder": "{6B7E21C4D5A90322}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Shoulder.conf",
+    "ca-coast-indian-summer": "{6B7E21C4D5A90324}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_IndianSummer.conf",
     "ca-coast-winter": "{6B7E21C4D5A90323}Terrains/BiomeBrain/WeatherPresets/BB_WeatherStates_Winter.conf",
 }
 _RESOURCE_CONF = re.compile(r"\{[0-9A-F]{16}\}[^\s\"]+\.conf")

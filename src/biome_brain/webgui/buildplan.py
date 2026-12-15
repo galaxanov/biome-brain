@@ -179,6 +179,11 @@ def _base_job(app, req: dict) -> dict:
     if _flag(req, "imagery"):
         job.update(imagery=True, imagery_year=req.get("imagery_year") or "",
                    imagery_satmap=req.get("imagery_satmap") or "")
+        season = req.get("season") or ""
+        if season:
+            if season not in choices.SEASONS:
+                raise _bad("Season: pick one from the list.")
+            job["season"] = season
     else:
         job["imagery_off"] = True
     return job

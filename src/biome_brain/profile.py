@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 
+import sys
 import warnings
 from dataclasses import dataclass, field
 
@@ -271,6 +272,15 @@ def _validate(prof: Profile) -> None:
             if k not in keys:
                 raise ProfileError(f"[{prof.name}] sources.imagery.satmap_grade.biomes: "
                                    f"unknown biome {k!r} (biomes: {keys})")
+    # output.season (season.py); an old satmap_grade becomes one, with a note
+    from .season import from_old_grade, season_settings
+    try:
+        note = from_old_grade(prof)
+        season_settings(prof.output if isinstance(prof.output, dict) else None)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
+    if note:
+        print(f"  note   : [{prof.name}] {note}", file=sys.stderr)
     # sources.imagery lidar gate of the scrub openings (imagery.open_scrub_lidar_kwargs)
     if isinstance(img, dict):
         _check_scrub_gate(prof.name, img)
