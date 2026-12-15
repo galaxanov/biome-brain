@@ -1,0 +1,49 @@
+# Tor House and Hawk Tower on Carmel Point (stone cottage 5 m, tower 13 m on the 2018 lidar).
+# Stand-ins: a stone barn for the cottage, a castle corner tower at scale 1.4 for Hawk Tower.
+# EPSG:26910 metres, pivot of the model; compared with Google Street View (Sep 2024 pictures) and the 2018 lidar, December 2026.
+# Checked against the bundle only, not yet seen in the game.
+prefab,easting,northing,height,yaw,scale,note
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,595566.08,4044602.79,ground,69,1,stone cottage
+{034A45B0D41025B9}Prefabs/Structures/Cultural/Castles/Castle_01_OuterWall_01_Corner.et,595553.04,4044613.15,ground,69,1.4,"stone tower 12 m, placed on the lidar block (6 x 7 m, 12 to 13 m)"
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595572.5,4044714.5,ground,238.3,1.05,cypress or eucalyptus of the point (21 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595645.5,4044710.5,ground,330.8,1.06,cypress or eucalyptus of the point (16 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595573.5,4044676.5,ground,96.2,1.23,cypress or eucalyptus of the point (24 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595553.49,4044670.13,ground,13.6,0.63,cypress or eucalyptus of the point (8 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595655.1,4044669.29,ground,91,0.78,cypress or eucalyptus of the point (10 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595575.5,4044664.5,ground,107.9,1.23,cypress or eucalyptus of the point (24 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595589.2,4044637.34,ground,112.5,1.2,cypress or eucalyptus of the point (24 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595595.37,4044627.42,ground,86.7,1.27,cypress or eucalyptus of the point (26 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595599.5,4044618.5,ground,349.5,1.25,cypress or eucalyptus of the point (25 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595625.9,4044590.01,ground,151.6,1.35,cypress or eucalyptus of the point (29 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595638.5,4044564.5,ground,193.4,0.89,cypress or eucalyptus of the point (12 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595669.5,4044563.5,ground,112.4,1.18,cypress or eucalyptus of the point (24 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595542.5,4044559.5,ground,192,1,cypress or eucalyptus of the point (16 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595658.5,4044558.5,ground,351.8,1.18,cypress or eucalyptus of the point (24 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595617.5,4044554.5,ground,286.3,1.1,cypress or eucalyptus of the point (22 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595556.11,4044555.28,ground,159.3,1.06,cypress or eucalyptus of the point (16 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595567.58,4044549.28,ground,139.6,0.95,cypress or eucalyptus of the point (19 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595635.5,4044550.5,ground,179.7,0.56,cypress or eucalyptus of the point (8 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595520.88,4044522.98,ground,200.6,1.3,cypress or eucalyptus of the point (6 m on the lidar)
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,595570.28,4044591.62,ground,341.8,0.69,garden stone or shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595550.95,4044602.48,ground,301.1,0.45,garden stone or shrub
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,595551.69,4044593.86,ground,137.3,0.68,garden stone or shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595552.47,4044583.86,ground,338.8,0.65,garden stone or shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595548.91,4044588.68,ground,141.4,0.69,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595546.84,4044597.98,ground,51.4,0.74,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595545.24,4044588.83,ground,287.8,0.78,garden stone or shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595549.2,4044582.13,ground,344.8,0.72,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595554.79,4044586.13,ground,340.2,0.57,garden stone or shrub
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,595550.81,4044593.66,ground,202.7,0.78,garden stone or shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595559.75,4044593.08,ground,302.1,0.54,garden stone or shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595572.15,4044588.94,ground,221,0.56,garden stone or shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595552.09,4044600.52,ground,105.9,0.72,garden stone or shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595566.29,4044582.73,ground,35.5,0.73,garden stone or shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595573.8,4044587.54,ground,18.6,0.7,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595565.77,4044583.7,ground,165,0.6,garden stone or shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595565.88,4044583.61,ground,133.4,0.76,garden stone or shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595551.11,4044593.31,ground,133.9,0.55,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595547.73,4044584.63,ground,39.9,0.59,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595545.66,4044587.26,ground,27.4,0.59,garden stone or shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595556.06,4044598.47,ground,58.2,0.43,garden stone or shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595550.21,4044600.96,ground,193.3,0.46,garden stone or shrub
+{3AC9CDFE7E068E5E}Prefabs/Props/Services/Post/Mailbox_02.et,595589.6,4044636.5,ground,60,1,letter box

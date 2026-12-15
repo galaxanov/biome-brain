@@ -1,0 +1,76 @@
+# Carmel Mission (San Carlos Borromeo): the basilica and the long tile-roofed wings round its courtyard.
+# Stand-ins: no stock model has the Moorish dome tower or arcades; heights from the lidar: nave 11 m, tower 17 m (model 24 m), wings 5-7 m.
+# EPSG:26910 metres, pivot of the model; compared with Google Street View (Sep 2024 pictures) and the 2018 lidar, December 2026.
+# Checked against the bundle only, not yet seen in the game.
+prefab,easting,northing,height,yaw,scale,note
+{0FD764569422DBA7}Prefabs/Structures/Cultural/Churches/ChurchSmall_E_01/ChurchSmall_E_01.et,596658.0,4044714.46,ground,63.5,1,"basilica front with the bell tower, door to the forecourt"
+{81E83A74C5FF26DF}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02.et,596638.32,4044705.31,ground,63.5,1,"nave of the basilica, ochre plaster under a tile roof"
+{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et,596690.21,4044718.33,ground,62,1,"museum wing north of the courtyard, white plaster and tiles"
+{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et,596708.4,4044728.0,ground,62,1,"museum wing north of the courtyard, white plaster and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596727.17,4044714.72,ground,52.6,1,"north-east wing, stone walls and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596738.04,4044700.5,ground,52.6,1,"north-east wing, stone walls and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596748.91,4044686.28,ground,52.6,1,"north-east wing, stone walls and tiles"
+{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et,596763.43,4044680.09,ground,52,1,east head of the wings
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596690.12,4044635.7,ground,326.2,1,"south-east wing, stone walls and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596704.99,4044645.66,ground,326.2,1,"south-east wing, stone walls and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596719.87,4044655.62,ground,326.2,1,"south-east wing, stone walls and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596734.74,4044665.57,ground,326.2,1,"south-east wing, stone walls and tiles"
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596635.52,4044680.64,ground,59,1,south-west wing along the parking lot
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596644.74,4044665.3,ground,59,1,south-west wing along the parking lot
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596653.96,4044649.95,ground,59,1,south-west wing along the parking lot
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596663.18,4044634.61,ground,59,1,south-west wing along the parking lot
+{C363B659675041BA}Prefabs/Structures/Agriculture/Barn/Barn_E_03/Barn_E_03_closed.et,596672.4,4044619.27,ground,59,1,south-west wing along the parking lot
+{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et,596616.31,4044658.45,ground,146,1,"parish hall row, white plaster and tiles"
+{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et,596627.83,4044641.38,ground,146,1,"parish hall row, white plaster and tiles"
+{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et,596639.35,4044624.3,ground,146,1,"parish hall row, white plaster and tiles"
+{4D6D06CAD0439114}Prefabs/Structures/Cultural/Fountains/Fountain_01.et,596705.5,4044685.5,ground,0,1,courtyard fountain (a star-shaped one in reality)
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596690,4044692,ground,112.8,1,courtyard bench facing the fountain
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596715,4044692,ground,235.6,1,courtyard bench facing the fountain
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596697,4044676,ground,41.8,1,courtyard bench facing the fountain
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596665.5,4044668,ground,235.5,0.9,courtyard tree seen on the satellite (9 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596683,4044653,ground,282.4,1,courtyard tree seen on the satellite (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596718,4044665,ground,344.9,0.7,courtyard tree seen on the satellite (7 m on the lidar)
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596707.63,4044706.45,ground,19.7,1.11,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596680.53,4044699.92,ground,11.2,0.92,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596650.59,4044692.18,ground,240,1.06,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596681.25,4044701.59,ground,63.6,0.99,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596735.83,4044691.42,ground,184,1.06,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596675.13,4044696.62,ground,162.5,1.07,courtyard garden shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596672.64,4044701.73,ground,215.9,1.09,courtyard garden shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596709.41,4044709.64,ground,237.9,1.16,courtyard garden shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596707.87,4044709.67,ground,268.5,1.11,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596674.42,4044697.43,ground,198.5,1.14,courtyard garden shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596706.44,4044711.75,ground,222.5,1.18,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596681.39,4044701.86,ground,352.9,0.85,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596674.33,4044700.35,ground,125.3,1,courtyard garden shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596712.95,4044708.89,ground,213.9,1.07,courtyard garden shrub
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596671.76,4044677.9,ground,115.8,1.17,courtyard garden shrub
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596717.71,4044705.22,ground,334.4,1.17,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596649.06,4044687.97,ground,161.4,0.83,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596713.28,4044704.79,ground,332.4,1.1,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596713.12,4044707.17,ground,309.7,0.95,courtyard garden shrub
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596739.74,4044686.26,ground,189.1,1.14,courtyard garden shrub
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596672.0,4044721.0,ground,153.5,1,flowers at the forecourt
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596675.2,4044722.5,ground,153.5,1,flowers at the forecourt
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596678.4,4044724.0,ground,153.5,1,flowers at the forecourt
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596681.6,4044725.5,ground,153.5,1,flowers at the forecourt
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596684.8,4044727.0,ground,153.5,1,flowers at the forecourt
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596791.5,4044774.5,ground,93.6,0.85,tree the map had lost by the road (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596797.5,4044767.5,ground,103.4,0.85,tree the map had lost by the road (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596667.5,4044765.5,ground,86.4,0.55,tree the map had lost by the road (6 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596751.5,4044762.5,ground,37.2,1.05,tree the map had lost by the road (12 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596784.5,4044762.5,ground,193.6,0.75,tree the map had lost by the road (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596789.5,4044758.5,ground,338.7,0.9,tree the map had lost by the road (9 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596769.5,4044756.5,ground,144.5,0.7,tree the map had lost by the road (14 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596758.5,4044751.5,ground,252.2,1.05,tree the map had lost by the road (12 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596762.5,4044747.5,ground,250.7,1.14,tree the map had lost by the road (12 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596775.5,4044743.5,ground,330.8,1.05,tree the map had lost by the road (12 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596769.5,4044739.5,ground,239,1.09,tree the map had lost by the road (12 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596786.5,4044738.5,ground,3.3,0.7,tree the map had lost by the road (14 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596795.5,4044738.5,ground,43.2,1.05,tree the map had lost by the road (10 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596778.5,4044732.5,ground,311.4,1.09,tree the map had lost by the road (12 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596654.66,4044726.47,ground,338.2,0.55,tree the map had lost by the road (6 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596677.37,4044722.61,ground,169.5,0.65,tree the map had lost by the road (6 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596603.5,4044681.5,ground,233.3,0.8,tree the map had lost by the road (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596600.5,4044629.5,ground,81.7,0.7,tree the map had lost by the road (7 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596683.5,4044615.5,ground,171,0.75,tree the map had lost by the road (8 m on the lidar)

@@ -242,4 +242,43 @@ MEASURED = {
         (9.9, 12.47, -0.14, 0.16, 15.28),
     "{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et":
         (3.9, 3.35, 0.03, -0.09, 2.73),
+    # Carmel (placements/carmel, 2026-12-15)
+    "{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et":
+        (1.48, 0.66, 0.0, 0.0, 0.81),
+    "{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et":
+        (1.48, 0.66, 0.0, 0.0, 0.81),
+    "{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et":
+        (1.48, 0.66, 0.0, 0.0, 0.81),
+    "{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et":
+        (0.4, 0.34, 0.0, 0.13, 1.12),
+    "{92E8F78BCF17D93D}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_clothesstore.et":
+        (12.36, 16.76, 0.04, -0.33, 15.12),
+    "{FF48B5059EB0AC65}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_drugstore.et":
+        (12.36, 16.76, 0.04, -0.33, 15.12),
+    "{F51B9B9BD15BBE64}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_householdwares.et":
+        (12.36, 16.76, 0.04, -0.33, 15.12),
+    "{034A45B0D41025B9}Prefabs/Structures/Cultural/Castles/Castle_01_OuterWall_01_Corner.et":
+        (4.58, 4.55, 2.2, 0.66, 8.66),
+    "{0FD764569422DBA7}Prefabs/Structures/Cultural/Churches/ChurchSmall_E_01/ChurchSmall_E_01.et":
+        (15.45, 22.26, 0.0, -1.64, 23.96),
+    "{4D6D06CAD0439114}Prefabs/Structures/Cultural/Fountains/Fountain_01.et":
+        (7.09, 7.09, 0.0, 0.0, 2.24),
+    "{81E83A74C5FF26DF}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02.et":
+        (10.98, 20.5, 0.59, -1.01, 11.16),
+    "{92AC652FED0FC35A}Prefabs/Structures/Houses/Village/House_Village_E_1I02/House_Village_E_1I02_white.et":
+        (10.97, 20.5, 0.59, -1.01, 11.16),
+    "{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et":
+        (0.7, 0.7, 0.0, 0.0, 4.02),
+    "{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et":
+        (4.03, 2.29, -0.01, 1.06, 1.43),
+    "{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et":
+        (0.08, 0.08, 0.0, 0.0, 2.43),
+    "{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et":
+        (4.05, 0.52, 1.93, -0.01, 1.25),
+    "{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et":
+        (4.07, 0.51, 1.94, -0.01, 1.21),
+    "{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et":
+        (4.05, 0.52, 1.93, -0.01, 1.21),
+    "{A3B70E75E3769FB4}Prefabs/Structures/Walls/Wooden/WoodenFenceOld_01/WoodenFenceOld_01_4m.et":
+        (4.06, 0.21, 1.96, 0.04, 1.5),
 }

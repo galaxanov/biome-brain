@@ -1,0 +1,489 @@
+# Scenic Road above Carmel Beach: wind-shaped cypresses, the rail fence at the bluff edge, benches to the sea.
+# Wooden stairs to the sand stand only where the bluff has the slope of the stock stair (1.43 m down per 2.2 m).
+# EPSG:26910 metres, pivot of the model; compared with Google Street View (Sep 2024 pictures) and the 2018 lidar, December 2026.
+# Checked against the bundle only, not yet seen in the game.
+prefab,easting,northing,height,yaw,scale,note
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595882.5,4045990.5,ground,298.7,0.95,wind-shaped cypress of Scenic Road (19 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595881.01,4045969.51,ground,20,1.05,wind-shaped cypress of Scenic Road (21 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595861.5,4045956.5,ground,350.1,1.2,wind-shaped cypress of Scenic Road (6 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595851.5,4045954.5,ground,332.1,1.3,wind-shaped cypress of Scenic Road (6 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595909.67,4045954.98,ground,231.2,0.85,tree on the land side (17 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595881.4,4045929.51,ground,260.8,0.85,wind-shaped cypress of Scenic Road (17 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595858.75,4045894.61,ground,142.9,0.56,wind-shaped cypress of Scenic Road (8 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595875.24,4045864.5,ground,52.7,0.93,wind-shaped cypress of Scenic Road (18 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595875.52,4045836.48,ground,233.9,0.96,wind-shaped cypress of Scenic Road (13 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595909.05,4045811.55,ground,3.3,0.52,tree on the land side (7 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595884.5,4045793.5,ground,159,1.06,wind-shaped cypress of Scenic Road (16 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595903.5,4045766.5,ground,173.8,0.93,tree on the land side (12 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595857.5,4045756.5,ground,25.1,1.02,wind-shaped cypress of Scenic Road (20 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595873.5,4045711.5,ground,75.3,0.52,wind-shaped cypress of Scenic Road (7 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595854.5,4045686.5,ground,267.1,1,wind-shaped cypress of Scenic Road (16 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595874.94,4045625.38,ground,121.6,1,wind-shaped cypress of Scenic Road (16 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595917.5,4045621.5,ground,242.4,1.05,tree on the land side (21 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595881.52,4045570.57,ground,343.1,0.97,wind-shaped cypress of Scenic Road (20 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595890.5,4045560.5,ground,311.8,0.78,tree on the land side (10 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595878.5,4045550.5,ground,215.1,0.74,wind-shaped cypress of Scenic Road (10 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595876.06,4045533.13,ground,213,1.07,wind-shaped cypress of Scenic Road (22 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595871.55,4045504.29,ground,285.4,0.7,wind-shaped cypress of Scenic Road (10 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595888.5,4045495.5,ground,11.4,0.85,wind-shaped cypress of Scenic Road (17 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595873.5,4045492.5,ground,188.5,1.05,wind-shaped cypress of Scenic Road (21 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595888.42,4045478.86,ground,190.6,1.05,wind-shaped cypress of Scenic Road (21 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595878.5,4045473.5,ground,77.3,0.97,wind-shaped cypress of Scenic Road (20 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595889.5,4045456.5,ground,101.8,1,wind-shaped cypress of Scenic Road (20 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595901.59,4045454.45,ground,42.6,0.9,tree on the land side (18 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595906.5,4045441.5,ground,276.3,0.95,tree on the land side (19 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595918.48,4045411.45,ground,27.2,1,tree on the land side (5 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595897.7,4045406.72,ground,260.2,0.93,tree on the land side (12 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595897.5,4045387.5,ground,156.7,1.3,tree on the land side (6 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595906.5,4045365.5,ground,261.9,0.9,tree on the land side (18 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595901.5,4045340.5,ground,154.8,1,tree on the land side (16 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595892.5,4045327.5,ground,146.7,1,tree on the land side (14 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595897.7,4045301.42,ground,263.5,0.56,tree on the land side (8 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595919.5,4045244.5,ground,196.9,0.78,tree on the land side (10 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595914.5,4045225.5,ground,317.1,0.63,tree on the land side (8 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595922.5,4045219.5,ground,306.3,1.04,tree on the land side (14 m on the lidar)
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595857.37,4045744.62,ground,65.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595858.62,4045741.89,ground,85.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595858.83,4045739.07,ground,104.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595858.1,4045736.16,ground,104.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595857.36,4045733.25,ground,104.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.63,4045730.34,ground,104.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.89,4045727.43,ground,89.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.91,4045724.45,ground,86.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.09,4045721.46,ground,86.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.27,4045718.46,ground,86.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.45,4045715.47,ground,86.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.63,4045712.48,ground,97,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.27,4045709.51,ground,99.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.77,4045706.55,ground,99.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.28,4045703.59,ground,99.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595854.61,4045688.73,ground,80.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.12,4045685.78,ground,80.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.63,4045682.82,ground,91.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.57,4045679.84,ground,94.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.36,4045676.84,ground,94.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.14,4045673.85,ground,94.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595854.92,4045670.86,ground,94.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595854.7,4045667.87,ground,88.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595854.79,4045664.87,ground,87.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595854.93,4045661.87,ground,87.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.08,4045658.88,ground,77.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595855.72,4045656.0,ground,65.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595856.98,4045653.28,ground,65.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595858.24,4045650.56,ground,65.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595859.5,4045647.83,ground,65.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595867.05,4045631.49,ground,66.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595868.23,4045628.74,ground,70.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.24,4045625.92,ground,70.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.26,4045623.09,ground,70.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595871.28,4045620.27,ground,70.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595872.3,4045617.45,ground,70.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595875.35,4045608.98,ground,71.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595876.28,4045606.14,ground,86.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595876.47,4045603.15,ground,86.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595876.65,4045600.15,ground,86.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595876.84,4045597.16,ground,86.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595877.42,4045579.18,ground,90.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595877.4,4045576.18,ground,90.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595877.37,4045573.18,ground,90.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595877.35,4045570.18,ground,90.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595876.33,4045558.24,ground,103.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595875.64,4045555.33,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595874.83,4045552.44,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595874.01,4045549.55,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595873.19,4045546.67,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595872.37,4045543.78,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595871.56,4045540.89,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.74,4045538.01,ground,105.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595867.9,4045520.28,ground,102.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595867.24,4045517.37,ground,110.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595866.18,4045514.56,ground,110.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595865.13,4045511.75,ground,109,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595864.16,4045508.93,ground,97.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595863.75,4045505.95,ground,88.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595863.84,4045503.05,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595865.08,4045500.32,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595866.32,4045497.59,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595867.56,4045494.86,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595868.79,4045492.12,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595872.51,4045483.93,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595879.93,4045470.91,ground,58.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595881.5,4045468.35,ground,58.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595883.06,4045465.79,ground,58.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595884.62,4045463.23,ground,58.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595886.19,4045460.67,ground,61.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595887.6,4045458.03,ground,65.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595888.84,4045455.3,ground,75.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595889.61,4045452.41,ground,76.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595890.33,4045449.49,ground,76.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.04,4045446.58,ground,80.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.54,4045443.63,ground,83.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.89,4045440.65,ground,83.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.25,4045437.67,ground,83.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.61,4045434.69,ground,83.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.97,4045431.71,ground,83.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595893.32,4045428.73,ground,83.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.85,4045413.96,ground,108.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.91,4045411.11,ground,108.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595890.97,4045408.26,ground,108.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595890.02,4045405.41,ground,108.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595889.08,4045402.57,ground,90.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595889.04,4045399.58,ground,85.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595889.28,4045396.62,ground,66.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595890.47,4045393.87,ground,66.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.66,4045391.11,ground,66.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.85,4045388.36,ground,66.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595894.04,4045385.6,ground,67.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595895.16,4045382.83,ground,82.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595895.54,4045379.86,ground,93.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595895.35,4045376.9,ground,102.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595894.72,4045373.97,ground,102.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595888.22,4045360.72,ground,100.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595887.5,4045351.8,ground,87.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595887.63,4045348.8,ground,87.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595887.77,4045345.81,ground,76.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595888.49,4045342.9,ground,74.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595889.27,4045340.01,ground,74.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595890.06,4045337.11,ground,74.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595890.84,4045334.22,ground,74.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.63,4045331.32,ground,91.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.57,4045328.33,ground,92.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.44,4045325.33,ground,92.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.32,4045322.33,ground,92.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.2,4045319.34,ground,92.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.03,4045304.38,ground,79,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.6,4045301.44,ground,79,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.17,4045298.49,ground,79,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.74,4045295.55,ground,79,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595893.31,4045292.6,ground,79,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595893.88,4045289.66,ground,79,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595894.45,4045286.71,ground,68.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595895.55,4045283.92,ground,66.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595896.75,4045281.18,ground,55.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595898.44,4045278.7,ground,52,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595900.28,4045276.35,ground,43.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595902.45,4045274.28,ground,43.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595904.62,4045272.21,ground,43.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595906.79,4045270.13,ground,43.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595908.95,4045268.06,ground,51.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595910.8,4045265.75,ground,63.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595912.15,4045263.07,ground,63.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595915.82,4045248.75,ground,86.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595915.99,4045245.75,ground,86.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595916.17,4045242.76,ground,86.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595916.34,4045239.76,ground,93.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595916.16,4045236.78,ground,95.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595915.88,4045233.79,ground,95.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595915.59,4045230.8,ground,111.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595914.51,4045228.07,ground,122.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595912.89,4045225.57,ground,137.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595910.67,4045223.56,ground,143.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595908.25,4045221.79,ground,147.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595905.73,4045220.17,ground,147.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595903.21,4045218.54,ground,149.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595900.63,4045217.01,ground,152.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595897.97,4045215.62,ground,152.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595895.31,4045214.24,ground,152.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595892.65,4045212.85,ground,152.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595884.67,4045208.69,ground,152.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595882.01,4045207.31,ground,150.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595873.2,4045195.68,ground,115.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595871.93,4045192.97,ground,107.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595871.04,4045190.11,ground,104.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.27,4045187.21,ground,97.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.88,4045184.24,ground,94.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.65,4045181.26,ground,85.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.88,4045178.27,ground,77.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.52,4045175.36,ground,70.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595871.51,4045172.53,ground,70.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595872.5,4045169.7,ground,70.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595873.49,4045166.87,ground,70.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595874.48,4045164.03,ground,66.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595875.65,4045161.28,ground,60.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595877.12,4045158.67,ground,60.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595878.58,4045156.05,ground,60.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595880.04,4045153.43,ground,51.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595891.68,4045139.72,ground,47.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595893.72,4045137.52,ground,47.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595895.76,4045135.32,ground,47.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595897.8,4045133.11,ground,47.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595899.84,4045130.91,ground,53,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595901.65,4045128.52,ground,53.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595903.43,4045126.11,ground,53.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595905.22,4045123.7,ground,62.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595906.6,4045121.06,ground,68.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595907.7,4045118.28,ground,80,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595908.22,4045115.32,ground,88.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595908.31,4045112.35,ground,93.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595908.1,4045109.35,ground,93.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595907.9,4045106.36,ground,101.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595907.29,4045103.45,ground,110.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595906.22,4045100.65,ground,124.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595904.53,4045098.19,ground,134.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.5,4045083.9,ground,113.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.31,4045081.15,ground,95.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.05,4045078.19,ground,90.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.04,4045075.2,ground,82.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.43,4045072.22,ground,82.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595869.81,4045069.25,ground,82.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.2,4045066.27,ground,82.6,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.59,4045063.3,ground,85.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.8,4045060.33,ground,100.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595870.26,4045057.38,ground,125.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595868.58,4045055.0,ground,133.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595866.52,4045052.83,ground,133.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595864.46,4045050.65,ground,133.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595862.39,4045048.47,ground,133.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595860.33,4045046.29,ground,133.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595858.26,4045044.12,ground,130.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595848.6,4045028.98,ground,121,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595847.06,4045026.41,ground,134.2,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595844.99,4045024.29,ground,140.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595842.66,4045022.4,ground,140.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595838.34,4045018.39,ground,107.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595837.45,4045015.53,ground,97.1,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595837.09,4045012.65,ground,74.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595837.87,4045009.76,ground,74.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595838.65,4045006.86,ground,74.9,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595839.43,4045003.96,ground,85.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595839.67,4045000.98,ground,92.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595839.54,4044998.01,ground,101.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595838.94,4044995.07,ground,121.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595835.27,4044990.47,ground,147.8,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595832.73,4044988.87,ground,160,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595829.92,4044987.84,ground,167.4,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595827.01,4044987.19,ground,175,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595824.03,4044986.93,ground,175,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595797.6,4044974.25,ground,140.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595795.29,4044972.33,ground,140.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595792.98,4044970.41,ground,140.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595790.68,4044968.5,ground,140.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595788.37,4044966.58,ground,140.3,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595786.06,4044964.66,ground,137.5,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595783.86,4044962.63,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595781.71,4044960.54,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595779.56,4044958.45,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595777.41,4044956.35,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595775.26,4044954.26,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595773.11,4044952.16,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595770.96,4044950.07,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595768.81,4044947.98,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595766.67,4044945.88,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595760.22,4044939.6,ground,135.7,1,low rail fence at the bluff edge
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595753.77,4044933.32,ground,143.6,1,low rail fence at the bluff edge
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595859.11,4045728.92,ground,281.1,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595857.77,4045671.85,ground,272.5,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595874.82,4045618.49,ground,251.3,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595879.57,4045559.96,ground,278.9,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595866.4,4045504.15,ground,261,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595892.29,4045453.3,ground,258,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595892.07,4045397.17,ground,247.3,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595891.56,4045342.1,ground,256.5,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595897.98,4045285.59,ground,247.6,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595919.08,4045232.87,ground,281.6,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595876.33,4045196.05,ground,294.4,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595889.14,4045146.75,ground,225.6,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595903.92,4045093.59,ground,326.5,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595809.0,4044979.03,ground,325.8,1,bench facing the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595765.87,4044941.15,ground,316.2,1,bench facing the sea
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.62,4045747.35,ground,327.7,1.2,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595855.98,4045742.4,ground,253.1,1.11,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595857.15,4045737.74,ground,18.1,1.16,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595854.2,4045734.71,ground,45.6,1.07,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595854.24,4045730.36,ground,185.4,1.24,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595853.55,4045725.39,ground,139.8,1.26,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595853.6,4045721.1,ground,295.4,1.26,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595853.48,4045714.85,ground,40.6,1.04,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.36,4045708.63,ground,179.6,1.07,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595851.83,4045703.47,ground,75.4,1.01,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.72,4045698.25,ground,297.1,0.94,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.04,4045694.05,ground,301.4,0.8,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595851.88,4045688.99,ground,82,0.89,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.77,4045684.16,ground,30.3,0.88,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.25,4045678.1,ground,252.8,1.02,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595853.54,4045672.03,ground,28.9,1.13,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595853.2,4045667.16,ground,297.8,1.01,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595852.71,4045661.41,ground,154.5,0.98,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595854.01,4045654.99,ground,160.2,0.94,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595855.14,4045651.81,ground,290.2,1.11,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595857.07,4045646.06,ground,153.6,1.24,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595858.9,4045641.86,ground,92.6,1.22,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595863.15,4045637.42,ground,25.1,1.17,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595867.14,4045626.99,ground,70.4,0.83,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595869.29,4045621.42,ground,289.8,1.18,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595870.33,4045617.77,ground,92.7,1.26,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595874.01,4045606.5,ground,223,1.02,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595873.93,4045600.23,ground,236.3,1.03,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595875.55,4045588.19,ground,191.1,1.1,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595875.13,4045583.94,ground,329.1,1.09,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595875.32,4045577.04,ground,142.2,1.04,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595875.95,4045572.34,ground,309.8,0.9,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595872.74,4045560.49,ground,272.9,0.95,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595873.98,4045554.63,ground,164.9,1.15,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595872.34,4045550.94,ground,224.7,0.83,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595870.84,4045545.24,ground,125.4,1.12,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595869.04,4045538.79,ground,143.9,1.01,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595867.72,4045532.9,ground,163.2,1.29,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595865.1,4045518.37,ground,171.9,1.09,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595862.26,4045511.81,ground,338.6,1.29,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595862.12,4045506.54,ground,159.5,1.26,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595861.94,4045500.39,ground,198.2,0.82,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595864.89,4045496.16,ground,83.6,0.95,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595866.4,4045490.25,ground,2.3,1.07,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595867.72,4045486.09,ground,208.2,0.82,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595872.1,4045479.81,ground,264.6,1.29,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595875.05,4045474.82,ground,232.4,0.92,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595876.11,4045471.33,ground,209.3,1.28,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595879.21,4045467.08,ground,12.3,1.3,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595882.89,4045463.6,ground,170.4,1.06,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595884.48,4045458.24,ground,237,0.9,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595886.98,4045454.24,ground,82.9,1.21,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595886.73,4045451.09,ground,206.8,0.99,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595887.6,4045446.66,ground,45,0.91,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595891.16,4045432.56,ground,192.1,0.96,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595890.93,4045427.14,ground,307.1,1.24,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595892.34,4045421.45,ground,163.5,0.82,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595891.91,4045415.62,ground,38,0.92,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595888.69,4045411.14,ground,29,0.92,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595887.66,4045407.7,ground,239.1,0.94,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595887.69,4045402.38,ground,329.2,1.24,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595887.16,4045395.68,ground,329,0.9,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595890.99,4045386.56,ground,229.4,1,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595891.8,4045382.87,ground,79.1,0.83,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595892.46,4045378.07,ground,125.3,1,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595892.09,4045372.33,ground,352.9,1.26,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595891.43,4045369.05,ground,108.1,0.84,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595888.15,4045365.11,ground,58.4,1.18,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595886.26,4045360.89,ground,79.9,1.24,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595885.87,4045347.93,ground,177.4,1.28,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595886.19,4045343.83,ground,325.2,0.87,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595885.52,4045340.28,ground,321.4,1.07,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595886.95,4045335.69,ground,289.5,0.94,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595888.36,4045329.34,ground,100.9,1.27,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595890.32,4045322.55,ground,222.1,1.01,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595888.18,4045317.33,ground,34.6,0.86,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595888.34,4045310.94,ground,92.8,1.04,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595888.01,4045305.97,ground,124.7,1.06,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595888.47,4045299.17,ground,196.7,1.03,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595891.2,4045296.24,ground,345.4,1.2,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595891.49,4045290.9,ground,3,1.09,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595893.17,4045285.45,ground,233,0.85,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595893.12,4045282.6,ground,213.7,0.9,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595895.4,4045278.68,ground,99.7,1.14,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595897.7,4045275.78,ground,306.1,1.13,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595901.18,4045272.97,ground,66.4,1.27,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595904.61,4045271.07,ground,234.8,1.27,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595907.89,4045266.51,ground,334,1.19,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595911.32,4045262.82,ground,203.3,0.81,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595910.99,4045260.0,ground,219.3,0.91,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595914.17,4045254.24,ground,125.9,1.1,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595913.5,4045247.64,ground,118.1,1.15,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595913.72,4045243.06,ground,130.2,1.3,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595914.22,4045239.06,ground,236.1,1.19,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595912.61,4045232.91,ground,217.2,1.21,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595912.71,4045228.27,ground,260.5,0.88,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595908.31,4045224.14,ground,133.1,1.1,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595906.59,4045222.15,ground,137,1.28,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595900.47,4045218.51,ground,325.2,0.82,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595894.92,4045215.41,ground,90.6,0.91,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595892.54,4045213.9,ground,73.9,1.03,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595889.04,4045211.6,ground,165.4,0.89,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595882.55,4045208.88,ground,97.1,1.25,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595877.03,4045205.26,ground,251.9,1.02,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595872.16,4045200.69,ground,266,1.03,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595868.71,4045194.66,ground,154.2,0.89,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595868.1,4045188.55,ground,233.9,1.03,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595867.7,4045183.79,ground,60.4,0.9,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595867.24,4045180.03,ground,286.6,0.83,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595867.24,4045173.39,ground,316.6,0.97,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595870.37,4045167.16,ground,97.1,1.22,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595872.0,4045161.47,ground,252.3,0.92,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595875.96,4045156.13,ground,273,1.05,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595878.86,4045151.79,ground,95.6,1.2,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595883.42,4045146.95,ground,199.8,1.13,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595885.72,4045144.54,ground,95.5,1.3,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595890.18,4045139.7,ground,257.9,1.04,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595893.04,4045135.4,ground,90.4,0.85,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595897.52,4045131.48,ground,184.6,0.92,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595898.7,4045128.27,ground,271.3,0.86,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595904.63,4045122.69,ground,14.7,0.84,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595905.3,4045117.43,ground,253.5,0.82,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595904.59,4045113.44,ground,348,0.81,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595905.49,4045106.62,ground,276.7,1.27,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595902.62,4045100.91,ground,23.9,1.29,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595901.26,4045097.23,ground,323.9,1.06,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595897.95,4045094.4,ground,249.7,1.2,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595890.73,4045094.03,ground,329.5,0.96,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595889.06,4045094.13,ground,54.6,0.94,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595883.87,4045093.96,ground,93.3,1.23,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595876.7,4045092.19,ground,335.4,1.09,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595874.83,4045089.82,ground,18.8,1.17,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595870.35,4045087.23,ground,129.5,1.23,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595868.39,4045082.59,ground,17.6,1.26,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595866.37,4045079.58,ground,235.6,0.81,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595867.61,4045076.39,ground,240.2,1.22,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595867.79,4045071.11,ground,129.6,1.28,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595866.9,4045065.74,ground,25.6,0.83,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595868.19,4045062.65,ground,32.6,1.24,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595866.28,4045057.33,ground,183.5,1.1,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595866.31,4045054.63,ground,254.4,1.14,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595863.2,4045052.13,ground,284.8,1.16,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595859.34,4045047.62,ground,77.7,0.91,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595853.53,4045042.98,ground,99.8,0.92,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595849.91,4045037.56,ground,93.1,1.15,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595848.83,4045033.94,ground,353.5,0.85,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595847.11,4045030.99,ground,334.1,0.85,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595846.95,4045028.19,ground,216.8,1.23,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595842.22,4045024.24,ground,312.3,1.28,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595838.33,4045020.8,ground,329,1.25,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595835.89,4045017.03,ground,351.5,1.23,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595834.87,4045013.67,ground,301.9,0.99,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595835.38,4045007.36,ground,166.8,1.3,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595838.18,4045001.32,ground,145,1.01,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595837.28,4044994.56,ground,339.3,1.02,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595833.62,4044991.18,ground,305.6,1.14,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595829.24,4044988.06,ground,25.9,1.06,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595823.92,4044987.02,ground,330.7,1.16,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595814.44,4044985.92,ground,351.1,1.29,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595810.39,4044984.92,ground,167.1,1.04,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595805.86,4044982.93,ground,319.5,1.07,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595804.19,4044980.42,ground,34.1,0.96,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595799.58,4044977.1,ground,209.1,1.14,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595790.99,4044970.42,ground,125.9,1.2,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595785.02,4044966.97,ground,205.5,1.21,low wind-clipped shrub on the bluff
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,595780.35,4044963.08,ground,123.6,0.9,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595773.79,4044954.72,ground,184.3,1.11,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595768.53,4044951.38,ground,164.4,1.08,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595765.54,4044948.42,ground,144.3,1.25,low wind-clipped shrub on the bluff
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,595765.39,4044945.91,ground,98.6,1.02,low wind-clipped shrub on the bluff
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,595752.39,4044934.05,ground,267.6,1.05,low wind-clipped shrub on the bluff
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595871.94,4045612,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595869.74,4045612,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595867.54,4045612,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595865.34,4045612,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595863.14,4045612,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595860.94,4045612,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595876.21,4045564,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595874.01,4045564,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595871.81,4045564,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595869.61,4045564,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595867.41,4045564,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595867.85,4045526,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595865.65,4045526,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595863.45,4045526,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595861.25,4045526,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595859.05,4045526,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595888.42,4045440,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595886.22,4045440,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595884.02,4045440,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595881.82,4045440,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595879.62,4045440,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595886.98,4045392,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595884.78,4045392,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595882.58,4045392,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595886.17,4045356,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595883.97,4045356,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595881.77,4045356,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595879.57,4045356,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595877.37,4045356,ground,270,1,wooden stairs from Scenic Road to the sand
+{008ECFE8693C0A1D}Prefabs/Structures/Infrastructure/Naval/Piers/Pier_Stairs02.et,595875.17,4045356,ground,270,1,wooden stairs from Scenic Road to the sand
