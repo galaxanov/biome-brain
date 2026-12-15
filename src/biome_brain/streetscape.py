@@ -25,7 +25,8 @@ Street furniture. Downtown (pieces of DOWNTOWN_MIN_M2 or more) is where the comm
 one of `commercial`, not with one of `commercial_exclude`) lie, closed over the streets between them. Its main
 street (`median_roads`) gets lamp posts on both sides every LAMP_SPACING_M,
 its other streets every LAMP_SIDE_STREET_M (staggered), never on a divided
-road's median. Parking lots over PARKING_MIN_M2 (OSM amenity=parking
+road's median, on the sidewalk: LAMP_KERB_BACK_M in front of the lot line
+on a wide one, LAMP_LOT_BACK_M on a narrow one. Parking lots over PARKING_MIN_M2 (OSM amenity=parking
 areas) get tall lamps on a PARKING_LAMP_M grid. Residential streets get no
 lamp. The median of a divided road named in `median_roads` gets a bench every
 MEDIAN_BENCH_M; a road named in `beach_roads` a bench every BEACH_BENCH_M on
@@ -64,7 +65,11 @@ MIN_LINE_M = 1.5            # pieces of boundary shorter than this are left out
 DOWNTOWN_MIN_M2 = 15000.0   # a commercial cluster smaller than this gets no street lamps
 LAMP_SPACING_M = 30.0       # lamp posts on each side of the main street (staggered)
 LAMP_SIDE_STREET_M = 45.0   # ... and of downtown's other streets
-LAMP_OFFSET_M = 1.3         # ... this far past the road's edge (the sidewalk)
+LAMP_OFFSET_M = 1.3         # ... this far past the road's edge when no lot is near
+LAMP_LOT_SEARCH_M = 25.0    # the lot line across the sidewalk: looked for this far out
+LAMP_WIDE_WALK_M = 3.0      # a sidewalk this wide or wider (lot line less road edge) ...
+LAMP_KERB_BACK_M = 2.2      # ... takes its lamp this far in front of the lot line;
+LAMP_LOT_BACK_M = 0.6       # a narrower one this far (lamps stand on the sidewalk, not the road)
 PARKING_LAMP_M = 32.0       # lamps in a parking lot, a grid this wide
 PARKING_MIN_M2 = 800.0      # smaller lots get none
 MEDIAN_BENCH_M = 40.0       # a bench on a divided road's median
@@ -412,13 +417,14 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
     btree = STRtree(blist) if blist else None
 
     def free(x, y, gap=0.4):
+        # off buildings and off the carriageways; a sidewalk (footway) is fine
         if not _on(area, x, y):
             return False
         p = Point(x, y)
         if btree is not None and any(blist[int(i)].distance(p) < gap
                                      for i in btree.query(p.buffer(gap))):
             return False
-        return roads_clear is None or not len(roads_clear) or roads_clear.clear(x, y, 0.3)
+        return roads_clear is None or not len(roads_clear) or roads_clear.clear(x, y, 0.3, vehicles=True)
 
     # downtown: the commercial lots, closed over the streets between them
     downtown = None
@@ -433,6 +439,9 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
                      if q.area >= DOWNTOWN_MIN_M2]
             notes["downtown_ha"] = round(sum(q.area for q in parts) / 1e4, 1)
             downtown = shapely.unary_union(parts) if parts else None
+    lot_list = [] if parcels is None else [g for g in parcels.geometry
+                                           if g is not None and not g.is_empty]
+    lot_tree = STRtree(lot_list) if lot_list else None
     lamps = 0
     mapped_lamps = [p for p in (lamps_mapped or []) if p is not None and p.geom_type == "Point"
                     and _on(area, p.x, p.y)]
@@ -447,7 +456,7 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
             if nm:
                 same.setdefault(nm, []).append(ln)
         for ln, hw, nm, ow in named_roads:
-            if hw in _NOT_STREET or not ln.intersects(downtown):
+            if hw in _NOT_STREET or ln.distance(downtown) > 15.0:
                 continue
             half = float(tag_for_highway(hw)["width"]) / 2.0
             others = [o for o in same.get(nm, []) if o is not ln] if nm else []
@@ -456,9 +465,13 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
                 start = (_h("lamp", round(ln.length), nm) % 100) / 100.0 * step
                 start = (start + (step / 2.0 if side < 0 else 0.0)) % step
                 for (x, y), (tx, ty) in _sample(ln, step, start):
-                    if not downtown.contains(Point(x, y)):
+                    nx, ny = -ty * side, tx * side
+                    off = _lamp_offset(x, y, nx, ny, half, lot_list, lot_tree)
+                    lx, ly = x + nx * off, y + ny * off
+                    # the lamp, not the centreline: a wide main street's
+                    # carriageways can lie outside the closed lots
+                    if not downtown.contains(Point(lx, ly)):
                         continue
-                    lx, ly = x - ty * side * (half + LAMP_OFFSET_M), y + tx * side * (half + LAMP_OFFSET_M)
                     # the median of a divided road: benches, not lamps
                     if any(o.distance(Point(lx, ly)) < MEDIAN_WIDTH_M[1] / 2.0 and
                            o.distance(Point(x, y)) < MEDIAN_WIDTH_M[1] and
@@ -573,6 +586,30 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
                         bench(bx, by, _bearing(nx, ny), "beach_benches")
                         break
     return pts
+
+
+def _lamp_offset(x, y, nx, ny, half, lots, tree):
+    """How far from a street's centreline its lamp stands, along the unit
+    normal (nx, ny): on the sidewalk in front of the first lot line (see
+    LAMP_* above), else LAMP_OFFSET_M past the road's edge."""
+    from shapely.geometry import LineString, Point
+    default = half + LAMP_OFFSET_M
+    if tree is None:
+        return default
+    ray = LineString([(x, y), (x + nx * LAMP_LOT_SEARCH_M, y + ny * LAMP_LOT_SEARCH_M)])
+    best = None
+    for i in tree.query(ray):
+        hit = ray.intersection(lots[int(i)])
+        if hit.is_empty:
+            continue
+        d = Point(x, y).distance(hit)
+        if best is None or d < best:
+            best = d
+    if best is None or best <= half:
+        return default
+    walk = best - half
+    back = LAMP_KERB_BACK_M if walk >= LAMP_WIDE_WALK_M else LAMP_LOT_BACK_M
+    return max(half + 0.3, best - back)
 
 
 def _on(area, x, y):

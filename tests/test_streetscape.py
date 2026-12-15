@@ -351,3 +351,28 @@ def test_mapping_file_gets_the_keys_only_with_streetscape(tmp_path):
     objects.write_mapping(town, str(tmp_path / "b.json"))
     b = json.load(open(tmp_path / "b.json"))
     assert "garden_wall" in b
+
+
+def test_lamp_stands_on_the_sidewalk_in_front_of_the_lot_line():
+    from shapely import STRtree
+    lots = [box(E0 - 50, N0 + 9, E0 + 50, N0 + 40), box(E0 - 50, N0 - 40, E0 + 50, N0 - 5)]
+    tree = STRtree(lots)
+    # a wide sidewalk (9 m to the lot, road half width 3.5): near the kerb
+    assert streetscape._lamp_offset(E0, N0, 0, 1, 3.5, lots, tree) == pytest.approx(
+        9 - streetscape.LAMP_KERB_BACK_M)
+    # a narrow one (5 m, half width 3): just in front of the lot line
+    assert streetscape._lamp_offset(E0, N0, 0, -1, 3.0, lots, tree) == pytest.approx(
+        5 - streetscape.LAMP_LOT_BACK_M)
+    # no lot within reach: past the road's edge
+    assert streetscape._lamp_offset(E0, N0, 1, 0, 3.0, lots, tree) == pytest.approx(
+        3.0 + streetscape.LAMP_OFFSET_M)
+
+
+def test_lamps_may_stand_on_a_mapped_sidewalk():
+    named, parcels = _town()
+    walk = [(LineString([(E0 + 20, N0 + 104.8), (E0 + 380, N0 + 104.8)]), "footway"),
+            (LineString([(E0 + 20, N0 + 100), (E0 + 380, N0 + 100)]), "secondary")]
+    roads = objects._roads_of(walk, _area())
+    pts = streetscape.furniture(_area(), _cfg(), parcels=parcels, named_roads=named,
+                                roads_clear=roads, buildings=[])
+    assert [p for p in pts if p[2] == "street_lamp" and p[1] > N0 + 100]
