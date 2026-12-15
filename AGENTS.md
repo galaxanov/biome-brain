@@ -957,8 +957,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      combined tilt of at most 35 degrees; cliff pieces stand upright. Y is
      the ground less a sink that puts the footprint into the ground all
      round. The Workbench plugin imports them with those angles and that
-     sink and does not re-seat them (the pitch and roll signs are not yet
-     checked in Workbench).
+     sink and does not re-seat them (checked in Workbench).
    - `report.json` `objects.outcrops`: `pieces`, `groups`,
      `pieces_by_place`, `models`, `left_out_cap`. `ENFUSION_IMPORT.md` lists
      the file. Each is one entity. Point Sur 5 km window: 1,827
