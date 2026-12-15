@@ -1,22 +1,24 @@
-"""Outcrop rocks: groups of the game's granite rocks on a headland's rock
-paint, at the foot of sea bluffs and at the ends of beaches (objects/
-outcrops.csv). Off unless a profile turns it on.
+"""Coast rocks: groups of rock models on a headland's rock paint, on the sea
+cliffs, at the foot of the bluffs and the ends of beaches, and in the surf off
+them (objects/outcrops.csv). Off unless a profile turns it on.
 
-Point Sur's rock shows outcrops and 0.5-3 m boulders poking through its scrub,
-and the beaches end in groups of 3-15 dark boulders of 1-5 m at the foot of
-the bluffs. Ground paint cannot make either, so these are entities, each one
-held by the server and every client: in groups and
-nowhere else (open slopes take stones in the ground cover instead:
-headland.py, rocky_grass).
+Real Big Sur cliffs are broken rock: buttresses and ledges on the face, piles
+of 1-5 m boulders at the foot, stacks and reefs in the surf. The terrain has a
+point every 2 m, so paint and heights give a smooth slope; the models give the
+broken edge. They are the game's own granite models under Biome Brain's own
+tint (assets/shore_rocks/write_rocks.py: the colour of the cliff paint
+BB_Rock_01, darker and browner than the game's grey; no new model). Each is an
+entity, held by the server and every client: report.json counts them.
 
-Switch: profile `output.objects.outcrops: {enabled: true}` (off by default;
-no count limit unless `max` or output.limits.outcrops sets one). The build writes the setting
+Switch: profile `output.objects.outcrops: {enabled: true}` (off by default).
+No count limit unless `max` or output.limits.outcrops sets one. The build writes the setting
 and the headland zones (`output.headlands`) to objects/outcrops.json and the
 rocks are placed in the bundle's last object step (objects.
 place_bundle_objects), from the bundle's own files: heightmap.asc, the rock
 paint (handoff/surface_rock.png), the road beds, building footprints and
-river beds (handoff/*.png), the road lines. `biome-brain objects <bundle>`
-gives the same rows. Switching it off removes both files at the next build.
+river beds (handoff/*.png), the road lines, the objects placed by hand.
+`biome-brain objects <bundle>` gives the same rows. Switching it off removes
+both files at the next build.
 
 Where:
   * headland: rock-painted cells inside a headland zone, where the paint is
@@ -25,17 +27,26 @@ Where:
     first. A group is one outcrop (a granite rock or slab; a cliff piece on
     faces steeper than CLIFF_MIN_SLOPE_DEG within CLIFF_MAX_SEA_M of the
     sea) and HEAD_SMALL boulders and stones around it.
+  * cliff: rock paint (no red soil, bluffcolor.py) outside the zones on faces
+    of FACE_SLOPE_DEG or steeper within FACE_MAX_SEA_M of the sea,
+    FACE_MIN_UP_M or more above it. Groups FACE_GROUP_SPACING_M apart, ribs
+    first: a cliff piece or a rock grown into the face, FACE_SMALL boulders
+    where a ledge holds them.
   * shore: the foot of a steep face (SHORE_STEEP_DEG or steeper, at least
     SHORE_DROP_M higher, within SHORE_REACH_M) within SHORE_MAX_SEA_M of the
     sea, SHORE_MIN_UP_M to SHORE_MAX_UP_M above sea level (out of the swash)
     and on ground under SHORE_MAX_SLOPE_DEG: beach ends and bluff toes.
-    Groups SHORE_GROUP_SPACING_M apart of SHORE_GROUP boulders.
+    Groups SHORE_GROUP_SPACING_M apart of SHORE_GROUP boulders; on sand paint
+    (the photo shows a clean beach) only SHORE_ON_SAND of them.
+  * surf: sea bed up to SURF_MAX_DEEP_M deep within SURF_REACH_M of a steep
+    face: groups SURF_GROUP_SPACING_M apart of SURF_GROUP rocks. A rock whose
+    top would not stand SURF_MIN_OUT_M out of the still sea is left out.
 A group's small rocks keep (r1 + r2) x SMALL_GAP_SHARE between their centres
 and ANCHOR_CLEAR_SHARE of the outcrop's footprint radius off its centre (one
 more angle, else left out): no rock stands inside another.
-Every rock keeps ROAD_GAP_M off road beds, BUILDING_GAP_M off buildings and
-out of river beds and the sea. Over a limit whole groups are left out,
-headland groups last.
+Every rock keeps ROAD_GAP_M and its own radius off the roads, BUILDING_GAP_M off buildings, its
+own radius off objects placed by hand, and out of river beds. Over a cap whole
+groups are left out: surf first, then shore, cliff, headland.
 
 Seating: the rows carry pitch and roll (CSV columns 6 and 7: degrees the
 model's +Z end and its +X side are raised), ALIGN_SHARE of the ground's
@@ -67,26 +78,26 @@ from .limits import count_limit, profile_limits
 SETTINGS_FILE = "outcrops.json"
 CSV_FILE = "outcrops.csv"
 
-_G = "Prefabs/Rocks/Granite/"
+_G = "Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_Shore"
 # key -> (resource, footprint radius m, model y min, model y max); at scale 1
 OUTCROP_MODELS = {
-    "rock_1": ("{9633134198F3AB1A}" + _G + "GraniteRock_01.et", 7.9, -0.7, 7.2),
-    "rock_2": ("{FA6727A124372434}" + _G + "GraniteRock_02.et", 8.4, -0.7, 8.5),
-    "rock_3": ("{1FFB6B5828D2B35F}" + _G + "GraniteRock_03.et", 12.5, -1.1, 6.8),
-    "slab_3": ("{7813FBBE77324674}" + _G + "GraniteSurfaceStone_03.et", 10.0, -1.5, 3.4),
-    "slab_4": ("{4527DE86025ECF43}" + _G + "GraniteSurfaceStone_04.et", 10.8, -3.0, 3.5),
-    "cliff_1": ("{3F68EE5DCB004B10}" + _G + "GraniteCliff_01.et", 9.0, -1.3, 21.8),
-    "cliff_2": ("{533CDABD77C4C43E}" + _G + "GraniteCliff_02.et", 11.3, -2.3, 21.8),
-    "cliff_3": ("{B6A096447B215355}" + _G + "GraniteCliff_03.et", 13.5, -1.6, 22.4),
-    "boulder_1": ("{735E970ACBB1B473}" + _G + "Granite_Boulder_01.et", 2.1, -1.0, 2.7),
-    "boulder_2": ("{1F0AA3EA77753B5D}" + _G + "Granite_Boulder_02.et", 1.9, -2.0, 2.3),
-    "beach_1": ("{07FBB9A2F51332E4}" + _G + "Granite_BeachStone_01.et", 2.0, -1.0, 1.8),
-    "beach_2": ("{6BAF8D4249D7BDCA}" + _G + "Granite_BeachStone_02.et", 2.2, -0.5, 1.5),
-    "beach_3": ("{8E33C1BB45322AA1}" + _G + "Granite_BeachStone_03.et", 2.3, -0.7, 1.3),
-    "stone_1": ("{038844285FEE0D7A}" + _G + "GraniteStone_01.et", 1.7, -0.8, 1.0),
-    "stone_3": ("{8A403C31EFCF153F}" + _G + "GraniteStone_03.et", 0.9, -0.6, 1.0),
-    "cluster_b1": ("{45BE489A63A25CA6}" + _G + "Granite_BeachCluster_01.et", 2.7, -0.4, 0.7),
-    "cluster_b2": ("{29EA7C7ADF66D388}" + _G + "Granite_BeachCluster_02.et", 4.0, -0.3, 0.6),
+    "rock_1": ("{B1B5B7A1C0DE0070}" + _G + "Rock_01.et", 7.9, -0.7, 7.2),
+    "rock_2": ("{B1B5B7A1C0DE0071}" + _G + "Rock_02.et", 8.4, -0.7, 8.5),
+    "rock_3": ("{B1B5B7A1C0DE0072}" + _G + "Rock_03.et", 12.5, -1.1, 6.8),
+    "slab_3": ("{B1B5B7A1C0DE0073}" + _G + "SurfaceStone_03.et", 10.0, -1.5, 3.4),
+    "slab_4": ("{B1B5B7A1C0DE0074}" + _G + "SurfaceStone_04.et", 10.8, -3.0, 3.5),
+    "cliff_1": ("{B1B5B7A1C0DE0075}" + _G + "Cliff_01.et", 9.0, -1.3, 21.8),
+    "cliff_2": ("{B1B5B7A1C0DE0076}" + _G + "Cliff_02.et", 11.3, -2.3, 21.8),
+    "cliff_3": ("{B1B5B7A1C0DE0077}" + _G + "Cliff_03.et", 13.5, -1.6, 22.4),
+    "boulder_1": ("{B1B5B7A1C0DE0078}" + _G + "Boulder_01.et", 2.1, -1.0, 2.7),
+    "boulder_2": ("{B1B5B7A1C0DE0079}" + _G + "Boulder_02.et", 1.9, -2.0, 2.3),
+    "beach_1": ("{B1B5B7A1C0DE007A}" + _G + "BeachStone_01.et", 2.0, -1.0, 1.8),
+    "beach_2": ("{B1B5B7A1C0DE007B}" + _G + "BeachStone_02.et", 2.2, -0.5, 1.5),
+    "beach_3": ("{B1B5B7A1C0DE007C}" + _G + "BeachStone_03.et", 2.3, -0.7, 1.3),
+    "stone_1": ("{B1B5B7A1C0DE007D}" + _G + "Stone_01.et", 1.7, -0.8, 1.0),
+    "stone_3": ("{B1B5B7A1C0DE007E}" + _G + "Stone_03.et", 0.9, -0.6, 1.0),
+    "cluster_b1": ("{B1B5B7A1C0DE007F}" + _G + "BeachCluster_01.et", 2.7, -0.4, 0.7),
+    "cluster_b2": ("{B1B5B7A1C0DE0080}" + _G + "BeachCluster_02.et", 4.0, -0.3, 0.6),
 }
 # (key, odds, scale range)
 HEAD_BIG = (("rock_1", 3, (0.3, 0.5)), ("rock_2", 3, (0.3, 0.5)), ("rock_3", 2, (0.25, 0.4)),
@@ -114,9 +125,29 @@ SHORE_MAX_SEA_M = 30.0
 SHORE_MIN_UP_M = 1.0
 SHORE_MAX_UP_M = 8.0
 SHORE_MAX_SLOPE_DEG = 30.0
-SHORE_GROUP_SPACING_M = 60.0
+SHORE_GROUP_SPACING_M = 22.0      # was 60: the owner's photos show a pile at every bluff toe
+SHORE_ON_SAND = 0.3               # ...but this share of the groups on a sand beach (it is mostly clean)
 SHORE_GROUP = (3, 12)
 SHORE_GROUP_REACH_M = (2.0, 10.0)
+
+FACE_ROCKS = (("cliff_1", 3, (0.3, 0.6)), ("cliff_2", 3, (0.3, 0.55)), ("cliff_3", 2, (0.25, 0.5)),
+              ("rock_1", 2, (0.4, 0.8)), ("rock_2", 2, (0.4, 0.8)), ("rock_3", 2, (0.3, 0.6)))
+FACE_SLOPE_DEG = 42.0
+FACE_MAX_SEA_M = 90.0
+FACE_MIN_UP_M = 3.0
+FACE_GROUP_SPACING_M = 20.0
+FACE_SMALL = (0, 3)
+FACE_SMALL_REACH_M = (4.0, 10.0)
+
+SURF_ROCKS = (("rock_1", 3, (0.25, 0.6)), ("rock_2", 3, (0.25, 0.6)), ("rock_3", 2, (0.25, 0.5)),
+              ("boulder_2", 3, (0.8, 1.6)), ("boulder_1", 3, (0.8, 1.6)))
+SURF_MAX_DEEP_M = 2.5
+SURF_REACH_M = 40.0
+SURF_GROUP_SPACING_M = 30.0
+SURF_GROUP = (1, 4)
+SURF_GROUP_REACH_M = (3.0, 9.0)
+SURF_MIN_OUT_M = 0.4
+KINDS = ("headland", "cliff", "shore", "surf")       # over a cap the last go first
 
 ROAD_GAP_M = 3.0
 BUILDING_GAP_M = 4.0
@@ -178,7 +209,9 @@ def write_outcrop_settings(odir: str, profile) -> bool:
     zones = headland_zones(getattr(profile, "output", None))
     os.makedirs(odir, exist_ok=True)
     from .objects import _write_if_changed
-    _write_if_changed(path, json.dumps({"limit": cap, "headlands": zones}, indent=2))
+    cut = (getattr(profile, "output", None) or {}).get("cut_bank")
+    named = [z for z in (cut.get("include") if isinstance(cut, dict) else None) or ()]   # named raw slopes
+    _write_if_changed(path, json.dumps({"limit": cap, "headlands": zones, "soil": named}, indent=2))
     return True
 
 
@@ -289,30 +322,44 @@ def _slope_deg(g, cell):
     return np.degrees(np.arctan(np.hypot(gx, gy)))
 
 
-def _shore_candidates(dem, area, sea_level, blocked):
-    """Bool grid: the foot of steep faces by the sea (module docstring)."""
+def _coast_candidates(dem, area, sea_level, blocked, rock=None):
+    """Bool grids {"shore", "cliff", "surf"} (module docstring): the foot of
+    steep faces by the sea, the rock-painted faces, the sea bed off them."""
     from scipy import ndimage
     cell = float(area.cell_m)
     reach = max(1, int(round(SHORE_REACH_M / cell)))
     sea_r = max(1, int(round(SHORE_MAX_SEA_M / cell)))
-    halo = max(reach, sea_r) + 2
-    out = np.zeros(area.shape, bool)
+    face_r = max(1, int(round(FACE_MAX_SEA_M / cell)))
+    surf_r = max(1, int(round(SURF_REACH_M / cell)))
+    halo = max(reach, sea_r, face_r, surf_r) + 2
+    out = {k: np.zeros(area.shape, bool) for k in ("shore", "cliff", "surf")}
+    near = lambda m, r: ndimage.maximum_filter(m.view("uint8"), size=2 * r + 1) > 0
     for r0 in range(0, area.rows, STRIP_ROWS):
         a0, a1 = max(0, r0 - halo), min(area.rows, r0 + STRIP_ROWS + halo)
         g = np.array(dem[a0:a1], "float32")
         sea = ~np.isfinite(g) | (g <= sea_level + 0.5)
+        if not sea.any():
+            continue
+        bed = np.isfinite(g) & (g <= sea_level - 0.3) & (g >= sea_level - SURF_MAX_DEEP_M)
         g[~np.isfinite(g)] = sea_level
         slope = _slope_deg(g, cell)
         steep = (slope >= SHORE_STEEP_DEG) & ~sea
-        near_steep = ndimage.maximum_filter(steep.view("uint8"), size=2 * reach + 1) > 0
-        near_sea = ndimage.maximum_filter(sea.view("uint8"), size=2 * sea_r + 1) > 0
         high = ndimage.maximum_filter(np.where(steep, g, -1e9), size=2 * reach + 1)
         up = g - sea_level
-        m = (near_steep & near_sea & ~sea & (up >= SHORE_MIN_UP_M) & (up <= SHORE_MAX_UP_M)
-             & (slope < SHORE_MAX_SLOPE_DEG) & (high - g >= SHORE_DROP_M))
         n = min(STRIP_ROWS, area.rows - r0)
-        out[r0:r0 + n] = m[r0 - a0:r0 - a0 + n]
-    return out & ~blocked
+        inner = slice(r0 - a0, r0 - a0 + n)
+        out["shore"][r0:r0 + n] = (near(steep, reach) & near(sea, sea_r) & ~sea & (up >= SHORE_MIN_UP_M)
+                                   & (up <= SHORE_MAX_UP_M) & (slope < SHORE_MAX_SLOPE_DEG)
+                                   & (high - g >= SHORE_DROP_M))[inner]
+        if bed.any():
+            tall = steep & (up >= SHORE_DROP_M)
+            out["surf"][r0:r0 + n] = (bed & near(tall, surf_r))[inner]
+        if rock is not None:
+            face = (slope >= FACE_SLOPE_DEG) & (up >= FACE_MIN_UP_M) & ~sea & near(sea, face_r)
+            out["cliff"][r0:r0 + n] = face[inner] & rock[r0:r0 + n]
+    for m in out.values():
+        m &= ~blocked
+    return out
 
 
 def _blocked(bundle, area):
@@ -336,11 +383,13 @@ def _blocked(bundle, area):
 
 
 def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=None,
-                   roads=None, cap=None) -> tuple[list[dict], dict]:
+                   roads=None, cap=None, soil=None, clear=None, sand=None) -> tuple[list[dict], dict]:
     """Rows for outcrops.csv and a report. dem: heights on the grid of `area`;
     rock: the rock paint (bool grid); zones: headland zones (headland.py);
-    blocked: where no rock goes; roads: objects._Roads or None; cap: rocks at
-    most (None: no limit)."""
+    blocked: where no rock goes; roads: objects._Roads or None; cap: None for
+    no cap; soil: a function that says which cells of a
+    bool grid are red soil (no cliff piece on it); sand: the sand paint; clear:
+    handplaced.Clearance or None."""
     from .headland import headland_strength, local_relief, open_width, zone_window
     cell = float(area.cell_m)
     size_x, size_z = area.cols * cell, area.rows * cell
@@ -349,16 +398,16 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
     left, bottom = area.bounds[0], area.bounds[1]
     groups = []          # (priority, tie, kind, rows)
 
-    def ok_at(x, z):
+    def ok_at(x, z, surf=False, rad=0.0):
         if not (1.0 < x < size_x - 1.0 and 1.0 < z < size_z - 1.0):
             return False
         c, r = int(x // cell), area.rows - 1 - int(z // cell)
         if blocked[r, c]:
             return False
         g = dem[r, c]
-        if not np.isfinite(g) or g <= sea_level + 0.5:
+        if not np.isfinite(g) or (g <= sea_level + 0.5) != surf:
             return False
-        if roads is not None and len(roads) and not roads.clear(left + x, bottom + z, ROAD_GAP_M):
+        if roads is not None and len(roads) and not roads.clear(left + x, bottom + z, ROAD_GAP_M + rad):
             return False
         return True
 
@@ -384,12 +433,17 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
         return False
 
     def put(rows, key, x, z, yaw, scale, kind):
-        if not ok_at(x, z):
+        rad = OUTCROP_MODELS[key][1] * scale
+        if not ok_at(x, z, kind == "surf", rad):
+            return False
+        if clear and clear.hits(left + x, bottom + z, margin=rad):
             return False
         s = seat(dem, area, key, x, z, yaw, scale)
         if s is None:
             return False
         pitch, roll, y = s
+        if kind == "surf" and y + OUTCROP_MODELS[key][3] * scale < sea_level + SURF_MIN_OUT_M:
+            return False
         rows.append({"prefab": OUTCROP_MODELS[key][0], "key": key, "kind": kind,
                      "x": float(x), "y": float(y), "z": float(z), "yaw": round(float(yaw) % 360, 2),
                      "pitch": pitch, "roll": roll, "scale": scale})
@@ -439,32 +493,78 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
                 if rows:
                     groups.append((0, float(_hash01(gx, gz, 2)), "headland", rows))
 
-    # shore groups
-    shore = _shore_candidates(dem, area, sea_level, blocked)
-    shore_cands = int(shore.sum())
-    if shore_cands:
-        rr, cc = np.nonzero(shore)
-        wx, wz = _world_cell(area, rr, cc)
-        keep = _hash01(wx, wz, 3) < 0.25            # thin the candidates first: they are many
-        rr, cc, wx, wz = rr[keep], cc[keep], wx[keep], wz[keep]
-        for (r, c) in _space((rr, cc), _hash01(wx, wz, 4), area, SHORE_GROUP_SPACING_M):
-            gx, gz = _world_cell(area, r, c)
-            rng = np.random.default_rng(int(gx) * 1000003 + int(gz) + 29)
-            x, z = (c + 0.5) * cell, (area.rows - r - 0.5) * cell
-            rows = []
-            if rng.random() < SHORE_ANCHOR_ODDS:
-                for _ in range(ANCHOR_TRIES):
-                    k, sc = _pick(SHORE_ANCHOR, rng)
-                    if put(rows, k, x, z, rng.uniform(0, 360), sc, "shore"):
-                        break
-            for _ in range(int(rng.integers(SHORE_GROUP[0], SHORE_GROUP[1] + 1))):
-                put_small(rows, SHORE_ROCKS, SHORE_GROUP_REACH_M, x, z, rng, "shore")
-            if rows:
-                groups.append((1, float(_hash01(gx, gz, 2)), "shore", rows))
+    # the coast outside the zones: cliff faces, bluff toes, surf
+    coast = _coast_candidates(dem, area, sea_level, blocked, rock)
+    if win is not None:
+        coast["cliff"][wr0:wr1, wc0:wc1] &= w <= 0
+    if soil is not None:
+        coast["cliff"] &= ~soil(coast["cliff"])
+    counts = {"headland": head_cands, **{k: int(m.sum()) for k, m in coast.items()}}
 
-    # a limit: whole groups, shore groups go first
+    def centres(kind, share, spacing, salt, score=None):
+        """(x, z, uphill bearing, group's random source) of the groups of a kind"""
+        rr, cc = np.nonzero(coast[kind])
+        if not len(rr):
+            return
+        wx, wz = _world_cell(area, rr, cc)
+        keep = _hash01(wx, wz, salt) < share         # thin the candidates first: they are many
+        rr, cc, wx, wz = rr[keep], cc[keep], wx[keep], wz[keep]
+        sc = _hash01(wx, wz, salt + 1)
+        if score is not None and len(rr):
+            sc = sc + score(rr, cc)
+        for (r, c) in _space((rr, cc), sc, area, spacing):
+            gx, gz = _world_cell(area, r, c)
+            rng = np.random.default_rng(int(gx) * 1000003 + int(gz) + 26 + salt)
+            x, z = (c + 0.5) * cell, (area.rows - r - 0.5) * cell
+            q = np.nan_to_num(dem[max(0, r - 1):r + 2, max(0, c - 1):c + 2], nan=sea_level)
+            gy_, gx_ = np.gradient(q) if min(q.shape) > 1 else (np.zeros(1), np.zeros(1))
+            yield x, z, math.degrees(math.atan2(-float(np.mean(gx_)), float(np.mean(gy_)))), rng, (gx, gz)
+
+    def anchor(rows, table, x, z, rng, kind, down=None):
+        for _ in range(ANCHOR_TRIES):
+            k, sc = _pick(table, rng)
+            yaw = down + rng.uniform(-25, 25) if down is not None and k.startswith("cliff") else rng.uniform(0, 360)
+            if put(rows, k, x, z, yaw, sc, kind):
+                return True
+        return False
+
+    def rib(rr, cc):
+        """ribs first: the ground over the mean of the cells 8 m around"""
+        k = max(1, int(round(8.0 / cell)))
+        at = lambda dr, dc: np.nan_to_num(dem[np.clip(rr + dr, 0, area.rows - 1),
+                                              np.clip(cc + dc, 0, area.cols - 1)], nan=sea_level)
+        return at(0, 0) - sum(at(i, j) for i in (-k, 0, k) for j in (-k, 0, k)) / 9.0
+
+    for x, z, down, rng, g in centres("cliff", 0.5, FACE_GROUP_SPACING_M, 5, rib):
+        rows = []
+        anchor(rows, FACE_ROCKS, x, z, rng, "cliff", down)
+        for _ in range(int(rng.integers(FACE_SMALL[0], FACE_SMALL[1] + 1))):
+            put_small(rows, HEAD_SMALLS, FACE_SMALL_REACH_M, x, z, rng, "cliff")
+        if rows:
+            groups.append((1, float(_hash01(*g, 2)), "cliff", rows))
+    for x, z, _d, rng, g in centres("shore", 0.25, SHORE_GROUP_SPACING_M, 3):
+        rows = []
+        if sand is not None and sand[area.rows - 1 - int(z // cell), int(x // cell)] \
+                and _hash01(*g, 9) >= SHORE_ON_SAND:
+            continue
+        if rng.random() < SHORE_ANCHOR_ODDS:
+            anchor(rows, SHORE_ANCHOR, x, z, rng, "shore")
+        for _ in range(int(rng.integers(SHORE_GROUP[0], SHORE_GROUP[1] + 1))):
+            put_small(rows, SHORE_ROCKS, SHORE_GROUP_REACH_M, x, z, rng, "shore")
+        if rows:
+            groups.append((2, float(_hash01(*g, 2)), "shore", rows))
+    for x, z, _d, rng, g in centres("surf", 0.25, SURF_GROUP_SPACING_M, 7):
+        rows = []
+        anchor(rows, SURF_ROCKS, x, z, rng, "surf")
+        for _ in range(int(rng.integers(SURF_GROUP[0], SURF_GROUP[1] + 1)) - 1):
+            put_small(rows, SURF_ROCKS, SURF_GROUP_REACH_M, x, z, rng, "surf")
+        if rows:
+            groups.append((3, float(_hash01(*g, 2)), "surf", rows))
+
+    # a cap leaves out whole groups
+    cap = None if cap is None else max(0, int(cap))
     groups.sort(key=lambda g: (g[0], g[1]))
-    out, left_out, kept = [], 0, {"headland": 0, "shore": 0}
+    out, left_out, kept = [], 0, {k: 0 for k in KINDS}
     for _p, _t, kind, rows in groups:
         if cap is None or len(out) + len(rows) <= cap:
             out += rows
@@ -472,13 +572,13 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
         else:
             left_out += len(rows)
     out.sort(key=lambda r: (r["z"], r["x"]))
-    by_kind = {k: sum(1 for r in out if r["kind"] == k) for k in ("headland", "shore")}
+    by_kind = {k: sum(1 for r in out if r["kind"] == k) for k in KINDS}
     models = {}
     for r in out:
         models[r["key"]] = models.get(r["key"], 0) + 1
     report = {"pieces": len(out), "cap": cap, "left_out_cap": left_out, "groups": kept,
               "pieces_by_place": by_kind, "models": dict(sorted(models.items())),
-              "candidate_cells": {"headland": head_cands, "shore": shore_cands}}
+              "candidate_cells": counts}
     return out, report
 
 
@@ -519,12 +619,30 @@ def write_bundle_outcrops(bundle, area, dem, roads=None) -> dict | None:
     from .headland import headland_zones
     zones = headland_zones({"headlands": s.get("headlands") or []})
     rock = _png_mask(os.path.join(bundle, "handoff", "surface_rock.png"), area.shape)
+    sand = np.zeros(area.shape, bool)
+    for name in ("surface_sand.png", "surface_wet_sand.png"):
+        m = _png_mask(os.path.join(bundle, "handoff", name), area.shape)
+        if m is not None:
+            sand |= m > 0
+    from .bluffcolor import bundle_soil
+    named = [(float(z["x"]), float(z["y"]), float(z["r_m"])) for z in s.get("soil") or ()]
+
+    def soil(where):
+        out = bundle_soil(bundle, area, dem, where)
+        r, c = np.nonzero(where)
+        x, y = area.transform * (c + 0.5, r + 0.5)
+        for e, n, rad in named:
+            near = np.hypot(x - e, y - n) <= rad
+            out[r[near], c[near]] = True
+        return out
+    from .handplaced import load_clearance
     rows, rep = place_outcrops(dem, area, rock=None if rock is None else rock > 0, zones=zones,
                                sea_level=bundle_sea_level(bundle),
                                blocked=_blocked(bundle, area), roads=roads,
                                # a build before 2026-12-15 wrote the old built-in
                                # limit as "max": 1500 when nobody had set one
-                               cap=s.get("limit", None if s.get("max") == 1500 else s.get("max")))
+                               cap=s.get("limit", None if s.get("max") == 1500 else s.get("max")), soil=soil,
+                               clear=load_clearance(odir, area), sand=sand)
     write_outcrops_csv(rows, cpath)
     rep["file"] = CSV_FILE
     return rep

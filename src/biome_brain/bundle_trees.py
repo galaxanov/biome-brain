@@ -750,6 +750,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         write_object_csv(bushes.take(~bush_gone) + garden, scrub_csv)
     from .handplaced import prune_bundle_rows      # off the hand-placed objects
     hand = prune_bundle_rows(obj, area)
+    from .brush import clear_cut_banks
+    clear_cut_banks(bundle, area)
     rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
            "crown_tops": int(len(x)),
            "candidates": int(len(idx)), "budget": None if max_count is None else int(max_count),
@@ -794,6 +796,8 @@ def _read_rows(path: str) -> list[dict]:
             rows.append({"prefab": line[1:q], "x": float(v[0]), "y": float(v[1]),
                          "z": float(v[2]), "yaw": float(v[3]),
                          "scale": float(v[6]) if len(v) > 6 else 1.0})
+            if len(v) > 7:                          # its height over the ground
+                rows[-1]["dy"] = float(v[7])
     return rows
 
 

@@ -20,6 +20,7 @@ class BB_Seat
 	// <math>
 	static const float TOLERANCE_M = 0.1;
 	static const float WARN_M = 0.25;
+	static const float BRUSH_LEAN_DEG = 40;
 	static const float BURY_M = 0.3;
 	static const float BURY_MOST_M = 1.2;
 	static const float BURIED_SHARE = 0.2;
@@ -111,6 +112,10 @@ class BB_Seat
 	void Place(notnull BB_SeatModel m, float x, float z, float yaw, float scale, bool hand, float sink)
 	{
 		Policy(m.m_sKind);
+		// closed brush: its sink brings it down to the height the lidar saw, and
+		// its wide mounds lie on the slope
+		if (sink > 0 && (m.m_sKind == "bush" || m.m_sKind == "mat"))
+			m_fMost = BRUSH_LEAN_DEG;
 		Axes(yaw, 0, 0);
 		float a = 0;
 		float b = 0;
@@ -292,7 +297,9 @@ class BB_Seat
 		float share = 0.7;                  // of the box: the corners of few models are on the ground
 		float foot = Math.Min(lo[1], 0);
 		m.m_sKind = "prop";
-		if (prefab.Contains("/BiomeBrain/") || prefab.Contains("Stairs"))
+		if (prefab.Contains("/BiomeBrain/ShoreRocks/"))
+			m.m_sKind = "rock";
+		else if (prefab.Contains("/BiomeBrain/") || prefab.Contains("Stairs"))
 			m.m_sKind = "own";              // our cave, its rocks and the footbridge stand where they are put
 		else if (prefab.Contains("/Rocks/"))
 			m.m_sKind = "rock";

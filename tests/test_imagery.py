@@ -284,7 +284,8 @@ def test_the_scrub_the_lidar_keeps_takes_bushes_like_any_scrub(tmp_path, monkeyp
                        dtype="uint8", crs=CRS.from_epsg(26910), nodata=255,
                        transform=from_origin(0, n * 2.0, 1.0, 1.0)) as ds:
         ds.write(raw, 1)
-    prof = SimpleNamespace(biomes=biomes, output={},
+    # the scatter's rule: with output.brush on, the lidar's shrub sets the count
+    prof = SimpleNamespace(biomes=biomes, output={"brush": False},
                            sources={"canopy": {"path": str(chm_file)},
                                     "imagery": {"enabled": True, "open_scrub_to": "annual_grassland"}})
     monkeypatch.setattr(E, "canopy_path", lambda p: str(chm_file))

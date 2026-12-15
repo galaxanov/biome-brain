@@ -433,7 +433,41 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `stands_with_bush`, `stand_spots`, `stand_bushes`, `grid_bushes` (and
    `field_bushes` with dune fields). Point Sur window: about 10,000
    open-ground bushes on lidar stands, every stand of 1,000 m2 or more
-   included (measured under the old limit of 40,000). Objects, fences and
+   included (measured under the old limit of 40,000).
+
+   **Closed brush** (`brush.py`; on by itself with a lidar canopy, profile
+   key `output.brush`). Where the lidar looked, the scrub's bushes stand on
+   the shrub it shows instead of the grid above, outside any `bushes` limit
+   (that stays for the open ground and for scrub no lidar surveyed).
+   - Crowns of 3.4 m radius go over shrub (canopy 0.5-5 m tall, 2 m clear of
+     tree crowns) that averages `min_height_m` (0.75) or more, where the most
+     uncovered shrub lies, in three passes (`passes`, 1-4: more bushes, more
+     cover). About 170 per ha of scrub; the same spots in every window.
+   - Models `PLACEHOLDER_BRUSH_MAT/LOW/MOUND/TALL` (`brush_mat` juniper,
+     `brush_low` dwarf birch, `brush_mound` and `brush_tall` grey willow in
+     `prefab_mapping.json`): by the canopy height, and by the satellite
+     photo's green over red (green shrub takes willow, grey-brown shrub
+     juniper and birch). The row's 9th number is the sink that brings the
+     top down to the canopy. The Workbench plugin leans them with the live
+     ground (90 % of the slope, at most 40 degrees); it reads the engine's
+     angle signs back from the first one and prints them (`objects: brush
+     leans with the ground`).
+   - The crown's radius stays off roads, trails, buildings, water and
+     a sea cave; hand-placed sites keep the crown clear. None on cut bank paint.
+   - Ground: mapped scrub with under 35 % shrub (10 m means, patches of
+     150 m2 or more) becomes grass (`sources.imagery.open_scrub_to`, else the
+     map's commonest dry grass), which then follows the photo; dry grass with
+     50 % or more shrub of 1 m or taller (300 m2 or more, not in a dune
+     field) becomes the nearest scrub. `gaps: false` and `grass_brush: false`
+     turn these off. Not where over 10 % is trees or no lidar looked.
+   - Lower shrub is ground cover of `BB_SageScrub_01` (no entities).
+   - `output.brush: false` gives the old scatter back; a wrong setting stops
+     the profile load. `report.json`: `brush` (`gap_ha`, `brush_ha`) and
+     `features.brush` (`bushes`, `models`, `shrub_ha`, `shrub_covered`).
+   - Full-size maps get many bushes (about 1 million on `point-sur-20k`, a third of it with `passes: 1`):
+     `passes: 1` or `min_height_m: 1.5` is the lever.
+
+   Objects, fences and
    roads are clipped to the map square. `--features` also writes
    `<profile>/rivers.layer`: one spline per river/stream/canal in flow
    direction, Y on the channel bed and never rising downstream, and cuts each
@@ -533,8 +567,18 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      [30, 40, 0.15] above the sea; `road` [35, 12, 0.15] beside a road bed
      and at least `road_up_m` (1 m) above it (a cut, not a fill); `grass`
      [38, null, 0.10]: steep grass anywhere, with imagery only. A rule set to
-     `false` is off. It goes on grass, and on scrub only where the imagery
-     shows it bare. Without imagery the first three rules hold on grass by
+     `false` is off. `photo` (true): red soil where the satellite photo shows
+     it (`bluffcolor.py`), over grass, scrub and rock paint. Two numbers that
+     no exposure step moves: redness (R-G)/(R+G) over 0.04 and hue
+     (R-G)/(R-B) over 0.36 (dry grass is as red but yellower), on 25 degrees
+     or more under NDVI 0.12 and not brighter than 155 (pale sand cuts); in
+     the 25 m beside a road and above it 18 degrees, NDVI 0.20, 0.03 and
+     0.34. A cell counts by the cosine of its slope squared and a shaded cell
+     not at all, so a steep or shaded face takes the colour of its rim, foot
+     and ledges (3 m mean, else 8 m); with no lit ground near it keeps its
+     paint. The photo is the one of the survey (`satellite_photo.png` when a
+     season changed the map). The other rules go on grass, and on scrub only
+     where the imagery shows it bare. Without imagery the first three rules hold on grass by
      slope alone. It is never under lidar canopy of `canopy_m` (2.5 m) or
      more, and patches under `min_m2` (100 m2) are left out.
      `exclude: [{x, y, r_m}]` circles in the map CRS get none, and neither
@@ -551,7 +595,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      `handoff/dune_field_mask.png`, and the edge step leaves them alone.
    - A wrong key or value stops the profile load.
    - Masks are `handoff/surface_<name>.png`. In `surface_layers.json` the
-     layers sit after the forest floors (verge, creek_fringe) and under rock
+     layers sit after the forest floors (verge, creek_fringe) and over rock
      (cut_bank). Cut bank wins over creek fringe, and creek fringe over
      verge.
    - `report.json` `handoff.edges` holds the hectares per layer and per
@@ -985,28 +1029,47 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    as clutter, no entities): about 13 ha on the 5 km window.
    Write-SurfaceLayers puts it in the grass family. Rock (headland or not)
    and rocky grass win over the grass split and the dune fields where they
-   meet. `BB_Rock_01` takes 30% satellite colour (SatMapBlend 0.3),
-   everywhere on the map. Far off the terrain shows the satellite map, so a
-   headland has the photo's colour there (no grade).
+   meet. **Grey sea bluffs** (`bluffcolor.grey_bluff`): grass or scrub of 32
+   degrees or more (±3 jitter) within 150 m of the sea, under NDVI 0.12, that
+   the photo shows grey (redness under 0.03, the same shade and steep-face
+   rule as `cut_bank`'s `photo`) is rock, in patches of 100 m2 or more.
+   `BB_Rock_01` takes half its colour from the satellite map (SatMapBlend
+   0.5, SatMapBrightness 0.33); its own is a dark brown-grey (albedo 0.068,
+   0.060, 0.047), so rock is about half as bright as the sand, as in the photo
+   and in pictures from the ground. From mid range it has strong relief
+   (`MiddleNOPower` 1.5, 30 m repeat). Far off the terrain shows the satellite
+   map, so a headland has the photo's colour there (no grade).
 
-   **Outcrops** (`outcrops.py`, off by default and in every profile).
-   `output.objects.outcrops: {enabled: true, max: N}` (`max` a limit, none by default,
-   checked at profile load) writes `objects/outcrops.csv` in
+   **Outcrops** (`outcrops.py`, off by default, on in `point-sur-20k`).
+   `output.objects.outcrops: {enabled: true}` writes `objects/outcrops.csv` in
    the last object step (`objects/outcrops.json` holds the setting;
    `biome-brain objects <bundle>` gives the same rows; switching it off
-   removes both files and, on a re-pick, the report and manifest rows).
-   - Groups of the game's granite rocks: on headland rock paint at least 6 m
-     wide, one GraniteRock / GraniteSurfaceStone outcrop, or a GraniteCliff
-     on faces of 50 degrees or more within 40 m of the sea, plus 2-6
-     boulders and stones 2.5-8 m around it, groups 22 m apart, ribs first;
-     at bluff toes and beach ends (under 30 degrees, 1-8 m above the sea,
-     within 30 m of it, a 35-degree face at least 5 m higher within 25 m),
-     3-12 beach stones and boulders, groups 60 m apart, 40% with a small
-     granite anchor.
+   removes both files and, on a re-pick, the report and manifest rows). No cap;
+   `max: N` (a whole number of 0 or more, checked at profile load) sets one:
+   whole groups are dropped, surf first, then shore, cliff, headland.
+   - The models are the game's granite rocks under Biome Brain's own tint
+     (`BB_Shore*`: 17 prefabs and 19 materials written by
+     `assets/shore_rocks/write_rocks.py`, no new model): the colour of
+     `BB_Rock_01`, near and far. Change both together
+     (`tests/test_bluffcolor.py` holds them to each other).
+   - `headland`: rock paint at least 6 m wide in an `output.headlands` zone:
+     one rock or slab, or a cliff piece on faces of 50 degrees or more within
+     40 m of the sea, plus 2-6 boulders and stones 2.5-8 m around it, groups
+     22 m apart, ribs first.
+   - `cliff`: rock paint outside the zones on faces of 42 degrees or more
+     within 90 m of the sea and 3 m or more above it, not where the photo
+     shows red soil or in a `cut_bank.include` circle: a cliff piece or a rock grown into the face, small ones
+     where a ledge holds them, groups 20 m apart, ribs first.
+   - `shore`: bluff toes and beach ends (under 30 degrees, 1-8 m above the
+     sea, within 30 m of it, a 35-degree face at least 5 m higher within
+     25 m): 3-12 stones and boulders, groups 22 m apart, 40% with a bigger
+     rock. On sand paint 30% of the groups.
+   - `surf`: sea bed up to 2.5 m deep within 40 m of a steep face, groups 30 m
+     apart; a rock stands 0.4 m or more out of the still sea.
    - A group's small rocks keep (r1 + r2)/2 from each other and 0.6 of the
-     outcrop's footprint radius from its centre. Rocks keep 3 m off roads,
-     4 m off buildings, and stay out of river beds and the sea.
-   - Under a limit whole groups are dropped, shore groups first.
+     big rock's footprint radius from its centre. Every rock keeps 3 m and its
+     own radius off roads, its radius off hand-placed objects, 4 m off
+     buildings, and stays out of river beds.
    - Rows are `"prefab" X Y Z Yaw Pitch Roll Scale`. Pitch and Roll are the
      degrees the model's +Z end and +X side are raised: 0.8 of the slope, a
      combined tilt of at most 35 degrees; cliff pieces stand upright. Y is
@@ -1016,8 +1079,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      checked in Workbench).
    - `report.json` `objects.outcrops`: `pieces`, `groups`,
      `pieces_by_place`, `models`, `left_out_cap`. `ENFUSION_IMPORT.md` lists
-     the file. On the 5 km window: 863 rocks (449 on the rock, 414 at the
-     shore) when turned on.
+     the file. Each is one entity. Point Sur 5 km window: 1,827
+     (headland 516, cliff 278, shore 693, surf 340); 2.5 km window at Bixby
+     Bridge: 1,048 (cliff 525, shore 233, surf 290).
 
    **Count limits** (`limits.py`): there are none. No class of objects is
    thinned, dropped or made plainer because of how many there are: natural
@@ -1342,7 +1406,7 @@ material, `"{GUID}path.emat"`. Surfaces left out take
 `dry_grass_bare`, `rocky_grass`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
 `pine_floor`, `redwood_floor`, `verge`, `creek_fringe`, `dune`,
-`water_edge`, `gravel`, `asphalt`, `sand`, `wet_sand`, `cut_bank`, `rock`,
+`water_edge`, `gravel`, `asphalt`, `sand`, `wet_sand`, `rock`, `cut_bank`,
 `canyon_floor`, `canyon_wall`, `riverbed`,
 `road_bed` (`verge`, `creek_fringe` and `cut_bank` are the late edge
 layers, `rocky_grass` the headland rule's, `canyon_floor` and `canyon_wall`
@@ -1416,13 +1480,15 @@ map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 `SatMapBlend` and middle texture, but the older, warmer tints and blades,
 `BB_cp_OakGrass_01`: the forest floors were left as they were), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
-ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale grey-buff, sand
-footsteps, nothing growing), `wet_sand` = `BB_WetSand_01` (the same sand, darker
-and smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+ground under low grey-green shrubs), `sand` = `BB_Sand_01` (warm buff, sand
+footsteps, nothing growing; the colour is the game's fine sand texture
+`ST_Dirt_Sand`, not `Dirt_03` with its pale pebbles, and only the relief is
+still `Dirt_03`'s, nearly flat), `wet_sand` = `BB_WetSand_01` (the same sand at
+0.6 of its brightness, smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
 and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
-`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff; no ground cover: loose stones floated on its steep faces).
+`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (dark brown-grey; no ground cover: loose stones floated on its steep faces).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock. A bundle exported
 before these surfaces existed keeps its old masks and `surface_layers.json`:

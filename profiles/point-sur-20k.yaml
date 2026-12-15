@@ -76,10 +76,11 @@ sources:
       - name: Bixby Creek Bridge turnout
         highway: "service:paved:7"
         instead_of: [906042225, 307224524]
-        line: [[598441.1, 4025814.8], [598432.8, 4025818.2], [598424.6, 4025817.5], [598416.9, 4025818.9],
-               [598410.0, 4025822.2], [598402.9, 4025825.4], [598395.5, 4025828.7], [598388.1, 4025832.1],
-               [598380.7, 4025835.7], [598374.4, 4025838.9], [598369.3, 4025844.2], [598363.9, 4025851.2],
-               [598358.5, 4025860.5]]
+        # both ends run beside the highway, asphalt to asphalt: open to drive in
+        line: [[598431.6, 4025812.9], [598428.2, 4025815.1], [598425.3, 4025816.7], [598420.9, 4025817.9],
+               [598416.9, 4025818.9], [598410.0, 4025822.2], [598402.9, 4025825.4], [598395.5, 4025828.7],
+               [598388.1, 4025832.1], [598380.7, 4025835.7], [598374.4, 4025838.9], [598371.3, 4025841.7],
+               [598368.2, 4025844.2], [598364.0, 4025846.8]]
       # Old Coast Road is much wider where it leaves the highway: the north side of its mouth.
       - name: Old Coast Road mouth
         highway: "service:dirt:5"
@@ -511,13 +512,13 @@ output:
   # canopy above no fence stands under trees over 5 m. Options
   # (roadfence.DEFAULTS): roads (OSM classes), min_share, min_confirmed_m,
   # max_offset_m (for an 8 m road), offset_tol_m, min_piece_m, ...
-  # outcrops: groups of the game's granite rocks on the headlands above and at
-  # the foot of the sea bluffs and the ends of beaches (outcrops.py), in
-  # objects/outcrops.csv, seated on the slope. Entities, held by the server
-  # and every client (`max` limits them). On the 5 km
-  # test window: 449 on the Point Sur rock, 414 at the shore. Off until a
-  # Workbench and server measurement of the entity cost exists.
+  # outcrops: rocks of the game's granite models in the colour of the cliffs
+  # (outcrops.py): buttresses on the sea cliffs, boulders at their foot and at
+  # the beach ends, rocks in the surf, groups on the Point Sur headland; in
+  # objects/outcrops.csv. Entities, held by the server and every client, no
+  # cap (`max: N` sets one): 1,827 on the 5 km test window, 1,048 on the 2.5 km
+  # window at Bixby.
   objects:
     enabled: false
     roadside_fences: {enabled: true}
-    outcrops: {enabled: false}
+    outcrops: {enabled: true}

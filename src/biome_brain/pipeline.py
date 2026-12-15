@@ -271,6 +271,12 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         t["imagery"] = time.time() - t0
         if debug:
             print(f"    naip ndvi: {'none' if ndvi is None else 'ok'}")
+    # the lidar's say on the ground: gaps in the mapped scrub, brush in the grass
+    from .brush import regrid_biomes
+    biome_id, brush_rep = regrid_biomes(biome_id, area, profile)
+    if debug and brush_rep:
+        print(f"    brush: {brush_rep['gap_ha']} ha of scrub without shrub to grass, "
+              f"{brush_rep['brush_ha']} ha of shrub in the grass to scrub (lidar)")
 
     t0 = time.time()
     halo_m = ((profile.geometry or {}).get("zone", {}) or {}).get("halo_m", 0.0)
@@ -383,6 +389,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         report["beach"] = beach_rep
     if shore_rep:
         report["shoreline"] = shore_rep
+    if brush_rep:
+        report["brush"] = brush_rep
     # Color satellite basemap (NAIP true colour) for Enfusion's Import satellite
     # map, when imagery is on. Separate from the NDVI refine, which is grayscale.
     photo = None             # the satellite map on the terrain grid: the grass follows it

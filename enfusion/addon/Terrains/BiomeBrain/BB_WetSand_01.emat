@@ -1,10 +1,10 @@
 TerrainMaterial {
- Color 0.68 0.645 0.55 1
+ Color 0.15 0.129 0.087 1
  SurfaceProperties "{98A7DA3689C05F5C}Common/Materials/Game/sand.gamemat"
- BCRMap "{7A1B8682ACD229B9}Terrains/Common/Surfaces/Data/Dirt_03_BCR.edds"
+ BCRMap "{366028E90066FC57}Assets/_SharedData/Dirt/ST_Dirt_Sand_BCR.edds"
  NHOMap "{5D2CCDC6AF946FAE}Terrains/Common/Surfaces/Data/Dirt_03_NHO.edds"
  DielectricReflectance 0.05
- ScaleUV 8
+ ScaleUV 4
  ParallaxScale 0.01
  SatMapBlend 0
  SatMapBrightness 0.3
@@ -13,7 +13,7 @@ TerrainMaterial {
  DetailMaxDistance 150
  DetailBlendDistance 150
  DebugColor 0.5 0.46 0.38 1
- MiddleColor 0.19 0.17 0.13 1
+ MiddleColor 0.18 0.163 0.115 1
  BCRMiddleMap "{94CACD2D0DE2C3D5}Terrains/Common/Surfaces/Data/Dirt_03_Middle_BCR.edds"
  NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
  MiddleScaleUV 40

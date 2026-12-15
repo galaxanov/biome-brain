@@ -875,6 +875,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         rock |= bare_scrub
         zones = hl.headland_zones({"headlands": headlands})
         rock |= hl.headland_rock(area, zones, slope, reg.get("elev", reg.get("dem")), land)
+        # the sea bluff: steep bare ground the photo shows grey is rock
+        from .bluffcolor import grey_bluff
+        rock |= grey_bluff(photo, slope, nd, land, reg.get("dist_coast_m"),
+                           np.isin(biome_id, scrub_codes) & ~rock, area)
         for name, m in masks.items():
             m[rock] = 0                       # steep cells leave their ground class
         _add("rock", rock)
@@ -983,7 +987,7 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "verge", "creek_fringe",          # late edge layers (groundedges.py)
                        "dune", "water_edge", "gravel", "asphalt", "sand",
                        "wet_sand",                       # the swash and the shallows (shoreline.py)
-                       "cut_bank", "rock",
+                       "rock", "cut_bank",               # red soil over the rock paint (bluffcolor.py)
                        "canyon_floor", "canyon_wall",    # lush canyon floors (lushcanyon.py)
                        "riverbed", "road_bed"]
 

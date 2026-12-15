@@ -298,7 +298,7 @@ def test_the_writer_keeps_the_sea_bed_off_painted_ground():
         r"^ Color (\S+) (\S+) (\S+)", open(os.path.join(d, n), encoding="utf-8").read(), re.M).groups()])
     dry, wet = rgb("BB_Sand_01.emat"), rgb("BB_WetSand_01.emat")
     assert (wet < 0.7 * dry).all()                          # darker than the dry sand
-    assert dry[2] / dry[0] > 0.8                            # pale grey-buff, not yellow
+    assert 0.5 < dry[2] / dry[0] < 0.65                     # the photo's buff, on a grey texture
 
 
 def test_a_creek_that_stops_on_the_beach_is_led_to_the_sea():

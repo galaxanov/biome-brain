@@ -1327,6 +1327,15 @@ class BB_FeatureImporter
 			return "{A43BE7E364B5CD67}Prefabs/Vegetation/Bush/b_juniperus_communis_2w.et";
 		if (key == "chaparral_c")
 			return "{C98A6C1C2372354E}Prefabs/Vegetation/Bush/b_corylus_avellana_1.et";
+		// scrub.csv closed scrub on a lidar canopy (brush.py MODELS)
+		if (key == "brush_mat")
+			return "{A43BE7E364B5CD67}Prefabs/Vegetation/Bush/b_juniperus_communis_2w.et";
+		if (key == "brush_low")
+			return "{B9D966CCC7F6DF22}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1d.et";
+		if (key == "brush_mound")
+			return "{23C0BE9D80929DBD}Prefabs/Vegetation/Bush/b_salix_cinerea_1w.et";
+		if (key == "brush_tall")
+			return "{BA785041AC632123}Prefabs/Vegetation/Bush/b_salix_cinerea_1.et";
 		// rocks.csv river boulders: rounded, water-worn granite stones and a
 		// big boulder now and then
 		if (key == "rock_a")
@@ -2037,7 +2046,7 @@ class BB_FeatureImporter
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks") && nums.Count() >= 8)
+			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks" || kind == "scrub") && nums.Count() >= 8)
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);

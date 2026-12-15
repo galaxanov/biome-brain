@@ -911,7 +911,10 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
     trees in `avoid`. At most max_count bushes in all (None, the default: no
     limit, the spacing decides). With the profile's output.beach, the bright
     beach sand gets no dune bushes (beach.sand_mask; `rgb`, the satellite
-    colours on the grid)."""
+    colours on the grid). With a lidar canopy (and output.brush not off) the
+    scrub's bushes stand on the shrub it shows instead, outside the limit
+    (brush.place)."""
+    import numpy as np
     scrub = dunes = grass = ObjectRows(kind="scrub")
     stats = {}
     sand = None
@@ -922,11 +925,16 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
         if cfg and ndvi is not None:
             sand = sand_mask(biome_id, reg, ndvi, cfg, rgb)
         canopy = canopy_path(profile)
+        # the shrub the lidar shows on the scrub: crowns over it (brush.py), as
+        # many as cover it, outside the bush cap; the rules below then fill only
+        # the scrub no lidar surveyed
+        brush, unseen = _brush_bushes(biome_id, area, reg, profile, out_dir, stats)
         dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count,
                                            canopy, stats, sand=sand)
         room = None if max_count is None else max(0, max_count - len(dunes) - len(grass))
-        scrub = scrub_instances(biome_id, density_class, area, reg,
-                                _scrub_codes(profile.biomes), max_count=room)
+        scrub = brush + scrub_instances(
+            biome_id if unseen is None else np.where(unseen, biome_id, 0), density_class,
+            area, reg, _scrub_codes(profile.biomes), max_count=room)
         # every bush, before the trees clear their spots: the lidar tree step
         # (bundle_trees.place_lidar_trees) filters scrub.csv again from this
         write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub_all.csv"))
@@ -934,7 +942,35 @@ def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
     path = write_object_csv(scrub + dunes + grass, os.path.join(out_dir, "scrub.csv"))
     return {"counts": {"scrub_bushes": len(scrub), "dune_bushes": len(dunes),
                        "grassland_bushes": len(grass)},
-            "files": {"scrub_csv": path}, "open_ground": stats}
+            "files": {"scrub_csv": path}, "brush": stats.pop("brush", None), "open_ground": stats}
+
+
+def _brush_bushes(biome_id, area, reg, profile, out_dir, stats):
+    """(bush rows on the scrub's lidar shrub, scrub cells the lidar did not
+    survey), or ([], None) without a lidar canopy or with output.brush off.
+    The bundle's satellite map (out_dir's parent) chooses among the models."""
+    import numpy as np
+    from . import brush
+    from .enfusion import canopy_path
+    from .grasscolor import photo_grid
+    cfg = brush.settings_for(profile)
+    if cfg is None or not hasattr(area, "transform"):
+        return [], None
+    codes = list(_scrub_codes(profile.biomes))
+    on_scrub = np.isin(biome_id, codes)
+    everywhere = np.ones(biome_id.shape, bool)
+    free = _bush_ground(reg, everywhere)
+    for d in reg.get("notches") or ():         # the mouth and floor of a sea cave
+        r0, r1, c0, c1 = d["window"]
+        free[r0:r1, c0:c1] &= np.array([[v is None for v in q] for q in d["floor"]], bool)
+    # wide crowns keep their edge off what the bushes' middles keep off
+    blocked = ~_bush_ground({k: v for k, v in reg.items() if k != "slope_deg"}, free | on_scrub)
+    rows, seen, rep = brush.place(canopy_path(profile), area, on_scrub & free, reg,
+                                  photo=photo_grid(os.path.dirname(os.path.abspath(out_dir)), area),
+                                  min_height_m=cfg["min_height_m"], blocked=blocked,
+                                  passes=brush.PASSES[:cfg["passes"]])
+    stats["brush"] = rep
+    return rows, on_scrub & ~seen
 
 
 def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
@@ -976,6 +1012,8 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
               "files": {**water["files"], **locs["files"], **trees["files"],
                         **scrub["files"]},
               "tree_sources": trees["sources"], "open_ground": scrub.get("open_ground") or {}}
+    if scrub.get("brush"):
+        report["brush"] = scrub["brush"]
     if "culverts" in water:
         report["culverts"] = water["culverts"]
     c = report["counts"]
@@ -987,6 +1025,10 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
              else f"sat {ts['satellite_canopy']}) ") +
           f"+ {c['scrub_bushes']} scrub / {c['dune_bushes']} dune / "
           f"{c['grassland_bushes']} grassland bushes -> {out_dir}")
+    b = scrub.get("brush")
+    if b:
+        print(f"  brush: {b['bushes']:,} bushes over {b['shrub_ha']:g} ha of lidar shrub "
+              f"({b['shrub_covered']:.0%} of it under a crown); the lower shrub is ground cover")
     og = scrub.get("open_ground") or {}
     if "lidar_stands" in og:
         print(f"  open-ground bushes on lidar shrub stands: {og['stand_bushes']} on "

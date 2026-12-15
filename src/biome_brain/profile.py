@@ -262,6 +262,11 @@ def _validate(prof: Profile) -> None:
         town_settings(prof.output)
     except ValueError as e:
         raise ProfileError(f"output.town_green {e}") from None
+    from .brush import brush_settings
+    try:
+        brush_settings(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] output.brush: {e}") from None
     # output.shoreline (shoreline.py), output.beach and
     # terrain.ocean.sea_to_zero_m (beach.py)
     from .shoreline import shoreline_settings

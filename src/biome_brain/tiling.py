@@ -504,6 +504,8 @@ def run_full(profile, out_root: str = "out", debug: bool = False,
                     biome_id, _ = open_scrub_to_grass(
                         biome_id, ndvi, profile.biomes, img["open_scrub_to"],
                         ndvi_max=img.get("open_ndvi_max", 0.15), cell_m=cell, **gate)
+            from .brush import regrid_biomes        # gaps and brush, by the lidar
+            biome_id, _ = regrid_biomes(biome_id, ta, profile)
             zone = build_zone(biome_id, profile.biomes, reg["land"], reg.get("hard_clear"),
                               halo_m=halo_m, cell_m=cell)
             density, dclass = build_density(
