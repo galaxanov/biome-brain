@@ -134,3 +134,77 @@ def test_cli_exits_0_with_findings_and_takes_no_lock(tmp_path, capsys):
 def test_a_folder_without_surfaces_exits_2(tmp_path, capsys):
     (tmp_path / "empty").mkdir()
     assert cli.main(["preview", str(tmp_path / "empty")]) == 2
+
+
+def test_settings_of_an_older_paint_writer(tmp_path):
+    """DropFirst and CrumbShare came with the edge strips; a script without
+    them drops by paint alone."""
+    s = pv.wsl_settings()
+    assert s["drop_first"][0] == "verge" and s["drop_first"][1] == "creek_fringe" and s["crumb_share"] > 0
+    old = tmp_path / "old.ps1"
+    old.write_text('KeepFirst = { "road_bed" };\nMaxPerBlock = 5\n')
+    s = pv.wsl_settings(str(old))
+    assert s["drop_first"] == [] and s["crumb_share"] == 0.0
+
+
+def test_every_batch_2_surface_has_a_material_and_a_colour():
+    s = pv.wsl_settings()
+    for name in ("verge", "cut_bank", "creek_fringe", "rocky_grass"):
+        assert "BB_" in s["defaults"][name]
+        assert not pv.material_colour(s["defaults"][name]).get("missing")
+
+
+def test_the_verge_leaves_an_over_full_block_first(tmp_path):
+    names = ["dry_grass_bare", "sage_scrub", "chaparral", "sand"]
+    surf = {n: rect(66 + 10 * i, 70, 74 + 10 * i, 122) for i, n in enumerate(names)}
+    surf["verge"] = rect(106, 66, 126, 126)            # more paint than any stripe, and still the first to go
+    rep, c = run(tmp_path, bundle(str(tmp_path / "b"), surf))
+    place = c["blocks_over_5"]["places"][0]
+    assert place["value"] == 6
+    assert len(place["dropped"]) == 1 and "verge" in place["dropped"][0].lower()
+
+
+def _layer(path, splines):
+    with open(path, "w") as f:
+        for head, pts in splines:
+            x0, z0 = pts[0]
+            f.write(f"SplineShapeEntity {head} {{{{ // secondary | width: 8 |\n".replace("{{", "{"))
+            f.write(f" coords {x0:.3f} 10.000 {z0:.3f}\n Points {{\n")
+            for i, (x, z) in enumerate(pts):
+                f.write(f"  ShapePoint sp_{i} {{\n   Position {x - x0:.3f} 0.000 {z - z0:.3f}\n  }}\n")
+            f.write(" }\n}\n")
+
+
+def test_edge_strips_away_from_what_they_edge(tmp_path):
+    surf = {"verge": rect(0, 90, 512, 96) | rect(100, 300, 200, 400),          # beside the road, and 1 ha astray
+            "creek_fringe": rect(0, 450, 512, 456) | rect(300, 200, 400, 300)}
+    b = bundle(str(tmp_path / "b"), surf)
+    _layer(os.path.join(b, "roads.layer"), [("Road_1", [(0, 100), (512, 100)])])
+    _layer(os.path.join(b, "rivers.layer"), [("River_1", [(0, 460), (512, 460)])])
+    _rep, c = run(tmp_path, b)
+    v = c["verge_off_road"]
+    assert not v["pass"] and v["value"] == pytest.approx(1.0, abs=0.1)
+    w = c["creek_fringe_off_creek"]
+    assert not w["pass"] and w["value"] == pytest.approx(1.0, abs=0.1)
+    assert c["green_in_dry_grass"]["pass"]              # a creek fringe is meant to be green
+
+
+def test_steep_paint_on_flat_ground_is_found(tmp_path):
+    surf = {"cut_bank": rect(100, 100, 200, 200), "rocky_grass": rect(300, 300, 400, 400)}
+    _rep, c = run(tmp_path, bundle(str(tmp_path / "b"), surf))
+    assert not c["cut_bank_on_flat"]["pass"] and not c["rocky_grass_on_flat"]["pass"]
+
+
+def test_new_flags_are_only_what_the_change_brought(tmp_path):
+    old = bundle(str(tmp_path / "old"), {"dry_grass_bare": disc(120, 400, 9)})
+    new = bundle(str(tmp_path / "new"), {"dry_grass_bare": disc(120, 400, 9), "cut_bank": rect(100, 100, 200, 200)})
+    rep = pv.run_preview(new, against=old, out_dir=str(tmp_path / "pv"), log=lambda *a: None)
+    ids = {f["id"]: f["why"] for f in rep["zones"][0]["new_flags"]}
+    assert ids["cut_bank_on_flat"] == "new"
+    assert "discs_rectangles" not in ids or ids["discs_rectangles"] == "worse"
+    rep = pv.run_preview(old, against=old, out_dir=str(tmp_path / "pv2"), log=lambda *a: None)
+    z = rep["zones"][0]
+    assert any(not c["pass"] for c in z["checks"]) and z["new_flags"] == []
+    ck = [{"id": "x", "title": "t", "value": 14, "threshold": 1, "unit": "u", "pass": False}]
+    assert pv.new_flags(ck, {"x": {"value": 10, "pass": False}}) == []
+    assert pv.new_flags(ck, {"x": {"value": 9, "pass": False}})[0]["why"] == "worse"

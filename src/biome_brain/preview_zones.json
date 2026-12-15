@@ -1,10 +1,10 @@
 {
- "note": "Named zones of `biome-brain preview`, per profile: [e0, n0, e1, n1] in the map CRS. point-sur-20k: the 1 km look tiles of the 5.12 km Point Sur test window (EPSG:26910 598224,4016688,603344,4021808).",
+ "note": "Named zones of `biome-brain preview`, per profile: [e0, n0, e1, n1] in the map CRS. point-sur-20k: the look tiles of enfusion/tools/look_tiles.json in the 5.12 km Point Sur test window (EPSG:26910 598224,4016688,603344,4021808).",
  "point-sur-20k": {
-  "terrace": [599124, 4018238, 600124, 4019238],
-  "dunes": [598524, 4018188, 599524, 4019188],
-  "rock": [598224, 4017788, 599224, 4018788],
-  "highway": [599524, 4018288, 600524, 4019288],
-  "gully": [601424, 4017988, 602424, 4018988]
+  "terrace": [599248, 4018288, 600272, 4019312],
+  "dunes": [598672, 4018352, 599696, 4019376],
+  "rock": [598224, 4017840, 599248, 4018864],
+  "highway": [599888, 4017840, 600912, 4018864],
+  "gully": [601168, 4019824, 602192, 4020848]
  }
 }

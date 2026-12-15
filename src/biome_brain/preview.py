@@ -72,6 +72,11 @@ DEFAULTS = {
     "dune_max_elev_m": 40.0,      # enfusion.DUNE_MAX_ELEV_M
     "dune_max_sea_m": 600.0,      # enfusion.DUNE_MAX_COAST_M
     "rock_min_slope_deg": 15.0,
+    "cut_bank_min_slope_deg": 20.0,   # groundedges rules: 30 degrees and up
+    "rocky_grass_min_slope_deg": 18.0, # headland: 28 +- 3 degrees
+    "verge_reach_m": 14.0,        # from the road's edge (the bed's shoulder + 4 m + the 2 m cells)
+    "fence_reach_m": 8.0,         # ... or from a fence piece (output.verge.fences)
+    "fringe_reach_m": 30.0,       # creek fringe this far from any creek line is misplaced
     "wrong_place_ha": 0.25,       # hectares of a misplaced surface before failing
     "road_core_share": 0.02,      # share of the road core painted with something else
     "green_hue": (50.0, 170.0),   # degrees: a patch that reads green (with the photo)
@@ -84,14 +89,15 @@ DEFAULTS = {
 
 # surfaces that are linear by nature: no edge or patch-shape checks on them
 LINEAR_SURFACES = ("road_bed", "riverbed", "asphalt", "gravel", "dirt", "verge", "cut_bank",
-                   "shoulder")
+                   "creek_fringe", "shoulder")
 # materials whose own edge is expected to be sharp (roads, water, cliffs)
 HARD_OK_SURFACES = ("road_bed", "riverbed", "rock", "asphalt", "gravel", "dirt", "water_edge")
-ROAD_SIDE_SURFACES = ("verge", "cut_bank", "shoulder")
+ROAD_SIDE_SURFACES = ("verge", "cut_bank", "creek_fringe", "shoulder")
 # under the trees: the forest floors' edges are hidden by the canopy
 CANOPY_SURFACES = ("forest_floor", "pine_floor", "redwood_floor")
 # grass-like ground that the green-patch check judges (with the script's grass family)
 GREEN_CANDIDATES = ("grass", "dry_grass_green", "dune", "water_edge", "crop", "verge")
+GREEN_MEANT = ("creek_fringe",)          # green on purpose, beside a creek: not a finding
 SAND_SURFACES = ("sand", "dune")
 PAVED_SURFACES = ("road_bed", "asphalt", "gravel", "dirt", "riverbed", "rock", "sand")
 UNDERWATER_OK = ("riverbed", "water_edge", "sand", "rock", "dune")
@@ -106,7 +112,7 @@ def wsl_settings(script: str = WSL_SCRIPT) -> dict:
     that are never dropped, the 5-per-block limit and the blur, read from the
     real script (so the preview follows it when it changes)."""
     out = {"defaults": {}, "families": [], "keep_first": ["road_bed", "riverbed"],
-           "max_per_block": 5, "blur_px": 3}
+           "max_per_block": 5, "blur_px": 3, "drop_first": [], "crumb_share": 0.0}
     try:
         text = open(script, encoding="utf-8-sig").read()
     except OSError:
@@ -125,6 +131,12 @@ def wsl_settings(script: str = WSL_SCRIPT) -> dict:
     m = re.search(r"KeepFirst\s*=\s*\{([^}]*)\}", text)
     if m:
         out["keep_first"] = re.findall(r'"(\w+)"', m.group(1))
+    m = re.search(r"DropFirst\s*=\s*\{([^}]*)\}", text)          # none in older scripts
+    if m:
+        out["drop_first"] = re.findall(r'"(\w+)"', m.group(1))
+    m = re.search(r"CrumbShare\s*=\s*([\d.]+)", text)
+    if m:
+        out["crumb_share"] = float(m.group(1))
     m = re.search(r"MaxPerBlock\s*=\s*(\d+)", text)
     if m:
         out["max_per_block"] = int(m.group(1))
@@ -613,14 +625,18 @@ def paint(bundle: Bundle, window=None, *, colour=True, progress=None) -> Paint:
     surfaces_of[sea_mat] = surfaces_of[sea_mat] or ["sea_floor"]
     keep = np.array([any(s in wsl["keep_first"] for s in surfaces_of[k]) for k in range(M)])
     family = np.full(M, -1)
+    drop = np.zeros(M, int)                   # 0: not an edge strip; 1 is kept longer than 2
     for i, l in enumerate(bundle.layers):
         k = layer_mat[i]
+        if l["surface"] in (wsl.get("drop_first") or []):
+            drop[k] = wsl["drop_first"].index(l["surface"]) + 1
         for fi, fam in enumerate(wsl["families"]):
             if family[k] < 0 and l["surface"] in fam:
                 family[k] = fi
     if family[sea_mat] < 0:
         family[sea_mat] = 3
     maxper = int(wsl.get("max_per_block", 5))
+    crumb_px = float(wsl.get("crumb_share") or 0.0) * bpx * bpx
 
     # heights at the terrain vertices (the script reads them from the tiles)
     hts = bundle.heights()
@@ -745,7 +761,14 @@ def paint(bundle: Bundle, window=None, *, colour=True, progress=None) -> Paint:
         for bz, bx in zip(*np.nonzero(nused > maxper)):
             u_ = np.flatnonzero(used[:, bz, bx])
             st["over"] += 1
-            order = sorted(u_, key=lambda i: (0 if keep[act[i]] else 1, -total[i, bz, bx]))
+            tot_b = total[:, bz, bx]
+            order = sorted(u_, key=lambda i: (0 if keep[act[i]] else 1, drop[act[i]], -tot_b[i]))
+            # a crumb with a stronger relative in the block goes before the edge strips
+            crumbs = [i for i in order if not keep[act[i]] and not drop[act[i]] and family[act[i]] >= 0
+                      and tot_b[i] < crumb_px
+                      and any(j != i and not keep[act[j]] and not drop[act[j]]
+                              and family[act[j]] == family[act[i]] and tot_b[j] > tot_b[i] for j in u_)]
+            order = [i for i in order if i not in crumbs] + crumbs
             kept, gone = order[:maxper], order[maxper:]
             blk = Wb[:, bz, :, bx, :]
             for gi in gone:
@@ -1176,6 +1199,44 @@ def _road_mask(c: Ctx, shrink: float = 0.0, scale: float = 1.0) -> np.ndarray | 
     return rasterize(geoms, out_shape=c.top.shape, transform=tr, fill=0, dtype="uint8").astype(bool)
 
 
+def _near_mask(c: Ctx, geoms: list) -> np.ndarray:
+    """Cells of the zone inside any of the (local metres) geometries."""
+    if not geoms:
+        return np.zeros(c.top.shape, bool)
+    from affine import Affine
+    from rasterio.features import rasterize
+    tr = Affine(c.cell, 0, c.x0, 0, -c.cell, c.z1)
+    return rasterize([(g, 1) for g in geoms], out_shape=c.top.shape, transform=tr, fill=0,
+                     dtype="uint8").astype(bool)
+
+
+def _check_strips(c: Ctx) -> list:
+    """The verge off the roads (and fences), the creek fringe off the creeks."""
+    from shapely.geometry import LineString, Point
+    o, out = c.o, []
+    a_cell = c.cell * c.cell / 1e4
+
+    def check(name, cid, title, geoms, unit):
+        bad = (c.top == c.names.index(name)) & ~_near_mask(c, geoms)
+        ha = float(bad.sum() * a_cell)
+        r, cc = np.nonzero(bad)
+        out.append(_check(cid, title, round(ha, 2), o["wrong_place_ha"], unit, ha <= o["wrong_place_ha"],
+                          _block_places(c, np.full(len(r), a_cell), r, cc, what=name)))
+    if "verge" in c.names and c.b.roads():
+        near = [LineString(xy).buffer(w / 2 + o["verge_reach_m"]) for xy, w, _h, _b in c.b.roads()
+                if len(xy) >= 2]
+        objs = c.b.objects()
+        for cls in ("fences", "roadside_fences"):
+            near += [Point(x, z).buffer(o["fence_reach_m"], 4) for x, z in (objs.get(cls) or {}).get("xz", [])]
+        check("verge", "verge_off_road", "Verge away from any road or fence", near,
+              f"ha over {o['verge_reach_m']:g} m from a road's edge")
+    if "creek_fringe" in c.names and c.b.rivers():
+        near = [LineString(xy).buffer(w / 2 + o["fringe_reach_m"]) for xy, w in c.b.rivers() if len(xy) >= 2]
+        check("creek_fringe", "creek_fringe_off_creek", "Creek fringe away from any creek", near,
+              f"ha over {o['fringe_reach_m']:g} m from a creek's edge")
+    return out
+
+
 def check_wrong_place(c: Ctx) -> list:
     o = c.o
     out = []
@@ -1222,18 +1283,25 @@ def check_wrong_place(c: Ctx) -> list:
                           o["wrong_place_ha"], f"ha above {o['dune_max_elev_m']:g} m or over "
                           f"{o['dune_max_sea_m']:g} m from the sea", ha <= o["wrong_place_ha"],
                           _block_places(c, np.full(len(r), a_cell), r, cc, what="sand")))
-        # 3. rock paint on flat ground
-        ri = [i for i, n in enumerate(c.names) if n == "rock"]
-        if ri:
-            gy, gx = np.gradient(np.nan_to_num(c.h), c.cell)
-            slope = np.degrees(np.arctan(np.hypot(gx, gy)))
-            bad = (c.top == ri[0]) & (slope < o["rock_min_slope_deg"]) & (c.h > SEA_LEVEL + 1)
+        # 3. steep-ground paint on flat ground: rock, cut banks, stony grass
+        slope = None
+        for name, cid, title in (("rock", "rock_on_flat", "Rock paint on flat ground"),
+                                 ("cut_bank", "cut_bank_on_flat", "Cut bank on flat ground"),
+                                 ("rocky_grass", "rocky_grass_on_flat", "Stony grass on flat ground")):
+            if name not in c.names:
+                continue
+            if slope is None:
+                gy, gx = np.gradient(np.nan_to_num(c.h), c.cell)
+                slope = np.degrees(np.arctan(np.hypot(gx, gy)))
+            lim = o[f"{name}_min_slope_deg"]
+            bad = (c.top == c.names.index(name)) & (slope < lim) & (c.h > SEA_LEVEL + 1)
             ha = float(bad.sum() * a_cell)
             r, cc = rows_cols(bad)
-            out.append(_check("rock_on_flat", "Rock paint on flat ground", round(ha, 2), o["wrong_place_ha"],
-                              f"ha of rock on slopes under {o['rock_min_slope_deg']:g} deg",
-                              ha <= o["wrong_place_ha"],
-                              _block_places(c, np.full(len(r), a_cell), r, cc, what="rock")))
+            out.append(_check(cid, title, round(ha, 2), o["wrong_place_ha"],
+                              f"ha of {name} on slopes under {lim:g} deg", ha <= o["wrong_place_ha"],
+                              _block_places(c, np.full(len(r), a_cell), r, cc, what=name)))
+    # 3b. the edge strips away from what they edge
+    out += _check_strips(c)
     # 4. land surfaces under river or lake water
     waters = c.b.water_polygons()
     if waters:
@@ -1294,7 +1362,7 @@ def check_green(c: Ctx, against: Paint | None = None) -> list:
     if not dry_k:
         return []
     dry_hue = _hue(p.colours[dry_k[0]]["own"])
-    grassy = set(GREEN_CANDIDATES) | set((c.b.wsl.get("families") or [[]])[0])
+    grassy = (set(GREEN_CANDIDATES) | set((c.b.wsl.get("families") or [[]])[0])) - set(GREEN_MEANT)
     green_k = [k for k, col in enumerate(p.colours)
                if k not in dry_k and k != p.sea_mat and col["grows"]
                and any(sf in grassy for sf in p.surfaces_of[k])
@@ -1509,6 +1577,12 @@ def object_caps() -> dict:
         caps["rocks"] = RIVER_ROCK_MAX
     except Exception:                   # noqa: BLE001
         caps["rocks"] = 4000
+    try:
+        from . import handplaced, outcrops
+        caps["handplaced"] = handplaced.HANDPLACED_MAX
+        caps["outcrops"] = outcrops.OUTCROP_MAX
+    except Exception:                   # noqa: BLE001
+        caps.update(handplaced=3000, outcrops=1500)
     return caps
 
 
@@ -1640,7 +1714,8 @@ def _draw_overlay(img, bundle: Bundle, p: Paint, objs: dict | None, *, scale=1.0
              "roadside_fences": ((255, 140, 0, 255), 0.8), "walls": ((90, 90, 255, 255), 1.0),
              "guardrails": ((240, 240, 240, 255), 0.8), "sites": ((255, 255, 0, 255), 2.0),
              "buildings": ((220, 30, 30, 255), 2.0), "powerlines": ((255, 255, 255, 255), 1.2),
-             "powertowers": ((255, 255, 255, 255), 1.5)}
+             "powertowers": ((255, 255, 255, 255), 1.5), "outcrops": ((190, 170, 140, 255), 1.5),
+             "handplaced": ((0, 230, 255, 255), 1.8)}
     for cls, (col, rad_m) in style.items():
         v = objs.get(cls)
         if not v or not len(v["xz"]):
@@ -1665,9 +1740,11 @@ def _save(img, path):
 
 CHECK_COLOURS = {"hard_edges": (255, 40, 40), "discs_rectangles": (255, 0, 255),
                  "small_patches": (255, 160, 0), "green_in_dry_grass": (0, 255, 120),
-             "straight_edges": (0, 200, 255), "pale_spots": (255, 255, 255), "stair_edges": (0, 120, 255),
+                 "straight_edges": (0, 200, 255), "pale_spots": (255, 255, 255), "stair_edges": (0, 120, 255),
                  "blocks_over_5": (255, 255, 0), "road_bed": (255, 255, 255),
                  "sand_out_of_place": (255, 220, 150), "rock_on_flat": (160, 160, 160),
+                 "cut_bank_on_flat": (230, 120, 40), "rocky_grass_on_flat": (190, 190, 120),
+                 "verge_off_road": (200, 120, 255), "creek_fringe_off_creek": (120, 255, 200),
                  "under_water": (0, 0, 255), "objects_on_roads_water": (255, 100, 100)}
 
 
@@ -1877,9 +1954,10 @@ def run_preview(bundle_path: str, *, against: str | None = None, zones: list[str
                                "share": round(float(changed.mean()), 4), "top_ha": pairs}
             co = _ctx(other, po, opts)
             ochecks = (check_blocks(co) + check_edges(co) + check_patches(co) + check_hard_edges(co) + check_pale(co)
-                       + check_green(co) + check_wrong_place(co))
+                       + check_green(co) + check_wrong_place(co) + check_objects(other, co))
             zrep["against_checks"] = {k["id"]: {"value": k["value"], "pass": k["pass"],
                                                 "places": len(k["places"])} for k in ochecks}
+            zrep["new_flags"] = new_flags(checks, zrep["against_checks"])
         # crops of the worst places
         cdir = os.path.join(zdir, f"{pre}_crops")
         for ck in checks:
@@ -1898,6 +1976,9 @@ def run_preview(bundle_path: str, *, against: str | None = None, zones: list[str
         log(f"preview {zname}: {zrep['paint_summary'][:160]}...")
         log(f"  checks: {len(checks) - len(bad)} pass, {len(bad)} flag ({', '.join(bad) or 'none'}); "
             f"{zrep['seconds']['total']} s -> {images['render']}")
+        if zrep.get("new_flags"):
+            log("  new or worse than before: " + "; ".join(
+                f"{f['id']} {f['before']} -> {f['value']} (limit {f['threshold']} {f['unit']})" for f in zrep["new_flags"]))
     tim["total"] = round(time.perf_counter() - t_start, 2)
     report["seconds"] = tim
     report["notes"] = b.notes + ([f"against: {x}" for x in other.notes] if other else [])
@@ -1908,12 +1989,42 @@ def run_preview(bundle_path: str, *, against: str | None = None, zones: list[str
     return report
 
 
+WORSE_BY = 1.5            # a check that failed before too: worse than this many times its old value
+
+
 def _json_default(o):
     if isinstance(o, np.generic):
         return o.item()
     if isinstance(o, np.ndarray):
         return o.tolist()
     return str(o)
+
+
+def new_flags(checks: list, before: dict) -> list:
+    """Flags the change brought: checks that pass on the --against bundle and
+    fail now, or that failed there and are now worse by half. A flag the world
+    had before is not the change's fault, so a look round does not stop on it."""
+    out = []
+    for k in checks:
+        if k["pass"]:
+            continue
+        b = before.get(k["id"])
+        why = None
+        if b is None or b["pass"]:
+            why = "new"
+        elif k["id"] == "green_in_dry_grass":
+            why = "new"                     # with --against it counts only new patches
+        else:
+            try:
+                now, was = float(k["value"]), float(b["value"])
+                if now > was * WORSE_BY and now > was:
+                    why = "worse"
+            except (TypeError, ValueError):
+                pass
+        if why:
+            out.append({"id": k["id"], "title": k["title"], "why": why, "value": k["value"],
+                        "before": b["value"] if b else None, "threshold": k["threshold"], "unit": k["unit"]})
+    return out
 
 
 def main_cli(args) -> int:
