@@ -321,13 +321,25 @@ class BB_FeatureImporter
 		added += SetIfEmpty(world, "PlanetPreset", "{C8DD10DC67D45E10}Terrains/Common/Sky/Planets/Stars_01.emat,{7037BF6589EEFD5D}Terrains/Common/Sky/Planets/Sun_01.emat,{63C716F4064F5D43}Terrains/Common/Sky/Planets/Moon_01.emat,{E9A96C987913DBD2}Terrains/Common/Sky/Clouds/Clouds_Distant_Semi01.emat");
 		added += SetIfEmpty(world, "CloudsRenderer", "1");
 		added += SetIfEmpty(world, "CloudsPreset", "{D3683C927920C51D}Terrains/Common/Sky/Clouds/Clouds_Volumetric.emat");
-		// Pacific swell with breakers on the shore: Biome Brain's copies (enfusion/addon)
+		// Pacific swell: Biome Brain's copies (enfusion/addon)
 		// of the stock ocean material (darker, colder scattering than its teal, which
 		// glowed electric blue on big crests; stronger shore foam) and of Windy2's
 		// simulation at a higher wind (13 instead of 10.2) with the stock
-		// material's foam threshold (a low one turns the whole sea white).
+		// material's foam threshold (a low one turns the whole sea white), and
+		// nearly no waves running against the wind (0.05 instead of 0.661: that
+		// sea stood still or ran out from the beach). Build-EnfusionMap.ps1
+		// writes the map's own OceanWindAngle into the addon's copy.
 		added += SetIfEmpty(world, "OceanMaterial", "{5A5C7EAD2A305E51}Terrains/BiomeBrain/BB_Ocean_01.emat");
 		added += SetIfEmpty(world, "OceanSimulation", "{3E540F41717BDE37}Terrains/BiomeBrain/BB_OceanSimSwell_01.emat");
+		// The breakers at the shore are a second wave system, which runs toward
+		// the land by the distance to it. The ocean material's ShoreWave values do
+		// nothing without this setting and a shore map (BB_BuildShoreMap). Every
+		// stock island has both. Only under Biome Brain's own sea: an ocean the
+		// user chose keeps its shore as it is (Update-Atmosphere.ps1 does the same).
+		ResourceName oceanSim;
+		world.Get("OceanSimulation", oceanSim);
+		if (oceanSim.Contains("BB_OceanSimSwell_01"))
+			added += SetIfEmpty(world, "ShoreSimulation", "{FF44213235FE9E4C}Terrains/Common/Water/Ocean/Simulation/ShoreSim_base.emat");
 		if (fresh)
 		{
 			// lens flares and the wet band along the shore: the values Everon,
