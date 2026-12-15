@@ -6,7 +6,7 @@
 function Get-BundleSignature([string] $Bundle, [hashtable] $Options) {
     # size and time of every file the import reads (hashing a 2 GB heightmap
     # would cost more than it saves), plus the options that change the result
-    $files = @('heightmap.asc', 'report.json', 'roads.layer', 'rivers.layer', 'satellite_map.png',
+    $files = @('heightmap.asc', 'report.json', 'roads.layer', 'road_markings.layer', 'rivers.layer', 'satellite_map.png',
                'handoff/vegetation_outlines.txt', 'handoff/surface_layers.json')
     $files += @(Get-ChildItem (Join-Path $Bundle 'objects') -Filter *.csv -ErrorAction SilentlyContinue |
                 ForEach-Object { 'objects/' + $_.Name })

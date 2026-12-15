@@ -1350,8 +1350,8 @@ def remove_old_layers(bundle_dir: str) -> None:
     """Delete the roads and rivers an earlier build left in bundle_dir. A build
     calls this before writing: one without roads or features would otherwise cut
     its forests along the old lines, and Workbench would import them."""
-    from .roadlayer import RIVER_WATER_FILE
-    for name in ("roads.layer", "rivers.layer", RIVER_WATER_FILE):
+    from .roadlayer import MARKINGS_FILE, RIVER_WATER_FILE
+    for name in ("roads.layer", MARKINGS_FILE, "rivers.layer", RIVER_WATER_FILE):
         path = os.path.join(bundle_dir, name)
         if os.path.exists(path):
             os.remove(path)

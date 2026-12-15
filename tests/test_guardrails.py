@@ -68,8 +68,9 @@ def _build(tmp_path, dem, roads, mapping=None):
 def test_rail_only_on_the_side_with_the_drop(tmp_path):
     rep, rows = _build(tmp_path, _dem(), _roads())
     assert rep["pieces"] == len(rows) > 20 and rep["runs"] == 1
-    # primary -> RG_Road_Asphalt_E_02: 4 m to the paved edge, rail 0.75 m outside it
-    assert all(abs(v[2] - (ROAD_Z - 4.75)) < 0.05 for _p, v in rows)
+    # primary -> striped, RG_Road_Asphalt_E_01 at RoadWidth 10 (roadlayer.ROAD_STRIPES):
+    # 5 m to the paved edge, rail 0.75 m outside it
+    assert all(abs(v[2] - (ROAD_Z - 5.75)) < 0.05 for _p, v in rows)
     # one unbroken rail: end to end along the road (pieces run along +X = yaw + 90)
     starts = sorted(v[0] for _p, v in rows)
     assert starts[0] < 25 and starts[-1] > 360
@@ -106,8 +107,9 @@ def test_only_main_roads_get_rails(tmp_path):
         rep, _rows = _build(tmp_path, _dem(), _roads(highway=hw))
         assert rep["pieces"] == 0, hw
     rep, rows = _build(tmp_path, _dem(), _roads(highway="secondary"))
-    # secondary -> RG_Road_Asphalt_E_01, 6 m to the paved edge
-    assert rows and all(abs(v[2] - (ROAD_Z - 6.75)) < 0.05 for _p, v in rows)
+    # secondary -> RG_Road_Asphalt_E_01 at RoadWidth 8 (roadlayer.ROAD_WIDTH_M),
+    # 4 m to the paved edge
+    assert rows and all(abs(v[2] - (ROAD_Z - 4.75)) < 0.05 for _p, v in rows)
 
 
 def test_a_joining_road_keeps_its_mouth_open(tmp_path):
@@ -172,9 +174,9 @@ def test_a_mapped_rail_is_laid_as_mapped_and_replaces_the_worked_out_one(tmp_pat
     assert len(on_north) == 4 and all(abs(v[2] - (ROAD_Z + 5)) < 0.05 for v in on_north)
     for _p, v in rows:
         if v[2] < ROAD_Z and 100 <= v[0] <= 190:
-            assert abs(v[2] - (ROAD_Z - 5)) < 0.05          # the mapped line, not 4.75 m
+            assert abs(v[2] - (ROAD_Z - 5)) < 0.05          # the mapped line, not 5.75 m
     # beyond the mapped rail the worked-out one carries on
-    assert any(v[0] > 300 and abs(v[2] - (ROAD_Z - 4.75)) < 0.05 for _p, v in rows)
+    assert any(v[0] > 300 and abs(v[2] - (ROAD_Z - 5.75)) < 0.05 for _p, v in rows)
 
 
 def test_rails_are_rewritten_from_a_bundle_without_a_run(tmp_path):
@@ -188,3 +190,44 @@ def test_rails_are_rewritten_from_a_bundle_without_a_run(tmp_path):
     text = (tmp_path / "objects" / guardrails.CSV_NAME).read_text().splitlines()
     assert again["pieces"] == len(text) >= 85
     assert all(line.startswith('"{0123456789ABCDEF}Prefabs/My/Rail.et"') for line in text)
+
+
+def test_an_unstriped_primary_keeps_its_own_generator_width(tmp_path):
+    odir = tmp_path / "objects"
+    odir.mkdir()
+    rep = roadlayer.write_roads_layer(_roads(), _area(), _dem(), str(tmp_path / "roads.layer"),
+                                      ref_csv_path=str(odir / "roads_reference.csv"),
+                                      stripes={"primary": False})
+    rows = [ln for ln in (odir / guardrails.CSV_NAME).read_text().splitlines() if ln]
+    # RG_Road_Asphalt_E_02 (RoadWidth 8): 4 m to the paved edge
+    assert rep["guardrails"]["pieces"] and all(
+        abs(float(r[r.index('"', 1) + 1:].split()[2]) - (ROAD_Z - 4.75)) < 0.05 for r in rows)
+
+
+def test_the_drop_is_looked_for_past_the_class_width_not_the_drawn_asphalt(tmp_path):
+    """A striped Highway 1 is drawn 10 m wide (RoadWidth 10, not the 8 m of
+    its class's RG_Road_Asphalt_E_02): its rail stands 1 m further out, but
+    the drop is still looked for 2-6 m past the class's 4 m half width, so
+    the same rails stand where they stood before the road was widened."""
+    def rails(dem, stripes, sub):
+        d = tmp_path / sub
+        (d / "objects").mkdir(parents=True)
+        rep = roadlayer.write_roads_layer(_roads(), _area(), dem, str(d / "roads.layer"),
+                                          ref_csv_path=str(d / "objects" / "roads_reference.csv"),
+                                          stripes=stripes)
+        rows = [ln for ln in (d / "objects" / guardrails.CSV_NAME).read_text().splitlines() if ln]
+        return rep["guardrails"], [[float(t) for t in r[r.index('"', 1) + 1:].split()] for r in rows]
+
+    # ground falling away 11 m off the centre: past 4 + 6 m, inside 5 + 6 m
+    far = np.full((SIZE, SIZE), 50.0, "float32")
+    far[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 11)), np.arange(SIZE))] = 40.0
+    for i, stripes in enumerate((None, {"primary": False})):
+        rep, _rows = rails(far, stripes, f"far{i}")
+        assert rep["pieces"] == 0, stripes
+    # a drop 8 m off: the same rail either way, 1 m further out on the wide road
+    wide, wrows = rails(_dem(), None, "wide")
+    narrow, nrows = rails(_dem(), {"primary": False}, "narrow")
+    assert wide["runs"] == narrow["runs"] == 1 and wide["pieces"] == narrow["pieces"] > 20
+    assert all(abs(v[2] - (ROAD_Z - 5.75)) < 0.05 for v in wrows)
+    assert all(abs(v[2] - (ROAD_Z - 4.75)) < 0.05 for v in nrows)
+    assert sorted(round(v[0], 1) for v in wrows) == sorted(round(v[0], 1) for v in nrows)

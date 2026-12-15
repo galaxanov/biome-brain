@@ -289,6 +289,13 @@ def _validate(prof: Profile) -> None:
         check_handplaced_settings(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.road_stripes: the painted lines of the main roads (roadlayer)
+    if isinstance(prof.output, dict) and "road_stripes" in prof.output:
+        from .roadlayer import road_stripes
+        try:
+            road_stripes(prof.output.get("road_stripes"))
+        except ValueError as e:
+            raise ProfileError(f"[{prof.name}] {e}") from None
     # output.environment / output.weather: a wrong name should stop the load,
     # not the end of a long build
     from .manifest import air_block
