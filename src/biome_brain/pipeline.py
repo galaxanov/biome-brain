@@ -187,6 +187,8 @@ def _load_landcover(reg, area, profile, cache_dir, ttl_days, debug, use_osm=True
             from . import bridges
             bridges.clear_beds(reg["road_bed"], feats.get("highway"), reg["dem"], area,
                                bridges.settings(getattr(profile, "output", None)))
+    from .townstreets import street_ground
+    street_ground(reg, feats.get("highway"), profile.output, area)     # town profiles only
     return has_veg
 
 
