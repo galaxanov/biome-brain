@@ -1,0 +1,91 @@
+# Foot of Ocean Avenue: the beach car park with its rail fence, low stone wall, cypresses and poles.
+# Parked cars are left out: the game has no static intact civilian car.
+# EPSG:26910 metres, pivot of the model; compared with Google Street View (Sep 2024 pictures) and the 2018 lidar, December 2026.
+# Checked against the bundle only, not yet seen in the game.
+prefab,easting,northing,height,yaw,scale,note
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595895.5,4046104.5,ground,331,0.63,cypress by the beach (8 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595813.5,4046092.5,ground,128.2,1.1,cypress by the beach (6 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595887.5,4046084.5,ground,50.6,1.02,cypress by the beach (20 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596108.5,4046083.5,ground,0.4,0.95,tree along lower Ocean Avenue (10 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,596098.5,4046079.5,ground,19.4,0.93,tree along lower Ocean Avenue (12 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596031.83,4046078.52,ground,348.4,0.86,tree along lower Ocean Avenue (10 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595955.5,4046077.5,ground,142.1,1.35,cypress by the beach (30 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596088.5,4046071.5,ground,107.9,0.77,tree along lower Ocean Avenue (8 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595916.5,4046069.5,ground,323.3,0.85,cypress by the beach (12 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595922.5,4046069.5,ground,40.3,0.85,cypress by the beach (12 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,595974.5,4046069.5,ground,36.9,1.05,tree along lower Ocean Avenue (12 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595894.5,4046068.5,ground,40.1,1.05,cypress by the beach (21 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596150.5,4046068.5,ground,220.2,1.09,tree along lower Ocean Avenue (12 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,596142.5,4046067.5,ground,58.2,0.67,tree along lower Ocean Avenue (9 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,595990.5,4046066.5,ground,170.5,0.95,tree along lower Ocean Avenue (10 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595979.5,4046059.5,ground,24.5,1.04,tree along lower Ocean Avenue (14 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596097.5,4046058.5,ground,43.8,0.64,tree along lower Ocean Avenue (7 m on the lidar)
+{CD20C2FBFB2D5BB6}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3x.et,596133.47,4046059.15,ground,167.3,0.98,tree along lower Ocean Avenue (22 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595941.5,4046052.5,ground,168,0.89,cypress by the beach (12 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595873.33,4046046.9,ground,41.2,1.06,cypress by the beach (16 m on the lidar)
+{FC9A12CDC5288469}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3w.et,596053.5,4046043.5,ground,208,0.92,tree along lower Ocean Avenue (23 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596010.5,4046042.5,ground,104.2,1.02,tree along lower Ocean Avenue (20 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596072.5,4046042.5,ground,135.8,0.88,tree along lower Ocean Avenue (18 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595937.5,4046041.5,ground,117,0.85,cypress by the beach (17 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596040.5,4046041.5,ground,231.8,1.27,tree along lower Ocean Avenue (26 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596132.5,4046040.5,ground,268.9,0.9,tree along lower Ocean Avenue (18 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595821.5,4046037.5,ground,350.4,0.9,cypress by the beach (18 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595890.48,4046038.64,ground,71.7,0.89,cypress by the beach (12 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595905.47,4046038.94,ground,90.4,0.7,cypress by the beach (10 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595947.5,4046037.5,ground,220.9,0.95,cypress by the beach (19 m on the lidar)
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596098.5,4046037.5,ground,346.9,1.05,tree along lower Ocean Avenue (12 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,595838.5,4046036.5,ground,152.9,1,cypress by the beach (16 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595947.5,4046024.5,ground,178.1,0.97,cypress by the beach (20 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595781.5,4046023.5,ground,146.9,0.67,cypress by the beach (9 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,596080.87,4046022.48,ground,332.7,0.7,tree along lower Ocean Avenue (10 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595840.96,4046021.5,ground,75.3,0.52,cypress by the beach (7 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,595882.5,4046015.5,ground,189.4,1.05,cypress by the beach (21 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596098.5,4046014.5,ground,232.2,0.8,tree along lower Ocean Avenue (16 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,595782.5,4046012.5,ground,234.7,0.7,cypress by the beach (10 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596023.5,4046007.5,ground,227.7,1.18,tree along lower Ocean Avenue (24 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596099.5,4046001.5,ground,202.4,1.07,tree along lower Ocean Avenue (22 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595811,4046049.5,ground,101.7,1.2,cypress on a car park island (satellite) (6 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595863,4046054,ground,294.3,1.1,cypress on a car park island (satellite) (6 m on the lidar)
+{FBB54E38021F112A}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_1sw.et,595798,4046051,ground,265.6,1.3,cypress on a car park island (satellite) (6 m on the lidar)
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595812.0,4046063.4,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595815.0,4046063.42,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595818.0,4046063.44,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595821.0,4046063.45,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595824.0,4046063.47,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595827.0,4046063.49,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595830.0,4046063.51,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595833.0,4046063.53,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595836.0,4046063.55,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595839.0,4046063.56,ground,359.7,1,wooden rail fence on the dune side
+{46C94CC89A608559}Prefabs/Structures/Walls/Pole/PoleFence_01/PoleFence_01_3m.et,595842.0,4046063.58,ground,359.7,1,wooden rail fence on the dune side
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595849.0,4046063.7,ground,359.6,0.7,low dry-stone wall on the dune side
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595851.76,4046063.72,ground,359.6,0.7,low dry-stone wall on the dune side
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595854.53,4046063.74,ground,359.6,0.7,low dry-stone wall on the dune side
+{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et,595857.29,4046063.75,ground,359.6,0.7,low dry-stone wall on the dune side
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595860.06,4046063.77,ground,359.6,0.7,low dry-stone wall on the dune side
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595862.82,4046063.79,ground,359.6,0.7,low dry-stone wall on the dune side
+{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et,595865.59,4046063.81,ground,359.6,0.7,low dry-stone wall on the dune side
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595868.35,4046063.82,ground,359.6,0.7,low dry-stone wall on the dune side
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595871.12,4046063.84,ground,359.6,0.7,low dry-stone wall on the dune side
+{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et,595873.88,4046063.86,ground,359.6,0.7,low dry-stone wall on the dune side
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595876.65,4046063.88,ground,359.6,0.7,low dry-stone wall on the dune side
+{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et,595781.8,4046024.37,ground,270,0.6,low stone edge between car park and sand
+{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et,595781.8,4046026.74,ground,270,0.6,low stone edge between car park and sand
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595781.8,4046029.11,ground,270,0.6,low stone edge between car park and sand
+{FE657FA3BEE51C58}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v3.et,595781.8,4046031.48,ground,270,0.6,low stone edge between car park and sand
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595781.8,4046033.85,ground,270,0.6,low stone edge between car park and sand
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595781.8,4046036.22,ground,270,0.6,low stone edge between car park and sand
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595781.8,4046038.59,ground,270,0.6,low stone edge between car park and sand
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595781.8,4046040.96,ground,270,0.6,low stone edge between car park and sand
+{6B08AEEC99A1CFE8}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v1.et,595781.8,4046043.33,ground,270,0.6,low stone edge between car park and sand
+{1BF9335AB2008B33}Prefabs/Structures/Walls/Stone/StoneWall_02/StoneWall_02_4m_v2.et,595781.8,4046045.7,ground,270,0.6,low stone edge between car park and sand
+{64EDA881A2C6291C}Prefabs/Structures/Infrastructure/Power/Powerlines/PowerLine_01/PowerLine_01_pole_small_hook.et,595822,4046064.9,ground,90,1,wooden utility pole
+{64EDA881A2C6291C}Prefabs/Structures/Infrastructure/Power/Powerlines/PowerLine_01/PowerLine_01_pole_small_hook.et,595858,4046064.9,ground,90,1,wooden utility pole
+{64EDA881A2C6291C}Prefabs/Structures/Infrastructure/Power/Powerlines/PowerLine_01/PowerLine_01_pole_small_hook.et,595900,4046064.9,ground,90,1,wooden utility pole
+{64EDA881A2C6291C}Prefabs/Structures/Infrastructure/Power/Powerlines/PowerLine_01/PowerLine_01_pole_small_hook.et,595938,4046064.9,ground,90,1,wooden utility pole
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595780.2,4046026,ground,262,1,bench looking over the sand to the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595780.2,4046035,ground,262,1,bench looking over the sand to the sea
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,595780.2,4046044,ground,262,1,bench looking over the sand to the sea
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,595781,4046053.5,ground,262,1,litter bin
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,595808,4046064.6,ground,180,1,litter bin
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,595947,4046040.5,ground,270,1,stop sign at San Antonio

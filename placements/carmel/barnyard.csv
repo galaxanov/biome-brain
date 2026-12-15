@@ -1,0 +1,41 @@
+# The Barnyard shops by Highway 1 and Carmel Valley Road: white board barns with steep gables round brick courts and flower beds.
+# Several barns stand in for each large mapped outline; the real ones have red trim and brown shake roofs.
+# EPSG:26910 metres, pivot of the model; compared with Google Street View (Sep 2024 pictures) and the 2018 lidar, December 2026.
+# Checked against the bundle only, not yet seen in the game.
+prefab,easting,northing,height,yaw,scale,note
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597755.6,4044472.44,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597755.6,4044483.34,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597755.6,4044494.25,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597762.6,4044445.65,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597762.6,4044456.65,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597786.8,4044457.04,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597802.0,4044457.04,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597802.7,4044475.04,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597802.7,4044486.04,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597816.0,4044524.54,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597816.0,4044535.54,ground,0,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597787.34,4044533.14,ground,309,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597796.97,4044545.03,ground,309,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597806.59,4044556.92,ground,309,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597774.07,4044513.26,ground,39,1,white board barn of the shopping village
+{10297A86E459E9D4}Prefabs/Structures/Agriculture/Barn/Barn_E_01/Barn_E_01_white.et,597780.99,4044521.81,ground,39,1,white board barn of the shopping village
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,597778,4044470,ground,90,1,bench in the brick court
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,597780,4044487,ground,270,1,bench in the brick court
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,597783,4044500,ground,90,1,bench in the brick court
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,597777,4044456,ground,270,1,bench in the brick court
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,597776,4044476,ground,90,1,flower box in the court
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,597776,4044481,ground,90,1,flower box in the court
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,597785,4044478,ground,90,1,flower box in the court
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,597785,4044490,ground,90,1,flower box in the court
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,597778,4044493,ground,90,1,flower box in the court
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,597800,4044511,ground,90,1,flower box in the court
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,597774,4044463,ground,90,1,flower box in the court
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,597776.5,4044448,ground,90,1,flower box in the court
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,597774,4044467,ground,0,1,lamp post in the court
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,597781,4044495,ground,0,1,lamp post in the court
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,597806,4044508,ground,0,1,lamp post in the court
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,597779,4044449,ground,0,1,lamp post in the court
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,597764.41,4044501.43,ground,245.9,0.71,flower bed shrub along a barn
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,597772.25,4044464.64,ground,235,0.73,flower bed shrub along a barn
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,597776.69,4044455.62,ground,329.8,0.86,flower bed shrub along a barn
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,597778.01,4044453.59,ground,327.6,1.1,flower bed shrub along a barn

@@ -1,0 +1,336 @@
+# Ocean Avenue from Monte Verde to Junipero: the planted median, street trees, shop-front furniture and stop signs.
+# Trees stand where the lidar shows a crown the map had lost to its road mask; trunks are moved off the asphalt.
+# EPSG:26910 metres, pivot of the model; compared with Google Street View (Sep 2024 pictures) and the 2018 lidar, December 2026.
+# Checked against the bundle only, not yet seen in the game.
+prefab,easting,northing,height,yaw,scale,note
+{F51B9B9BD15BBE64}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_householdwares.et,596268.96,4046082.93,ground,0,1,"inn front on Ocean Avenue (three storeys, plaster over a shop floor)"
+{92E8F78BCF17D93D}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_clothesstore.et,596281.36,4046082.93,ground,0,1,"inn front on Ocean Avenue (three storeys, plaster over a shop floor)"
+{FF48B5059EB0AC65}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_drugstore.et,596293.77,4046082.93,ground,0,1,"inn front on Ocean Avenue (three storeys, plaster over a shop floor)"
+{F51B9B9BD15BBE64}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_householdwares.et,596305.86,4046082.93,ground,0,1,"inn front on Ocean Avenue (three storeys, plaster over a shop floor)"
+{92E8F78BCF17D93D}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_clothesstore.et,596270.82,4046102.54,ground,90,1,"inn, wing on Monte Verde Street"
+{FF48B5059EB0AC65}Prefabs/Structures/Commercial/Shops/ShopHouse_E_2l01/ShopHouse_E_2I01t_drugstore.et,596287.68,4046102.46,ground,270,1,"inn, back wing"
+{5CADC96916FF1CC4}Prefabs/Structures/Houses/Villa/Villa_E_2I01/Villa_E_2I01.et,596197.71,4046095.7,ground,180,1,"inn behind, white with a tile roof"
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596173.5,4046041.5,ground,298.2,1.1,street tree (22 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596198.5,4046045.5,ground,142.6,1,street tree (20 m on the lidar)
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596173.46,4046082.4,ground,168.9,0.97,street tree (20 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596374.5,4046058.5,ground,46.2,0.97,median tree
+{B170D4F4057DFD3F}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et,596225.5,4046045.5,ground,30.2,0.95,street tree (19 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596432.5,4046059.03,ground,202.3,0.93,median tree
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596635.5,4046081.5,ground,74.3,0.9,street tree (18 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596406.85,4046077.48,ground,215.5,0.9,street tree (18 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596458.5,4046059.4,ground,61.1,0.9,median tree
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596461.5,4046049.5,ground,54.6,0.85,street tree (17 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,596189.5,4046068.5,ground,229.1,1.03,street tree (16 m on the lidar)
+{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et,596170.5,4046072.5,ground,105.9,1,street tree (16 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596356.5,4046068.5,ground,170.7,0.78,street tree (16 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596539.5,4046061.4,ground,6.9,0.78,median tree
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596437.5,4046071.5,ground,274.7,0.75,street tree (15 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596259.5,4046082.5,ground,151.4,1.12,street tree (14 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596605.5,4046073.5,ground,146.6,0.76,street tree (14 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596328.5,4046071.5,ground,149.8,1.12,street tree (14 m on the lidar)
+{A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,596222.5,4046066.5,ground,112.6,1.07,street tree (14 m on the lidar)
+{03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596614.5,4046061.5,ground,299.3,0.7,median tree
+{74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596477.5,4046060.5,ground,323.2,1.23,median tree
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596590.5,4046073.5,ground,40.6,0.68,street tree (13 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596506.5,4046071.5,ground,118.9,0.68,street tree (13 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596520.5,4046071.5,ground,319.4,0.68,street tree (13 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596327.42,4046067.23,ground,91.9,1,street tree (13 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596308.5,4046070.5,ground,171.6,0.96,street tree (12 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596212.5,4046069.5,ground,80,0.96,street tree (12 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596635.5,4046062.28,ground,19.6,0.96,median tree
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596547.5,4046072.5,ground,335.1,0.63,street tree (12 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596613.5,4046072.5,ground,354,0.63,street tree (12 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596266.5,4046056.5,ground,122.7,0.88,median tree
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596530.5,4046049.5,ground,83.5,0.88,street tree (12 m on the lidar)
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596484.5,4046039.5,ground,68.3,0.88,street tree (12 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596468.5,4046071.5,ground,66.3,0.58,street tree (11 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596344.5,4046057.52,ground,233.2,1.1,median tree
+{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596623.5,4046050.5,ground,325.8,0.85,street tree (11 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596296.5,4046044.5,ground,103.8,1.1,street tree (11 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596498.5,4046040.5,ground,191.7,1.1,street tree (11 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596174.77,4046063.32,ground,334.5,1.05,street tree (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596352.5,4046047.5,ground,255,1.05,street tree (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596233.46,4046083.53,ground,51.2,1,street tree (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596310.5,4046057.5,ground,204.5,1,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596554.5,4046050.5,ground,185.5,1,street tree (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596372.5,4046047.5,ground,358.5,1,street tree (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596611.49,4046047.26,ground,164.2,1,street tree (10 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596393.5,4046058.42,ground,290.3,0.9,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596578.5,4046049.5,ground,341.4,0.9,street tree (9 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596561.5,4046040.5,ground,247.2,0.9,street tree (9 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596374.5,4046069.5,ground,103.9,0.85,street tree (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596387.5,4046069.5,ground,6.8,0.85,street tree (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596273.5,4046045.5,ground,34,0.8,street tree (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596637.5,4046044.5,ground,197.5,0.8,street tree (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596291.5,4046069.5,ground,319.8,0.75,street tree (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596586.5,4046060.63,ground,328.6,0.75,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596360.5,4046046.5,ground,138.6,0.75,street tree (8 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596551.5,4046060.5,ground,85.9,0.7,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596578.5,4046060.53,ground,94.3,0.7,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596296.5,4046057.5,ground,182.5,0.7,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596353.5,4046057.7,ground,166.2,0.7,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596280.5,4046056.5,ground,55.5,0.7,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596421.5,4046046.5,ground,184.8,0.7,street tree (7 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596509.5,4046059.98,ground,103.9,0.6,median tree
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596209.52,4046082.89,ground,284.2,0.55,street tree (6 m on the lidar)
+{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596260.5,4046038.5,ground,213.8,0.55,street tree (6 m on the lidar)
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596270,4046058.0,ground,345.1,0.73,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596271.9,4046055.1,ground,15.9,0.78,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596273.8,4046058.23,ground,203.3,0.88,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596275.7,4046058.49,ground,209.8,0.91,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596277.6,4046058.25,ground,73.1,0.91,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596278.7,4046058.36,ground,6.5,0.34,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596279.5,4046057.9,ground,251.2,0.84,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596281.4,4046056.57,ground,59.6,0.79,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596283.3,4046058.67,ground,350.5,1.01,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596285.2,4046057.83,ground,146.5,0.75,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596287.1,4046056.56,ground,111.2,0.9,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596288.2,4046058.3,ground,346.7,0.33,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596289.0,4046057.58,ground,59.2,1,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596290.9,4046057.29,ground,33.2,0.81,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596292.8,4046057.37,ground,292,1.1,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596294.7,4046057.71,ground,35.1,1.05,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596296.6,4046057.02,ground,203.2,1.05,low planting in the median
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,596297.7,4046056.55,ground,155,0.34,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596298.5,4046057.08,ground,17.4,0.74,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596300.4,4046058.27,ground,332.2,0.92,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596302.3,4046056.85,ground,137.2,0.86,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596304.2,4046057.84,ground,338.7,0.91,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596306.1,4046057.65,ground,289.5,0.89,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596307.2,4046058.05,ground,45.6,0.31,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596308.0,4046057.96,ground,138.4,0.77,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596309.9,4046057.97,ground,206.4,0.76,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596311.8,4046057.22,ground,65.4,1.02,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596313.7,4046057.5,ground,335.1,1,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596315.6,4046057.85,ground,340.3,0.9,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596316.7,4046057.12,ground,274.4,0.23,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596317.5,4046057.68,ground,221.8,0.9,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596319.4,4046057.95,ground,356.9,1.04,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596321.3,4046057.63,ground,34.2,0.83,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596323.2,4046057.33,ground,39.1,0.76,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596342.2,4046058.61,ground,299.9,0.92,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596343.3,4046057.35,ground,124.8,0.22,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596344.1,4046057.91,ground,116.8,0.89,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596346.0,4046058.62,ground,225,0.82,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596347.9,4046057.85,ground,173.9,0.73,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596349.8,4046058.81,ground,337.3,0.99,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596351.7,4046057.45,ground,348.6,1.02,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596352.8,4046057.51,ground,27.8,0.31,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596353.6,4046058.54,ground,184.3,0.86,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596355.5,4046057.88,ground,21.4,1.08,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596357.4,4046057.88,ground,289.8,0.87,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596359.3,4046059.14,ground,159.3,0.73,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596361.2,4046058.3,ground,10.1,0.78,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596362.3,4046057.68,ground,315,0.32,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596363.1,4046058.92,ground,239.3,0.72,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596365.0,4046058.01,ground,93.4,0.85,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596366.9,4046058.17,ground,358.8,1.1,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596368.8,4046058.22,ground,127.1,0.99,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596370.7,4046058.48,ground,258.5,0.74,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596371.8,4046057.86,ground,160.3,0.25,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596372.6,4046058.76,ground,277.4,0.82,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596374.5,4046058.83,ground,231.9,0.78,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596376.4,4046058.41,ground,326.8,0.89,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596378.3,4046059.55,ground,351.3,0.96,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596380.2,4046057.92,ground,349.5,0.97,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596381.3,4046059.55,ground,135.6,0.26,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596382.1,4046059.41,ground,22.2,1.06,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596384.0,4046058.8,ground,309,0.87,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596385.9,4046058.42,ground,222.3,1.04,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596387.8,4046058.15,ground,279.8,0.84,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596389.7,4046059.18,ground,298.4,0.86,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596390.8,4046059.73,ground,138.4,0.28,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596391.6,4046059.03,ground,351.5,0.78,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596393.5,4046059.55,ground,349.1,1.07,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596395.4,4046060.1,ground,243.9,1,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596397.3,4046058.41,ground,336.7,0.91,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596399.2,4046059.31,ground,45.9,0.71,low planting in the median
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,596400.3,4046058.33,ground,96.6,0.33,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596401.1,4046059.39,ground,78.2,0.86,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596420.1,4046059.13,ground,228.1,0.86,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596422.0,4046060.05,ground,70.7,0.83,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596423.9,4046059.08,ground,296.4,0.81,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596425.8,4046058.87,ground,347.4,0.76,low planting in the median
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,596426.9,4046058.72,ground,342.3,0.31,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596427.7,4046060.23,ground,247.9,0.83,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596429.6,4046058.81,ground,109.1,1,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596431.5,4046059.19,ground,50.7,0.78,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596433.4,4046058.61,ground,53,0.87,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596435.3,4046060.81,ground,31.1,0.86,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596436.4,4046060.49,ground,20.9,0.24,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596437.2,4046060.84,ground,73.8,0.92,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596439.1,4046060.54,ground,39.5,1.04,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596441.0,4046060.92,ground,312.9,0.97,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596442.9,4046060.38,ground,42.6,0.93,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596444.8,4046060.13,ground,8.6,0.81,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596445.9,4046060.62,ground,123,0.26,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596446.7,4046059.75,ground,258.4,0.74,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596448.6,4046059.14,ground,318.8,0.93,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596450.5,4046060.38,ground,229.7,1.06,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596452.4,4046060.38,ground,137.5,0.9,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596454.3,4046060.53,ground,315.8,1.04,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596455.4,4046059.12,ground,215.2,0.25,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596456.2,4046059.66,ground,170.2,0.77,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596458.1,4046059.73,ground,83.6,1.01,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596460.0,4046059.27,ground,320.7,0.75,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596461.9,4046060.8,ground,216.8,1.04,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596463.8,4046058.94,ground,329.3,0.83,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596464.9,4046060.88,ground,232,0.24,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596465.7,4046058.96,ground,340,1.08,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596467.6,4046060.02,ground,226.8,1,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596469.5,4046059.71,ground,104.4,1,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596471.4,4046060.13,ground,70.7,0.93,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596473.3,4046059.07,ground,298,0.91,low planting in the median
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,596474.4,4046059.39,ground,5.2,0.29,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596475.2,4046060.29,ground,335.9,0.82,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596477.1,4046059.28,ground,200.5,1.03,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596479.0,4046059.31,ground,105.4,0.85,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596496.1,4046059.34,ground,315.9,0.74,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596498.0,4046059.51,ground,61.3,1.07,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596499.1,4046059.65,ground,313.1,0.3,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596499.9,4046061.6,ground,28.8,0.97,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596501.8,4046059.44,ground,178.8,0.9,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596503.7,4046059.52,ground,162.9,0.77,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596505.6,4046060.56,ground,277.7,0.94,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596507.5,4046061.17,ground,298.6,0.98,low planting in the median
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,596508.6,4046061.41,ground,205.4,0.34,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596509.4,4046060.35,ground,218.9,0.77,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596511.3,4046059.62,ground,118.2,0.75,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596513.2,4046060.42,ground,189.7,0.93,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596515.1,4046061.46,ground,54.2,0.91,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596517.0,4046059.82,ground,201.4,1.03,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596518.1,4046059.76,ground,259.8,0.27,tan boulder in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596518.9,4046060.81,ground,169.9,1.04,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596520.8,4046060.64,ground,300.8,1.01,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596522.7,4046061.74,ground,153.3,0.97,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596524.6,4046060.49,ground,140.2,1.07,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596526.5,4046060.37,ground,152.4,1.03,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596527.6,4046061.6,ground,359.9,0.29,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596528.4,4046061.63,ground,52.7,0.82,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596530.3,4046060.66,ground,201.1,0.81,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596532.2,4046061.95,ground,100.6,1.04,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596534.1,4046060.75,ground,12.6,0.95,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596536.0,4046061.71,ground,51.9,1,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596537.1,4046059.85,ground,300.7,0.31,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596537.9,4046060.03,ground,195.3,1.05,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596539.8,4046060.75,ground,324.7,1.01,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596541.7,4046060.91,ground,344.2,0.8,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596543.6,4046060.83,ground,92.2,1,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596545.5,4046061.3,ground,145.7,0.74,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596546.6,4046059.89,ground,69.5,0.23,tan boulder in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596547.4,4046060.19,ground,0.3,0.98,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596549.3,4046061.51,ground,100.2,0.93,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596551.2,4046059.86,ground,341.4,0.86,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596553.1,4046059.98,ground,344,0.86,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596555.0,4046060.38,ground,55.7,1.02,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596556.1,4046059.95,ground,83.3,0.31,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596556.9,4046061.61,ground,57.2,1,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596558.8,4046061.2,ground,90.8,0.71,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596575.9,4046062.23,ground,16.7,0.86,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596577.8,4046060.44,ground,319,1.05,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596579.7,4046061.22,ground,330.8,1.02,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596580.8,4046060.24,ground,19.8,0.3,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596581.6,4046060.3,ground,109.7,0.91,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596583.5,4046060.19,ground,212.3,1.02,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596585.4,4046061.93,ground,269.2,1.05,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596587.3,4046062.07,ground,42.6,0.9,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596589.2,4046061.97,ground,154.4,0.78,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596590.3,4046060.37,ground,70.3,0.26,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596591.1,4046061.29,ground,344.3,0.95,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596593.0,4046060.79,ground,194.2,0.75,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596594.9,4046062.57,ground,129.8,0.91,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596596.8,4046060.8,ground,280.4,0.85,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596598.7,4046061.0,ground,115.3,1.01,low planting in the median
+{76AF1688C649DC10}Prefabs/Rocks/Granite/Granite_ForestStone_03.et,596599.8,4046060.42,ground,66.7,0.3,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596600.6,4046062.36,ground,126,0.71,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596602.5,4046061.04,ground,325,0.96,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596604.4,4046060.71,ground,73.2,0.75,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596606.3,4046062.19,ground,150.1,0.83,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596608.2,4046060.89,ground,110.7,0.99,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596609.3,4046060.33,ground,65.7,0.3,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596610.1,4046062.68,ground,235,0.85,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596612.0,4046060.61,ground,18.8,0.97,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596613.9,4046062.49,ground,339.2,1.01,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596615.8,4046061.26,ground,67.2,0.92,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596617.7,4046061.4,ground,311.7,0.94,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596618.8,4046063.1,ground,314.3,0.3,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596619.6,4046059.96,ground,352.5,0.93,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596621.5,4046060.43,ground,71.8,0.99,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596623.4,4046059.74,ground,323.6,1.05,low planting in the median
+{D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596625.3,4046061.64,ground,47.1,1.05,low planting in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596627.2,4046061.18,ground,256.3,0.8,low planting in the median
+{FF676E917668C455}Prefabs/Rocks/Granite/Granite_ForestStone_01.et,596628.3,4046063.26,ground,159.9,0.32,tan boulder in the median
+{905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596629.1,4046061.47,ground,251.3,1,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596631.0,4046063.69,ground,76.4,0.81,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596632.9,4046062.96,ground,133.8,0.78,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596634.8,4046060.0,ground,219.4,1.09,low planting in the median
+{81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596636.7,4046061.02,ground,165.7,1.07,low planting in the median
+{93335A71CAAC4B7B}Prefabs/Rocks/Granite/Granite_ForestStone_02.et,596637.8,4046060.47,ground,238.5,0.26,tan boulder in the median
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596338.4,4046047.64,ground,180,1,"stop sign for the side street, northbound"
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596415.9,4046048.88,ground,180,1,"stop sign for the side street, northbound"
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596405.1,4046069.7,ground,0,1,"stop sign for the side street, southbound"
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596493.4,4046049.88,ground,180,1,"stop sign for the side street, northbound"
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596482.6,4046070.84,ground,0,1,"stop sign for the side street, southbound"
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596572.4,4046050.39,ground,180,1,"stop sign for the side street, northbound"
+{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et,596561.6,4046071.71,ground,0,1,"stop sign for the side street, southbound"
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596266.04,4046065.95,ground,0,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596278.1,4046067.38,ground,0,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596286.14,4046067.16,ground,0,1,litter bin
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596294.85,4046066.8,ground,0,1,flower box
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596302.22,4046066.6,ground,0,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596316.96,4046066.7,ground,0,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596266.04,4046047.15,ground,180,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596278.1,4046046.17,ground,180,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596286.14,4046046.95,ground,180,1,litter bin
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596294.85,4046047.79,ground,180,1,flower box
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596302.22,4046048.29,ground,180,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596316.96,4046048.61,ground,180,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596349.2,4046067.58,ground,0,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596360.0,4046067.8,ground,0,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596367.2,4046067.93,ground,0,1,litter bin
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596375.0,4046068.08,ground,0,1,flower box
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596381.6,4046068.21,ground,0,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596394.8,4046068.47,ground,0,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596349.2,4046048.85,ground,180,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596360.0,4046049.04,ground,180,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596367.2,4046049.17,ground,180,1,litter bin
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596375.0,4046049.3,ground,180,1,flower box
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596381.6,4046049.42,ground,180,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596394.8,4046049.62,ground,180,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596426.32,4046069.01,ground,0,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596437.3,4046069.17,ground,0,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596444.62,4046069.27,ground,0,1,litter bin
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596452.55,4046069.38,ground,0,1,flower box
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596459.26,4046069.47,ground,0,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596472.68,4046069.65,ground,0,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596426.32,4046050.08,ground,180,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596437.3,4046050.23,ground,180,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596444.62,4046050.34,ground,180,1,litter bin
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596452.55,4046050.45,ground,180,1,flower box
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596459.26,4046050.55,ground,180,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596472.68,4046050.73,ground,180,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596504.32,4046070.04,ground,0,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596515.3,4046070.16,ground,0,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596522.62,4046070.24,ground,0,1,litter bin
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596530.55,4046070.33,ground,0,1,flower box
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596537.26,4046070.41,ground,0,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596550.68,4046070.55,ground,0,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596504.32,4046051.03,ground,180,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596515.3,4046051.08,ground,180,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596522.62,4046051.11,ground,180,1,litter bin
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596530.55,4046051.13,ground,180,1,flower box
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596537.26,4046051.15,ground,180,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596550.68,4046051.21,ground,180,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596584.08,4046070.77,ground,0,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596594.7,4046070.98,ground,0,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596601.78,4046071.24,ground,0,1,litter bin
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596609.45,4046071.61,ground,0,1,flower box
+{935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596615.94,4046071.95,ground,0,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596628.92,4046072.25,ground,0,1,lamp post at the kerb
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596584.08,4046051.61,ground,180,1,lamp post at the kerb
+{33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596594.7,4046051.71,ground,180,1,"bench, facing the shops"
+{32CDE9FE3FB35D51}Prefabs/Props/Garbage/Bins/BinStreet_01.et,596601.78,4046051.66,ground,180,1,litter bin
+{06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596609.45,4046051.48,ground,180,1,flower box
+{E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596615.94,4046051.27,ground,180,1,flower box
+{E021E2FFF02ADF0C}Prefabs/Structures/Infrastructure/Lamps/LampStreet_E_01/LampStreet_E_01_4m.et,596628.92,4046051.05,ground,180,1,lamp post at the kerb
+{E55FC02F8C1518A2}Prefabs/Structures/Military/Flags/FlagPole_02/FlagPole_02_V1_US.et,596398,4046068.68,ground,180,1,US flag at the Dolores corner
