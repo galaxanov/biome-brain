@@ -337,7 +337,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      angle signs back from the first one and prints them (`objects: brush
      leans with the ground`).
    - 0.85 of the crown's radius stays off roads, trails, buildings, water and
-     a sea cave; hand-placed sites keep 0.8 of the crown clear.
+     a sea cave; hand-placed sites keep 0.8 of the crown clear. None on cut bank paint.
    - Ground: mapped scrub with under 35 % shrub (10 m means, patches of
      150 m2 or more) becomes grass (`sources.imagery.open_scrub_to`, else the
      map's commonest dry grass), which then follows the photo; dry grass with
@@ -779,7 +779,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    them apart. Cells the lidar did not survey keep the NDVI rule;
    `open_lidar: false` turns the lidar check off. Point Sur window: 179 ha of
    scrub opened by NDVI alone, 38 ha with the lidar (looser: 1.0, 0.6, 0.3
-   gives 90 ha). The scrub the lidar keeps adds no bush: the scrub fill is
+   gives 90 ha). With `output.brush: false` the scrub the lidar keeps adds no bush: the scrub fill is
    capped at what the NDVI rule alone would give (`features.export_scrub`,
    rebuilt from the gated grid, within about 0.2%). `open_lidar` must be
    true or false and the three limits finite numbers (`open_shrub_max`

@@ -719,6 +719,8 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
         _take_off_rock(hoff, masks[CUT_BANK])
     written = write_edge_layers(hoff, masks, (output or {}).get("surface_materials"))
     ha = area.cell_m * area.cell_m / 1e4
+    from .brush import clear_cut_banks
+    clear_cut_banks(bundle, area)
     rep["layers_ha"] = {n: round(float(masks[n].sum()) * ha, 2) for n in written}
     if debug or written:
         print("  edges  : " + (", ".join(f"{n} {rep['layers_ha'][n]:g} ha" for n in written)

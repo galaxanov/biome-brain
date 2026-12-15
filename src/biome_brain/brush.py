@@ -448,3 +448,32 @@ def crown_radius(prefab: str, scale: float) -> float:
         return 0.0
     m = MODELS.get("brush_" + prefab[len(PREFIX):].lower())
     return m[1] * scale / 2 if m else 0.0
+
+
+def clear_cut_banks(bundle: str, area) -> int:
+    """Take the brush rows of objects/scrub.csv off the cut bank paint (raw
+    soil, nothing grows there). The paint is written after the bushes, and the
+    tree step writes scrub.csv again from scrub_all.csv, so both call this.
+    Returns the rows removed."""
+    import json
+    import os
+    from .groundedges import CUT_BANK, _png
+    hoff, path = os.path.join(bundle, "handoff"), os.path.join(bundle, "objects", "scrub.csv")
+    layers = os.path.join(hoff, "surface_layers.json")
+    if not os.path.exists(path) or not os.path.exists(layers):
+        return 0
+    with open(layers, encoding="utf-8") as f:
+        mask = next((la.get("mask") for la in json.load(f)["layers"] if la["surface"] == CUT_BANK), None)
+    bank = _png(os.path.join(hoff, mask), area.shape) if mask else None
+    if bank is None:
+        return 0
+    from .bundle_trees import _read_rows
+    from .objects import write_object_csv
+    rows = _read_rows(path)
+    cell = float(area.cell_m)
+    at = lambda r: bank[min(max(int((area.rows * cell - r["z"]) / cell), 0), area.rows - 1),
+                        min(max(int(r["x"] / cell), 0), area.cols - 1)] >= 128
+    kept = [r for r in rows if not (r["prefab"].startswith(PREFIX) and at(r))]
+    if len(kept) < len(rows):
+        write_object_csv(kept, path)
+    return len(rows) - len(kept)

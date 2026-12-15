@@ -227,6 +227,24 @@ def test_the_tree_step_and_hand_placed_sites_keep_the_sink(tmp_path):
     assert [(r["x"], r["dy"]) for r in left] == [(120.0, -0.4)]
 
 
+def test_no_brush_on_a_cut_bank(tmp_path):
+    from PIL import Image
+    (tmp_path / "handoff").mkdir()
+    (tmp_path / "objects").mkdir()
+    bank = np.zeros((100, 100), "uint8")
+    bank[:50] = 255                        # the north half
+    Image.fromarray(bank).save(tmp_path / "handoff" / "surface_cut_bank.png")
+    row = lambda p, z: {"prefab": p, "x": 50.0, "y": 0.0, "z": z, "yaw": 0.0, "scale": 1.0}
+    path = write_object_csv([row(B.PREFIX + "MAT", 150.0), row(B.PREFIX + "MAT", 50.0),
+                             row("PLACEHOLDER_BUSH_A", 150.0)], str(tmp_path / "objects" / "scrub.csv"))
+    layers = tmp_path / "handoff" / "surface_layers.json"
+    layers.write_text(json.dumps({"layers": [{"surface": "grass", "mask": "surface_grass.png"}]}))
+    assert B.clear_cut_banks(str(tmp_path), _area()) == 0
+    layers.write_text(json.dumps({"layers": [{"surface": "cut_bank", "mask": "surface_cut_bank.png"}]}))
+    assert B.clear_cut_banks(str(tmp_path), _area()) == 1
+    assert [r["z"] for r in _rows(path)] == [50.0, 150.0]
+
+
 # -- the profile ------------------------------------------------------------ #
 def test_settings():
     assert B.brush_settings({})["min_height_m"] == 0.75 and B.brush_settings({"brush": False}) is None
