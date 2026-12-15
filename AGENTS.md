@@ -299,6 +299,22 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the game's only static car models are burnt wrecks (`S105_wreck_static`,
    `S1203_wreck_static`); the rest are driveable vehicles.
 
+   **The town together** (`carmel`: `output.objects.town`,
+   `output.objects.streetscape`, `output.town_green`, `output.beach`). The
+   garden lines are laid after the houses and cut 0.5 m around each placed
+   model's footprint (`streetscape.MODEL_CLEAR_M`; a model may reach past its
+   outline), and no lamp, bench or bin stands in one (`report.json`
+   `objects.streetscape.cut_by_models_m`, `furniture_in_a_model`). The object
+   step writes `objects/town_keepout.json` (model rectangles, garden wall and
+   fence pieces as laid, hedge bushes; local metres) only for a map with a
+   town pick or a streetscape, and the lone-tree step reads it: the models
+   count as houses for the town's trees and shrubs, a trunk stands 0.7 m off
+   a wall or fence and 1.0 m off a hedge bush, a garden shrub 0.6 m and 1.2 m
+   (no second hedge on a hedge), and bare soil or gravel under a hedge bush
+   becomes lawn (`towngreen.hedge_ground`; `tree_budget.json`
+   `lone.town.bushes_off_garden_lines`, `hedge_ground_cells`). The beach's
+   open sand stays sand inside the town.
+
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),
    `rivers.geojson` (waterway lines), `locations.geojson` + `locations.csv`
