@@ -328,7 +328,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    forest area is planted at its density class, or with a lidar canopy raster
    (`sources.canopy.path`, made by `biome-brain lidar-canopy`) at its real
    canopy cover, and every crown found outside is a lone tree.
-   `output.trees_per_crown: <k>` (a number over 0, off by default) makes a
+   `output.trees_per_crown: <k>` (a number over 0, or a dict by forest type,
+   `{coniferous: 12, deciduous: 4, default: 8}`; a type without a number keeps
+   the cover rule; off by default) makes a
    lidar forest follow its crowns instead: k trees for every crown top the
    lidar shows in the area (the tops the lone trees stand on), at most 500 per
    hectare. Cover alone plants 420 trees per hectare under wide old crowns

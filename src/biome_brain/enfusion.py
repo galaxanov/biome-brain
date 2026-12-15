@@ -1390,33 +1390,48 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
     return blocks
 
 
-def trees_per_crown(output) -> float | None:
+def trees_per_crown(output) -> float | dict | None:
     """The profile's output.trees_per_crown, None when left out: with a lidar
     canopy a forest area then plants this many trees per crown top the lidar
-    shows in it, not its canopy cover. ValueError for anything but a number
-    over 0, at most 50."""
+    shows in it, not its canopy cover. A number, or a dict by forest type
+    (TREE_FOREST_TYPES) with a `default` for the others; a type with neither
+    keeps the cover rule. ValueError for anything but numbers over 0, at most 50."""
     v = output.get("trees_per_crown") if isinstance(output, dict) else None
     if v is None:
         return None
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 50:
-        raise ValueError(f"output.trees_per_crown must be a number over 0, at most 50, not {v!r}")
-    return float(v)
+
+    def number(x, name):
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not 0 < x <= 50:
+            raise ValueError(f"{name} must be a number over 0, at most 50, not {x!r}")
+        return float(x)
+
+    if not isinstance(v, dict):
+        return number(v, "output.trees_per_crown")
+    known = {*TREE_FOREST_TYPES, "default"}
+    if not v or not set(v) <= known:
+        raise ValueError("output.trees_per_crown takes a number, or numbers by forest type "
+                         f"({', '.join(sorted(known))}), not {v!r}")
+    return {k: number(x, f"output.trees_per_crown.{k}") for k, x in v.items()}
 
 
-def crown_shares(blocks: list, chm_path: str, per_crown: float) -> list:
+def crown_shares(blocks: list, chm_path: str, per_crown: float | dict) -> list:
     """Each block's share of a closed forest (FOREST_TREES_PER_HA) that plants
-    `per_crown` trees for every crown top (bundle_trees.lidar_tree_tops) in it."""
+    `per_crown` trees (a number, or by forest type: trees_per_crown) for every crown
+    top (bundle_trees.lidar_tree_tops) in it; None for a type without a number."""
     import shapely
     from .bundle_trees import lidar_tree_tops
     box = shapely.unary_union([shapely.box(*b["poly"].bounds) for b in blocks]).bounds
     x, z, *_ = lidar_tree_tops(chm_path, box)
     tree = shapely.STRtree(shapely.points(np.asarray(x) + box[0], np.asarray(z) + box[1]))
     n = [len(tree.query(b["poly"], "contains")) for b in blocks]
-    return [min(1.0, k * per_crown / (b["area"] / 10_000.0 * FOREST_TREES_PER_HA))
-            for k, b in zip(n, blocks)]
+    each = [per_crown.get(b["type"], per_crown.get("default")) if isinstance(per_crown, dict)
+            else per_crown for b in blocks]
+    return [None if e is None else min(1.0, k * e / (b["area"] / 10_000.0 * FOREST_TREES_PER_HA))
+            for k, e, b in zip(n, each, blocks)]
 
 
-def forest_shares(blocks: list, canopy: str | None = None, per_crown: float | None = None):
+def forest_shares(blocks: list, canopy: str | None = None,
+                  per_crown: float | dict | None = None):
     """(areas, weights) for forest_density_scale: each block as (forest type,
     share of a closed forest, m2). With `canopy` (a lidar canopy-height
     raster that exists) the share is the block's real canopy cover and no
@@ -1426,7 +1441,7 @@ def forest_shares(blocks: list, canopy: str | None = None, per_crown: float | No
     if canopy and os.path.exists(canopy) and blocks:
         covers = canopy_cover([b["poly"] for b in blocks], canopy)
         if per_crown:
-            covers = [None if c is None else v for c, v in
+            covers = [c if c is None or v is None else v for c, v in
                       zip(covers, crown_shares(blocks, canopy, per_crown))]
         return [(b["type"], b["share"] if c is None else
                  max(FOREST_MIN_SCALE, c * CANOPY_SCALE_PER_COVER.get(b["type"], 1.0)),
@@ -1537,7 +1552,8 @@ def remove_old_layers(bundle_dir: str) -> None:
 def _record_forest_inputs(hoff: str, canopy: str | None, land_km2: float | None,
                           scattered: float | None = None,
                           sea_level_m: float | None = None, limits: dict | None = None,
-                          town: dict | None = None, per_crown: float | None = None) -> None:
+                          town: dict | None = None,
+                          per_crown: float | dict | None = None) -> None:
     """What the forest and tree step needs from the build, for a later rewrite
     of the bundle alone: the lidar canopy raster, the land area, the profile's
     scattered-tree number (None: no limit), the sea level, its tree limits

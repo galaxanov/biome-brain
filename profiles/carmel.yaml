@@ -323,14 +323,15 @@ output:
     unclassified: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
   # No count limits (output.limits, output.scattered_trees): every crown the
   # lidar shows outside the forests is a tree, in town and out.
-  # The forests round the town plant 8 trees for every lidar crown top (no
-  # limit on the count), and the lidar's clearings of 100 m2 or more stay open.
-  # 8 was chosen by cover: the stock trees' own crowns (measured on their game
-  # models, planted as in our built worlds) against the lidar canopy over 5 m,
-  # patch by patch. Mean error 5: 0.23, 6: 0.21, 7: 0.19, 8: 0.17. The pines
-  # still stand thinner than the lidar (0.64 against 0.82: the game's pines
-  # are slim), the oaks and creek woods a little fuller (0.94 against 0.81).
-  trees_per_crown: 8
+  # The forests round the town plant so many trees for every lidar crown top
+  # (no limit on the count), and the lidar's clearings of 100 m2 or more stay
+  # open. The numbers were fitted by cover: the stock trees' own crowns
+  # (measured on their game models, planted as in our built worlds) against the
+  # lidar canopy over 5 m, patch by patch. Mean error of the cover: coniferous
+  # 0.14, mixed 0.15, deciduous 0.06, riparian 0.07 (8 for all: 0.17). The
+  # game's pines are slim: at 12 and 17 nearly every pine patch stands at the
+  # generator's full stock density and still covers 0.68 against 0.82.
+  trees_per_crown: {coniferous: 12, mixed: 17, deciduous: 4, riparian: 4, default: 8}
   # Object export on for `run` (a dict without enabled: false). Road-side
   # fences as in big-sur (grassland only, NAIP confirmed: expect few in town).
   # The building source is left to the build (--objects-source, or the GUI's

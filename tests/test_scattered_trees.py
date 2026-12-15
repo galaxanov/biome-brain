@@ -361,6 +361,21 @@ def test_trees_per_crown_plants_by_the_crown_tops_not_the_cover(tmp_path):
     assert 0 < _planted(bundle) < cover
 
 
+def test_trees_per_crown_by_forest_type(tmp_path):
+    bundle, chm = _bundle(tmp_path)
+    want = {"coniferous": 3, "default": 1}
+    assert E.trees_per_crown({"trees_per_crown": want}) == {"coniferous": 3.0, "default": 1.0}
+    poly = box(BOUNDS[0] + 5, BOUNDS[1] + 5, BOUNDS[2] - 5, BOUNDS[3] - 5)
+    blocks = [{"type": t, "poly": poly, "area": poly.area, "share": 0.7}
+              for t in ("coniferous", "riparian")]
+    one = E.crown_shares(blocks, chm, 1.0)[0]
+    assert E.crown_shares(blocks, chm, want) == pytest.approx([3 * one, one])
+    assert E.crown_shares(blocks, chm, {"coniferous": 3}) == [pytest.approx(3 * one), None]
+    cover = E.forest_shares(blocks, chm)[0]                      # the type left out: its cover
+    mixed = E.forest_shares(blocks, chm, {"coniferous": 3})[0]
+    assert mixed[1] == cover[1] and mixed[0][1] != cover[0][1]
+
+
 def test_the_lidar_clearings_are_cut_out_of_the_forest_not_of_the_scrub(tmp_path):
     import geopandas as gpd
     import rasterio
@@ -386,7 +401,8 @@ def test_the_lidar_clearings_are_cut_out_of_the_forest_not_of_the_scrub(tmp_path
         assert abs(whole - sum(b["area"] for b in blocks) - (256 if cut else 0)) < 40
 
 
-@pytest.mark.parametrize("bad", [0, -1, True, "3", 51, [2]])
+@pytest.mark.parametrize("bad", [0, -1, True, "3", 51, [2], {}, {"pine": 3}, {"default": 0},
+                                 {"coniferous": True}])
 def test_a_wrong_trees_per_crown_is_refused(bad):
     with pytest.raises(ValueError):
         E.trees_per_crown({"trees_per_crown": bad})
