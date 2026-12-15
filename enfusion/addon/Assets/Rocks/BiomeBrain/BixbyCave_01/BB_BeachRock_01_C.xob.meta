@@ -1,0 +1,60 @@
+MetaFileClass {
+ Name "{44ADACC8EA36F3FC}Assets/Rocks/BiomeBrain/BixbyCave_01/BB_BeachRock_01_C.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{F038670CAE09266C}" {
+     SourceMaterial "BB_SeaCave_Rock_01_B1B5B7A1C0DE0031"
+     AssignedMaterial "{B1B5B7A1C0DE0031}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Rock_01.emat"
+    }
+   }
+   MeshParams {
+    MeshParam BB_BeachRock_01_C {
+    }
+   }
+   GeometryParams {
+    GeometryParam UTM_BB_BeachRock_01_C {
+     LayerPreset "Building"
+     SurfaceProperties {
+      "{D745FD8FC67DB26A}"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UTM_BB_BeachRock_01_C_FireGeo {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{D745FD8FC67DB26A}"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{428468BD33BF33AF}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "4.5.10 LTS"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{9C39FBCE04C07987}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{D8F963639684A8FD}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{422B17F7D8BC256F}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{C30C2EC7FA66B074}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{F065BCE56DB54449}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

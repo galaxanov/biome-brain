@@ -2,7 +2,7 @@ SCR_IndestructibleEnvironmentalEntity : "{B94DDC61F0B7F9D7}Prefabs/Rocks/Rock_Ba
  ID "B1B5B7A1C0DE0022"
  components {
   MeshObject "{BB0C0DE0C0DE0022}" {
-   Object "Assets/Rocks/BiomeBrain/BixbyCave_01/BB_BeachRock_01_A.xob"
+   Object "{C2F4ADABEA14CB9A}Assets/Rocks/BiomeBrain/BixbyCave_01/BB_BeachRock_01_A.xob"
   }
   RigidBody "{BB0C0DE1C0DE0022}" {
    ModelGeometry 1

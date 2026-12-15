@@ -2,7 +2,7 @@ GenericEntity : "{10C26F96EF7A8CF5}Prefabs/Props/Core/Props_Base.et" {
  ID "B1B5B7A1C0DE0025"
  components {
   MeshObject "{5872F0EB7FA40561}" {
-   Object "Assets/Structures/BiomeBrain/Footbridge_01/BB_Footbridge_01.xob"
+   Object "{C24EA1D83289C212}Assets/Structures/BiomeBrain/Footbridge_01/BB_Footbridge_01.xob"
   }
   RigidBody "{5872F0EB7DFB5A9D}" {
    ModelGeometry 1
