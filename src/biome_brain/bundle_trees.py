@@ -148,7 +148,9 @@ def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
     """Cells no tree may stand on: the painted road bed
     (handoff/surface_road_bed.png) grown by one cell, as features.py's
     detect_canopy_trees does, plus every road and trail of roads.layer at its
-    highway width (roadlayer.road_corridors), in case the paint is missing."""
+    highway width (roadlayer.road_corridors), in case the paint is missing; in
+    a town bundle, whose paved streets have no painted bed, at the width the
+    game draws plus a metre."""
     from scipy import ndimage
     mask = None
     bed_png = os.path.join(bundle, "handoff", "surface_road_bed.png")
@@ -161,6 +163,9 @@ def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
         from rasterio.transform import from_origin
         from .roadlayer import road_corridors
         roads = road_corridors(layer, margin_m=0.0)
+        if os.path.exists(os.path.join(bundle, "handoff", "town_mask.png")):
+            from .roadtrees import drawn_corridors
+            roads = drawn_corridors(layer, margin_m=1.0)
         if roads is not None and not roads.is_empty:
             # roads.layer is in local metres: SW corner = 0,0, Z north
             local = from_origin(0.0, area.rows * area.cell_m, area.cell_m, area.cell_m)

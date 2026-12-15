@@ -93,8 +93,10 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
     gdf = bridge_models.fit_roads(_finish(gdf, area), area,
                                   bridges.settings(getattr(profile, "output", None)))
     # asphalt, gravel or dirt: OSM's surface tag before the rule by class
-    return roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
-                               use_osm=use_osm, own_tags=src == "overpass")
+    gdf = roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
+                              use_osm=use_osm, own_tags=src == "overpass")
+    from .townstreets import pave_walks           # town profiles: sidewalks
+    return pave_walks(gdf, area, getattr(profile, "output", None))
 
 
 # --------------------------------------------------------------------------- #

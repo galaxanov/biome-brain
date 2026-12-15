@@ -89,12 +89,14 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
     # it: painted bare ground so terrain grass does not grow through the road mesh
     beds = {}
     from .roadlayer import base_class
+    from .townstreets import is_paved_walk
     for _, r in roads.iterrows():
         hw = r.get("highway")
         if hw is None or hw != hw:
             continue
         g = r.geometry
-        if collect is not None and g is not None and not g.is_empty:
+        if collect is not None and g is not None and not g.is_empty \
+                and not is_paved_walk(hw):           # (a sidewalk lies on paved ground)
             from .roadlayer import tag_for_highway
             beds.setdefault(tag_for_highway(str(hw))["width"] / 2.0, []).append(g)
         if base_class(hw) in TRAIL_HIGHWAYS:
