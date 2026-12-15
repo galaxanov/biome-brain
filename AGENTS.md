@@ -710,16 +710,34 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    a Workbench it starts and closes (the game must be closed; a world built
    from 14 December 2026 on has one already).
 
+   **Models of our own** (`fbximport.py`). With the addon open in Workbench
+   (`Start-Workbench.ps1 -Gproj <addon>/addon.gproj -Module ResourceManager -Wait`)
+   and the `.fbx` files inside it:
+   ```bash
+   biome-brain import-fbx <addon>/Assets/.../*.fbx [--as model|animation] [--check]
+   ```
+   It picks the type from each file and Workbench never asks "model or
+   animation": a mesh without keyframes is a model, an armature with keyframes
+   and no mesh an animation. With both, or neither, the object property
+   `bb_import` in the file (set by the script that builds it) or `--as`
+   decides; without either the step stops, before Workbench is asked anything.
+   A setting the file contradicts is refused. It writes the `.xob.meta` /
+   `.anm.meta` first (materials by the GUID at the end of their names, collider
+   presets from the `usage` property, surface materials, a GUID that depends
+   only on the path in the addon), then calls the plugin's `BB_ImportSource`.
+   An existing `.meta` is kept, so running it again rebuilds the model with the
+   same GUID. `--check` writes nothing. Exit code 1 = not imported, with the reason.
+
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
-   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
+   `import-fbx`, `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
    `Update-Atmosphere.ps1`, and `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
    again. Never refused: `inspect`, `doctor`, `profiles`, `placements`,
-   `status`, `enfusion` without `--write`, `fetch --dry-run`,
+   `status`, `enfusion` without `--write`, `fetch --dry-run`, `import-fbx --check`,
    `Remove-BiomeBrainImport.ps1 -WhatIf`, `Update-Atmosphere.ps1 -WhatIf`, `gui`.
    ```bash
    biome-brain status --json
