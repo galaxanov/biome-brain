@@ -218,6 +218,33 @@ def main(argv: list[str] | None = None) -> int:
                        help="folder holding the Workbench addons the GUI builds into "
                             "(default: ~/BiomeBrain/addons)")
 
+    p_prev = sub.add_parser("preview",
+                            help="Top-down picture and look checks of a bundle's ground paint "
+                                 "and objects, in seconds, without Workbench (read-only)")
+    p_prev.add_argument("bundle", help="a bundle folder (out/<profile>) or its handoff folder")
+    p_prev.add_argument("--against", default=None, metavar="BUNDLE",
+                        help="another bundle: before | after | changed pictures and its check values")
+    p_prev.add_argument("--zone", action="append", default=None, metavar="NAME|e0,n0,e1,n1|view:NAME",
+                        help="a named zone, map coordinates, or the ground a viewpoint sees "
+                             "(repeatable; default: the whole map)")
+    p_prev.add_argument("--map", action="store_true", help="also the whole map when zones are given")
+    p_prev.add_argument("--out", default=None, help="folder for the pictures and preview.json "
+                                                    "(default: ./preview_<bundle>)")
+    p_prev.add_argument("--zones-file", default=None, help="JSON of named zones (default: the built-in)")
+    p_prev.add_argument("--viewpoints", default=None,
+                        help="viewpoints JSON (Measure-World.ps1 form): view:<name> zones, and the "
+                             "views that see each flagged place")
+    p_prev.add_argument("--fill-from", default=None, metavar="BUNDLE",
+                        help="take a satellite map or heights the bundle lacks from here "
+                             "(default: the --against bundle)")
+    p_prev.add_argument("--addon", default=None, metavar="DIR",
+                        help="Biome Brain materials folder to colour the bundle with "
+                             "(default: this checkout's enfusion/addon)")
+    p_prev.add_argument("--against-addon", default=None, metavar="DIR",
+                        help="materials folder for the --against bundle (default: --addon)")
+    p_prev.add_argument("--crops", type=int, default=3, help="crop pictures per check (default 3)")
+    p_prev.add_argument("--json", action="store_true", help="print the report as JSON (for agents)")
+
     p_stat = sub.add_parser("status",
                             help="Say what is building on this PC right now (read-only)")
     p_stat.add_argument("--json", action="store_true",
@@ -454,6 +481,10 @@ def _dispatch(args, parser) -> int:
         else:
             runlock.emit(runlock.format_status(st))
         return 0
+
+    if args.cmd == "preview":             # reads only: no build lock
+        from .preview import main_cli
+        return main_cli(args)
 
     if args.cmd == "lidar-canopy":
         return _lidar_canopy(args)
