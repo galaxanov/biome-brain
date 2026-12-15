@@ -2080,9 +2080,10 @@ def culvert_roads(layer_path: str | None, objects_dir: str | None = None) -> lis
 
 def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
                   reach: float = 30.0) -> tuple[list, list]:
-    """([(s0, s1)] stretches of a channel to leave open, merged, and the road
-    beds it passes under as polygons, within `reach` of the channel) for the
-    culvert roads it crosses or runs onto (see CULVERT_MARGIN_M)."""
+    """([(s0, s1)] stretches of a channel to leave open, merged, for the
+    culvert roads it crosses or runs onto (see CULVERT_MARGIN_M), and the beds
+    of the culvert roads within `reach` of it (the cut there is undone) as
+    polygons clipped to that reach; a bridge left alone gives neither."""
     import shapely
     from shapely.geometry import LineString, Point
     xz = np.array([[p["x"], p["z"]] for p in pts], float)
@@ -2092,11 +2093,15 @@ def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
     gaps, beds = [], []
     if len(roads) > 8:                # a big map: only the roads near this channel
         tree = shapely.STRtree([r["line"] for r in roads])
-        near = tree.query(river, predicate="dwithin",
-                          distance=max(r["half"] for r in roads) + CULVERT_SHOULDER_M)
+        near = tree.query(river, predicate="dwithin", distance=reach)
         roads = [roads[i] for i in sorted(near)]
     for r in roads:
-        if river.distance(r["line"]) > r["half"] + CULVERT_SHOULDER_M:
+        d = river.distance(r["line"])
+        if d > reach:
+            continue
+        bed = r["line"].buffer(r["half"] + CULVERT_SHOULDER_M).intersection(river.buffer(reach))
+        if d > r["half"] + CULVERT_SHOULDER_M:
+            beds.append(bed)          # beside the road: its banks keep off the bed
             continue
         cross = shapely.get_coordinates(river.intersection(r["line"]))
         if r["bridge"]:
@@ -2112,8 +2117,7 @@ def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
             ss = [river.project(Point(c)) for c in shapely.get_coordinates(g)]
             if ss:
                 gaps.append((min(ss), max(ss)))
-        beds.append(r["line"].buffer(r["half"] + CULVERT_SHOULDER_M).intersection(
-            river.buffer(reach)))
+        beds.append(bed)
     gaps.sort()
     merged = []
     for a, b in gaps:
