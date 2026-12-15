@@ -798,12 +798,32 @@ def _crop_csv(src: str, dst: str, x0: float, z0: float, size: float) -> tuple[in
     return kept, total
 
 
+def _crop_local_geojson(src: str, dst: str, x0: float, z0: float, size: float) -> int:
+    """Shapes in local metres (rivers_water.geojson): clipped and shifted."""
+    from shapely import affinity
+    from shapely.geometry import box, mapping, shape
+    with open(src, encoding="utf-8") as f:
+        js = json.load(f)
+    sq = box(x0, z0, x0 + size, z0 + size)
+    feats = []
+    for ft in js.get("features", []):
+        g = shape(ft["geometry"]) if ft.get("geometry") else None
+        if g is None or g.is_empty:
+            continue
+        g = (g if g.is_valid else g.buffer(0)).intersection(sq)
+        if not g.is_empty:
+            feats.append({**ft, "geometry": mapping(affinity.translate(g, -x0, -z0))})
+    with open(dst, "w", encoding="utf-8") as f:
+        json.dump({**js, "features": feats}, f)
+    return len(feats)
+
+
 def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
     """Cut the square (x0, z0, size; local metres of src) out of the bundle src
     into a new bundle dst whose SW corner is that square's: heights, rasters,
     satellite map, ground masks, roads, rivers, forest outlines and object rows,
-    clipped and shifted. Files a world build does not read are copied as they
-    are (report.json, geojson in map coordinates)."""
+    clipped and shifted. report.json gets the square's grid (its other numbers
+    are the source's); geojson in geographic coordinates is copied as it is."""
     src, final = os.path.abspath(src), os.path.abspath(dst)
     dst = final + ".part"                  # moved into place when whole: never half a bundle
     if os.path.exists(dst):
@@ -844,9 +864,11 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
                 rep["objects"][fn] = _crop_csv(p, os.path.join(dst, "objects", fn), x0, z0, size)
             elif fn.startswith("prefab_mapping") or fn.endswith((".geojson", ".csv")):
                 shutil.copy2(p, os.path.join(dst, "objects", fn))
-    for fn in ("report.json", "ENFUSION_IMPORT.md", "rivers_water.geojson"):
-        if os.path.exists(os.path.join(src, fn)):
-            shutil.copy2(os.path.join(src, fn), os.path.join(dst, fn))
+    if os.path.exists(os.path.join(src, "ENFUSION_IMPORT.md")):
+        shutil.copy2(os.path.join(src, "ENFUSION_IMPORT.md"), os.path.join(dst, "ENFUSION_IMPORT.md"))
+    if os.path.exists(os.path.join(src, "rivers_water.geojson")):
+        _crop_local_geojson(os.path.join(src, "rivers_water.geojson"), os.path.join(dst, "rivers_water.geojson"),
+                            x0, z0, size)
     # the manifest of the square: its grid and local origin
     b = g["bounds"]
     nb = [b[0] + x0, b[1] + z0, b[0] + x0 + size, b[1] + z0 + size]
@@ -855,6 +877,14 @@ def crop_bundle(src: str, x0: float, z0: float, size: float, dst: str) -> dict:
     lo = man.get("local_origin", {})
     man["local_origin"] = {**lo, "easting": nb[0], "northing": nb[1],
                            "convert": f"X = easting - {nb[0]:.3f} ; Z = northing - {nb[1]:.3f}"}
+    if os.path.exists(os.path.join(src, "report.json")):
+        with open(os.path.join(src, "report.json"), encoding="utf-8") as f:
+            full = json.load(f)
+        if isinstance(full.get("area"), dict):
+            full["area"] = {**full["area"], "rows": n, "cols": n, "bounds": nb}
+        full["cropped_from"] = {"bundle": src, "x0": x0, "z0": z0, "size_m": size}
+        with open(os.path.join(dst, "report.json"), "w", encoding="utf-8") as f:
+            json.dump(full, f, indent=2)
     man["cropped_from"] = {"bundle": src, "x0": x0, "z0": z0, "size_m": size}
     with open(os.path.join(dst, "manifest.json"), "w") as f:
         json.dump(man, f, indent=2)

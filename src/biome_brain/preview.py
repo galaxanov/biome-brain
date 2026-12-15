@@ -312,13 +312,21 @@ class Bundle:
     # ---- grid ----
     def _area(self):
         a = (self.report or {}).get("area") or {}
+        asc = os.path.join(self.path, "heightmap.asc")
+        if a.get("bounds") and os.path.exists(asc):
+            # heightmap.asc is what a world is built from. A square cut out of a
+            # bigger bundle (a look tile of an older version) keeps that one's report
+            with open(asc) as f:
+                hd = {k.lower(): float(v) for k, v in (f.readline().split()[:2] for _ in range(6))}
+            if (int(hd["nrows"]), int(hd["ncols"])) != (int(a["rows"]), int(a["cols"])):
+                self.notes.append("report.json is of another grid than heightmap.asc: the heightmap's is used")
+                a = {}
         if a.get("bounds"):
             self.bounds = tuple(float(v) for v in a["bounds"])
             self.cell = float(a.get("cell_m", 2.0))
             self.rows, self.cols = int(a["rows"]), int(a["cols"])
             self.crs = self.report.get("crs")
             return
-        asc = os.path.join(self.path, "heightmap.asc")
         if os.path.exists(asc):
             hd = {}
             with open(asc) as f:
@@ -329,7 +337,7 @@ class Bundle:
             self.rows, self.cols = int(hd["nrows"]), int(hd["ncols"])
             self.bounds = (hd["xllcorner"], hd["yllcorner"], hd["xllcorner"] + self.cols * self.cell,
                            hd["yllcorner"] + self.rows * self.cell)
-            self.crs = None
+            self.crs = (self.report or {}).get("crs")
             return
         if self.fill is not None:
             self.bounds, self.cell, self.rows, self.cols, self.crs = (
@@ -2013,7 +2021,7 @@ def new_flags(checks: list, before: dict) -> list:
         if b is None or b["pass"]:
             why = "new"
         elif k["id"] == "green_in_dry_grass":
-            why = "new"                     # with --against it counts only new patches
+            why, b = "new", {"value": 0}    # with --against it counts only new patches
         else:
             try:
                 now, was = float(k["value"]), float(b["value"])

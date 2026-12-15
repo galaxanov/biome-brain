@@ -254,6 +254,33 @@ def test_crop_keeps_the_painted_road_lines(tmp_path):
     assert not os.path.exists(dst + ".part")
 
 
+def test_a_crop_says_its_own_grid(tmp_path):
+    """report.json and the river water polygons too: the preview places its
+    checks by them."""
+    from biome_brain import preview as pv
+    src = str(tmp_path / "src")
+    _mini_bundle(src)
+    json.dump({"area": {"rows": 8, "cols": 8, "cell_m": 2.0, "bounds": [1000, 2000, 1016, 2016]}, "crs": "EPSG:26910",
+               "budget": {"scrub_grow": 2}}, open(os.path.join(src, "report.json"), "w"))
+    json.dump({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": {
+        "type": "Polygon", "coordinates": [[[6, 6], [10, 6], [10, 10], [6, 10], [6, 6]]]}}]},
+        open(os.path.join(src, "rivers_water.geojson"), "w"))
+    json.dump({"layers": [{"order": 0, "surface": "sand", "mask": "surface_sand.png"}]},
+              open(os.path.join(src, "handoff", "surface_layers.json"), "w"))
+    dst = str(tmp_path / "dst")
+    lt.crop_bundle(src, 8.0, 8.0, 8.0, dst)
+    r = json.load(open(os.path.join(dst, "report.json")))
+    assert r["area"] == {"rows": 4, "cols": 4, "cell_m": 2.0, "bounds": [1008, 2008, 1016, 2016]}
+    assert r["budget"] == {"scrub_grow": 2}
+    b = pv.Bundle(dst)
+    assert [g.bounds for g in b.water_polygons()] == [(0, 0, 2, 2)]
+    assert b.bounds == (1008, 2008, 1016, 2016) and not b.notes
+    # a tile cut by an older version: the report of the bigger bundle
+    json.dump(json.load(open(os.path.join(src, "report.json"))), open(os.path.join(dst, "report.json"), "w"))
+    b = pv.Bundle(dst)
+    assert b.bounds == (1008, 2008, 1016, 2016) and b.crs == "EPSG:26910" and b.notes
+
+
 @pytest.fixture
 def small_cfg(tmp_path, monkeypatch):
     """A checkout of its own with one tile, and builds that only write files."""
