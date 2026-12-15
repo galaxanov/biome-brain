@@ -88,6 +88,8 @@ def test_hedge_ground_turns_bare_soil_to_lawn(tmp_path):
     assert g[0, 6] == 255 and gr[0, 6] == 0
     assert d[3, 3] == 255 and g[3, 3] == 0          # outside the town: untouched
     assert d[3, 4] == 255 and g[3, 4] == 0          # under the model: untouched
+    # a second run (`trees <bundle>` again) reports the same cells
+    assert towngreen.hedge_ground(hoff, a, hedges, town, [box(8, 8, 10, 10)]) == 2
 
 
 def test_hedge_ground_needs_a_lawn_layer(tmp_path):

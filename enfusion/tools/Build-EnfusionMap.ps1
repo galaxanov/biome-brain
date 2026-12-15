@@ -393,7 +393,7 @@ try {
         else {
             Call BB_Import @{ BundleDir = $src; Heights = $true; Roads = -not $NoRoads; Objects = -not $NoObjects; Vegetation = -not $NoVegetation } -TimeoutMs 3600000 | Write-Host
             Start-Sleep -Seconds 15          # let the road generators finish (see the tiles)
-            Call BB_Settle | Out-Null
+            Call BB_Settle -TimeoutMs 3600000 | Out-Null
             Call BB_Save | Out-Null
             MarkDone 'import'
         }
@@ -463,7 +463,7 @@ try {
                 # "GPU error!" (Big Sur village, tile 2: 49 roads, saved 8 s after
                 # import). So after those, let the editor run before the save.
                 if ($made.Shapers -gt 0) { Start-Sleep -Seconds 15 }
-                Call BB_Settle | Out-Null
+                Call BB_Settle -TimeoutMs 3600000 | Out-Null
                 $sw = [Diagnostics.Stopwatch]::StartNew()
                 Call BB_Save | Out-Null
                 $saveS = $sw.Elapsed.TotalSeconds
@@ -489,7 +489,7 @@ try {
     if ($approve) { Stop-Job $approve; Receive-Job $approve -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $approve -Force }
 }
 Step 're-seating objects on the final ground'
-Call BB_Settle | Write-Host
+Call BB_Settle -TimeoutMs 3600000 | Write-Host
 Call BB_Save | Write-Host
 
 # 5. textures (world closed)
@@ -512,7 +512,7 @@ else {
 # few objects near roads end up metres under it (Point Sur: 95 bushes, worst
 # 9.6 m down). Once reloaded the ground holds still, so settle again and save.
 Step 're-seating objects after the reload'
-Call BB_Settle | Write-Host
+Call BB_Settle -TimeoutMs 3600000 | Write-Host
 Call BB_Save | Write-Host
 
 # A forest generator sits on its outline's origin. A non-zero coords inside one

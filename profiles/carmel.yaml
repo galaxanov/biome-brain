@@ -291,6 +291,13 @@ output:
   # (--roads) on by default for this map.
   features: true
   roads: true
+  # Carmel's residential grid: narrow streets with no kerbs and no painted
+  # lines. The class default (E_01_DashedLine at 7 m: a dashed centre line
+  # and white edges, 6.2 m of asphalt) read as a county road; E_01_Narrow at
+  # 6 m shows about 5.3 m of plain asphalt. Point Sur keeps the default.
+  road_stripes:
+    residential: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
+    unclassified: {centre: none, edges: none, road: RG_Road_Asphalt_E_01_Narrow, road_width_m: 6.0}
   # Trees outside the mapped forests (groves + lone trees), out of the map's
   # total of 6,000 per km2 of land (about 12.8 km2 here, so about 77,000).
   # The noroofs canopy has 186,900 crown tops of 5 m+ (4 m apart) in the

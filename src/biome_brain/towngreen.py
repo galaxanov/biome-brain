@@ -117,7 +117,8 @@ def hedge_ground(hoff: str, area, hedges, town, models=None) -> int:
     hedge bush whose ground is bare soil or gravel (surface_dirt.png,
     surface_gravel.png) becomes lawn (surface_grass.png), unless a building
     model or a road bed covers it. Needs a grass mask already (the layer list
-    stays as it is). Returns the cells changed."""
+    stays as it is). Returns the hedge cells that are lawn afterwards (made
+    lawn now or by an earlier run), so running it again reports the same."""
     from .bundle_trees import _png_mask
     from .enfusion import _write_mask_png
     if hedges is None or not len(hedges) or town is None:
@@ -154,9 +155,9 @@ def hedge_ground(hoff: str, area, hedges, town, models=None) -> int:
             masks[name] = (p, m)
             bare |= m > 0
     change = under & bare
-    n = int(change.sum())
-    if not n:
-        return 0
+    n = int((under & (bare | (grass > 0))).sum())
+    if not change.any():
+        return n
     for _name, (p, m) in masks.items():
         m = np.where(change, 0, m)
         _write_mask_png(p, m)

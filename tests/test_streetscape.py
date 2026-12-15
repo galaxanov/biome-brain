@@ -376,3 +376,26 @@ def test_lamps_may_stand_on_a_mapped_sidewalk():
     pts = streetscape.furniture(_area(), _cfg(), parcels=parcels, named_roads=named,
                                 roads_clear=roads, buildings=[])
     assert [p for p in pts if p[2] == "street_lamp" and p[1] > N0 + 100]
+
+
+def test_median_benches_same_with_new_geometry_objects():
+    """Which carriageway places a bench must not hang on object addresses
+    (id()): fresh copies of the same lines, made in any order, give the same
+    benches."""
+    import copy
+
+    def named():
+        return [(LineString([(E0 + 20, N0 + 200), (E0 + 380, N0 + 200)]), "secondary",
+                 "Ocean Avenue", True),
+                (LineString([(E0 + 380, N0 + 212), (E0 + 20, N0 + 212)]), "secondary",
+                 "Ocean Avenue", True)]
+    runs = []
+    for k in range(6):
+        lines = named()
+        if k % 2:          # allocate the second line first: other addresses
+            lines = [lines[0]] + [(copy.deepcopy(lines[1][0]),) + lines[1][1:]]
+            lines = [(copy.deepcopy(lines[0][0]),) + lines[0][1:], lines[1]]
+        pts = streetscape.furniture(_area(), _cfg(median_roads=["Ocean Avenue"]), parcels=None,
+                                    named_roads=lines, roads_clear=None, buildings=[], notes={})
+        runs.append(sorted((round(x, 3), round(y, 3), k2) for x, y, k2, _w in pts))
+    assert runs[0] and all(r == runs[0] for r in runs[1:])

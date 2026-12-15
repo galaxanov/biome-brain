@@ -542,18 +542,20 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
 
     # the median of a divided road (two carriageways of the same name)
     med = set(cfg.get("median_roads") or [])
-    for ln, hw, nm, ow in named_roads:
+    for i_ln, (ln, hw, nm, ow) in enumerate(named_roads):
         if nm not in med:
             continue
-        others = [o for o2, _h2, n2, _o2 in named_roads if n2 == nm and o2 is not ln
-                  for o in [o2]]
+        # (index, line): the index, not id(), decides which carriageway
+        # places a bench, so every run gives the same rows
+        others = [(j, o2) for j, (o2, _h2, n2, _o2) in enumerate(named_roads)
+                  if n2 == nm and j != i_ln]
         for (x, y), (tx, ty) in _sample(ln, MEDIAN_BENCH_M, MEDIAN_BENCH_M / 2.0):
             p = Point(x, y)
             best = None
-            for o in others:
+            for j, o in others:
                 dd = o.distance(p)
                 if MEDIAN_WIDTH_M[0] <= dd <= MEDIAN_WIDTH_M[1] and (best is None or dd < best[1]):
-                    best = (o, dd)
+                    best = (o, dd, j)
             if best is None:
                 continue
             q = best[0].interpolate(best[0].project(p))
@@ -566,7 +568,7 @@ def furniture(area, cfg, *, parcels, named_roads, roads_clear, buildings,
                 continue
             # one carriageway places them (the one the hash picks), not both
             if (_h("med", round((x + q.x) / 2 / 20), round((y + q.y) / 2 / 20)) % 2) and \
-                    id(ln) > id(best[0]):
+                    i_ln > best[2]:
                 continue
             mx, my = (x + q.x) / 2.0, (y + q.y) / 2.0
             if any(math.hypot(mx - a, my - b) < MEDIAN_BENCH_M / 2.0 for a, b, _y in ours):
@@ -875,10 +877,10 @@ def place(src, area, reg, mapping, roads, notes, models=None):
                 in_model += 1
                 continue
             entry = mapping.get(kind) or MAPPING.get(kind) or {}
-            models = _models(entry)
-            if not models:
+            choices = _models(entry)
+            if not choices:
                 continue
-            prefab = models[_hash(geom.x, geom.y, kind) % len(models)]
+            prefab = choices[_hash(geom.x, geom.y, kind) % len(choices)]
             yaw = 0.0 if yaw is None or (isinstance(yaw, float) and math.isnan(yaw)) else float(yaw)
             sites.append({"prefab": prefab, "kind": "sites", "site": kind,
                           "x": geom.x - left, "z": geom.y - bottom,
