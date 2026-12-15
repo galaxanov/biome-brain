@@ -362,7 +362,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    every line where a road crosses (none under or over a bridge, tunnel or
    another OSM layer). The next way of the same class within 45 degrees of
    straight goes on as the same road, its lines joined; lines stop 2 m short
-   of a dead end. A profile changes it per class with
+   of a dead end. A side road with its own painted lines
+   (`E_01_DashedLine`) that ends on a striped road stops at that road's
+   asphalt edge (less 0.3 m), so its white lines do not cross the highway's
+   lane. A profile changes it per class with
    `output.road_stripes: {primary: {centre: double_yellow|yellow|none,
    edges: white|none, road: <asphalt RG_Road_*>, road_width_m: <m>},
    tertiary: false}`, or `output.road_stripes: false` for no lines (Highway 1
