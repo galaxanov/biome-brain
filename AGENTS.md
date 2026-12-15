@@ -323,7 +323,21 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    direction, Y on the channel bed and never rising downstream, and cuts each
    channel into `heightmap.asc` (width from the lidar, 0.6 m deep for rivers;
    streams first snap onto their gully floor, and no cut goes over 1.5 m past
-   the channel depth);
+   the channel depth); with `--roads` (written first) a waterway passes under
+   every road but a foot trail or track as through a culvert: its spline is
+   cut in two over the drawn road width plus 3 m each side (more where its
+   water ribbon is wide), only where it crosses the road or ends on it (where
+   it only runs beside a road its spline stays whole), pieces under 15 m left
+   out, and the road bed
+   (drawn half width + 1.5 m) gets no channel cut, pebble paint or boulder (a
+   bridge deck, see Road bridges, is a real bridge: the water under it stays
+   whole, cut, painted and with its boulders, and only its approach roads
+   keep them off their beds; with no deck, a mapped bridge 2 m or more over
+   the water is left alone, and so is any mapped bridge over a river: its
+   road is not lifted, so a cut would dam the river; a mapped bridge low over
+   a creek is cut like a road; `report.json` `features.culverts`:
+   `crossings`, `touches`, `beside`, `bridges_left`, `bridges_cut`,
+   `decks_over`, `gap_m`);
    the Workbench plugin adds an `R_RiverMedium_01` generator under each river
    and canal, as wide as the spline's `width:` (a little over the widest cut),
    and under every creek, steep gullies included, marked
@@ -497,6 +511,49 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `generator_width_m` and `markings` per road. Guard rails and the objects
    kept off roads follow the drawn width. Point Sur, 2 km window: 10 lines
    on 2.6 km of Highway 1 (20 entities); about 180 lines on the 20 km map.
+   **Road bridges** (with `--roads`; `output.bridges: {enabled: true}`, on in
+   `point-sur-20k` and `big-sur`; `bridges.py`). A road way mapped
+   `bridge=yes` whose ground falls 4 m or more under the straight line between
+   its ends (`min_gap_m`; at least 12 m long, a grade under 10%, ground nowhere
+   over 1 m above the line) becomes a deck: its spline in `roads.layer` runs
+   straight between the road heights 4-14 m behind each end and is marked
+   `| bridge: deck` (before `width:` and `fq:`); the plugin builds no spline
+   and no road generator for it, so nothing reshapes the canyon. The deck is
+   laid from `objects/bridges.csv` (`"prefab" X Y Z Yaw 0 Roll 1`, Y the
+   pivot's absolute height, Roll the deck's rise): the game's
+   `ConcreteBridge_01_Narrow(_Long)_PillarSmall` pieces (26 and 13 m, 10 m
+   wide, own asphalt and railings, a road-network bridge component) end to
+   end over the gap, and under every joint off the ground a pier of stacked
+   `ConcreteBridge_01_Pillar_narrow` (11.35 m each, the lowest 1 m in the
+   ground). In the world they are `BB_Road_Bridge_<n>_Y<mm>`: the height is in
+   the name and every settle puts them back at it. The deck covers the gap
+   only; the rest of the way stays a road on the ground, and an end under 8 m
+   goes on the road that continues there. The heightmap is graded to the deck
+   ends (the road bench over the last 8 m, faded out by 20 m) and bank over
+   the deck's first metres is cut. Road-bed paint stays off the deck, the
+   creek under it flows on uncut (no culvert), a deck gets no painted line
+   (the stock deck has no centre line; a line spline would lie in its plane)
+   and no guard rail (`roads_reference.csv` `bridge` 1; it has railings), and
+   trees, fences and houses are kept off its line like any road. Caps:
+   `max_pieces` 200, `max_pillars` 400. `report.json` `roads.bridges` lists
+   each deck (pieces, pillars, heights, approach grades) and the bridge ways
+   left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
+   Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
+   River, three side roads), 33 pieces and 68 pillars (about 100 entities).
+   A road that ends on a deck carries `| flush: start|end|start+end |` in its
+   `roads.layer` line: the import gives that end no end piece, so the asphalt
+   runs up to the deck instead of fading out 4 m before it.
+   A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
+   Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
+   `_Arch`, `_North`) take the place of the deck pieces and piers in
+   `bridges.csv`. `load_roads` then lays the mapped way on the real deck's line
+   (217.6 m, from the lidar) and bends Highway 1 within 45 m to meet it. On by
+   default for a bridge way with both ends within 30 m of the real ones;
+   `output.bridges.models: {bixby: false}` (or `models: false`) gives the stock
+   deck. The model is used only when its three `.xob` files are in
+   `enfusion/addon` and the prefabs name them (they are, since 15 December
+   2026; seen in the game); without them the bridge is the stock viaduct and `report.json` `roads.bridges.models_not_imported` says so.
+   Build and import steps: `docs/bixby-bridge.md`.
 
    **Satellite refine** (optional, US) is an upstream vegetation refiner. It is
    a profile source, not a CLI flag. Set `sources.imagery.enabled: true` (and
@@ -646,7 +703,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Update-Atmosphere.ps1 -AddonDir <dir> -World <name> [-Weather
    ca-coast-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
    [-Fog "Key=value,..."] [-NoOcean] [-WhatIf] [-Force]` puts this checkout's
-   weather and ocean files into a built world and sets its weather, in seconds:
+   weather and ocean files into a built world and sets its weather, in seconds
+   (and gives its terrain the physics preset `Terrain` where it has none: cars
+   cannot drive in a world built before 15 December 2026):
    it copies the files and edits a few keys of the world's `.layer` text.
    Workbench and the game must be closed (`-Force`: neither has this addon
    open); what it replaces is backed up (the first backup and the newest
@@ -655,16 +714,34 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    a Workbench it starts and closes (the game must be closed; a world built
    from 14 December 2026 on has one already).
 
+   **Models of our own** (`fbximport.py`). With the addon open in Workbench
+   (`Start-Workbench.ps1 -Gproj <addon>/addon.gproj -Module ResourceManager -Wait`)
+   and the `.fbx` files inside it:
+   ```bash
+   biome-brain import-fbx <addon>/Assets/.../*.fbx [--as model|animation] [--check]
+   ```
+   It picks the type from each file and Workbench never asks "model or
+   animation": a mesh without keyframes is a model, an armature with keyframes
+   and no mesh an animation. With both, or neither, the object property
+   `bb_import` in the file (set by the script that builds it) or `--as`
+   decides; without either the step stops, before Workbench is asked anything.
+   A setting the file contradicts is refused. It writes the `.xob.meta` /
+   `.anm.meta` first (materials by the GUID at the end of their names, collider
+   presets from the `usage` property, surface materials, a GUID that depends
+   only on the path in the addon), then calls the plugin's `BB_ImportSource`.
+   An existing `.meta` is kept, so running it again rebuilds the model with the
+   same GUID. `--check` writes nothing. Exit code 1 = not imported, with the reason.
+
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
-   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
+   `import-fbx`, `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
    `Update-Atmosphere.ps1`, and `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
    again. Never refused: `inspect`, `doctor`, `profiles`, `placements`,
-   `status`, `enfusion` without `--write`, `fetch --dry-run`,
+   `status`, `enfusion` without `--write`, `fetch --dry-run`, `import-fbx --check`,
    `Remove-BiomeBrainImport.ps1 -WhatIf`, `Update-Atmosphere.ps1 -WhatIf`, `gui`.
    ```bash
    biome-brain status --json

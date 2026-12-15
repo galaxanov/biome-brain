@@ -246,7 +246,7 @@ def test_the_plugin_imports_the_lines_with_their_width():
     # width: only before fq: (fq runs to the line's end), and RoadWidth on the generator
     assert 'int wi = t.IndexOf("width: ");' in src and "wi < fq" in src
     assert 'SetVariableValue(gen, null, "RoadWidth", w)' in src
-    assert src.count("CreateRoad(name, prefab, width, origin, pts, layerId, generators)") == 2
+    assert src.count("CreateRoad(name, prefab, width, origin, pts, layerId, generators, flush)") == 2
 
 
 def test_a_crossing_road_split_at_the_highway_opens_the_centre_too(tmp_path):

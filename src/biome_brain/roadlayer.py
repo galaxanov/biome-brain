@@ -1021,7 +1021,8 @@ def _spline_entity(name: str, head: str, chunk: list[dict]) -> str:
 
 def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
                       *, ref_csv_path: str | None = None, debug: bool = False,
-                      guardrails: bool = True, stripes=None) -> dict:
+                      guardrails: bool = True, stripes=None,
+                      bridges: dict | None = None) -> dict:
     """Write `roads.layer` (and an optional reference CSV) from road LINES in the
     grid CRS (as `roads.load_roads` returns). Returns a report dict with counts,
     the output files, and how many splines were skipped or chunked. With
@@ -1031,7 +1032,14 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     road_markings.layer beside it holds the painted lines of the striped
     roads (ROAD_STRIPES, with a profile's output.road_stripes as `stripes`);
     a striped class may take another generator and RoadWidth (`width:` on
-    its roads.layer line)."""
+    its roads.layer line).
+
+    `bridges` (bridges.settings of the profile; None = off): a bridge way over a
+    gap gets a straight deck spline marked `bridge: deck`, and objects/bridges.csv.
+    A deck gets no painted lines: the stock deck carries its own asphalt (no
+    centre line), and a line spline on it would lie in the deck's plane."""
+    from . import bridges as bridgemod
+    planner = bridgemod.Planner(bridges, dem, area) if bridges else None
     report = {"counts": {"roads": 0, "trails": 0, "splines": 0},
               "files": {}, "skipped": 0, "chunked": 0,
               "markings": {"roads": 0, "lines": 0, "length_m": 0.0}}
@@ -1045,6 +1053,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         _write_markings(markings_path, [])
         report["files"]["roads.layer"] = os.path.basename(out_path)
         report["files"][MARKINGS_FILE] = MARKINGS_FILE
+        bridgemod.finish(planner, report, out_path, ref_csv_path)
         if ref_csv_path and guardrails:       # no roads: no rails either
             report["guardrails"] = _guardrails(out_path, dem, area, ref_csv_path)
         return report
@@ -1085,35 +1094,64 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
         x, z = pt[0], pt[1]
         return min(x, z, size_x - x, size_z - z) <= 0.5
 
+    # every line clipped to the map; a road whose texture carries its own lines
+    # stops at a striped road's asphalt edge (a bridge way keeps its ends: its
+    # deck is laid on the way as mapped)
+    geoms = []
     for rno, (_, row) in enumerate(roads_gdf.iterrows()):
-        hw = str(row.get("highway", "") or "")
-        tag = tag_for_highway(hw)
-        spec = table.get(hw)
-        prefab, gen_width = road_generator(hw, table)
-        fq = fully_qualified_road_prefab(prefab) or ""
-        bridge = int(_is_bridge(row.get("bridge")))
-        level = _grade_separated(row)
-        lines = stripe_lines(spec, prefab, gen_width, _oneway(row.get("oneway"))) if spec else []
         geom = row.geometry
         if geom is None or geom.is_empty:
+            geoms.append(None)
             continue
         geom = geom.intersection(inside)
-        if prefab in BAKED_LINE_PREFABS and others:
-            # its own painted lines stop at a striped road's asphalt edge
+        prefab = road_generator(str(row.get("highway", "") or ""), table)[0]
+        if prefab in BAKED_LINE_PREFABS and others and not (
+                planner and _is_bridge(row.get("bridge"))):
             striped = [w for r, w in others if r != rno and w.cls is not None]
             if striped:
                 parts = [trim_at_striped(LineString([(x - left, z - bottom) for x, z, *_ in c]),
                                          striped) for c in _iter_lines(geom) if len(c) >= 2]
                 geom = affinity.translate(shapely.MultiLineString(parts) if len(parts) > 1
                                           else parts[0], left, bottom) if parts else geom
+        geoms.append(geom)
+
+    planned = None
+    if planner:                       # the decks first: they set the ground at their ends
+        planned = iter(planner.plan(bridgemod.road_lines(roads_gdf, area, geoms)))
+        dem = bridgemod.grade_dem(planner.decks, area, dem)
+
+    for rno, (_, row) in enumerate(roads_gdf.iterrows()):
+        hw = str(row.get("highway", "") or "")
+        tag = tag_for_highway(hw)
+        spec = table.get(hw)
+        prefab, gen_width = road_generator(hw, table)
+        fq = fully_qualified_road_prefab(prefab) or ""
+        is_bridge = int(_is_bridge(row.get("bridge")))
+        level = _grade_separated(row)
+        lines = stripe_lines(spec, prefab, gen_width, _oneway(row.get("oneway"))) if spec else []
+        geom = geoms[rno]
+        if geom is None or geom.is_empty:
+            continue
         geom = shapely.segmentize(geom, DENSIFY_M)
+        runs = []                     # (points, deck: None = a whole way, else is it a deck)
         for coords in _iter_lines(geom):
             if len(coords) < 2:
                 continue
-            pts = [{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
-                   for e, n in ((float(c[0]), float(c[1])) for c in coords)]
-            pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
-                                  else MAX_GRADE_ROAD)
+            if planned:               # road, deck, road for a bridge way over a gap (bridges.py)
+                runs += [(pts if deck else
+                          [{**p, "y": _sample_dem(dem, area, p["x"] + left, p["z"] + bottom)}
+                           for p in pts], deck) for pts, deck in next(planned)]
+                continue
+            runs.append(([{"x": e - left, "y": _sample_dem(dem, area, e, n), "z": n - bottom}
+                          for e, n in ((float(c[0]), float(c[1])) for c in coords)], None))
+        for pts, deck in runs:
+            bridge = is_bridge if deck is None else int(deck)
+            flush = planner.ends(pts) if planner and not deck and len(pts) > 1 else ""
+            if not deck:
+                pts = _smooth_profile(pts, MAX_GRADE_TRAIL if prefab.startswith("RG_Trail")
+                                      else MAX_GRADE_ROAD)
+                if planner and len(pts) > 1:
+                    pts = planner.meet(pts)
             if hw in FOOT_TRAILS and sum(
                     math.hypot(q["x"] - p["x"], q["z"] - p["z"])
                     for p, q in zip(pts, pts[1:])) < MIN_TRAIL_M:
@@ -1130,28 +1168,36 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
                 report["chunked"] += 1
             first = idx + 1
             pieces = []
-            if lines:
+            # a deck carries no painted line (the stock deck has none; see the doc)
+            mlines = [] if deck else lines
+            if mlines:
                 centre = LineString([(p["x"], p["z"]) for p in pts])
                 near = [w for r, w in others if r != rno]
                 cont = continuations(centre, near, hw)
-                pieces = road_markings(pts, lines,
+                pieces = road_markings(pts, mlines,
                                        _junction_cuts(centre, near, on_edge=on_edge,
                                                       cont=cont, level=level),
                                        continuation_dirs(centre, near, cont))
-            kinds = "+".join(k for k, *_ in lines)
-            # `width:` goes before `fq:`: the plugin reads the prefab to the line's end
-            head = (f'{hw or "road"} | prefab: {prefab}'
-                    + (f" | width: {gen_width:g}" if gen_width else "")
-                    + (f" | fq: {fq}" if fq else ""))
+            kinds = "+".join(k for k, *_ in mlines)
+            # `width:`, `flush:` (the ends at a deck, bridges.Planner.ends) and the
+            # deck mark go before `fq:`: the plugin reads the prefab to the line's end
             for part, chunk in enumerate(chunks):
                 idx += 1
                 name = f"Road_{idx}" + (f"_part{part + 1}" if len(chunks) > 1 else "")
+                here = "+".join(k for k, on in (
+                    ("start", part == 0 and flush in ("start", "both")),
+                    ("end", part == len(chunks) - 1 and flush in ("end", "both"))) if on)
+                head = (f'{hw or "road"} | prefab: {prefab}'
+                        + (f" | {bridgemod.MARK}" if deck else "")
+                        + (f" | flush: {here}" if here else "")
+                        + (f" | width: {gen_width:g}" if gen_width else "")
+                        + (f" | fq: {fq}" if fq else ""))
                 entities.append(_spline_entity(name, head, chunk))
                 report["counts"]["splines"] += 1
                 csv_rows.append(f'{idx},{hw},{tag["surface"]},{tag["width"]},'
                                 f'{prefab},{fq},{len(chunk)},'
                                 f'{f"{gen_width:g}" if gen_width else ""},{kinds},{bridge}')
-            if lines:
+            if mlines:
                 report["markings"]["roads"] += 1
             count = {}
             for kind, paint, _off, width, mpts in pieces:
@@ -1177,6 +1223,7 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
     _write_markings(markings_path, marks)
     report["files"][MARKINGS_FILE] = MARKINGS_FILE
     report["markings"]["length_m"] = round(report["markings"]["length_m"], 1)
+    bridgemod.finish(planner, report, out_path, ref_csv_path)
 
     if ref_csv_path:
         os.makedirs(os.path.dirname(os.path.abspath(ref_csv_path)), exist_ok=True)
@@ -1302,6 +1349,33 @@ RIVER_ROCK_MAX = 4000
 # outer edge is ragged: it wanders between RIPARIAN_RAGGED times the width.
 RIPARIAN_M = {"river": 7.0, "canal": 0.0, "stream": 6.0}
 RIPARIAN_RAGGED = (0.55, 1.35)
+# Culverts. Where a waterway crosses or runs onto a road of roads.layer (not a
+# foot trail or a track: those ford the creek), the water passes under the road
+# as through a culvert: its spline is cut in two, open over the road's drawn
+# half width plus CULVERT_MARGIN_M on each side (or more, so the edge of a wide
+# water ribbon stays CULVERT_SHOULDER_M off the road; each piece keeps its flow
+# direction, bed heights and 4-12 m points; pieces under CULVERT_MIN_PIECE_M
+# go), and the road bed (drawn half width plus CULVERT_SHOULDER_M) gets no
+# pebble paint, no boulder and no channel cut: the ground there stays as the
+# road was laid on it. A bridge deck (bridges.py: a spline marked `bridge:
+# deck`, laid with the game's concrete bridge on piers) is a real bridge: the
+# water flows under it whole, its channel cut, pebbles and boulders kept, and
+# its spline gives no road bed (the approach roads at its ends do, as any
+# road). A mapped bridge with no deck whose spline stands BRIDGE_DECK_UP_M or
+# more over the water is left alone too, and so is any mapped bridge over a
+# river with no deck (its road is not lifted: cut, it would read as a dam
+# across the river). Only the stretch of water that holds
+# a crossing, or that ends on the road (a creek running onto it), is opened:
+# where a waterway only runs beside a road its spline stays whole, and the road
+# bed still gets no cut, pebbles or boulders.
+CULVERT_MARGIN_M = 3.0
+DECK_MARK = "| bridge: deck"      # bridges.MARK on a roads.layer line
+DECK_HALF_M = 5.0                 # bridges.DECK_HALF_WIDTH_M: the stock deck, 10 m wide
+DECK_CLEAR_M = 1.0                # road_corridors: no tree or bush this much past its edge
+CULVERT_SHOULDER_M = 1.5
+CULVERT_MIN_PIECE_M = 15.0
+BRIDGE_DECK_UP_M = 2.0
+FORD_CLASSES = FOOT_TRAILS | {"track"}
 RIVER_ROCKS = (("PLACEHOLDER_ROCK_A", 0.5), ("PLACEHOLDER_ROCK_B", 0.4),
                ("PLACEHOLDER_ROCK_C", 0.10))     # C, the big boulder: now and then
 
@@ -1855,12 +1929,15 @@ def _water_polygon(channels: list):
     return shapely.unary_union(parts) if parts else None
 
 
-def write_water_polygon(channels: list, path: str) -> bool:
+def write_water_polygon(channels: list, path: str, minus=None) -> bool:
     """rivers_water.geojson (see RIVER_WATER_FILE); removes a stale one when
-    there is no river water. True when written."""
+    there is no river water. `minus`: a polygon (the road beds over culverts)
+    taken out of it. True when written."""
     import json
     from shapely.geometry import mapping
     poly = _water_polygon(channels)
+    if poly is not None and minus is not None and not minus.is_empty:
+        poly = poly.difference(minus)
     if poly is None or poly.is_empty:
         if os.path.exists(path):
             os.remove(path)
@@ -1888,7 +1965,10 @@ def road_corridors(layer_path: str, *, margin_m: float = 1.0):
     """The roads and trails of a roads.layer as one polygon in local metres: each
     spline buffered by half its highway width plus margin_m. None if the file
     is missing or has no roads. Forest outlines are cut by it, so no tree stands
-    on a road; the margin is small so that trees still crowd the verge."""
+    on a road; the margin is small so that trees still crowd the verge. A
+    bridge deck (DECK_MARK) is as wide as the stock deck plus DECK_CLEAR_M:
+    at its ends the ground lies just under it, and the outlines' 2 m steps
+    reached 0.1 m into its edge (scrub growing through the deck)."""
     import re
     import shapely
     from shapely.geometry import LineString
@@ -1896,7 +1976,10 @@ def road_corridors(layer_path: str, *, margin_m: float = 1.0):
     for head, pts in _layer_splines(layer_path):
         m = re.search(r"// (\S+) \| prefab", head)
         tag = tag_for_highway(m.group(1) if m else "")
-        parts.append(LineString(pts).buffer(float(tag["width"]) / 2 + margin_m))
+        half = float(tag["width"]) / 2
+        if DECK_MARK in head:
+            half = max(half, DECK_HALF_M + DECK_CLEAR_M)
+        parts.append(LineString(pts).buffer(half + margin_m))
     return shapely.unary_union(parts) if parts else None
 
 
@@ -2023,18 +2106,195 @@ def riparian_strip(layer_path: str, veg=None, bounds=None):
     return None if out is None or out.is_empty else out
 
 
+def road_bed_half(head: str) -> float:
+    """Half the width a roads.layer line is drawn at: its `width:` (the
+    RoadWidth the plugin sets), else its asphalt generator's stock RoadWidth,
+    else (gravel, dirt) its class width; never under half the class width."""
+    import re
+    m = re.search(r"// (\S+) \| prefab", head)
+    tag = tag_for_highway(m.group(1) if m else "")
+    pm = re.search(r"\| prefab: (\S+)", head)
+    wm = re.search(r"\| width: ([\d.]+)", head)
+    prefab = pm.group(1) if pm else tag["prefab"]
+    full = (float(wm.group(1)) if wm else STOCK_ROAD_WIDTH_M.get(prefab, float(tag["width"])))
+    return max(full, float(tag["width"])) / 2
+
+
+def culvert_roads(layer_path: str | None, objects_dir: str | None = None) -> list[dict]:
+    """The roads of a roads.layer a waterway passes under (not FORD_CLASSES):
+    per spline its line and points in local metres, drawn half width
+    (road_bed_half) and whether roads_reference.csv marks it a bridge."""
+    import re
+    from shapely.geometry import LineString
+    from .guardrails import _bridge_roads, _splines
+    if not layer_path:
+        return []
+    bridges = _bridge_roads(objects_dir) if objects_dir else set()
+    out = []
+    for head, p in _splines(layer_path):
+        m = re.search(r"// (\S+) \| prefab", head)
+        hw = m.group(1) if m else ""
+        if hw in FORD_CLASSES:
+            continue
+        n = re.match(r"SplineShapeEntity Road_(\d+)", head)
+        s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p[:, [0, 2]], axis=0).T))])
+        out.append({"line": LineString(p[:, [0, 2]]), "y": p[:, 1], "s": s, "hw": hw,
+                    "half": road_bed_half(head),
+                    "bridge": bool(n) and int(n.group(1)) in bridges,
+                    "deck": DECK_MARK in head})
+    return out
+
+
+def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
+                  reach: float = 30.0, water_half: float = 0.0,
+                  kind: str = "stream") -> tuple[list, list]:
+    """([(s0, s1)] stretches of a channel to leave open, merged, for the
+    culvert roads it crosses or runs onto (its water, `water_half` either side
+    of the line, reaching the road bed; see CULVERT_MARGIN_M): only a stretch
+    that holds a crossing or reaches an end of the channel, none where the
+    water only runs beside the road; and the beds of the culvert roads within
+    `reach` of it (the cut there is undone) as polygons clipped to that reach.
+    A bridge left alone (high enough, or any mapped bridge over a `river`)
+    gives neither."""
+    import shapely
+    from shapely.geometry import LineString, Point
+    xz = np.array([[p["x"], p["z"]] for p in pts], float)
+    river = LineString(xz)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
+    y = np.array([p["y"] for p in pts], float)
+    gaps, beds = [], []
+    if len(roads) > 8:                # a big map: only the roads near this channel
+        tree = shapely.STRtree([r["line"] for r in roads])
+        near = tree.query(river, predicate="dwithin", distance=reach)
+        roads = [roads[i] for i in sorted(near)]
+    for r in roads:
+        d = river.distance(r["line"])
+        if d > reach:
+            continue
+        if r.get("deck"):             # on its piers, over the water: it flows under
+            if d <= r["half"] + CULVERT_SHOULDER_M + water_half:
+                counts["decks_over"] = counts.get("decks_over", 0) + 1
+            continue
+        bed = r["line"].buffer(r["half"] + CULVERT_SHOULDER_M).intersection(river.buffer(reach))
+        if d > r["half"] + CULVERT_SHOULDER_M + water_half:
+            beds.append(bed)          # beside the road: its banks keep off the bed
+            continue
+        cross = shapely.get_coordinates(river.intersection(r["line"]))
+        if r["bridge"]:
+            deck = [float(np.interp(r["line"].project(Point(c)), r["s"], r["y"])
+                          - np.interp(river.project(Point(c)), s, y)) for c in cross]
+            if kind == "river" or not deck or max(deck) >= BRIDGE_DECK_UP_M:
+                counts["bridges_left"] = counts.get("bridges_left", 0) + 1
+                continue
+            counts["bridges_cut"] = counts.get("bridges_cut", 0) + 1
+        sx = sorted(river.project(Point(c)) for c in cross)
+        found = []
+        for g in shapely.get_parts(river.intersection(
+                r["line"].buffer(r["half"] + max(CULVERT_MARGIN_M,
+                                                 CULVERT_SHOULDER_M + water_half)))):
+            ss = [river.project(Point(c)) for c in shapely.get_coordinates(g)]
+            if not ss:
+                continue
+            a, b = min(ss), max(ss)
+            # a crossing in it, or the channel ends in it: else only beside
+            if any(a - 1e-6 <= v <= b + 1e-6 for v in sx) or a <= 1e-6 or b >= s[-1] - 1e-6:
+                found.append((a, b))
+        key = "crossings" if len(cross) else ("touches" if found else "beside")
+        counts[key] = counts.get(key, 0) + 1
+        gaps += found
+        beds.append(bed)
+    gaps.sort()
+    merged = []
+    for a, b in gaps:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged, beds
+
+
+def _cut_reach(pts: list[dict], widths: np.ndarray, gaps: list,
+               counts: dict | None = None) -> list[tuple]:
+    """The pieces of a channel left between its culvert gaps: [(points,
+    widths)], each in flow direction with its bed heights, an end point added
+    at a gap's edge where that leaves no segment under SPLINE_SEG_MIN_M (else
+    the piece ends at its last point before the gap), pieces under
+    CULVERT_MIN_PIECE_M left out (counted in counts["pieces_left_out"])."""
+    if not gaps:
+        return [(pts, widths)]
+    xz = np.array([[p["x"], p["z"]] for p in pts], float)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xz, axis=0).T))])
+    widths = np.asarray(widths, float)
+
+    def at(v):
+        j = min(int(np.searchsorted(s, v, side="right")) - 1, len(s) - 2)
+        f = (v - s[j]) / max(s[j + 1] - s[j], 1e-9)
+        q = {k: pts[j][k] + f * (pts[j + 1][k] - pts[j][k]) for k in ("x", "y", "z")}
+        return q, widths[j] + f * (widths[j + 1] - widths[j])
+
+    keep, lo = [], 0.0
+    for a, b in gaps:
+        keep.append((lo, a))
+        lo = b
+    keep.append((lo, s[-1]))
+    out = []
+    for a, b in keep:
+        if b - a <= 1e-6:
+            continue                  # the channel starts or ends in the gap
+        if b - a < CULVERT_MIN_PIECE_M:
+            if counts is not None:
+                counts["pieces_left_out"] = counts.get("pieces_left_out", 0) + 1
+            continue
+        idx = [i for i in range(len(pts)) if a - 1e-6 <= s[i] <= b + 1e-6]
+        piece = [(pts[i], widths[i], s[i]) for i in idx]
+        if a > 1e-6 and (not piece or piece[0][2] - a >= SPLINE_SEG_MIN_M):
+            q, w = at(a)
+            piece.insert(0, (q, w, a))
+        if b < s[-1] - 1e-6 and (not piece or b - piece[-1][2] >= SPLINE_SEG_MIN_M):
+            q, w = at(b)
+            piece.append((q, w, b))
+        if len(piece) < 2 or piece[-1][2] - piece[0][2] < CULVERT_MIN_PIECE_M:
+            if counts is not None:
+                counts["pieces_left_out"] = counts.get("pieces_left_out", 0) + 1
+            continue
+        out.append(([p for p, _w, _s in piece], np.array([w for _p, w, _s in piece])))
+    return out
+
+
+def _cells_in(poly, area: TerrainArea):
+    """(r0, r1, c0, c1, mask) of the grid cells whose centres lie in `poly`
+    (local metres), over its bounding window; nothing off the grid."""
+    import shapely
+    cell = float(area.cell_m)
+    x0, z0, x1, z1 = poly.bounds
+    c0, c1 = max(0, int(x0 / cell)), min(area.cols, int(x1 / cell) + 1)
+    r0, r1 = max(0, area.rows - 1 - int(z1 / cell)), min(area.rows, area.rows - int(z0 / cell))
+    if c1 <= c0 or r1 <= r0:
+        return None
+    cc, rr = np.meshgrid(np.arange(c0, c1), np.arange(r0, r1))
+    return r0, r1, c0, c1, shapely.contains_xy(poly, (cc + 0.5) * cell, (area.rows - rr - 0.5) * cell)
+
+
 def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: str,
                        *, debug: bool = False, carve_asc: str | None = None,
-                       rocks_csv: str | None = None, handoff: str | None = None) -> dict:
+                       rocks_csv: str | None = None, handoff: str | None = None,
+                       roads_layer: str | None = None) -> dict:
     """Write `rivers.layer` from waterway LINES in the grid CRS (a `kind` column
     holds the OSM waterway value). With `carve_asc` (the bundle's
     heightmap.asc), the channels are also cut into it (carve_channels) and its
     heightmap.tif twin rewritten. With `rocks_csv`, boulders in and beside the
     channels (river_rocks); with `handoff` (a bundle's handoff folder), the
     pebble riverbed is added to its terrain paint (write_riverbed_surface).
-    Returns a report dict."""
+    With `roads_layer` (this build's roads.layer), the water passes under its
+    roads through culverts (CULVERT_MARGIN_M). Returns a report dict."""
     report = {"counts": {"rivers": 0, "splines": 0}, "files": {}, "skipped": 0}
     channels = []
+    roads = culvert_roads(roads_layer, os.path.join(os.path.dirname(os.path.abspath(out_path)),
+                                                    "objects")) if roads_layer else []
+    culv = {"crossings": 0, "touches": 0, "beside": 0, "bridges_left": 0, "bridges_cut": 0,
+            "decks_over": 0,
+            "pieces_left_out": 0}
+    beds: list = []
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     entities: list[str] = []
     if lines_gdf is not None and len(lines_gdf):
@@ -2093,11 +2353,25 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                         rw = np.maximum(rw, float(area.cell_m))
                         depth = STREAM_WET_DEPTH_M
                         water_m = 1.0
-                    channels.append((pts[first:last + 1], rw, depth, kind))
-                    start = 0
-                    for chunk in _chunk(pts[first:last + 1]):
-                        pieces.append((chunk, rw[start:start + len(chunk)], wet, water_m))
-                        start += len(chunk) - 1        # chunks share their end point
+                    parts = [(pts[first:last + 1], rw)]
+                    if roads and last > first:
+                        gaps, rbeds = _culvert_gaps(
+                            pts[first:last + 1], roads, culv,
+                            reach=float(np.max(rw)) / 2 + RIVER_BANK_M
+                            + max(RIVER_BAR_M.values()) + 2.0,
+                            water_half=(float(np.max(rw)) + RIVER_RIBBON_MARGIN_M) / 2,
+                            kind=kind)
+                        beds += rbeds
+                        if gaps:
+                            parts = _cut_reach(pts[first:last + 1], rw, gaps, culv)
+                            culv["gap_m"] = round(culv.get("gap_m", 0.0)
+                                                  + sum(b - a for a, b in gaps), 1)
+                    for ppts, prw in parts:
+                        channels.append((ppts, prw, depth, kind))
+                        start = 0
+                        for chunk in _chunk(ppts):
+                            pieces.append((chunk, prw[start:start + len(chunk)], wet, water_m))
+                            start += len(chunk) - 1    # chunks share their end point
                 for chunk, cw, wet, water_m in pieces:
                     idx += 1
                     o = chunk[0]
@@ -2127,8 +2401,18 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
         f.write(_RIVER_HEADER + ("\n" + "\n".join(entities) + "\n" if entities
                                  else "// No rivers or streams in this area.\n"))
     report["files"]["rivers.layer"] = os.path.basename(out_path)
+    bed_cells = []                    # the road beds the water passes under, as grid windows
+    if beds:
+        import shapely
+        beds = shapely.unary_union(beds)
+        bed_cells = [w for w in (_cells_in(g, area) for g in shapely.get_parts(beds)
+                                 if not g.is_empty) if w is not None]
+    else:
+        beds = None
+    if roads:
+        report["culverts"] = culv
     if write_water_polygon(channels, os.path.join(os.path.dirname(os.path.abspath(out_path)),
-                                                  RIVER_WATER_FILE)):
+                                                  RIVER_WATER_FILE), minus=beds):
         report["files"][RIVER_WATER_FILE] = RIVER_WATER_FILE
     if carve_asc and channels and os.path.exists(carve_asc):
         tif = os.path.splitext(carve_asc)[0] + ".tif"
@@ -2146,6 +2430,8 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
             if ground.shape == dem.shape:
                 before = ground.copy()
                 carve_channels(channels, area, dem, ground, inplace=True)
+                for r0, r1, c0, c1, m in bed_cells:   # no cut under a road
+                    ground[r0:r1, c0:c1][m] = before[r0:r1, c0:c1][m]
                 np.subtract(before, ground, out=before)
                 report["carve"] = {"cells": int((before > 0.005).sum()),
                                    "deepest_m": round(float(before.max()), 2)}
@@ -2161,6 +2447,8 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
             ground[~np.isfinite(ground)] = area.nodata
             if ground.shape == dem.shape:
                 carved = carve_channels(channels, area, dem, ground)
+                for r0, r1, c0, c1, m in bed_cells:   # no cut under a road
+                    carved[r0:r1, c0:c1][m] = ground[r0:r1, c0:c1][m]
                 cut = ground - carved
                 report["carve"] = {"cells": int((cut > 0.005).sum()),
                                    "deepest_m": round(float(cut.max()), 2)}
@@ -2168,11 +2456,18 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
     if rocks_csv:
         from .objects import write_object_csv
         rocks = river_rocks(channels, area, dem)
+        if beds is not None and rocks:
+            import shapely
+            on = shapely.contains_xy(beds, [r["x"] for r in rocks], [r["z"] for r in rocks])
+            culv["rocks_left_out"] = int(on.sum())
+            rocks = [r for r, o in zip(rocks, on) if not o]
         write_object_csv(rocks, rocks_csv)
         report["counts"]["rocks"] = len(rocks)
         report["files"]["rocks.csv"] = os.path.basename(rocks_csv)
     if handoff and channels:
         bed = riverbed_mask(channels, area, dem)
+        for r0, r1, c0, c1, m in bed_cells:           # no pebbles on a road
+            bed[r0:r1, c0:c1][m] = False
         if write_riverbed_surface(bed, handoff):
             report["counts"]["riverbed_cells"] = int(bed.sum())
     if debug:
@@ -2182,5 +2477,9 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
               + (f"; carved {report['carve']['cells']} cells, deepest "
                  f"{report['carve']['deepest_m']} m" if "carve" in report else "")
               + (f"; {c['rocks']} boulders" if "rocks" in c else "")
-              + (f"; {c['riverbed_cells']} pebble cells" if "riverbed_cells" in c else ""))
+              + (f"; {c['riverbed_cells']} pebble cells" if "riverbed_cells" in c else "")
+              + (f"; culverts under {culv['crossings']} road crossings"
+                 f" ({culv['touches']} touching, {culv['beside']} beside,"
+                 f" {culv['bridges_left']} bridges left, {culv['decks_over']} under decks)"
+                 if "culverts" in report else ""))
     return report

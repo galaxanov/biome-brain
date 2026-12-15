@@ -351,6 +351,9 @@ def _tile_landcover(reg, tile_area: TerrainArea, profile, vectors: dict) -> bool
     reg["understory_clear"] = under
     if "road_bed" in carve:
         reg["road_bed"] = carve["road_bed"]
+        from . import bridges
+        bridges.clear_beds(reg["road_bed"], vectors.get("highway"), reg["dem"], tile_area,
+                           bridges.settings(getattr(profile, "output", None)))
     if "building" in carve:
         reg["buildings"] = carve["building"]      # footprint mask, for the preview
     return has_veg

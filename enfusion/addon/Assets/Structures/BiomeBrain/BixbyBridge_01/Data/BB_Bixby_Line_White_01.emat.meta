@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B1B5B7A1C0DE0005}Assets/Structures/BiomeBrain/BixbyBridge_01/Data/BB_Bixby_Line_White_01.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

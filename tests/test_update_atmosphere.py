@@ -164,3 +164,16 @@ def test_refused_while_a_build_runs(world, holders):
 def test_names_match_the_profiles_names():
     text = open(TOOL, encoding="ascii").read()                       # plain ASCII for PowerShell 5.1
     assert dict(re.findall(r"'(ca-coast-\w+)'\s*=\s*'([^']+)'", text)) == manifest.WEATHER_MACHINES
+
+
+def test_a_bare_terrain_gets_its_physics_preset(world):
+    """Without it the wheels of cars find no ground (seen in the game, 15 Dec 2026)."""
+    layer, addon = world, world.parents[1]
+    with open(layer, "a", encoding="utf-8", newline="") as f:
+        f.write("GenericTerrainEntity Terrain {\n}\n")
+    assert _run(addon).returncode == 0
+    assert 'GenericTerrainEntity Terrain {\n LayerPreset "Terrain"\n}' in _text(layer).replace("\r", "")
+    once = _text(layer)
+    assert _run(addon).returncode == 0 and _text(layer) == once
+    src = open(os.path.join(ROOT, "enfusion/scripts/WorkbenchGame/BiomeBrain/BB_ImportBundlePlugin.c"), encoding="utf-8").read()
+    assert '"LayerPreset", "Terrain"' in src                     # and every import sets it

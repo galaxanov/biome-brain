@@ -154,6 +154,7 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 		{
 			features.ImportRoads(dir + "/roads.layer", layerId);
 			features.ImportRoadMarkings(dir + "/road_markings.layer", layerId);
+			features.ImportBridges(dir + "/objects/bridges.csv", layerId);
 			features.ImportRivers(dir + "/rivers.layer", layerId);
 		}
 		if (m_bVegetation)
@@ -177,7 +178,8 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 			Workbench.Dialog("Biome Brain", "Import finished. Check the log (Log Console) for the self-check, then save the world (Ctrl+S).");
 			// road generators flatten the ground after a frame or two (the editor
 			// kept running behind the dialog); seat the objects on the final ground
-			if (m_bRoads && m_bObjects)
+			// (and the bridges at their heights)
+			if (m_bRoads)
 				features.SettleObjects();
 		}
 		return true;
@@ -224,6 +226,18 @@ class BB_ImportBundlePlugin : WorldEditorPlugin
 				api.SetVariableValue(terrain, null, "coords", "0 0 0");
 				PrintFormat("[BiomeBrain] moved GenericTerrainEntity from %1 to 0,0,0", pos);
 			}
+		}
+		// the physics layers every stock terrain has (GenericTerrain_Default.et). A
+		// bare GenericTerrainEntity has none: people stand on it, but the wheels
+		// of vehicles find no ground and no car can drive.
+		string preset;
+		terrain.Get("LayerPreset", preset);
+		if (preset.IsEmpty())
+		{
+			if (api.SetVariableValue(terrain, null, "LayerPreset", "Terrain"))
+				Print("[BiomeBrain] terrain: LayerPreset set to Terrain (vehicles can drive)");
+			else
+				Print("[BiomeBrain] terrain: could not set LayerPreset to Terrain: vehicles will not drive", LogLevel.WARNING);
 		}
 		api.EndEntityAction("Biome Brain terrain entity");
 		api.SetEntitySelection(terrain);

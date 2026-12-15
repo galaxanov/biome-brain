@@ -4,7 +4,8 @@ Build: run (one window -> bundle), run-full (big map, tile by tile),
 bundle-full (Enfusion bundle after run-full). Bundle tools: enfusion
 (import sheet; --write rewrites the vegetation outlines), trees (re-place
 satellite trees), objects (re-pick building, fence and pole models). Check:
-profiles, doctor, status, placements (hand-placed object site files). Data: inspect, fetch, build-dem, lidar-canopy.
+profiles, doctor, status, placements (hand-placed object site files).
+Workbench: import-fbx (models and animations). Data: inspect, fetch, build-dem, lidar-canopy.
 Front ends: gui (web control panel), wizard (terminal).
 Add --help to any command for its flags. README.md is for people,
 AGENTS.md for scripts and agents.
@@ -208,6 +209,14 @@ def main(argv: list[str] | None = None) -> int:
     p_lid.add_argument("--depth", type=int, default=10,
                        help="octree depth to read (10 = about 1.4 m point spacing)")
     p_lid.add_argument("--workers", type=int, default=16)
+    p_fbx = sub.add_parser("import-fbx",
+                           help="Import .fbx files of an addon into the running Workbench, as a model "
+                                "or an animation: the file itself says which, so Workbench does not ask")
+    p_fbx.add_argument("files", nargs="+", help=".fbx files inside the addon Workbench has open")
+    p_fbx.add_argument("--as", dest="kind", choices=("model", "animation"), default=None,
+                       help="for a file that holds both (or whose content does not tell)")
+    p_fbx.add_argument("--check", action="store_true",
+                       help="only say what each file would be imported as (nothing is written)")
     p_gui = sub.add_parser("gui", help="Launch the local web GUI (control panel in your browser)")
     p_gui.add_argument("--out", default="out", help="output root directory (default: out/)")
     p_gui.add_argument("--profiles", default=None, help="profiles directory (default: ./profiles)")
@@ -280,6 +289,11 @@ def _lock_plan(args) -> tuple[str, str, dict] | None:
             "out_dir": b, "bundle": os.path.basename(b)}
     if c == "fetch" and not args.dry_run:
         return "fetch", f"Fetch data: {args.dest}", {"out_dir": os.path.abspath(args.dest)}
+    if c == "import-fbx" and not args.check:
+        one = os.path.basename(args.files[0])
+        more = f" and {len(args.files) - 1} more" if len(args.files) > 1 else ""
+        return "import_fbx", f"Import models: {one}{more}", {
+            "out_dir": os.path.dirname(os.path.abspath(args.files[0]))}
     if c in ("build-dem", "lidar-canopy"):
         o = os.path.abspath(args.out)
         what = "Build DEM" if c == "build-dem" else "Lidar canopy"
@@ -364,6 +378,19 @@ def _dispatch(args, parser) -> int:
             print(f"placements: {res['files']} files, {res['rows']} rows, "
                   f"{res['errors']} errors, {res['warnings']} warnings")
         return 1 if res["errors"] else 0
+    if args.cmd == "import-fbx":
+        from . import fbximport
+        try:
+            if args.check:
+                for p in args.files:
+                    n = os.path.basename(p)
+                    print(f"{n}: {fbximport.choose(fbximport.read(p), args.kind, n)}")
+            else:
+                fbximport.import_files(args.files, args.kind)
+        except (fbximport.FbxError, OSError) as e:
+            print(f"import-fbx: {e}", file=sys.stderr)
+            return 1
+        return 0
     if args.cmd == "fetch":
         import yaml
         from .fetch import fetch
