@@ -367,10 +367,31 @@ def _profile_part(profile) -> dict:
     entries = {MAPPING_ALIASES.get(k, k): dict(v)
                for k, v in (p.get("mapping") or {}).items() if isinstance(v, dict)}
     settings = dict(p.get("settings") or {})
-    for key in ("power_wires", "building_entity_budget"):
+    for key in ("power_wires", "building_entity_budget", "town"):
         if key in p:
             settings[key] = p[key]
     return {"mapping": entries, "settings": settings}
+
+
+def _town_entries(mapping, part) -> None:
+    """A town profile (output.objects.town) adds the town catalogue's
+    `town_<kind>` lists to the mapping (town.py); no other profile has them."""
+    if (part or {}).get("settings", {}).get("town"):
+        from .town import town_defaults
+        for key, entry in town_defaults().items():
+            mapping.setdefault(key, entry)
+
+
+def entity_budget(value):
+    """The building entity budget of a setting: BUILDING_ENTITY_BUDGET when
+    unset, None (no budget) for "none" / "off" / "unlimited", else the number."""
+    if value is None:
+        return BUILDING_ENTITY_BUDGET
+    if isinstance(value, str):
+        if value.strip().lower() in ("none", "off", "unlimited", "no"):
+            return None
+        value = float(value)
+    return value
 
 
 def resolve_mapping(out_dir, profile=None) -> Mapping:
@@ -394,6 +415,7 @@ def resolve_mapping(out_dir, profile=None) -> Mapping:
     old = _read_json(os.path.join(out_dir, MAPPING_FILE), must_parse=True)
     snap = _read_json(os.path.join(out_dir, MAPPING_DEFAULTS_FILE))
     part = _profile_part((snap or {}).get("_profile") if profile is None else profile)
+    _town_entries(mapping, part)
     for key, value in ((old or {}).get("_settings") or {}).items():
         if snap is None or value != (snap.get("_settings") or {}).get(key):
             mapping["_settings"][key] = value
@@ -437,6 +459,7 @@ def write_mapping(mapping, path):
     plus what the profile set (see MAPPING_DEFAULTS_FILE and resolve_mapping)."""
     part = _profile_part(getattr(mapping, "profile", None))
     snap = default_mapping()
+    _town_entries(snap, part)
     for key, entry in part["mapping"].items():
         snap[key] = dict(entry)
     snap["_settings"].update(part["settings"])
@@ -881,14 +904,17 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
     a _Roads) is fitted again inside its own outline. `notes` (a dict) gets
     the counts: `plainer`, `refitted`."""
     mapping = mapping or DEFAULT_MAPPING
-    budget = BUILDING_ENTITY_BUDGET if budget is None else budget
+    budget = entity_budget(budget)
     dropped = {} if dropped is None else dropped
     notes = {} if notes is None else notes
+    town = bool((mapping.get("_settings") or {}).get("town"))
     fps = []
     if gdf is None or len(gdf) == 0:
         return []
     tags = list(gdf["building"]) if "building" in gdf.columns else [None] * len(gdf)
-    for geom, tag in zip(gdf.geometry, tags):
+    roles = list(gdf["role"]) if "role" in gdf.columns else [None] * len(gdf)
+    heights = list(gdf["height_m"]) if "height_m" in gdf.columns else [None] * len(gdf)
+    for geom, tag, role, height in zip(gdf.geometry, tags, roles, heights):
         if geom is None or geom.is_empty:
             continue
         # a MultiPolygon footprint -> use each part
@@ -916,6 +942,14 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
                         "bucket": _bucket_for(area_m2), "long_m": long_m,
                         "short_m": short_m, "bearing": bearing, "hash": hv,
                         "want_house": house})
+            if town:
+                h = height if isinstance(height, (int, float)) and math.isfinite(height) else None
+                fps[-1]["role"] = role if isinstance(role, str) and role else (
+                    "outbuilding" if house is False or area_m2 < 30.0 else "house")
+                fps[-1]["height_m"] = h
+
+    if town:
+        return _town_buildings(fps, area, reg, mapping, budget, dropped, roads, notes)
 
     cands = {key: _candidates(mapping, key) for _hi, key in SIZE_BUCKETS}
 
@@ -928,6 +962,8 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
     picks = [choose(fp) for fp in fps]
     lean_of = [0] * len(fps)
     total = sum(c["nested"] for c in picks)
+    if budget is None:
+        budget = float("inf")
     for stage in (1, 2):
         # over the budget: the models with the most inside them give way
         # first, to the plainest of their kind, then to the plainest at all
@@ -974,6 +1010,46 @@ def building_instances(gdf, area, reg, mapping=None, *, budget=None, exclude=Non
             continue
         out.append(row)
     return out
+
+
+def _town_buildings(fps, area, reg, mapping, budget, dropped, roads, notes):
+    """building_instances for a town profile (town.py): a model per outline
+    by its role, fitted to the outline, a second one where a long or
+    L-shaped outline is left bare. A budget (not "none") leaves the smallest
+    out once it is spent."""
+    from . import town as _town
+    left, bottom, _right, _top = area.bounds
+    picks = _town.town_instances(fps, area, reg, mapping, roads=roads, notes=notes)
+    rows = []
+    for fp, p, part in picks:
+        c = p["model"]
+        e, n = p["pe"], p["pn"]
+        if not _on_map(area, e, n):
+            dropped["off_map"] = dropped.get("off_map", 0) + 1
+            continue
+        rows.append({
+            "prefab": c["prefab"], "kind": "building",
+            "x": e - left, "z": n - bottom, "y": _dem_height(reg, area, e, n),
+            "yaw": p["yaw"], "scale": c["scale"],
+            "area_m2": fp["area_m2"], "bucket": fp["bucket"],
+            "model": stockmodels.short_name(c["prefab"]),
+            "long_m": c["long"], "short_m": c["short"], "bearing": p["brg"],
+            "centre": (p["cx"], p["cy"]), "nested": c["nested"], "house": c["house"],
+            "poly": fp["poly"] if part == 1 else None, "outline": fp["poly"],
+            "role": fp.get("role"), "model_kind": c["kind"], "part": part,
+            "iou": p["iou"], "float_m": p["float_m"], "bury_m": p["bury_m"],
+            "rect": p["rect"], "members": fp.get("members") if part == 1 else None})
+    if budget is not None:
+        total = sum(r["nested"] for r in rows)
+        if total > budget:
+            for r in sorted(rows, key=lambda r: (r["area_m2"], r["part"] == 1, r["x"], r["z"])):
+                if total <= budget:
+                    break
+                r["drop"] = True
+                total -= r["nested"]
+                dropped["over_budget"] = dropped.get("over_budget", 0) + 1
+            rows = [r for r in rows if not r.get("drop")]
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -1966,9 +2042,12 @@ def _footprints(gdf, area):
     with its `building` tag: what buildings.geojson holds and a re-pick reads."""
     import geopandas as gpd
     polys, tags = [], []
+    extra = {}                     # a town source's role and height_m (town.py)
     if gdf is not None and len(gdf):
         col = list(gdf["building"]) if "building" in gdf.columns else [None] * len(gdf)
-        for geom, tag in zip(gdf.geometry, col):
+        more = {k: list(gdf[k]) for k in ("role", "height_m") if k in gdf.columns}
+        extra = {k: [] for k in more}
+        for i, (geom, tag) in enumerate(zip(gdf.geometry, col)):
             if geom is None or geom.is_empty:
                 continue
             for poly in (geom.geoms if geom.geom_type == "MultiPolygon" else [geom]):
@@ -1978,7 +2057,14 @@ def _footprints(gdf, area):
                 if _on_map(area, c.x, c.y):
                     polys.append(poly)
                     tags.append(tag if isinstance(tag, str) else None)
-    return gpd.GeoDataFrame({"building": tags}, geometry=polys, crs=area.crs)
+                    for k, v in more.items():
+                        x = v[i]
+                        if k == "role":
+                            x = x if isinstance(x, str) and x else None
+                        else:
+                            x = float(x) if isinstance(x, (int, float)) and math.isfinite(x) else None
+                        extra[k].append(x)
+    return gpd.GeoDataFrame({"building": tags, **extra}, geometry=polys, crs=area.crs)
 
 
 def write_objects_geojson(footprints, instances, path):
@@ -1989,8 +2075,14 @@ def write_objects_geojson(footprints, instances, path):
         with open(path, "w") as f:
             json.dump({"type": "FeatureCollection", "features": []}, f)
         return path
-    by_poly = {it["poly"].wkb: it for it in instances if it.get("poly") is not None}
-    g = footprints[["building", "geometry"]].copy()
+    by_poly = {}
+    for it in instances:
+        if it.get("poly") is not None:
+            by_poly[it["poly"].wkb] = it
+            for m in it.get("members") or ():  # a town footprint of two outlines (town.py)
+                by_poly[m.wkb] = it
+    keep = [k for k in ("building", "role", "height_m") if k in footprints.columns]
+    g = footprints[keep + ["geometry"]].copy()
     hit = [by_poly.get(p.wkb) for p in g.geometry]
     g["obj_class"] = "building"
     g["placed"] = [it is not None for it in hit]
@@ -2000,6 +2092,11 @@ def write_objects_geojson(footprints, instances, path):
     g["yaw"] = [round(it["yaw"], 2) if it else None for it in hit]
     g["world_x"] = [round(it["x"], 2) if it else None for it in hit]
     g["world_z"] = [round(it["z"], 2) if it else None for it in hit]
+    second = {it["outline"].wkb: it for it in instances
+              if it.get("part") == 2 and it.get("outline") is not None}
+    if second:                         # a town outline's second model (town.py)
+        g["model2"] = [second[p.wkb]["model"] if p.wkb in second else None
+                       for p in g.geometry]
     _geojson_if_changed(g.to_crs("EPSG:4326"), path)
     return path
 
@@ -2243,6 +2340,8 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
             models[it["model"]] = models.get(it["model"], 0) + 1
         report["models"] = dict(sorted(models.items(), key=lambda kv: -kv[1]))
         report["nested_entities"] = sum(it["nested"] for it in binst)
+        if any("role" in it for it in binst):
+            report["town"] = _town_report(binst)
         report["dropped"] = dropped
         all_inst += binst
     else:
@@ -2355,6 +2454,37 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     return report
 
 
+def _town_report(rows) -> dict:
+    """The counts of a town pick (town.py) for report.json."""
+    from collections import Counter
+
+    def q(vals):
+        if not vals:
+            return None
+        v = sorted(vals)
+        return [round(v[min(len(v) - 1, int(f * len(v)))], 3) for f in (0.05, 0.25, 0.5, 0.75, 0.95)]
+    first = [r for r in rows if r.get("part") == 1]
+    fill = [r["rect"].intersection(r["outline"]).area / r["outline"].area for r in first]
+    # with the second models: the outline's share under any model
+    by_outline = {}
+    for r in rows:
+        by_outline.setdefault(r["outline"].wkb, (r["outline"], []))[1].append(r["rect"])
+    import shapely
+    fill_all = [shapely.unary_union(rs).intersection(o).area / o.area
+                for o, rs in by_outline.values()]
+    return {"roles": dict(Counter(r.get("role") for r in first).most_common()),
+            "model_kinds": dict(Counter(r.get("model_kind") for r in rows).most_common()),
+            "second_models": sum(1 for r in rows if r.get("part") == 2),
+            "fill_first_q05_25_50_75_95": q(fill),
+            "fill_q05_25_50_75_95": q(fill_all),
+            "iou_q05_25_50_75_95": q([r["iou"] for r in first]),
+            "float_m_q05_25_50_75_95": q([r["float_m"] for r in rows]),
+            "bury_m_q05_25_50_75_95": q([r["bury_m"] for r in rows]),
+            "floating_gt_0.1m": sum(1 for r in rows if r["float_m"] > 0.1),
+            "buried_gt_1.2m": sum(1 for r in rows if r["bury_m"] > 1.2),
+            "models_distinct": len({r["model"] for r in rows})}
+
+
 def _kind_col(gdf, col, default):
     """geometry + `kind` from an OSM tag column (None stays None)."""
     import geopandas as gpd
@@ -2393,8 +2523,16 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
     kw = {"cache_dir": cache_dir, "use_osm": use_osm}
 
     used = []
-    src = {"buildings": load_building_footprints(area, source=source, debug=debug,
-                                                 shp_dir=shp_dir, used=used, **kw)}
+    bcfg = (profile.sources or {}).get("buildings") if profile is not None else None
+    if isinstance(bcfg, dict) and bcfg.get("file"):
+        # a town profile's own building file (town.py): footprints, OSM tags,
+        # parcels and heights, read from disk; --objects-source is not used
+        from .town import load_buildings
+        src = {"buildings": load_buildings(area, bcfg, debug=debug)}
+        used.append("file")
+    else:
+        src = {"buildings": load_building_footprints(area, source=source, debug=debug,
+                                                     shp_dir=shp_dir, used=used, **kw)}
     # fences + walls (OSM barriers; Overture and the Geofabrik extract have none)
     barriers = _fetch_osm(area, {"barrier": ["fence", "wall"]}, "barriers",
                           keep_geom="line", **kw)
