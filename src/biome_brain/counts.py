@@ -26,7 +26,7 @@ from .objectrows import read_object_csv
 SQUARE_M = 1024.0
 # the files the plugin imports (BB_Features.c ImportObjects)
 OBJECT_CSVS = ("buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks",
-               "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced")
+               "canyon", "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced")
 LAYERS = (("road_splines", "roads.layer"), ("road_line_splines", "road_markings.layer"),
           ("river_splines", "rivers.layer"))
 NOT_ENTITIES = ("forest_areas",) + tuple(k for k, _f in LAYERS)

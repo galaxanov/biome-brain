@@ -116,6 +116,10 @@ def _present(bundle_dir: str):
         oc = (j.get("objects") or {}).get("outcrops") or {}
         items.append(("Granite outcrops", True,
                       f"objects/outcrops.csv ({oc.get('pieces', '?')} static rocks)"))
+    if has("objects/canyon.csv"):
+        n = ((j.get("tree_budget") or {}).get("canyons") or {}).get("pieces", "?")
+        items.append(("Lush canyon floors", True,
+                      f"objects/canyon.csv ({n} trees, bushes, logs and stones)"))
     items.append(("Lone trees", has("objects/trees.csv"),
                   "objects/trees.csv" if has("objects/trees.csv")
                   else "objects/trees.csv (--features)"))

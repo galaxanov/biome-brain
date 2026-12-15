@@ -67,6 +67,24 @@ sources:
     source: geofabrik
     # tiger: {year: 2024, counties: ["06053"]}       # US public roads, no trails
     # file: {path: roads.shp, class_field: fclass}   # Geofabrik fclass == OSM highway
+    # Roads drawn by hand: their middle lines in the map's CRS. highway is a class
+    # with its surface and width; instead_of names the OSM ways they replace.
+    drawn:
+      # The turnout north of Bixby Creek Bridge is one paved strip behind a guard
+      # rail (Street View, October 2025). OSM has it as the outline of a car park
+      # and a lane beside it, which came out as three thin roads.
+      - name: Bixby Creek Bridge turnout
+        highway: "service:paved:7"
+        instead_of: [906042225, 307224524]
+        line: [[598441.1, 4025814.8], [598432.8, 4025818.2], [598424.6, 4025817.5], [598416.9, 4025818.9],
+               [598410.0, 4025822.2], [598402.9, 4025825.4], [598395.5, 4025828.7], [598388.1, 4025832.1],
+               [598380.7, 4025835.7], [598374.4, 4025838.9], [598369.3, 4025844.2], [598363.9, 4025851.2],
+               [598358.5, 4025860.5]]
+      # Old Coast Road is much wider where it leaves the highway: the north side of its mouth.
+      - name: Old Coast Road mouth
+        highway: "service:dirt:5"
+        line: [[598437.1, 4025817.4], [598444.0, 4025820.5], [598451.5, 4025823.0], [598458.0, 4025825.0],
+               [598467.3, 4025826.2]]
   # OSM infrastructure to carve (water + buildings). Roads come from sources.roads
   # above, so OSM supplies only water + buildings here. Two delivery sources:
   #   source: file     -> a local Geofabrik extract. Fast, no throttle, offline,
@@ -461,7 +479,14 @@ output:
   # grass. true takes the defaults (groundedges.DEFAULTS); a dict overrides
   # them, enabled: false turns one off.
   verge: true
-  cut_bank: true
+  # include: a slope known to be raw soil although the imagery shows it green:
+  # the cut above Highway 1 opposite the Bixby turnout, orange-red and nearly
+  # bare (Street View, October 2025).
+  cut_bank:
+    include:
+      - {x: 598421, y: 4025850, r_m: 18}
+      - {x: 598398, y: 4025861, r_m: 20}
+      - {x: 598374, y: 4025872, r_m: 18}
   creek_fringe: true
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).

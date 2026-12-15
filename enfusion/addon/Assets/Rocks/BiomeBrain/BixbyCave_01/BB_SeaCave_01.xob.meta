@@ -1,0 +1,72 @@
+MetaFileClass {
+ Name "{E8F69E27A04E3DFF}Assets/Rocks/BiomeBrain/BixbyCave_01/BB_SeaCave_01.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{D78D93BAC93EAD49}" {
+     SourceMaterial "BB_SeaCave_Rock_01_B1B5B7A1C0DE0031"
+     AssignedMaterial "{B1B5B7A1C0DE0031}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Rock_01.emat"
+    }
+    MaterialAssignClass "{122DB0234A60E3A1}" {
+     SourceMaterial "BB_SeaCave_Ochre_01_B1B5B7A1C0DE0032"
+     AssignedMaterial "{B1B5B7A1C0DE0032}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Ochre_01.emat"
+    }
+    MaterialAssignClass "{DE2A1081CCE3475F}" {
+     SourceMaterial "BB_SeaCave_Moss_01_B1B5B7A1C0DE0033"
+     AssignedMaterial "{B1B5B7A1C0DE0033}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Moss_01.emat"
+    }
+    MaterialAssignClass "{09E47246F6F782B3}" {
+     SourceMaterial "BB_SeaCave_Inside_01_B1B5B7A1C0DE0034"
+     AssignedMaterial "{B1B5B7A1C0DE0034}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Inside_01.emat"
+    }
+   }
+   MeshParams {
+    MeshParam BB_SeaCave_01 {
+    }
+   }
+   GeometryParams {
+    GeometryParam UTM_BB_SeaCave_01 {
+     LayerPreset "Building"
+     SurfaceProperties {
+      "{D745FD8FC67DB26A}"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UTM_BB_SeaCave_01_FireGeo {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{D745FD8FC67DB26A}"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{43E4B6F6F6CE5C7A}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+   ApplicationVendor "Blender Foundation"
+   ApplicationName "Blender (stable FBX IO)"
+   ApplicationVersion "4.5.10 LTS"
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{6F232222E9ED09D7}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{3B2FC85286256347}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{C9DB239182CE850C}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{2B0A0EB37F3FB8C9}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{90DD9A10942D5583}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

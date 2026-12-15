@@ -507,7 +507,9 @@ class BB_ImportSource : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
-//! Height of every imported object above the terrain under it, per kind.
+//! The floating check (BB_FeatureImporter.CheckGround): per kind how many
+//! imported objects hang over the ground, and the worst places with their
+//! coordinates in <world>.floating.txt beside the world.
 class BB_GroundCheck : NetApiHandler
 {
 	override JsonApiStruct GetRequest()
@@ -527,47 +529,19 @@ class BB_GroundCheck : NetApiHandler
 			resp.Result = "no World Editor API (open a world)";
 			return resp;
 		}
-		map<string, int> count = new map<string, int>();
-		map<string, float> sum = new map<string, float>();
-		map<string, float> worst = new map<string, float>();
-		map<string, string> worstAt = new map<string, string>();
-		map<string, int> off = new map<string, int>();
-		for (int i = 0; i < api.GetEditorEntityCount(); i++)
+		string world, path;
+		api.GetWorldPath(world);
+		if (!Workbench.GetAbsolutePath(world, path, false) || path.IsEmpty())
+			path = "";
+		else
 		{
-			IEntitySource src = api.GetEditorEntity(i);
-			string name = src.GetName();
-			if (!name.StartsWith("BB_Obj_"))
-				continue;
-			array<string> parts = {};
-			name.Split("_", parts, true);
-			string kind = parts[2];
-			vector pos;
-			src.Get("coords", pos);
-			IEntity ent = api.SourceToEntity(src);
-			if (ent)
-				pos = ent.GetOrigin();     // where the engine really has it (coords Y may be terrain-relative)
-			float ground = api.GetTerrainSurfaceY(pos[0], pos[2]);
-			float d = pos[1] - ground;
-			count.Set(kind, count.Get(kind) + 1);
-			sum.Set(kind, sum.Get(kind) + d);
-			if (Math.AbsFloat(d) > 0.5)
-				off.Set(kind, off.Get(kind) + 1);
-			if (Math.AbsFloat(d) > Math.AbsFloat(worst.Get(kind)))
-			{
-				worst.Set(kind, d);
-				vector stored;
-				src.Get("coords", stored);
-				worstAt.Set(kind, string.Format("%1 %2 origin %3 coords %4 ground %5 parent=%6", name, src.GetClassName(), pos, stored, ground, src.GetParent() != null));
-			}
+			if (path.EndsWith(".ent"))
+				path = path.Substring(0, path.Length() - 4);
+			path += ".floating.txt";
 		}
-		string s;
-		foreach (string k, int c : count)
-		{
-			s += string.Format("%1: %2 objects, mean %3 m above ground, %4 off by over 0.5 m, worst %5 m\n", k, c, sum.Get(k) / c, off.Get(k), worst.Get(k));
-			if (worstAt.Contains(k))
-				s += "  worst: " + worstAt.Get(k) + "\n";
-		}
-		resp.Result = s;
+		BB_FeatureImporter features = new BB_FeatureImporter(api);
+		resp.Result = features.CheckGround(path);
+		Print("Biome Brain: " + resp.Result);
 		return resp;
 	}
 }

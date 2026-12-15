@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B1B5B7A1C0DE0031}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Rock_01.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

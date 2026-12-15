@@ -25,12 +25,12 @@ Two steps, like the rest of the object export:
     outbuildings set off the middle (SHIFT_M); one still crowding by more than
     CROWD_KEEP_M2 is left out (`crowded_left_out`).
 
-Ground. The Workbench plugin (BB_Features.c SettleObjects) puts a building's
-pivot halfway between the ground under it and the lowest ground 4 m around
-it. This pick works that seat out on the bundle's heights for every placement
-and keeps the model's foundation (its mesh bottom, `base`) in the ground at
-every corner (no floating corner) and the uphill corners at most BURY_MAX_M
-over the floor; past that it takes the best it has and counts it.
+Ground. This pick seats every placement on the bundle's heights as the
+Workbench plugin will (grounding.seat) and keeps the model's foundation in the
+ground all round (no floating corner) and the uphill side at most BURY_MAX_M
+over the floor; past that it takes the best it has and counts it. A building
+with no front on the street turns round where only that leaves a door one can
+use.
 """
 from __future__ import annotations
 
@@ -104,7 +104,8 @@ NEAR_BEST = 0.05          # placements within this of the best score are equal
 OVERLAP_MAX_M2 = 1.0      # (as objects.OVERLAP_MAX_M2)
 BURY_MAX_M = 1.2          # the ground at an uphill corner may stand this far over the floor
 FLOAT_MAX_M = 0.1         # ... and a corner's ground this far under the foundation
-SETTLE_RADIUS_M = 4.0     # BB_Features.c SettleObjects buildingRadius
+SETTLE_RADIUS_M = 4.0     # for a model without measured feet
+DOOR_COST = 0.05          # a placement with no door one can use scores this much less
 SECOND_MIN_M2 = 30.0      # a part an outline's model leaves uncovered gets a second
 SECOND_MIN_SHARE = 0.2    # model when it is this big and this share of the outline
 SECOND_GAIN = 0.12        # ... and the second model covers this share of the outline more
@@ -390,7 +391,12 @@ class _Ground:
 
     def __init__(self, reg, area):
         self.dem = reg.get("dem")
+        self.local = None
         if self.dem is not None:
+            if hasattr(area, "cell_m"):
+                from .grounding import sampler
+                self.local = sampler(self.dem, area)
+                self.left, self.bottom = area.bounds[:2]
             inv = ~area.transform
             self.a, self.b, self.c, self.d, self.e, self.f = inv.a, inv.b, inv.c, inv.d, inv.e, inv.f
 
@@ -410,8 +416,10 @@ class _Ground:
 def _seat(ground, px, py, corners, base):
     """(float, bury) per placement: how far the lowest corner's ground lies
     under the foundation (positive: the corner floats) and how far the highest
-    corner's ground stands over the floor, the pivot seated as the Workbench
-    plugin seats a building. corners: (k, m, 2) points under the model."""
+    corner's ground stands over the floor, for a model whose feet are not
+    measured (grounding.py seats the others): the pivot halfway between the
+    ground under it and the lowest 4 m around. corners: (k, m, 2) points under
+    the model."""
     g0 = ground(px, py)
     ang = np.arange(8) * math.pi / 4
     rx = px[:, None] + np.cos(ang)[None, :] * SETTLE_RADIUS_M
@@ -422,6 +430,27 @@ def _seat(ground, px, py, corners, base):
     flt = (seat + base) - gc.min(axis=1)
     bury = gc.max(axis=1) - seat
     return flt, bury
+
+
+def _seat_rule(ground, prefabs, px, py, yaws, flt, bury):
+    """(float, bury, a door one can use) per placement by the plugin's own rule
+    (grounding.seat); flt and bury stay for a model that is not measured."""
+    from . import grounding
+    flt, bury, door = np.array(flt, float), np.array(bury, float), np.ones(len(px), bool)
+    if ground.local is None:
+        return flt, bury, door
+    names = np.array(prefabs)
+    for name in set(prefabs):
+        m = grounding.model(name)
+        if m is None or m[0] != "building":
+            continue
+        k = np.nonzero(names == name)[0]
+        x, z, yaw, one = px[k] - ground.left, py[k] - ground.bottom, np.asarray(yaws)[k], np.ones(len(k))
+        s = grounding.seat(*m, ground.local, x, z, yaw, one)
+        flt[k], bury[k] = s.gap, s.bury
+        if len(m[4]):
+            door[k] = grounding.doors_open(m[4], ground.local, x, z, yaw, one, s.y) > 0
+    return flt, bury, door
 
 
 def _yaw_pivot(cx, cy, brg, c, flip):
@@ -744,21 +773,25 @@ def _choose(poly, dims, models, fp, ground, corridor, own_road, overlap, flip, c
     if not pl:
         return None
     # the Workbench seat of each placement
-    px, py, yaws = [], [], []
-    for p in pl:
-        yaw, pe, pn = _yaw_pivot(p["cx"], p["cy"], p["brg"], p["model"], flip)
-        px.append(pe)
-        py.append(pn)
-        yaws.append(yaw)
-    px, py = np.array(px), np.array(py)
+    def stand(turn):
+        yaws, px, py = zip(*(_yaw_pivot(p["cx"], p["cy"], p["brg"], p["model"], turn) for p in pl))
+        return np.array(px), np.array(py), np.array(yaws, float)
+    px, py, yaws = stand(flip)
     corners = np.stack([p["corners"] for p in pl])
     mids = 0.5 * (corners + np.roll(corners, -1, axis=1))
     centre = corners.mean(axis=1, keepdims=True)
     pts = np.concatenate([corners, mids, centre], axis=1)
     base = np.array([p["model"]["base"] for p in pl])
-    flt, bury = _seat(ground, px, py, pts, base)
+    prefabs = [p["model"]["prefab"] for p in pl]
+    flt, bury, door = _seat_rule(ground, prefabs, px, py, yaws, *_seat(ground, px, py, pts, base))
+    if front is None and not door.all():            # the other way round may leave a door free
+        qx, qy, qyaws = stand(flip + 180.0)
+        f2, b2, d2 = _seat_rule(ground, prefabs, qx, qy, qyaws, *_seat(ground, qx, qy, pts, base))
+        turn = d2 & ~door & (f2 <= np.maximum(flt, FLOAT_MAX_M))
+        px, py, yaws, flt, bury, door = (np.where(turn, b, a) for a, b in zip(
+            (px, py, yaws, flt, bury, door), (qx, qy, qyaws, f2, b2, d2)))
     score = sc["iou"] - sc["pen"] - 0.3 * np.maximum(0.0, bury - 0.6) \
-        - 2.0 * np.maximum(0.0, flt - FLOAT_MAX_M)
+        - 2.0 * np.maximum(0.0, flt - FLOAT_MAX_M) - DOOR_COST * ~door
     if second and outline is not None:
         score = score - 0.5 * np.array([p["rect"].difference(outline).area / p["rect"].area
                                         for p in pl])
@@ -780,7 +813,7 @@ def _choose(poly, dims, models, fp, ground, corridor, own_road, overlap, flip, c
 
     def take(k):
         p = pl[k]
-        p.update(yaw=yaws[k], pe=float(px[k]), pn=float(py[k]), float_m=float(flt[k]),
+        p.update(yaw=float(yaws[k]), pe=float(px[k]), pn=float(py[k]), float_m=float(flt[k]),
                  bury_m=float(bury[k]), iou=float(sc["iou"][k]))
         return p
 

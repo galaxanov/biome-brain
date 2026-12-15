@@ -21,7 +21,8 @@
 // key <key> in objects/prefab_mapping.json, and that key's "yaw_offset" is
 // added at import. A key left as a placeholder there falls back to a tested
 // Arma Reforger prefab (DefaultObjectPrefab); rows with no prefab either way
-// are skipped and counted. Y is snapped to the terrain, except in
+// are skipped and counted. Y, pitch and roll come from the live terrain under
+// the model's own feet (BB_Seat.c: one rule for every kind), except in
 // handplaced.csv (objects placed by hand, placements/<profile>/*.csv): a row
 // with a 9th number keeps that height over the ground (its offset, in m; a
 // row's Y is never compared with the live ground, which the road generator
@@ -34,6 +35,8 @@ class BB_FeatureImporter
 	static const string BRIDGE_PREFIX = "BB_Road_Bridge_";
 	static const float ROCK_SINK_M = 0.25;  // rocks.csv boulders (PLACEHOLDER_ROCK_*) sit this deep in the ground
 	static const string HAND_PREFIX = "BB_Obj_handplaced_";
+	static const string ROCK_PREFIX = "BB_Obj_rocks_";       // objects/rocks.csv: boulders, beach props
+	static const string CANYON_PREFIX = "BB_Obj_canyon_";    // objects/canyon.csv: lush canyon floors
 	// outcrops.csv: the CSV's pitch/roll to the entity's angles (X, Z). Not yet
 	// checked in Workbench: a rock on a slope must lean with it; if it leans
 	// against the slope, flip the sign here.
@@ -47,6 +50,7 @@ class BB_FeatureImporter
 	protected ref map<string, float> m_mYawOffset = new map<string, float>();
 	protected int m_iElsewhere;        // features skipped: they belong to another tile
 	protected int m_iSwapped;          // forest generator trees swapped to Californian species
+	protected ref BB_Seat m_Seat;      // the seating rule and the models' feet
 	protected bool m_bWaterWarned;     // the clear river water is missing (said once)
 
 	void BB_FeatureImporter(WorldEditorAPI api)
@@ -98,6 +102,12 @@ class BB_FeatureImporter
 		bool inX = x >= m_fTX0 && (x < m_fTX1 || m_fTX1 >= m_fMapSize);
 		bool inZ = z >= m_fTZ0 && (z < m_fTZ1 || m_fTZ1 >= m_fMapSize);
 		return inX && inZ;
+	}
+
+	//! True if any of the square x0..x1, z0..z1 can be in the current tile.
+	protected bool BlockInTile(float x0, float z0, float x1, float z1)
+	{
+		return x1 >= m_fTX0 && x0 <= m_fTX1 && z1 >= m_fTZ0 && z0 <= m_fTZ1;
 	}
 
 	//! "; N in other tiles" for a tile import's report line.
@@ -161,15 +171,18 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	//! Re-seat every imported object on the terrain as it is now. Road generators
-	//! flatten the ground a frame or more after they are created, so this runs
-	//! again after the plugin's closing dialog and from the NET API (BB_Settle).
-	//! Buildings sit halfway down their footprint slope; everything else sits at
-	//! the ground under its origin. Returns the number moved.
-	int SettleObjects(float buildingRadius = 4.0)
+	//! Seat every imported object on the terrain as it is now, by the one rule of
+	//! BB_Seat.c: no side of its model hangs in the air. Road generators flatten
+	//! the ground a frame or more after they are created, so this runs again after
+	//! the plugin's closing dialog and from the NET API (BB_Settle, until nothing
+	//! moves). Returns the number moved.
+	int SettleObjects()
 	{
-		int moved = 0;
+		int moved = 0, seen = 0;
 		float worst = 0;
+		int start = System.GetTickCount();
+		BB_Seat seat = Seat();
+		seat.m_mUnknown.Clear();
 		m_API.BeginEntityAction("Biome Brain settle objects");
 		int n = m_API.GetEditorEntityCount();
 		for (int i = 0; i < n; i++)
@@ -177,35 +190,35 @@ class BB_FeatureImporter
 			IEntitySource src = m_API.GetEditorEntity(i);
 			if (!Mine(src, "BB_Obj_"))
 				continue;
-			// outcrops were seated with their own sink at import, and keep
+			string name = src.GetName();
+			// outcrops were seated with their own sink and lean at import, and keep
 			// clear of the roads whose generators reshape the ground
-			if (src.GetName().StartsWith("BB_Obj_outcrops_"))
+			if (name.StartsWith("BB_Obj_outcrops_"))
 				continue;
+			IEntity ent = m_API.SourceToEntity(src);
+			BB_SeatModel model = seat.ModelOf(src, ent);
+			seen++;
 			vector pos;
 			src.Get("coords", pos);
-			float g = GroundY(pos[0], pos[2]);
-			if (src.GetName().StartsWith("BB_Obj_buildings_"))
+			float g;
+			if (!model || Held(name))
+				g = GroundY(pos[0], pos[2]) + HandOffset(name);   // its own height over the ground
+			else
 			{
-				// halfway between the centre and the lowest footprint point: the
-				// foundation covers the downhill side without burying the uphill doors
-				float low = g;
-				for (int k = 0; k < 8; k++)
-				{
-					float a = k * Math.PI / 4;
-					low = Math.Min(low, GroundY(pos[0] + Math.Cos(a) * buildingRadius, pos[2] + Math.Sin(a) * buildingRadius));
-				}
-				g = 0.5 * (g + low);
+				vector angles;
+				src.Get("angles", angles);
+				seat.Place(model, pos[0], pos[2], angles[1], BB_Seat.ScaleOf(src), name.StartsWith(HAND_PREFIX), -HandOffset(name));
+				g = seat.m_fY;
+				vector lean = seat.Angles();
+				if (Math.AbsFloat(lean[0] - angles[0]) > 0.2 || Math.AbsFloat(lean[2] - angles[2]) > 0.2)
+					m_API.SetVariableValue(src, null, "angles", string.Format("%1 %2 %3", lean[0], angles[1], lean[2]));
 			}
-			else if (src.GetName().StartsWith("BB_Obj_rocks_"))
-				g -= ROCK_SINK_M;   // a boulder sits in the gravel, not on it
-			else if (src.GetName().StartsWith(HAND_PREFIX))
-				g += HandOffset(src.GetName());   // placed by hand: its height over the ground
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
 			// (entity origin minus stored Y: 0 for absolute, the ground for
 			// terrain-relative) and store whatever puts the origin at g.
 			float base = 0;
-			IEntity ent = m_API.SourceToEntity(src);
+			ent = m_API.SourceToEntity(src);      // a changed variable may have made it anew
 			if (ent)
 				base = ent.GetOrigin()[1] - pos[1];
 			float d = pos[1] + base - g;     // how far the object really is above its target
@@ -217,8 +230,119 @@ class BB_FeatureImporter
 			moved++;
 		}
 		m_API.EndEntityAction("Biome Brain settle objects");
-		Note(string.Format("objects: settled %1 onto the ground (largest correction %2 m, measured at the entity origin)", moved, worst));
+		Note(string.Format("objects: settled %1 of %2 onto the ground (largest correction %3 m, measured at the entity origin) in %4 s", moved, seen, worst, (System.GetTickCount() - start) / 1000));
+		if (!seat.Unknown().IsEmpty())
+			Note(seat.Unknown());
 		return moved + SettleBridges();
+	}
+
+	protected BB_Seat Seat()
+	{
+		if (!m_Seat)
+			m_Seat = new BB_Seat(m_API);
+		return m_Seat;
+	}
+
+	//! True for an object that keeps a height of its own over the ground: one
+	//! placed by hand with a height, and generated ones held over it (a log
+	//! across a creek). A generated rock's sink is only the least it goes down.
+	protected static bool Held(string name)
+	{
+		if (name.StartsWith(HAND_PREFIX))
+			return name.Contains("_z");
+		return HandOffset(name) > 0;
+	}
+
+	//------------------------------------------------------------------------
+	//! The floating check: for every imported object, how far the part of its
+	//! model that should be on the ground stands over it, measured on the entity
+	//! as the engine has it. One line per kind, and the worst places with their
+	//! coordinates in `path` (a text file). "FLOATING" starts the first line when
+	//! anything hangs over BB_Seat.WARN_M.
+	string CheckGround(string path)
+	{
+		map<string, int> count = new map<string, int>();
+		map<string, int> held = new map<string, int>();
+		map<string, int> over = new map<string, int>();
+		map<string, int> far = new map<string, int>();
+		map<string, int> buried = new map<string, int>();
+		map<string, float> worst = new map<string, float>();
+		array<string> places = {};
+		int hanging = 0, all = 0;
+		int start = System.GetTickCount();
+		BB_Seat seat = Seat();
+		int n = m_API.GetEditorEntityCount();
+		for (int i = 0; i < n; i++)
+		{
+			IEntitySource src = m_API.GetEditorEntity(i);
+			if (!Mine(src, "BB_Obj_"))
+				continue;
+			IEntity ent = m_API.SourceToEntity(src);
+			if (!ent)
+				continue;
+			string name = src.GetName();
+			string kind = name.Substring(7, name.Length() - 7);
+			kind = kind.Substring(0, kind.IndexOf("_"));
+			if (name.StartsWith("BB_Obj_roadside_fences_"))
+				kind = "roadside_fences";
+			count.Set(kind, count.Get(kind) + 1);
+			all++;
+			BB_SeatModel model = seat.ModelOf(src, ent);
+			if (!model || model.m_sKind == "own" || Held(name))
+			{
+				held.Set(kind, held.Get(kind) + 1);
+				continue;
+			}
+			vector at = ent.GetOrigin();
+			seat.ReadAxes(ent);
+			seat.m_fY = at[1];
+			seat.Measure(model, at[0], at[2], BB_Seat.ScaleOf(src));
+			float gap = seat.m_fGap;
+			if (seat.m_bBuried)
+				buried.Set(kind, buried.Get(kind) + 1);
+			if (!worst.Contains(kind) || gap > worst.Get(kind))
+				worst.Set(kind, gap);
+			if (gap > BB_Seat.TOLERANCE_M)
+				over.Set(kind, over.Get(kind) + 1);
+			if (gap <= BB_Seat.WARN_M && !seat.m_bBuried)
+				continue;
+			string what = "buried";
+			if (gap > BB_Seat.WARN_M)
+			{
+				far.Set(kind, far.Get(kind) + 1);
+				hanging++;
+				what = "gap";
+			}
+			int cm = Math.Round(Math.Max(gap, 0) * 100);
+			string order = cm.ToString();
+			while (order.Length() < 6)
+				order = "0" + order;
+			places.Insert(string.Format("%1 %2 %3 m at %4 %5 (height %6) %7 %8", order, what, cm * 0.01, at[0], at[2], at[1], name, BB_Seat.PrefabOf(src)));
+		}
+		string s = string.Format("ground check: %1 objects, none over %2 m off the ground (%3 s)\n", all, BB_Seat.WARN_M, (System.GetTickCount() - start) / 1000);
+		if (hanging > 0)
+			s = string.Format("FLOATING: %1 of %2 objects hang over %3 m off the ground (%4 s)\n", hanging, all, BB_Seat.WARN_M, (System.GetTickCount() - start) / 1000);
+		foreach (string k, int c : count)
+			s += string.Format("  %1: %2 objects, worst gap %3 m, %4 over 0.1 m, %5 over 0.25 m, %6 buried, %7 held at their own height\n", k, c, worst.Get(k), over.Get(k), far.Get(k), buried.Get(k), held.Get(k));
+		places.Sort(true);
+		FileHandle f;
+		if (!path.IsEmpty())
+			f = FileIO.OpenFile(path, FileMode.WRITE);
+		if (f)
+		{
+			f.WriteLine(s);
+			f.WriteLine("The worst places first: centimetres, what, gap, east and north in the map's metres.");
+			foreach (int p, string place : places)
+			{
+				if (p < 1000)
+					f.WriteLine(place);
+			}
+			f.Close();
+			s += "  worst places: " + path + "\n";
+		}
+		else if (places.Count() > 0)
+			s += "  worst: " + places[0] + "\n";
+		return s;
 	}
 
 	//------------------------------------------------------------------------
@@ -280,17 +404,21 @@ class BB_FeatureImporter
 	}
 
 	//------------------------------------------------------------------------
-	//! The height over the ground of an object placed by hand: the "_z<cm>"
-	//! of its name (BB_Obj_handplaced_<serial>_z<cm>[@tile]), 0 without one.
+	//! The height over the ground an object's row carries: the "_z<cm>" of its
+	//! name (BB_Obj_handplaced_<serial>_z<cm>[@tile]), 0 without one.
 	static float HandOffset(string name)
 	{
-		string rest = name.Substring(HAND_PREFIX.Length(), name.Length() - HAND_PREFIX.Length());
+		string rest = name;
 		int at = rest.IndexOf("@");
 		if (at >= 0)
 			rest = rest.Substring(0, at);
 		int zi = rest.IndexOf("_z");
 		if (zi < 0)
+		{
+			if (name.StartsWith(ROCK_PREFIX))
+				return -ROCK_SINK_M;   // a boulder of an older bundle sits in the gravel, not on it
 			return 0;
+		}
 		return rest.Substring(zi + 2, rest.Length() - zi - 2).ToInt() * 0.01;
 	}
 
@@ -1818,7 +1946,7 @@ class BB_FeatureImporter
 		if (removed > 0)
 			Note(string.Format("objects: removed %1 objects from a previous import", removed));
 
-		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced"};
+		array<string> files = {"buildings", "fences", "roadside_fences", "walls", "trees", "scrub", "rocks", "canyon", "outcrops", "powerlines", "powertowers", "guardrails", "sites", "handplaced"};
 		int serial = 0;
 		m_API.BeginEntityAction("Biome Brain objects");
 		foreach (string kind : files)
@@ -1837,8 +1965,20 @@ class BB_FeatureImporter
 		array<float> nums = {};
 		int made = 0, unmapped = 0, failed = 0, elsewhere = 0;
 		string unmappedName;
+		bool skipBlock;                  // canyon.csv: the rows of a square outside the tile
 		while (f.ReadLine(line) >= 0)
 		{
+			if (line.StartsWith("#block "))
+			{
+				Numbers(line.Substring(7, line.Length() - 7), nums);
+				skipBlock = IsTiled() && nums.Count() >= 4 && !BlockInTile(nums[0], nums[1], nums[2], nums[3]);
+				continue;
+			}
+			if (skipBlock)
+			{
+				elsewhere++;
+				continue;
+			}
 			string t = line.Trim();
 			if (t.IsEmpty() || !t.StartsWith("\""))
 				continue;
@@ -1883,7 +2023,10 @@ class BB_FeatureImporter
 			}
 			vector pos = Vector(x, GroundY(x, z), z);
 			vector angles = Vector(0, yaw, 0);
-			if (kind == "rocks" && placeholder)
+			float scale = 1;                 // the CSV's last column; bushes and trees vary in size
+			if (nums.Count() >= 7)
+				scale = nums[6];
+			if (kind == "rocks" && placeholder && nums.Count() < 8)   // its own sink otherwise
 				pos[1] = pos[1] - ROCK_SINK_M;
 			bool outcrop = kind == "outcrops" && nums.Count() >= 7;
 			if (outcrop)
@@ -1894,15 +2037,23 @@ class BB_FeatureImporter
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if (kind == "handplaced" && nums.Count() >= 8)
+			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks") && nums.Count() >= 8)
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);
-				if (cm != 0)
+				if (cm != 0 || kind == "rocks")   // _z0: no sink when settling either
 				{
 					pos[1] = pos[1] + cm * 0.01;
 					objName += "_z" + cm.ToString();
 				}
+			}
+			// on the ground by its model's feet (BB_Seat.c), unless it has a height of its own
+			BB_SeatModel model = Seat().Known(prefab);
+			if (model && !outcrop && !Held(objName))
+			{
+				Seat().Place(model, x, z, yaw, scale, kind == "handplaced", -HandOffset(objName));
+				pos[1] = Seat().m_fY;
+				angles = Seat().Angles();
 			}
 			IEntitySource e = m_API.CreateEntity(prefab, Tagged(objName), layerId, null, pos, angles);
 			if (e)
@@ -1920,9 +2071,8 @@ class BB_FeatureImporter
 							m_API.SetVariableValue(e, null, "coords", string.Format("%1 %2 %3", pos[0], pos[1] - base, pos[2]));
 					}
 				}
-				// the CSV's last column; bushes and trees vary in size
-				if (nums.Count() >= 7 && Math.AbsFloat(nums[6] - 1) > 0.01)
-					m_API.SetVariableValue(e, null, "scale", nums[6].ToString());
+				if (Math.AbsFloat(scale - 1) > 0.01)
+					m_API.SetVariableValue(e, null, "scale", scale.ToString());
 			}
 			else
 				failed++;

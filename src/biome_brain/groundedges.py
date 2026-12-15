@@ -96,6 +96,7 @@ CUT_BANK_MIN_M2 = 100.0
 # a road cut stands above the road: the bank must rise this much over the
 # nearest road-bed cell (a fill slope below the road is grassed over)
 ROAD_CUT_UP_M = 1.0
+INCLUDE_DEG = 24.0                # a slope the profile names is soil from this steep
 
 # --- creek fringe -------------------------------------------------------------
 # Rush, blackberry and nettle 2-6 m beside the terrace creeks, NDVI about
@@ -113,9 +114,11 @@ DEFAULTS = {
             "building_m": VERGE_BUILDING_M},
     # exclude: [{x, y, r_m}, ...] circles in the map's CRS that get no cut
     # bank; the profile's output.headlands never get one either
+    # include: circles where every slope of INCLUDE_DEG is cut bank, whatever the
+    # imagery says: a raw slope somebody has seen (NAIP's spring green hides it)
     CUT_BANK: {"rules": CUT_BANK_RULES, "canopy_m": CUT_BANK_CANOPY_M,
                "min_m2": CUT_BANK_MIN_M2,
-               "road_up_m": ROAD_CUT_UP_M, "exclude": ()},
+               "road_up_m": ROAD_CUT_UP_M, "exclude": (), "include": ()},
     CREEK_FRINGE: {"near_m": FRINGE_NEAR_M, "far_m": FRINGE_FAR_M,
                    "ndvi_min": FRINGE_NDVI_MIN, "kinds": FRINGE_KINDS},
 }
@@ -152,8 +155,8 @@ def validate_edges(output: dict | None) -> None:
                     raise ValueError(f"{where}.{k} must be true or false, not {x!r}")
             elif k == "rules":
                 _validate_rules(x, f"{where}.rules")
-            elif k == "exclude":
-                _validate_exclude(x, f"{where}.exclude")
+            elif k in ("exclude", "include"):
+                _validate_exclude(x, f"{where}.{k}")
             elif k == "kinds":
                 if not isinstance(x, (list, tuple)) or not all(isinstance(i, str) for i in x):
                     raise ValueError(f"{where}.kinds must be a list of waterway kinds, not {x!r}")
@@ -249,11 +252,13 @@ def _png(path: str, shape) -> np.ndarray | None:
 def _top_surface(hoff: str, shape) -> tuple[np.ndarray, list[str]]:
     """(index of the surface that shows on each cell, surface names): the
     last layer of surface_layers.json whose mask is set there, layer 0 (the
-    base) where none is. The edge layers themselves are left out, so a
-    second run sees the ground the first one saw."""
+    base) where none is. The late layers themselves (the edge layers, the
+    lush canyon floors) are left out, so a second run sees the ground the
+    first one saw."""
+    from .lushcanyon import SURFACES as LUSH
     with open(os.path.join(hoff, "surface_layers.json")) as f:
         layers = sorted(json.load(f).get("layers", []), key=lambda lyr: lyr.get("order", 0))
-    layers = [lyr for lyr in layers if lyr.get("surface") not in EDGE_SURFACES]
+    layers = [lyr for lyr in layers if lyr.get("surface") not in (*EDGE_SURFACES, *LUSH)]
     names = [str(lyr.get("surface")) for lyr in layers]
     top = np.zeros(shape, "uint8")
     for i, lyr in enumerate(layers[1:], start=1):
@@ -371,6 +376,8 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     scrub_ix = [i for i, n in enumerate(names) if is_scrub(n)]
     grass = np.isin(top, grass_ix)
     scrub = np.isin(top, scrub_ix)
+    # a raw slope the profile names (include) may be painted rock by now
+    bank_rock = np.isin(top, [i for i, n in enumerate(names) if n == "rock"])
     del top
     # the dune fields (enfusion.DUNE_FIELD_PNG): their swale and green dune
     # grass are painted the olive grass, yet no verge, fringe or cut bank
@@ -450,6 +457,12 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                  for z in settings[CUT_BANK].get("exclude") or ()]
         zones += [_zone_geom(z) for z in settings[CUT_BANK].get("headlands") or ()]
         keep_out = rio.rasterize_mask(zones, area)
+    put_in = None
+    if cut is not None and settings[CUT_BANK].get("include"):
+        from shapely.geometry import Point
+        put_in = rio.rasterize_mask([Point(float(z["x"]), float(z["y"])).buffer(float(z["r_m"]))
+                                     for z in settings[CUT_BANK]["include"]], area)
+        rules_ix["include"], rule_cells["include"] = len(rules_ix) + 1, 0
     sea_all = np.zeros(shape, bool)               # the sea, for every layer
     if settings:
         import rasterio
@@ -543,6 +556,11 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                         rule_cells[name] += int(new.sum())
                         rule_of[r0:r1][new] = rules_ix[name]
                         cut[r0:r1] |= hit
+                    if put_in is not None:
+                        new = put_in[r0:r1] & land & (gr | sc | bank_rock[r0:r1]) & (slope >= INCLUDE_DEG) & ~cut[r0:r1]
+                        rule_cells["include"] += int(new.sum())
+                        rule_of[r0:r1][new] = rules_ix["include"]
+                        cut[r0:r1] |= new
                 if fringe is not None and stream_channel is not None and stream_channel.any():
                     s = settings[CREEK_FRINGE]
                     d = dist(stream_channel[a0:a1])
@@ -665,6 +683,16 @@ def sync_handoff_report(hoff: str, handoff: dict | None) -> None:
             json.dump(disk, f, indent=2)
 
 
+def _take_off_rock(hoff: str, cut: np.ndarray) -> None:
+    """Rock is painted over the cut bank: no rock where an include zone made a
+    cut bank of it."""
+    from PIL import Image
+    path = os.path.join(hoff, "surface_rock.png")
+    rock = _png(path, cut.shape)
+    if rock is not None and ((rock >= 128) & cut).any():
+        Image.fromarray(np.where(cut, 0, rock).astype("uint8"), mode="L").save(path)
+
+
 def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dict | None = None,
                        *, debug: bool = False, handoff: dict | None = None) -> dict:
     """The late edge layers of a bundle (see the module doc), from the
@@ -687,6 +715,8 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
     if not os.path.exists(os.path.join(hoff, "surface_layers.json")):
         return rep
     masks = edge_masks(bundle, area, settings, report=rep) if settings else {}
+    if masks.get(CUT_BANK) is not None and settings[CUT_BANK].get("include"):
+        _take_off_rock(hoff, masks[CUT_BANK])
     written = write_edge_layers(hoff, masks, (output or {}).get("surface_materials"))
     ha = area.cell_m * area.cell_m / 1e4
     rep["layers_ha"] = {n: round(float(masks[n].sum()) * ha, 2) for n in written}
@@ -698,5 +728,13 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
             handoff["edges"] = rep
         else:
             handoff.pop("edges", None)
+    # the lush canyon floors over them (output.lush_canyons)
+    from .lushcanyon import write_lush_ground
+    lush = write_lush_ground(bundle, area, output)
+    if isinstance(handoff, dict):
+        if lush:
+            handoff["lush_canyons"] = lush
+        else:
+            handoff.pop("lush_canyons", None)
         sync_handoff_report(hoff, handoff)
     return rep

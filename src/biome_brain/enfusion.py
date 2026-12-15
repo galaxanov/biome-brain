@@ -95,6 +95,7 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "rock": 200, "sand": 220, "wet_sand": 215, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75, "rocky_grass": 120,
+                "canyon_floor": 55, "canyon_wall": 190,
                 "redwood_floor": 60, "sage_scrub": 95,
                 "dry_grass_green": 105, "dry_grass_bare": 130,
                 # late edge layers (groundedges.py)
@@ -918,6 +919,15 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         for m in masks.values():
             m[bed] = 0
         _add("road_bed", bed)
+    # the floor of a notch cut for a model (notches.py): the model's own ground
+    for d in reg.get("notches") or ():
+        if d["surface"]:
+            r0, r1, c0, c1 = d["window"]
+            floor = np.zeros(biome_id.shape, bool)
+            floor[r0:r1, c0:c1] = [[v is not None for v in q] for q in d["floor"]]
+            for m in masks.values():
+                m[floor] = 0
+            _add(d["surface"], floor)
     # Drop any mask the rock override emptied, so we never write an all-zero PNG.
     return {k: v for k, v in masks.items() if v.any()}
 
@@ -974,6 +984,7 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "dune", "water_edge", "gravel", "asphalt", "sand",
                        "wet_sand",                       # the swash and the shallows (shoreline.py)
                        "cut_bank", "rock",
+                       "canyon_floor", "canyon_wall",    # lush canyon floors (lushcanyon.py)
                        "riverbed", "road_bed"]
 
 
@@ -1601,6 +1612,42 @@ def _count_rows(csv_path: str) -> int:
         return sum(1 for line in f if line.startswith('"'))
 
 
+def open_sand(bundle_dir: str, bounds):
+    """The beach sand the ground paint shows (sand, wet sand) and SAND_CLEAR_M
+    round it, in local metres; None without any. No tree stands there: the
+    riparian strip (roadlayer.riparian_strip) follows a creek over the beach to
+    the sea, and stood tall alders in the open sand at Bixby Creek's mouth."""
+    import shapely
+    from rasterio.features import shapes
+    from rasterio.transform import from_origin
+    from .groundedges import _png, _top_surface
+    hoff = os.path.join(bundle_dir, "handoff")
+    first = _png_shape(os.path.join(hoff, "surface_sand.png"))
+    if first is None or not os.path.exists(os.path.join(hoff, "surface_layers.json")):
+        return None
+    top, names = _top_surface(hoff, first)
+    m = np.isin(top, [i for i, n in enumerate(names) if n in ("sand", "wet_sand")])
+    if not m.any():
+        return None
+    cell = (bounds[2] - bounds[0]) / first[1]
+    t = from_origin(0.0, first[0] * cell, cell, cell)
+    parts = [shapely.geometry.shape(g) for g, _v in shapes(m.astype("uint8"), mask=m, transform=t)]
+    # a cell or two of sand in the hills is a paint crumb, no beach
+    parts = [p for p in parts if p.area >= SAND_MIN_M2]
+    return shapely.unary_union([p.buffer(SAND_CLEAR_M, quad_segs=2) for p in parts]) if parts else None
+
+
+def _png_shape(path: str):
+    if not os.path.exists(path):
+        return None
+    with rio.open_png(path) as im:
+        return im.height, im.width
+
+
+SAND_CLEAR_M = 8.0          # crowns hang over the sand's edge, trunks stand back from it
+SAND_MIN_M2 = 400.0
+
+
 def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                                      canopy: str | None = None,
                                      land_km2: float | None = None,
@@ -1707,9 +1754,22 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         keep = towngreen.forest_keepout(bundle_dir, area, tset, bundle_trees.LONE_BUILDING_M)
         if keep is not None:
             clear = keep if clear is None or clear.is_empty else clear.union(keep)
+    # the lush canyon floors (lushcanyon.py) plant themselves: no forest area,
+    # grove or lone tree there
+    from . import lushcanyon
+    lush, lush_red = lushcanyon.read_zone(bundle_dir)
+    if lush is not None:
+        zone = lushcanyon.zone_shape(lush, (bounds[2] - bounds[0]) / lush.shape[1])
+        if zone is not None:
+            clear = zone if clear is None or clear.is_empty else clear.union(zone)
+    beach = open_sand(bundle_dir, bounds)
+    if beach is not None:
+        clear = beach if clear is None or clear.is_empty else clear.union(beach)
     if lidar:
         # where no tree can stand: once, for the groves and the lone trees
         ground = bundle_trees.tree_ground(bundle_dir, area, inputs.get("sea_level_m"))
+        if lush is not None and lush.shape == ground.shape:
+            ground[lushcanyon.planted(lush)] = bundle_trees.LUSH
         if budget is None or budget > 0:  # 0 scattered trees: no groves either
             groves = canopy_mask(canopy, bounds, CELL_M)
             groves &= bundle_trees.grove_ground(ground, area, groves.shape, CELL_M)
@@ -1780,6 +1840,12 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if room and expected_forest_trees(areas, scales) > room:
             scales = forest_density_scale(areas, room, weights, down=True)
     write_outline_file(blocks, scales, os.path.join(hoff, VEG_OUTLINES))
+    from .bundle_trees import step_area
+    canyons = lushcanyon.write_canyon_plants(
+        bundle_dir, area or step_area(bundle_dir, crs, bounds), lush, lush_red,
+        canopy if lidar else None)
+    if canyons:
+        report["canyons"] = canyons
     forest_trees = expected_forest_trees(areas, scales)
     if total and forest_trees + n_lone > total + 1:
         notes.append(f"the map holds {forest_trees + n_lone:,.0f} trees, more than its total "

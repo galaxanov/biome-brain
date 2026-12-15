@@ -74,8 +74,8 @@ def meta(guid, path, cls):
             + "".join(f"  {cls} {o} : PC {{\n  }}\n" for o in others) + " }\n}")
 
 
-def model_ref(name):
-    path = f"{ASSETS}/{name}.xob"
+def model_ref(name, assets=ASSETS):
+    path = f"{assets}/{name}.xob"
     try:
         with open(os.path.join(bm.ADDON, path + ".meta"), encoding="utf-8") as f:
             return re.search(r'Name "(\{[0-9A-F]{16}\}[^"]+)"', f.read()).group(1)

@@ -333,6 +333,13 @@ def _validate(prof: Profile) -> None:
         check_handplaced_settings(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
+    # sources.roads.drawn: roads drawn by hand (roads.drawn_roads)
+    if isinstance(prof.sources.get("roads"), dict) and prof.sources["roads"].get("drawn"):
+        from .roads import drawn_roads
+        try:
+            drawn_roads(prof.sources["roads"])
+        except ValueError as e:
+            raise ProfileError(f"[{prof.name}] {e}") from None
     # output.road_shape: the roads' line, bed and joins (roadshape)
     if isinstance(prof.output, dict) and "road_shape" in prof.output:
         from .roadshape import settings as road_shape
@@ -357,8 +364,11 @@ def _validate(prof: Profile) -> None:
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
     # output.verge / cut_bank / creek_fringe: the late edge paint
+    # and output.lush_canyons
     from .groundedges import validate_edges
+    from .lushcanyon import validate as validate_lush
     try:
         validate_edges(prof.output if isinstance(prof.output, dict) else None)
+        validate_lush(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None

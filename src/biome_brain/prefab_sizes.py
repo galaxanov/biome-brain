@@ -281,4 +281,21 @@ MEASURED = {
         (4.05, 0.52, 1.93, -0.01, 1.21),
     "{A3B70E75E3769FB4}Prefabs/Structures/Walls/Wooden/WoodenFenceOld_01/WoodenFenceOld_01_4m.et":
         (4.06, 0.21, 1.96, 0.04, 1.5),
+    "{1A1CE09F7BCA6650}Prefabs/Props/Wrecks/S105_wreck/S105_wreck_static.et":
+        (2.48, 4.53, 0.01, -0.03, 1.46),
+    "{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et":
+        (1.27, 1.3, 0.02, 0.02, 1.41),
+    "{6105032F794BA64B}Prefabs/Props/Civilian/LogChopping_01.et":
+        (0.47, 0.49, 0.0, 0.01, 0.72),
+    # Biome Brain's own models (assets/bixby), measured in Blender
+    "{B1B5B7A1C0DE0021}Prefabs/Rocks/BiomeBrain/BB_SeaCave_01.et":
+        (24.99, 24.77, -0.04, -4.41, 37.8),
+    "{B1B5B7A1C0DE0022}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_A.et":
+        (2.32, 1.62, 0.37, -0.05, 1.87),
+    "{B1B5B7A1C0DE0023}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_B.et":
+        (2.92, 2.05, -0.3, 0.03, 2.54),
+    "{B1B5B7A1C0DE0024}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_C.et":
+        (4.4, 2.71, -0.06, -0.09, 1.87),
+    "{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et":
+        (1.81, 13.2, 0.0, -0.95, 4.1),
 }

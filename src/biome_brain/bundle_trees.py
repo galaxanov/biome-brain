@@ -82,6 +82,7 @@ STRIP_ROWS = 1024
 # why a spot can hold no tree (tree_ground); STEEP is steep ground the imagery
 # shows green, where only a big crown is taken for a tree
 SEA, CLIFF, BARE, STEEP = 1, 2, 3, 4
+LUSH = 5      # a lush canyon floor: canyon.csv plants it (lushcanyon.py)
 
 
 def bundle_area(manifest: dict) -> TerrainArea:
@@ -536,6 +537,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     ground_full = ground
     ground = ground[row, col]
     drop("in the sea or on its edge", ground == SEA)
+    drop("in a lush canyon (canyon.csv plants it)", ground == LUSH)
     drop("on a rock face", (ground == CLIFF) | ((ground == STEEP) & ~sure))
     drop("on bare ground", (ground == BARE) & ~sure)
     big_kept = keep & sure & ((ground == STEEP) | (ground == BARE))
@@ -687,6 +689,15 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
                   "y": float(y[k]), "yaw": float(yaw[k]),
                   "scale": round(float(np.clip(th[k] / LONE_TREE_HEIGHT_M, 0.7, 1.4)), 2)}
                  for k in range(len(tx))]
+    # no tree and no bush where the ground is so steep that it would hang in the air
+    from .canyonplants import _sampler
+    from .grounding import too_steep
+    ground_at = _sampler(bundle, area) if os.path.exists(os.path.join(bundle, "heightmap.asc")) else None
+    steep = too_steep(found, ground_at) if ground_at else np.zeros(len(found), bool)
+    if steep.any():
+        dropped["too_steep"] = int(steep.sum())
+        found = [t for t, s in zip(found, steep) if not s]
+        tx, tz, th = tx[~steep], tz[~steep], th[~steep]
     os.makedirs(obj, exist_ok=True)
     trees_csv = os.path.join(obj, "trees.csv")
     write_object_csv(mapped + found, trees_csv)
@@ -728,7 +739,11 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
             garden = towngreen.bush_rows(gb, gy)
         town_rep["garden_bushes"] = sum(1 for b in gb if b[3] == "garden")
         town_rep["hedge_bushes"] = sum(1 for b in gb if b[3] == "hedge")
+    if garden and ground_at:
+        garden = [b for b, s in zip(garden, too_steep(garden, ground_at)) if not s]
     if len(bushes) or garden:
+        if len(bushes) and ground_at:
+            bush_gone |= too_steep(bushes, ground_at)
         if len(bushes) and len(trees_xz):
             near, _ = cKDTree(trees_xz).query(bush_xz)
             bush_gone |= near < LONE_BUSH_GAP_M

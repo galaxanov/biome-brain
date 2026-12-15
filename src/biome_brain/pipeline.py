@@ -366,6 +366,13 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         if rep:
             arr[...] = zs
             beach_rep = beach_rep or rep
+    # the notch of a hand-placed model (a sea cave), after the shore (and held
+    # below, after the bridge banks and the river channels)
+    from . import notches
+    reg["notches"] = notches.step(
+        profile, area, os.path.join(out_root, profile.name),
+        [g for g in (heightmap_dem, reg["dem"]) if g is not None], objects=want_objects)
+
     t0 = time.time()
     report = export_phase1(reg, biome_id, zone, area, profile, out_root,
                            density=density, density_class=density_class,
@@ -490,6 +497,8 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                roads_layer=os.path.join(bundle, "roads.layer") if want_roads else None)
         report["features"] = frep
 
+    # the bridge banks and the river channels moved heights since: a notch keeps its floor
+    notches.hold(bundle, reg["notches"])
     from .beach import beach_settings, write_beach_props
     if beach_settings(profile.output):
         # stairs, driftwood and granite stones (output.beach.props) into
@@ -499,6 +508,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
                                  ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
         if brep:
             report["beach"] = {**report.get("beach", {}), "props": brep}
+    if "features" in report:
+        from .seating import seat_rocks             # no boulder hangs off a slope
+        report["features"]["rock_seating"] = seat_rocks(bundle, area)
     roadside = streets = None
     if want_objects:
         # the fences the imagery shows beside main roads, as lines beside
@@ -574,6 +586,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             report["handoff"]["vegetation_outlines"] = n
         tree_budget_report(os.path.join(out_root, profile.name), report)
 
+    # the floating check: every object seated on the final heights as the plugin does
+    from .grounding import check_bundle
+    report["grounding"] = check_bundle(bundle, area)
     # how much the map asks Workbench to place (counts.py), per km2 and at most
     from .counts import report_totals
     report_totals(bundle, area, profile, report, float(reg["land"].sum()) * area.cell_m ** 2 / 1e6)

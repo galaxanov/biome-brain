@@ -211,14 +211,14 @@ def test_rocky_grass_has_a_place_a_material_and_a_family():
     assert "BB_c_collection_rocky_grass_01.conf" in sets
     col = open(os.path.join(ADDON, "Configs", "Clutter", "BiomeBrain", "BB_c_collection_rocky_grass_01.conf"),
                encoding="utf-8").read()
-    assert "c_stones_sharp_small_01.conf" in col and "c_rock_debris_sharp_01.conf" in col
+    assert "BB_c_stones_sharp_01.conf" in col and "BB_c_rock_debris_01.conf" in col
 
 
-def test_rock_material_keeps_its_buff_tint_and_debris_and_takes_a_little_satellite():
+def test_rock_material_keeps_its_buff_tint_no_loose_stones_and_a_little_satellite():
     mat = open(os.path.join(ADDON, "Terrains", "BiomeBrain", "BB_Rock_01.emat"), encoding="utf-8").read()
     blend = float(re.search(r"^ SatMapBlend (\S+)", mat, re.M).group(1))
     assert 0.2 <= blend <= 0.4
-    assert "c_set_Debris_Rock_01.conf" in mat and re.search(r"^ Color 1\.7 1\.45 1\.1 1", mat, re.M)
+    assert "ClutterConfig" not in mat and re.search(r"^ Color 1\.7 1\.45 1\.1 1", mat, re.M)
 
 
 def test_point_sur_profile_names_its_headland():

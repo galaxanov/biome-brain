@@ -116,6 +116,10 @@ FILL_RUN = 2.5                # ... and fill (the hillside's own slope comes on 
 FOOT_OVER_M = 0.5             # a footprint cell this far past the asphalt is not moved
 SEA_CLEAR_M = 0.3             # ground lower than this over the sea is left alone
 BANK_PER_CURVE = 3.0          # lean per (1 / radius in metres): 0.04 at 75 m
+DECK_CAP_M = 6.0              # a side road that starts at a bridge's end is filled this far to reach it
+# the dead end of a lane drawn over an edge (a turnout's loop past the cliff) is cut off
+EDGE_GRADE = 0.45             # no lane climbs this: there its line is off the ground it runs on
+EDGE_TAIL_M, EDGE_DROP_M, EDGE_SHARE, EDGE_LOOP_M = 60.0, 4.0, 0.6, 40.0
 JOIN_RAMP = 0.15             # steepest change of height a side road needs no more room for
 
 
@@ -648,6 +652,37 @@ def _stations(ch: Chain, lines) -> None:
     ch.raw, ch.cuts, ch.of = np.vstack(pts), cuts, np.array(of)
 
 
+def off_the_edge(p: np.ndarray, ground, dead=(True, True)) -> list:
+    """[(first, last + 1)] of the parts of a lane's line (p, STEP_M apart) that
+    lie on ground a lane can run on. Cut off: a tail of at most EDGE_TAIL_M that
+    is mostly steeper than EDGE_GRADE and goes over a drop of EDGE_DROP_M, at an
+    end that meets no other way (dead), and the outer bend of a turnout (a way
+    that comes back to within EDGE_LOOP_M of where it left) where it hangs over
+    such a drop. Elsewhere a lane stays whole: it leads somewhere."""
+    n = len(p)
+    h = ground(p[:, 0], p[:, 1])
+    if n < 6 or not np.isfinite(h).all():
+        return [(0, n)]
+    steep = np.abs(np.gradient(h)) / STEP_M > EDGE_GRADE
+    most = int(EDGE_TAIL_M / STEP_M)
+
+    def tail(steep, h):                      # points to drop from the front
+        for k in range(min(n - 3, most), 2, -1):
+            if steep[k - 1] and not steep[k] and steep[:k].mean() >= EDGE_SHARE and np.ptp(h[:k]) >= EDGE_DROP_M:
+                return k
+        return 0
+    if not any(dead):
+        at = np.flatnonzero(steep)
+        if len(at) and np.hypot(*(p[0] - p[-1])) <= EDGE_LOOP_M:
+            a, b = int(at[0]), int(at[-1]) + 1
+            if a > 2 and n - b > 2 and b - a <= most and np.ptp(h[a:b]) >= EDGE_DROP_M:
+                return [(0, a), (b, n)]
+        return [(0, n)]
+    a = tail(steep, h) if dead[0] else 0
+    b = tail(steep[::-1], h[::-1]) if dead[1] else 0
+    return [(a, n - b)] if n - a - b >= 3 else [(0, n)]
+
+
 def _on_line(q, p, k) -> bool:
     """Is q within JOIN_M of the line p beside its point k?"""
     for a, b in ((k - 1, k), (k, k + 1)):
@@ -774,6 +809,7 @@ class Shaped:
         low = np.array([self.bridge[w] and not deck_at[ch.of == k].any()
                         for k, (w, _r) in enumerate(ch.ways)])[ch.of]
         pins.update({int(k): float(g[k]) for k in np.flatnonzero(low)})
+        at_deck = np.zeros(len(p), bool)
         for o in done:                        # the roads it meets that go first
             by = float(o.flat.max() + flat.max())
             lo, hi = o.line.min(axis=0) - by, o.line.max(axis=0) + by
@@ -784,7 +820,8 @@ class Shaped:
             d, j = o.tree.query(p[near])
             hit = d <= o.flat[j] + flat[near]     # as long as the two beds overlap
             for k, jj in zip(near[hit], j[hit]):
-                if int(k) not in pins and not o.deck[jj]:
+                if int(k) not in pins and (not o.deck[jj] or self._at_deck_end(ch, int(k), o, int(jj))):
+                    at_deck[k] |= o.deck[jj]
                     side = float(np.clip((p[k] - o.line[jj]) @ o.nn[jj],
                                          -o.flat[jj], o.flat[jj]))
                     pins[int(k)] = float(o.y[jj] + o.bank[jj] * side)
@@ -798,6 +835,7 @@ class Shaped:
             ch.extra[k] = max(ch.extra[k], ch.extra[k - 1] - JOIN_RAMP * STEP_M)
         for k in range(len(p) - 2, -1, -1):
             ch.extra[k] = max(ch.extra[k], ch.extra[k + 1] - JOIN_RAMP * STEP_M)
+        ch.at_deck = at_deck
         seen = np.where(ok, 1.0, 0.01)
         if self.cfg["profile"]:
             wave, step, off = (np.where(ch.town, t, self._per_station(ch, f)) for f, t in
@@ -811,6 +849,21 @@ class Shaped:
         ch.bank = -np.clip(BANK_PER_CURVE * bend, -top, top)
         ch.flat = flat
         ch.y, ch.nn, ch.deck, ch.ok = y[:, 0], nn, deck_at, ok & ~low
+
+    @staticmethod
+    def _at_deck_end(ch, k, o, j) -> bool:
+        """Does ch start (or end) at the end of o's bridge, its station k beside o's
+        station j on the deck? It then meets the deck's height there. A road that
+        passes under a bridge does not."""
+        for e in (0, len(ch.line) - 1):
+            d, at = o.tree.query(ch.line[e])
+            reach = o.flat[at] + ch.half[e]
+            if d > STEP_M or abs(k - e) * STEP_M > 2 * reach:
+                continue
+            road = np.flatnonzero(~o.deck)
+            if len(road) and np.abs(road - at).min() * STEP_M <= reach and abs(j - at) * STEP_M <= 2 * reach:
+                return True
+        return False
 
     # the bed --------------------------------------------------------------------
     def level(self, dem: np.ndarray, *, ocean=None, buildings=None,
@@ -863,6 +916,8 @@ class Shaped:
         flat, half = ip(ch.flat), ip(ch.half)
         blend, cap = ip(self._per_station(ch, "blend_m")), self._per_station(ch, "cap_m")
         cap = ip(np.maximum(cap, np.minimum(cap + ch.extra, KINDS["main"].cap_m)))
+        by_deck = ip(ch.at_deck.astype(float)) > 0.01
+        cap = np.where(by_deck, np.maximum(cap, DECK_CAP_M), cap)
         dead = ip((ch.deck | ~ch.ok).astype(float)) > 0.01
         reach = float((flat + np.maximum(blend, 2 * cell)).max()) + cell
         # the cells within reach of the line
@@ -985,6 +1040,35 @@ def _plain(v) -> str:
     return "" if v in ("no", "f", "false", "0", "b") else v
 
 
+def _cut_lanes(roads, rows, lines, ground, report):
+    """rows and lines with what hangs over an edge cut off the service lanes."""
+    from scipy.spatial import cKDTree
+
+    from .roadlayer import _is_bridge, base_class
+    if not lines:
+        return rows, lines
+    way = np.repeat(np.arange(len(lines)), [len(ln) for ln in lines])
+    tree = cKDTree(np.vstack(lines))
+    hw = list(roads["highway"])
+    bridge = list(roads["bridge"]) if "bridge" in roads.columns else [False] * len(roads)
+    new_rows, new_lines, cut = [], [], 0.0
+    for w, (i, ln) in enumerate(zip(rows, lines)):
+        parts = [ln]
+        if base_class(hw[i]) == "service" and not _is_bridge(bridge[i]):
+            q = even(ln, STEP_M)
+            dead = [all(way[k] == w for k in tree.query_ball_point(e, JOIN_M)) for e in (ln[0], ln[-1])]
+            keep = off_the_edge(q, ground, dead)
+            if keep != [(0, len(q))]:
+                parts = [q[a:b] for a, b in keep]
+                cut += (len(q) - sum(b - a for a, b in keep)) * STEP_M
+                report["lanes_cut_at_edge"] = report.get("lanes_cut_at_edge", 0) + 1
+        new_rows += [i] * len(parts)
+        new_lines += parts
+    if cut:
+        report["cut_at_edge_m"] = round(cut, 1)
+    return new_rows, new_lines
+
+
 def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
                 given=None) -> Shaped:
     """The shaped lines of `roads` (roads.load_roads: lines in the grid CRS with
@@ -1011,6 +1095,8 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
             if len(p) > 1:
                 rows.append(i)
                 lines.append(p)
+    if cfg["profile"]:
+        rows, lines = _cut_lanes(roads, rows, lines, ground, sh.report)
     out = roads.iloc[rows].copy().reset_index(drop=True)
     sh.roads = out
     if not rows:

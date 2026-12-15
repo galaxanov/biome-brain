@@ -631,3 +631,34 @@ def test_a_slanting_lane_without_lines_reaches_the_asphalt_whole():
             == pytest.approx([half - rl.SIDE_END_OVERLAP_M] * 2, abs=0.3)
     plain, lined = ends.values()
     assert rl.PLAIN_JOIN_MIN_M <= plain < 1.0 and lined > half + 1.0
+def test_a_side_road_at_a_bridges_end_starts_at_the_decks_height():
+    """Old Coast Road leaves Highway 1 at the end of Bixby Bridge, over the slope."""
+    area = _area()
+    dem = _dem(area, lambda x, z: np.where(np.abs(z - 300) < 25, 80.0, 100.0)
+               - np.where((z >= 325) & (z < 345) & (x > 304), 3.5, 0.0))
+    rows = [({"highway": "primary", "bridge": b}, [(300, z0), (300, z1)])
+            for b, z0, z1 in (("F", 20, 265), ("T", 265, 335), ("F", 335, 580))]
+    side = ({"highway": "unclassified"}, [(300, 335), (330, 345), (420, 350)])
+    under = ({"highway": "track"}, [(200, 300), (400, 300)])          # this one passes under the bridge
+    sh, out = _laid(area, dem, [*rows, side, under], {"bridges": True})
+    ch = next(c for c in sh.chains if sh.classes[c.ways[0][0]] == "unclassified")
+    p = ch.line if np.hypot(*(ch.line[0] - (300, 335))) < 3 else ch.line[::-1]
+    h = rs.Ground(area, out)(p[:20, 0], p[:20, 1])
+    assert np.abs(h[:5] - 100).max() < 0.2 and np.abs(np.diff(h)).max() < 0.4
+    assert abs(rs.Ground(area, out)(np.array([300.0]), np.array([300.0]))[0] - 80) < 0.3
+
+
+def test_a_turnouts_loop_over_the_cliff_is_cut():
+    area = _area()
+    dem = _dem(area, lambda x, z: 100 - 1.2 * np.maximum(x - 320, 0) + 0 * z)      # a cliff from x 320
+    loop = ({"highway": "service"}, [(300, 200), (312, 210), (314, 260), (330, 268), (332, 276),
+                                     (312, 270), (306, 262), (305, 215), (300, 210)])
+    dead = ({"highway": "service"}, [(300, 400), (318, 402), (340, 404)])
+    through = ({"highway": "service"}, [(300, 500), (345, 505)])
+    far = ({"highway": "track"}, [(345, 505), (345, 580)])
+    main = ({"highway": "primary"}, [(300, 20), (300, 200), (300, 210), (300, 400), (300, 500), (300, 580)])
+    sh = rs.shape_roads(_gdf(main, loop, dead, through, far), area, dem, ALL)
+    lanes = [_xy(g) for g, hw in zip(sh.roads.geometry, sh.roads.highway) if hw == "service"]
+    assert sh.report["lanes_cut_at_edge"] == 2
+    assert all(q[:, 0].max() < 326 for q in lanes if q[:, 1].max() < 450)
+    assert any(q[:, 0].max() > 340 for q in lanes)                    # a lane that leads on stays whole

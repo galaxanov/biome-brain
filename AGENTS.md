@@ -137,8 +137,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      the counts.
    - `fences.csv`, `walls.csv`: pieces laid end to end along each mapped line
      (3 and 6 m fence pieces, 4 and 8 m wall pieces), cut at corners over 20
-     degrees, the short piece where the ground rises more than `slope_tol_m`
-     along a long one. A run's last gap is closed only where the joints and
+     degrees, the short piece where the ground leaves the straight line between
+     a long one's ends by more than `slope_tol_m` (pieces lie along the slope). A run's last gap is closed only where the joints and
      ends can take up the extra length (0.3 m per joint, a fifth of the short
      piece past each end); else it stays open, and a run much shorter than a
      piece gets none. A line opens where it crosses a road or trail (the road's
@@ -465,7 +465,55 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
    (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
    holds boulders in and beside the channels (`PLACEHOLDER_ROCK_A/B/C`, mapped
-   by `rock_a/b/c`; denser where the channel falls over 2%).
+   by `rock_a/b/c`; denser where the channel falls over 2%). Each boulder goes
+   into the ground until its low side rests (`seating.py`; the row's 9th
+   number, metres over the ground); one that would be all but buried, on
+   ground too steep for it, is left out. The canyon floors' stones, root
+   plates and branch piles sit the same way.
+
+   **How objects stand on the ground** (`grounding.py`, plugin `BB_Seat.c`).
+   One rule seats every object, in the Workbench plugin at import and at every
+   settle, on the terrain as it is then, and offline for the check:
+   - It uses the model's feet: where its mesh reaches the ground line, with
+     the lowest point there (a foundation's edge, a post's end, a root), read
+     from the game's meshes into `model_feet.py` by `scripts/measure_feet.py`
+     (needs `lz4` and the game). Run that again when a new model is used; a
+     test fails for a model of ours without feet, and the plugin seats an
+     unknown one by its bounding box and names it. `BB_ModelFeet.c` is the
+     plugin's copy: do not edit either by hand.
+   - Lean: fence, wall and rail pieces pitch along their run (at most 40
+     degrees) so their ends meet; logs lie along the slope (35); low plants
+     (35), bushes over 2.2 m (20), stumps and branch piles (25) and loose props
+     (15) lie on the plane of the ground; trees, poles, buildings and rocks
+     stay upright. The yaw never changes.
+   - Height: the pivot on the ground, then down until no foot hangs, at most a
+     share of the object's height (`KINDS`). A building stands level with the
+     high side of its ground (0.3 m under it), its foundation (1-9 m deep in
+     the game's houses) fills the low side; when no outside door can be used
+     there it goes down to the first one that can, at most 1.2 m under the
+     high side. The export turns a house round (180 degrees) when only the
+     other way round leaves a door one can use.
+   - Kept as they are: hand-placed rows with an offset, rows held over the
+     ground (a log over a creek), outcrops, bridges, stairs, our own cave
+     models. A negative offset of a generated row (a rock's sink) is the least
+     it goes down. A hand-placed row without an offset is never lifted.
+   - Generated plants and rocks that would still hang over 0.25 m (ground too
+     steep for them) are left out of `trees.csv`, `scrub.csv`, `rocks.csv` and
+     `canyon.csv`.
+   - Every offline step samples `heightmap.asc` as Workbench does: sample
+     (column, row from the south) is the terrain vertex at (column x cell, row
+     x cell), not a cell's middle (`grounding.sampler`).
+   - The floating check: `report.json` `grounding` (`floating`, `by_file`:
+     `count`, `worst_gap_m`, `over_10cm`, `floating`, `buried`, `held`,
+     `no_usable_door`; `worst` with places) on every build and
+     `biome-brain objects`, with a WARNING line when anything hangs over
+     0.25 m. `Build-EnfusionMap.ps1` settles until two rounds in a row move
+     nothing (the road generators change the ground for a while after a
+     reload), then measures the entities themselves (`BB_GroundCheck`), prints
+     one line per kind, writes the worst places to `<World>.floating.txt`
+     beside the world, and warns in red at the end when anything floats.
+   - `scripts/make_seat_test.py <dir>` writes a small bundle with every kind
+     on slopes of 0 to 40 degrees; `docs/workbench-tests/grounding.md`.
 
    **Edge paint** (optional, profile keys `output.verge`, `output.cut_bank`,
    `output.creek_fringe`: `true` or a dict of settings; `enabled: false`
@@ -491,6 +539,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      more, and patches under `min_m2` (100 m2) are left out.
      `exclude: [{x, y, r_m}]` circles in the map CRS get none, and neither
      does any `output.headlands` zone (Point Sur's dark rock is not soil).
+     `include: [{x, y, r_m}]` circles make every grass, scrub and rock slope of
+     24 degrees or more in them cut bank, whatever the imagery shows.
    - `creek_fringe` (`BB_CreekFringe_01`): lush grass with nettle, dock and
      oat grass, 3 m (`near_m`) beyond the cut of every creek through grass,
      and out to 6 m (`far_m`) where NDVI is 0.18 (`ndvi_min`) or more.
@@ -507,6 +557,52 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - `report.json` `handoff.edges` holds the hectares per layer and per
      cut-bank rule. `handoff.surface_layers` and `surface_masks` include the
      late layers. `biome-brain objects <bundle>` does not repaint them.
+
+   **Lush canyon floors** (`lushcanyon.py`, `canyonplants.py`; profile key
+   `output.lush_canyons`: on in every profile, `false` turns it off, a dict
+   changes its numbers). Needs `--features` (it reads `rivers.layer`).
+   - The zone comes from the canyon itself, not from the land cover's
+     polygons. A cell is canyon floor within 80 m of a creek and at most 8 m
+     above it, or within 40 m and 15 m up. It is lush where the lidar shows
+     canopy of 2 m or taller on `cover_min` (0.45) of the ground around it and
+     the imagery is not brown (NDVI `ndvi_min`, 0.12, or more). Within 16 m of
+     the channel a closed canopy counts whatever the NDVI (shadow), and within
+     8 m half the cover or NDVI `ndvi_green` (0.22) is enough. A gap in the
+     green bank is closed unless the imagery shows bare gravel.
+   - A creek falling over 9% has a zone of 30 m and 7 m up; one over 18% is a
+     gully: 14 m, ground paint only. Under mapped redwood the zone ends
+     `redwood_m` (25) from the channel. None on ground under 2 m above the
+     sea or within 25 m of it, in a dune field, on a road bed, or within 4 m of
+     a building. Without lidar: green NDVI over mapped forest or scrub within
+     30 m; without both: mapped tree forest within 15 m.
+   - Ground: `canyon_floor` (`BB_CanyonFloor_01`: dark moist litter under tall
+     ferns, nettle, broad-leaved herbs and seedlings, ground cover only, no
+     entities) to the water's edge; the pebble `riverbed` is drawn in to 0.5 m
+     beside the water. Ground over 46 degrees within 30 m of the channel is
+     `canyon_wall` (`BB_CanyonWall_01`: grey rock with ferns, dry tufts and
+     bramble).
+   - Plants: `objects/canyon.csv`, the game's own models (`MODELS` in
+     `canyonplants.py`): a tree per lidar crown and more where the canopy has
+     no clear top, as tall as the lidar says (alder, crack willow, and birch
+     and rowan for the pale leaning trunks; hornbeam for bay, lime for big-leaf
+     maple; spruce for redwood only where the map has redwood or a crown passes
+     34 m); sallow, elder and hazel thicket; bramble and burdock; logs,
+     stumps, root plates, a log across the creek every 70 m or so; stones at
+     the water; rock ribs and ledge plants on the walls. No count cap, only
+     spacing. Trunks and logs stay off roads, trails, water, buildings and
+     hand-placed objects; crowns may hang over them.
+   - The forest outlines, the lone trees and the scrub bushes are cut out of
+     the zone. `plants: false` keeps the paint and leaves the forests as they
+     are. `trees` and `enfusion --write` make the same `canyon.csv` again;
+     `objects` does not touch it.
+   - Rows are like the other CSVs, with an optional 9th number (metres above
+     the ground, as in `handplaced.csv`). `#block x0 z0 x1 z1` lines go before
+     each 256 m block: the plugin skips the blocks outside its tile.
+   - `handoff/lush_mask.png` (240 floor, 160 gully, 80 wall; +1 where the map
+     has redwood), `handoff/lush_canyons.json` (the settings used);
+     `report.json` `handoff.lush_canyons` (hectares) and
+     `handoff/tree_budget.json` `canyons` (counts per kind and model, trees per
+     ha, the densest 1,024 m square). The trees are not part of `total` there.
 
    **Objects placed by hand** (kept across every rebuild). Put a CSV per
    site in `placements/<profile name>/<site>.csv` (or the folder
@@ -563,8 +659,18 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      folders> [--bundle <bundle>] [--json]` (read-only; exit code 1 on an
      error). `placements/point-sur-20k/point-sur-lightstation.csv` is the
      example (3 rows: a shed, a water tank, a picnic table).
+   - A prefab of Biome Brain's own (`/BiomeBrain/`) is placed only once its
+     `.xob` is in `enfusion/addon`; the log names the ones left out. A
+     `enfusion/notches/<name>.json` (`notches.py`) also cuts the terrain down
+     to that model's floor, as the last height step (held again after the bridge
+     banks and the river channels): lowering only, on cells of
+     2 m or less, noted in `objects/notches.json`. Move such a row and the map
+     must be exported again (a re-pick leaves the model out). The sea cave at
+     Bixby Creek beach is the only one so far: `docs/bixby-cave.md`.
    Forest areas in `handoff/vegetation_outlines.txt` are cut back from the
-   roads of `roads.layer` (half the road width plus 1 m), merged per forest
+   roads of `roads.layer` (half the road width plus 1 m) and 8 m back from open
+   beach sand (`enfusion.SAND_CLEAR_M`: the riparian band followed a creek over
+   the beach to the sea), merged per forest
    type (cut at clearings of 500 m2+; tree patches under 2 ha fold into the
    tree type they touch) and carry a density scale: with a lidar canopy the
    area's canopy cover, else that of its density class. Only under a tree
@@ -604,7 +710,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    reach (a city) take Overture Maps' `road_surface`, one query by OSM way id
    (`overture`; needs duckdb). `docs/road-sources.md` has what the other
    sources (TIGER, county, Forest Service, HPMS) are worth.
-   `sources.roads.surface_lookup: false` turns it off. TIGER has no OSM ids
+   `sources.roads.drawn: [{highway: "service:paved:7", line: [[e, n], ...], instead_of: [<OSM way id>],
+   name}]` draws a road by its middle line in the map's CRS and leaves out the
+   OSM ways it replaces (a car park OSM has as an outline); a mistake stops the
+   profile load. `sources.roads.surface_lookup: false` turns it off. TIGER has no OSM ids
    and no surface: the class rule.
    - Untagged pieces of one name that join take the surface their tagged
      neighbours agree on (`neighbour`), unpaved only from a piece of their own
@@ -662,6 +771,12 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      at that road's height, level with it as long as the two beds overlap.
      From there it may ramp at 15% past its own limits. A street in a town
      stays within 0.4 m of the lidar, with shorter humps and 2% per metre.
+     A side road that
+     starts at a bridge's end (Old Coast Road at Bixby) meets the deck's
+     height, filled up to 6 m there; one that passes under does not. What a
+     service lane's line hangs over an edge is cut off (45% and over, a drop
+     of 4 m or more, within 60 m): a dead end, or the outer bend of a turnout
+     that comes back to where it left. A lane that leads on stays whole.
    - `bed`: the shipped heightmap is set to that height across the asphalt and
      a shoulder (0.75 of a cell at least); main roads lean up to 4% into
      their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
@@ -1227,9 +1342,11 @@ material, `"{GUID}path.emat"`. Surfaces left out take
 `dry_grass_bare`, `rocky_grass`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
 `pine_floor`, `redwood_floor`, `verge`, `creek_fringe`, `dune`,
-`water_edge`, `gravel`, `asphalt`, `sand`, `wet_sand`, `cut_bank`, `rock`, `riverbed`,
+`water_edge`, `gravel`, `asphalt`, `sand`, `wet_sand`, `cut_bank`, `rock`,
+`canyon_floor`, `canyon_wall`, `riverbed`,
 `road_bed` (`verge`, `creek_fringe` and `cut_bank` are the late edge
-layers, `rocky_grass` the headland rule's). A biome's surface comes from
+layers, `rocky_grass` the headland rule's, `canyon_floor` and `canyon_wall`
+the lush canyons'). A biome's surface comes from
 `enfusion.surface_for`: the listed Big Sur keys, else whole words of the key
 (`redwood` -> `redwood_floor`; `oak` with `woodland` or `savanna` ->
 `oak_floor`; a conifer word, `ponderosa` or `subalpine` -> `pine_floor`;
@@ -1302,8 +1419,10 @@ ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
 ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale grey-buff, sand
 footsteps, nothing growing), `wet_sand` = `BB_WetSand_01` (the same sand, darker
 and smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
-`BB_RiverBed_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
-`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff, with rock debris).
+`BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
+and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
+`canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
+`BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff; no ground cover: loose stones floated on its steep faces).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock. A bundle exported
 before these surfaces existed keeps its old masks and `surface_layers.json`:
@@ -1316,11 +1435,12 @@ and rock (`output.shoreline`). A terrain block (32 cells) holds 5 materials. Whe
 meet, the writer keeps the road and river beds, the wet sand and the sea bed first, gives a shore block's sea bed to its wet sand or rock (a straight edge
 in 3-5 m of water, not in the beach), drops the `verge`
 first and the `creek_fringe` next (`DropFirst`), then the others with the
-least paint in the block (beside wet sand, sand and dune
+least paint in the block (beside wet sand, sand, dune and canyon floor
 count 8 times their paint: a beach that went ended at a straight 64 m edge), gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
 `dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,
-`water_edge`, `verge`, `creek_fringe`; `cut_bank` is in no family, so a
+`water_edge`, `verge`, `creek_fringe`; `canyon_floor` is with the forest
+floors, `canyon_wall` with `rock`; `cut_bank` is in no family, so a
 dropped cut bank falls to the grass or scrub around it, never to the kept
 riverbed or road bed), and prints `N of M blocks had more than 5 materials`. The base layer (the first surface
 in paint order) shows only where no mask paints.

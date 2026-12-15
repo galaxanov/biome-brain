@@ -12,21 +12,23 @@ import os
 
 import numpy as np
 
-_COLS = ("x", "y", "z", "yaw", "scale")
+_COLS = ("x", "y", "z", "yaw", "scale", "dy")
 _CHUNK = 200_000
 
 
 class ObjectRows:
-    """prefab (names + a code per row) and x, y, z, yaw, scale columns."""
+    """prefab (names + a code per row) and x, y, z, yaw, scale, dy columns. dy:
+    metres over the ground (a rock's sink: negative), NaN for a row without."""
 
-    __slots__ = ("names", "code", "kind", "x", "y", "z", "yaw", "scale")
+    __slots__ = ("names", "code", "kind", "x", "y", "z", "yaw", "scale", "dy")
 
-    def __init__(self, names=(), code=(), x=(), y=(), z=(), yaw=(), scale=(), kind="object"):
+    def __init__(self, names=(), code=(), x=(), y=(), z=(), yaw=(), scale=(), dy=None,
+                 kind="object"):
         self.names = list(names)
         self.code = np.asarray(code, "int32")
         self.kind = kind
-        for k, v in zip(_COLS, (x, y, z, yaw, scale)):
-            setattr(self, k, np.asarray(v, "float64"))
+        for k, v in zip(_COLS, (x, y, z, yaw, scale, dy)):
+            setattr(self, k, np.full(len(self.x), np.nan) if v is None else np.asarray(v, "float64"))
 
     @classmethod
     def from_rows(cls, rows, kind=None):
@@ -42,15 +44,19 @@ class ObjectRows:
                 index[p] = len(names)
                 names.append(p)
             code.append(index[p])
-        return cls(names, code, *([r[k] for r in rows] for k in _COLS),
+        return cls(names, code, *([r[k] for r in rows] for k in _COLS[:5]),
+                   [np.nan if r.get("dy") is None else r["dy"] for r in rows],
                    kind=kind or (rows[0].get("kind", "object") if rows else "object"))
 
     def __len__(self):
         return len(self.x)
 
     def _row(self, i) -> dict:
-        return {"prefab": self.names[self.code[i]], "kind": self.kind,
-                **{k: float(getattr(self, k)[i]) for k in _COLS}}
+        row = {"prefab": self.names[self.code[i]], "kind": self.kind,
+               **{k: float(getattr(self, k)[i]) for k in _COLS[:5]}}
+        if self.dy[i] == self.dy[i]:
+            row["dy"] = float(self.dy[i])
+        return row
 
     def __iter__(self):
         return (self._row(i) for i in range(len(self)))
@@ -88,8 +94,9 @@ class ObjectRows:
             s = slice(a, a + _CHUNK)
             cols = (getattr(self, k)[s].tolist() for k in _COLS)
             yield "".join(
-                f'"{self.names[c]}" {x:.3f} {y:.3f} {z:.3f} {w:.3f} 0 0 {sc:g}\n'
-                for c, x, y, z, w, sc in zip(self.code[s].tolist(), *cols))
+                f'"{self.names[c]}" {x:.3f} {y:.3f} {z:.3f} {w:.3f} 0 0 {sc:g}'
+                + (f" {d:.2f}\n" if d == d else "\n")
+                for c, x, y, z, w, sc, d in zip(self.code[s].tolist(), *cols))
 
 
 def concat_rows(parts, empty=None) -> ObjectRows:
@@ -110,7 +117,8 @@ def concat_rows(parts, empty=None) -> ObjectRows:
 
 
 def read_object_csv(path: str, kind: str = "object") -> ObjectRows:
-    """The rows of an object CSV (`"prefab" X Y Z Yaw Pitch Roll Scale`); other
+    """The rows of an object CSV (`"prefab" X Y Z Yaw Pitch Roll Scale
+    [metres over the ground]`); other
     lines are skipped, a missing scale is 1. Empty when there is no file."""
     if not os.path.exists(path):
         return ObjectRows(kind=kind)
@@ -134,7 +142,7 @@ def read_object_csv(path: str, kind: str = "object") -> ObjectRows:
                 v = line[q + 1:].split()
                 if len(v) < 7:
                     v = (v + ["0", "0", "0", "0", "0", "0"])[:6] + ["1"]
-                rest.append(" ".join(v[:7]))
+                rest.append(" ".join(v[:8]) if len(v) > 7 else " ".join(v[:7]) + " nan")
             if rest:
                 parts.append((np.asarray(code, "int32"),
                               np.loadtxt(io.StringIO("\n".join(rest)), ndmin=2)))
@@ -142,4 +150,4 @@ def read_object_csv(path: str, kind: str = "object") -> ObjectRows:
         return ObjectRows(kind=kind)
     code = np.concatenate([c for c, _v in parts])
     v = np.concatenate([a for _c, a in parts])
-    return ObjectRows(names, code, v[:, 0], v[:, 1], v[:, 2], v[:, 3], v[:, 6], kind=kind)
+    return ObjectRows(names, code, v[:, 0], v[:, 1], v[:, 2], v[:, 3], v[:, 6], v[:, 7], kind=kind)

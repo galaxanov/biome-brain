@@ -233,6 +233,11 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         hm = dem
     if shore_rep:
         report["shoreline"] = shore_rep
+    # the notch of a hand-placed model (a sea cave), as `run` cuts it
+    from . import notches
+    if hm is dem and run_objects and notches.placed(profile):
+        hm = np.array(dem)
+    reg["notches"] = notches.step(profile, area, out_dir, [hm], objects=run_objects)
     tif = os.path.join(out_dir, "heightmap.tif")
     rio.write_gtiff(tif, np.asarray(hm, "float32"), area, nodata=area.nodata, dtype="float32")
     if hm is not dem:
@@ -344,6 +349,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         report["features"] = frep
         t["features"] = time.time() - t0
 
+    # the bridge banks and the river channels moved heights since: a notch keeps its floor
+    notches.hold(out_dir, reg["notches"])
     if beach_cfg:
         # stairs, driftwood and granite stones (output.beach.props) into
         # rocks.csv, and the river boulders off the open sand (after the
@@ -353,6 +360,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                  ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
         if brep:
             report["beach"] = {**report.get("beach", {}), "props": brep}
+    if "features" in report:
+        from .seating import seat_rocks             # no boulder hangs off a slope
+        report["features"]["rock_seating"] = seat_rocks(out_dir, area)
     roadside = streets = None
     if run_objects:
         # the fences the imagery shows beside main roads (output.objects.roadside_fences)
@@ -422,6 +432,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     tree_budget_report(out_dir, report)
     t["forests"] = time.time() - t0
     print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
+    # the floating check: every object seated on the final heights as the plugin does
+    from .grounding import check_bundle
+    report["grounding"] = check_bundle(out_dir, area)
 
     # how much the map asks Workbench to place (counts.py), per km2 and at most
     from .counts import report_totals
