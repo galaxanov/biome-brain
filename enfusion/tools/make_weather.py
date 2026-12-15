@@ -68,18 +68,21 @@ MARINE_WIND = (1, 4, NW)
 MARINE_DECK = (500, 1400)
 
 SEASONS = {
-    # haze: fog amount in clear weather, a white horizon over the sea.
+    # haze: fog amount in clear weather, or None for the stock (empty) fog
+    # pattern. All None: the game test of 14 December 2026 showed a haze of
+    # 0.03-0.08 alone (stock sky, bisect body N) turning the clear sky milky
+    # (top of frame RGB 185,212,233 against the stock 102,163,213).
     # cirrus: opacity of the painted high cloud and the hours (start, full,
     # full, end) it shows: the golden hour of that season.
     "Summer": {
-        "clear": {"wind": (4, 7, NW), "haze": (0.03, 0.08), "deck": MARINE_DECK,
+        "clear": {"wind": (4, 7, NW), "haze": None, "deck": MARINE_DECK,
                   "cirrus": (0.3, 15.5, 17.5, 19.5, 20.5)},
         "cloudy": {"wind": (3, 7, NW)},
         "overcast": {"wind": (3, 7, NW)},
         "rainy": {"wind": (5, 9, SOUTHERLY), "rain": (0.3, 0.7), "fog": (0.2, 0.4)},
     },
     "Shoulder": {
-        "clear": {"wind": (4, 8, NW), "haze": (0.02, 0.06), "deck": MARINE_DECK,
+        "clear": {"wind": (4, 8, NW), "haze": None, "deck": MARINE_DECK,
                   "cirrus": (0.3, 14.5, 16.5, 18.5, 19.5)},
         "cloudy": {"wind": (4, 8, NW)},
         "overcast": {"wind": (4, 8, SOUTHERLY)},
@@ -88,7 +91,7 @@ SEASONS = {
     # Winter: a southerly builds, rain with a low base, then a hard clear
     # north-wester. Crisp air, no haze. No lightning (under 3% of days).
     "Winter": {
-        "clear": {"wind": (4, 8, NW), "haze": (0, 0), "deck": None,
+        "clear": {"wind": (4, 8, NW), "haze": None, "deck": None,
                   "cirrus": (0.35, 13, 15, 17, 18)},
         "cloudy": {"wind": (5, 9, NW)},
         "overcast": {"wind": (7, 11, SOUTHERLY)},
@@ -109,8 +112,12 @@ MARINE_CLOUDS = {
     47: "TopOffset 0.2:150",                          # stock (40 with a 300 m deck broke it into puffs)
     55: "CoverageModifier 0.5:2",                     # stock overcast
 }
-# The stock overcast camera stays dark at noon; under an opening deck it may not.
-MARINE_CAMERA = {12: "TargetEVLimitBright -10:-3 0:-7.25 8:-6.25 40:-5.25 80:-4.25"}
+# The camera: stock overcast. A first version let the exposure open a stop
+# further at a high sun (TargetEVLimitBright 40:-5.25 80:-4.25), meant for a
+# deck that opens at noon; the deck no longer opens, and in the game (14
+# December 2026) the marine layer at noon came out brighter than full sun
+# (ground mean 175 against 124 for stock overcast).
+MARINE_CAMERA: dict = {}
 
 # Clear weather: sea haze. Stock air has its haze 2.2 km deep and thin, so near
 # and far ridges look alike. Salt haze lies low (about 0.9 km): over twice the
@@ -354,7 +361,8 @@ def clear_body(s: dict) -> list[str]:
         lists.append(item_list("CloudsParams", CLEAR_CLOUDS,
                                {k: MARINE_CLOUDS[k] for k in (44, 47)}))
     lists.append(item_list("DistCloudsParams", CLEAR_HIGH_CLOUDS, {102: f"Opacity0 0:0 {cirrus} 1:0"}))
-    return (wind_lines("5588C3235D66E504", s["wind"]) + fog_lines("6178DD5554EBC2DA", s["haze"])
+    fog = fog_lines("6178DD5554EBC2DA", s["haze"]) if s["haze"] else []
+    return (wind_lines("5588C3235D66E504", s["wind"]) + fog
             + sky_lines("55586BF7F75072B4", "{07D08003D9BEFBE7}" + STOCK + "Variant_Clear_Cirrus_items.conf", lists))
 
 
