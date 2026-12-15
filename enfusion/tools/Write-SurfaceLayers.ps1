@@ -68,6 +68,9 @@ $defaults = @{
     # sand: pale dry sand (Dirt_03 tinted; the game ships no sand texture),
     # sand footsteps, nothing growing. SeaBed_01 grew seaweed on the beach.
     sand         = '{C32430231559C6CC}Terrains/BiomeBrain/BB_Sand_01.emat'
+    # wet_sand: the same sand, dark: the swash and the shallow sea floor off a
+    # beach (shoreline.py)
+    wet_sand     = '{C77627BF5454F58D}Terrains/BiomeBrain/BB_WetSand_01.emat'
     rock         = '{F606AF5AE35A6C4C}Terrains/Common/Surfaces/Rock_01.emat'
     water_edge   = '{C46E7B12213D58DE}Terrains/Common/Surfaces/Grass_03_coastal.emat'
     crop         = '{07FC277559849F54}Terrains/Common/Surfaces/Crop_Field_01.emat'
@@ -166,7 +169,9 @@ public static class BBSurfaceWriter
     // and a material that goes hands its ground to a relative left in the
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
-    static readonly string[] KeepFirst = { "road_bed", "riverbed" };
+    // The wet sand and the sea bed stay too: a sea bed that went gave its ground
+    // to the dry sand, a pale square with 64 m sides in the water off the beach.
+    static readonly string[] KeepFirst = { "road_bed", "riverbed", "wet_sand" };
     // What goes first: crumbs, a material on under CrumbShare of the block that
     // has a stronger relative there to take its ground (a few bare spots in the
     // golden grass, a corner of another forest floor). Then the edge strips
@@ -174,12 +179,13 @@ public static class BBSurfaceWriter
     // weakest of a block, and one that goes ends the strip at a straight
     // 64 m block edge, which shows more than a missing crumb. Then the rest.
     const double CrumbShare = 0.08;
+    const double BeachWeight = 8.0;
     static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
-        new[] { "sand", "dune" },
+        new[] { "sand", "wet_sand", "dune" },
         new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
     // cut_bank is in no family: a dropped cut bank falls to the ground around
     // it (grass or scrub), never to the always-kept pebble riverbed or road bed
@@ -383,6 +389,13 @@ public static class BBSurfaceWriter
             for (int f = 0; f < Families.Length; f++)
                 if (family[layerMat[i]] < 0 && Array.IndexOf(Families[f], surfaces[i]) >= 0) family[layerMat[i]] = f;
         }
+        keep[seaMat] = true;                             // the sea floor
+        int wetMat = Array.IndexOf(surfaces, "wet_sand"), rockMat = Array.IndexOf(surfaces, "rock");
+        if (wetMat >= 0) wetMat = layerMat[wetMat];
+        if (rockMat >= 0) rockMat = layerMat[rockMat];
+        int sandMat = Array.IndexOf(surfaces, "sand"), duneMat = Array.IndexOf(surfaces, "dune");
+        if (sandMat >= 0) sandMat = layerMat[sandMat];
+        if (duneMat >= 0) duneMat = layerMat[duneMat];
         var grows = new bool[M];
         for (int i = 0; i < layerEmats.Length; i++) grows[layerMat[i]] = layerGrows[i];
         long grassCells = 0;
@@ -464,6 +477,11 @@ public static class BBSurfaceWriter
                         double fx = u - x0, fz = v - z0;
                         double hh = (hgt[z0, x0] * (1 - fx) + hgt[z0, x0 + 1] * fx) * (1 - fz) + (hgt[z0 + 1, x0] * (1 - fx) + hgt[z0 + 1, x0 + 1] * fx) * fz;
                         float sea = (float)Math.Max(0, Math.Min(1, (seaLevel - hh) / 1.0 + 0.5));
+                        // ...but not on ground a layer paints: the beach at the water and
+                        // the shallow floor off it (wet_sand, rock) keep their own paint.
+                        // SeaBed_01 is dark weedy rock: in a wave's trough the shallows
+                        // showed it as black patches, and it was the black edge of the sand
+                        sea = Math.Min(sea, open);
                         if (sea > 0) { for (int k = 0; k < M; k++) w8[k] *= 1 - sea; w8[seaMat] += sea; }
                         int p = py * TexSize + px;
                         for (int k = 0; k < M; k++) W[p, k] = w8[k];
@@ -492,15 +510,39 @@ public static class BBSurfaceWriter
                         var used = new List<int>();
                         for (int k = 0; k < M; k++) if (peak[k] > 0.02f) used.Add(k);
                         if (used.Count == 0) used.Add(layerMat[0]);
+                        // at the water the beach is what one looks at: there sand and
+                        // dune count BeachWeight times their paint
+                        bool beach = wetMat >= 0 && used.Contains(wetMat);
+                        Func<int, double> weight = k => beach && (k == sandMat || k == duneMat) ? BeachWeight * total[k] : total[k];
                         used.Sort((a, b) => keep[a] != keep[b] ? (keep[a] ? -1 : 1)
                                           : drop[a] != drop[b] ? drop[a].CompareTo(drop[b])
-                                          : total[b].CompareTo(total[a]));
+                                          : weight(b).CompareTo(weight(a)));
                         maxWanted = Math.Max(maxWanted, used.Count);
+                        // a shore block that is too full: its sea bed, which starts 3-5 m
+                        // under water, goes to the painted floor beside it. Its straight
+                        // edge lies in the deep; one in the beach or the dune shows
+                        if (used.Count > MaxPerBlock && used.Contains(seaMat))
+                        {
+                            int floor = wetMat >= 0 && used.Contains(wetMat) ? wetMat
+                                      : rockMat >= 0 && used.Contains(rockMat) ? rockMat : -1;
+                            if (floor >= 0 && floor != seaMat)
+                            {
+                                for (int y = 0; y < bpx; y++)
+                                    for (int x = 0; x < bpx; x++)
+                                    {
+                                        int p = (bz * bpx + y) * TexSize + bx * bpx + x;
+                                        W[p, floor] += W[p, seaMat]; W[p, seaMat] = 0;
+                                    }
+                                total[floor] += total[seaMat];
+                                movedPx += total[seaMat];
+                                used.Remove(seaMat);
+                            }
+                        }
                         if (used.Count > MaxPerBlock)
                         {
                             // crumbs to the end of the list, the strongest first among them
                             var crumb = used.FindAll(k => !keep[k] && drop[k] == 0 && family[k] >= 0
-                                && total[k] < CrumbShare * bpx * bpx
+                                && weight(k) < (beach ? 2 : 1) * CrumbShare * bpx * bpx
                                 && used.Exists(o => o != k && !keep[o] && drop[o] == 0 && family[o] == family[k] && total[o] > total[k]));
                             used.RemoveAll(k => crumb.Contains(k)); used.AddRange(crumb);
                         }

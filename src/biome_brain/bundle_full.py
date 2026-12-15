@@ -187,6 +187,20 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
 
     # --- heightmap (with a real sea floor) and the phase-1 rasters -----------
     t0 = time.time()
+    # the waterline ramp on sand shores and the game's sea level at 0 m
+    # (output.beach, terrain.ocean.sea_to_zero_m): in place, so the roads,
+    # rivers and objects stand on the heights the heightmap ships
+    from .beach import beach_settings, bundle_sea_level, shore_heights
+    beach_cfg = beach_settings(profile.output)
+    # only with output.shoreline: false (else shoreline.apply_shore, below)
+    from .shoreline import apply_shore, shoreline_settings
+    if shoreline_settings(profile.output) is None:
+        zs, beach_rep = shore_heights(dem, land, ocean, area.cell_m, profile, biome_id=biome_id,
+                                      reg=reg, ndvi=ndvi, rgb=rgb_grid)
+        if beach_rep:
+            dem[...] = zs
+            report["beach"] = beach_rep
+        del zs
     hm = dem
     if seabed and (profile.output or {}).get("seabed", True) and ocean.any():
         try:
@@ -203,6 +217,14 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                 print(f"  seabed : real sea floor on {int(filled.sum())} ocean cells")
         except Exception as e:                         # network/data failure: flat sea
             print(f"  seabed : skipped ({type(e).__name__}: {e}); flat ocean kept")
+    # the land runs into the sea at the game's 0 m without a step, in `dem`
+    # too, so the roads, rivers and objects stand on the heights shipped
+    hm, shore_rep = apply_shore(reg, area, profile, void=nod, sea_level_m=params.sea_level_m,
+                                heightmap=None if hm is dem else hm)
+    if hm is None:
+        hm = dem
+    if shore_rep:
+        report["shoreline"] = shore_rep
     tif = os.path.join(out_dir, "heightmap.tif")
     rio.write_gtiff(tif, np.asarray(hm, "float32"), area, nodata=area.nodata, dtype="float32")
     if hm is not dem:
@@ -212,7 +234,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         # the satellite map was written before the sea floor existed: give the
         # sea a sea-floor colour and take surf and water off the cliffs now
         from .imagery import clean_satellite_png
-        sc = clean_satellite_png(out_dir, sea_level_m=params.sea_level_m)
+        sc = clean_satellite_png(out_dir, sea_level_m=bundle_sea_level(profile.raw),
+                                 beach=beach_cfg)
         if sc:
             report["satellite_map"].update(sc)
             print(f"  satmap : sea floor coloured on {sc['sea_px']} px, "
@@ -254,7 +277,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     # roads are cut in, and the lone trees share their tree total
     report["handoff"] = export_enfusion(reg, biome_id, density_class, area, profile,
                                         os.path.join(out_dir, "handoff"), ndvi=ndvi, veg=veg,
-                                        outlines=False)
+                                        outlines=False, rgb=rgb_grid)
     del veg
     t["handoff"] = time.time() - t0
     print(f"  handoff: {len(report['handoff']['surface_masks'])} ground masks ({t['handoff']:.0f}s)")
@@ -310,6 +333,15 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
                                roads_layer=os.path.join(out_dir, "roads.layer") if run_roads else None)
         report["features"] = frep
         t["features"] = time.time() - t0
+
+    if beach_cfg:
+        # stairs, driftwood and granite stones (output.beach.props) into
+        # rocks.csv, and the river boulders off the open sand
+        from .beach import write_beach_props
+        brep = write_beach_props(out_dir, area, profile, biome_id=biome_id, reg=reg,
+                                 ndvi=ndvi, rgb=rgb_grid, roads=rgdf)
+        if brep:
+            report["beach"] = {**report.get("beach", {}), "props": brep}
     roadside = None
     if run_objects:
         # the fences the imagery shows beside main roads (output.objects.roadside_fences)

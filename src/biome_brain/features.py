@@ -204,6 +204,8 @@ def export_water(area, out_dir, *, cache_dir=None, ttl_days=30.0, debug=False,
     if lines is not None and len(lines):
         lines = lines.copy()
         lines["kind"] = _col(lines, "waterway")
+        from .shoreline import lines_to_sea
+        lines = lines_to_sea(lines, area, dem)
     rep["counts"]["waterways"] = 0 if lines is None else len(lines)
     rep["files"]["rivers_geojson"] = _write_geojson(
         lines, ["name", "kind"], os.path.join(out_dir, "rivers.geojson"))
@@ -770,7 +772,8 @@ def scrub_instances(biome_id, density_class, area, reg, scrub_codes, *, seed=0,
 
 
 def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
-                          dune_fields=None, canopy=None, max_count=0, stats=None):
+                          dune_fields=None, canopy=None, max_count=0, stats=None,
+                          sand=None):
     """Low bushes on vegetated dunes (enfusion.dune_mask) and single bushes
     across grass-kind biomes. Returns (dune rows, grass rows).
 
@@ -786,18 +789,20 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
     The grass of the profile's dune fields (enfusion.dune_field_masks) takes
     the dune scatter on its dune grass and no grass bushes at all, and the
     dune bushes inside a field are thinned so the two together are no more
-    than the map had without the fields: the bushes move, none are added."""
+    than the map had without the fields: the bushes move, none are added.
+    `sand` (beach.sand_mask, profile output.beach) is open beach: no dune
+    bushes on it."""
     from .enfusion import dune_field_masks
     if biome_id is None:
         return [], []
     field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
                              ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None)
     dunes, grass = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field,
-                                     canopy, max_count, stats)
+                                     canopy, max_count, stats, sand=sand)
     if not field:
         return dunes, grass
     d0, g0 = _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, {},
-                               canopy, max_count, None)
+                               canopy, max_count, None, sand=sand)
     cell = float(area.cell_m)
     h_m = area.rows * cell
 
@@ -817,13 +822,13 @@ def open_ground_instances(biome_id, area, reg, biomes, *, ndvi=None, seed=1,
 
 
 def _open_ground_rows(biome_id, area, reg, biomes, ndvi, seed, field,
-                      canopy=None, max_count=0, stats=None):
+                      canopy=None, max_count=0, stats=None, sand=None):
     """open_ground_instances' two scatters, with the dune-field masks `field`
     ({} for none): on the lidar shrub stands with `canopy`, else the grid."""
     import numpy as np
     from .enfusion import dune_mask
     rng = np.random.default_rng(seed)
-    dune_ground = _bush_ground(reg, dune_mask(biome_id, reg, ndvi, field))
+    dune_ground = _bush_ground(reg, dune_mask(biome_id, reg, ndvi, field, sand=sand))
     grass_codes = [b.code for b in biomes if getattr(b, "kind", None) == "grass"]
     grassland = np.isin(biome_id, grass_codes)
     if field:
@@ -901,7 +906,7 @@ def _gate_free_biome_id(profile, biome_id, ndvi, area):
 
 
 def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, canopy=None,
-                        stats=None):
+                        stats=None, sand=None):
     """(dune rows, grass rows) of open_ground_instances, thinned to the open
     ground's share of max_count: OPEN_GROUND_STAND_SHARE with a lidar canopy
     (the bushes on the shrub stands), else OPEN_GROUND_MAX_SHARE. The dune
@@ -910,7 +915,8 @@ def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, canopy=No
     open_max = int(max_count * (OPEN_GROUND_STAND_SHARE if canopy else OPEN_GROUND_MAX_SHARE))
     dunes, grass = open_ground_instances(biome_id, area, reg, profile.biomes, ndvi=ndvi,
                                          dune_fields=dune_fields(getattr(profile, "output", None)),
-                                         canopy=canopy, max_count=open_max, stats=stats)
+                                         canopy=canopy, max_count=open_max, stats=stats,
+                                         sand=sand)
     if len(dunes) + len(grass) > open_max:
         n_dunes = round(open_max * len(dunes) / (len(dunes) + len(grass)))
         dunes, grass = _thin(dunes, n_dunes), _thin(grass, open_max - n_dunes)
@@ -918,23 +924,31 @@ def _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count, canopy=No
 
 
 def export_scrub(reg, area, out_dir, *, profile, biome_id, density_class=None,
-                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES) -> dict:
+                 avoid=None, ndvi=None, max_count=SCRUB_MAX_BUSHES, rgb=None) -> dict:
     """objects/scrub.csv: bushes filling the scrub biomes (scrub_instances), plus
     the dune and grassland scatter (open_ground_instances), kept clear of the
     trees in `avoid`. At most max_count bushes in all, the scrub fill first.
     The scrub the lidar gate kept (imagery.open_scrub_to_grass) adds no bush:
-    the total stays at what the NDVI rule alone would have given."""
+    the total stays at what the NDVI rule alone would have given. With the
+    profile's output.beach, the bright beach sand gets no dune bushes
+    (beach.sand_mask; `rgb`, the satellite colours on the grid)."""
     scrub, dunes, grass = [], [], []
     stats = {}
+    sand = None
     if profile is not None and biome_id is not None:
+        from .beach import beach_settings, sand_mask
         from .enfusion import canopy_path
+        cfg = beach_settings(getattr(profile, "output", None))
+        if cfg and ndvi is not None:
+            sand = sand_mask(biome_id, reg, ndvi, cfg, rgb)
         canopy = canopy_path(profile)
         dunes, grass = _open_ground_capped(biome_id, area, reg, profile, ndvi, max_count,
-                                           canopy, stats)
+                                           canopy, stats, sand=sand)
         room = max_count - len(dunes) - len(grass)
         base = _gate_free_biome_id(profile, biome_id, ndvi, area)
         if base is not None:
-            d0, g0 = _open_ground_capped(base, area, reg, profile, ndvi, max_count, canopy)
+            d0, g0 = _open_ground_capped(base, area, reg, profile, ndvi, max_count, canopy,
+                                         sand=sand)
             s0 = scrub_instances(base, density_class, area, reg, _scrub_codes(profile.biomes),
                                  max_count=max_count - len(d0) - len(g0))
             room = min(room, len(s0) + len(d0) + len(g0) - len(dunes) - len(grass))
@@ -979,7 +993,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,
-                         density_class=density_class, ndvi=ndvi,
+                         density_class=density_class, ndvi=ndvi, rgb=rgb,
                          avoid=_read_rows(trees["files"]["trees_csv"]))
     report = {"counts": {**water["counts"], **locs["counts"], **trees["counts"],
                          **scrub["counts"]},

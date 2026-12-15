@@ -92,7 +92,7 @@ SURFACE_BY_KIND = {"forest": "forest_floor", "scrub": "scrub",
 # Grayscale value per surface class for the combined preview (generator values).
 SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "grass": 100, "forest_floor": 80, "pine_floor": 70,
-                "rock": 200, "sand": 220, "water_edge": 180,
+                "rock": 200, "sand": 220, "wet_sand": 215, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75, "rocky_grass": 120,
                 "redwood_floor": 60, "sage_scrub": 95,
@@ -336,18 +336,28 @@ def developed_mask(reg, shape):
     return m
 
 
-def dune_mask(biome_id, reg, ndvi=None, field=None):
+def beach_band(reg):
+    """The strip by the sea that is beach whatever grows there: BEACH_BAND_M of
+    it, its inner edge frayed by the shore step (shoreline.apply_shore) so it is
+    no copy of the coast line."""
+    band = (reg.get("shore") or {}).get("band")
+    return band if band is not None else reg["dist_coast_m"] <= BEACH_BAND_M
+
+
+def dune_mask(biome_id, reg, ndvi=None, field=None, sand=None):
     """Vegetated dunes and coastal flats: land with no biome, past the beach band
     (BEACH_BAND_M), within DUNE_MAX_COAST_M of the sea and below DUNE_MAX_ELEV_M,
     and not built up (developed_mask: Point Sur's ranch and light station are a
     CALVEG URB polygon with no biome). With an NDVI grid, only cells at least
     DUNE_NDVI_MIN green (bare sand, rock and pavement stay as they are).
-    `field` (dune_field_masks) adds the dune grass of the profile's dune fields."""
+    `field` (dune_field_masks) adds the dune grass of the profile's dune fields;
+    `sand` (beach.sand_mask, profile output.beach) is bright beach sand and
+    never dune."""
     land = reg["land"]
     dc = reg.get("dist_coast_m")
     m = np.zeros(biome_id.shape, bool)
     if dc is not None:
-        m = land & (biome_id == 0) & (dc > BEACH_BAND_M) & (dc <= DUNE_MAX_COAST_M)
+        m = land & (biome_id == 0) & ~beach_band(reg) & (dc <= DUNE_MAX_COAST_M)
         m &= ~developed_mask(reg, biome_id.shape)
         elev = reg.get("elev", reg.get("dem"))
         if elev is not None:
@@ -356,6 +366,8 @@ def dune_mask(biome_id, reg, ndvi=None, field=None):
             m &= np.nan_to_num(ndvi, nan=-1.0) >= DUNE_NDVI_MIN
     if field:
         m |= field["dune"]
+    if sand is not None and sand.shape == m.shape:
+        m &= ~sand
     return m
 
 
@@ -690,7 +702,8 @@ ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not r
 
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
-                        ndvi=None, dune_fields=None, headlands=None, info=None):
+                        ndvi=None, dune_fields=None, headlands=None, info=None,
+                        beach=None, rgb=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
     `info` (a dict) gets "dune_field": the cells the dune fields paint (the
     field and the scrub frayed into it), for the late edge layers.
@@ -707,11 +720,18 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     dune, sand and swale (dune_field_masks). `headlands` (profile
     output.headlands) and the bare-scrub and rocky-grass rules: headland.py;
     headland rock and rocky grass win over the grass split and the dune
-    fields where they meet."""
+    fields where they meet. `beach` (profile output.beach,
+    beach.beach_settings) paints the bright bare coast sand, not dune
+    (beach.sand_mask; `rgb`, the satellite colours on the grid, adds the
+    brightness test)."""
     from . import headland as hl
     land = reg["land"]
     masks = {}
     has_ndvi = ndvi is not None and ndvi.shape == biome_id.shape
+    beach_sand = None
+    if beach:
+        from .beach import sand_mask
+        beach_sand = sand_mask(biome_id, reg, ndvi if has_ndvi else None, beach, rgb)
 
     def _add(name, m):
         if m.any():
@@ -723,7 +743,7 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         _add(name, (biome_id == code) & land)
     field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
                              ndvi if has_ndvi else None)
-    dune = dune_mask(biome_id, reg, ndvi, field)
+    dune = dune_mask(biome_id, reg, ndvi, field, sand=beach_sand)
     built = developed_mask(reg, biome_id.shape)
     # built-up land with no biome (a ranch, a light station) is grass between the
     # buildings; unpainted it shows the terrain's bare base layer as a pale block.
@@ -807,7 +827,10 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     # beach showed the base layer's grass.
     dc = reg.get("dist_coast_m")
     if dc is not None:
-        sand = land & (dc <= max(area.cell_m, 2.0) * 3)
+        # (with the shore step, shoreline.paint_shore lays the fringe: sand
+        # only where the shore is sand)
+        sand = land & (dc <= max(area.cell_m, 2.0) * 3) if reg.get("shore") is None \
+            else np.zeros(land.shape, bool)
         bare = land & (biome_id == 0) & (dc <= DUNE_MAX_COAST_M) & ~dune & ~built
         elev = reg.get("elev", reg.get("dem"))
         if elev is not None:
@@ -815,8 +838,13 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         if ndvi is not None and ndvi.shape == biome_id.shape:
             # behind the beach band only where the satellite saw bare ground:
             # a cell with no NDVI is unknown, not sand
-            bare &= (dc <= BEACH_BAND_M) | np.isfinite(ndvi)
+            bare &= beach_band(reg) | np.isfinite(ndvi)
         _add("sand", sand | bare)
+    if beach_sand is not None:
+        _add("sand", beach_sand)
+    if reg.get("shore") is not None:
+        from .shoreline import paint_shore
+        paint_shore(masks, reg, area, rgb=rgb)
 
     # road beds: bare ground under every road and trail, over whatever ground
     # class sat there, so the terrain's grass clutter does not grow through
@@ -880,7 +908,9 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "crop", "dirt",
                        "scrub", "sage_scrub", "chaparral", "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "verge", "creek_fringe",          # late edge layers (groundedges.py)
-                       "dune", "water_edge", "gravel", "asphalt", "sand", "cut_bank", "rock",
+                       "dune", "water_edge", "gravel", "asphalt", "sand",
+                       "wet_sand",                       # the swash and the shallows (shoreline.py)
+                       "cut_bank", "rock",
                        "riverbed", "road_bed"]
 
 
@@ -1624,7 +1654,8 @@ def canopy_path(profile) -> str | None:
 
 
 def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
-                    out_dir: str, *, ndvi=None, veg=None, outlines: bool = True) -> dict:
+                    out_dir: str, *, ndvi=None, veg=None, outlines: bool = True,
+                    rgb=None) -> dict:
     """Write the full Enfusion handoff into out_dir. Returns a small report.
     `veg`, the vegetation polygons when already traced (run-full stitches them
     tile by tile), saves tracing the whole map again. outlines=False leaves
@@ -1641,19 +1672,21 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     # between, a rewrite must not pick up the previous build's canopy and area
     canopy = canopy_path(profile)
     land_km2 = float(reg["land"].sum()) * area.cell_m ** 2 / 1e6
-    from .terrain import TerrainParams
+    from .beach import bundle_sea_level
     _record_forest_inputs(out_dir, canopy, land_km2,
                           scattered_setting(profile, list(area.bounds)),
-                          TerrainParams.from_profile(profile.raw).sea_level_m)
+                          bundle_sea_level(profile.raw))
     # what the lone-tree step may not plant on, for every command that reruns it
     write_ndvi_png(out_dir, ndvi)
     write_buildings_png(out_dir, reg.get("buildings"))
 
     from .profile import dune_fields
+    from .beach import beach_settings
     info: dict = {}
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
                                 dune_fields=dune_fields(profile.output),
-                                headlands=(profile.output or {}).get("headlands"), info=info)
+                                headlands=(profile.output or {}).get("headlands"), info=info,
+                                beach=beach_settings(profile.output), rgb=rgb)
     # the dune fields, so the late edge layers (groundedges) keep off them
     df = info.get("dune_field")
     _write_mask_png(os.path.join(out_dir, DUNE_FIELD_PNG),

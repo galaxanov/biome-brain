@@ -852,7 +852,9 @@ but only with the world's `ShoreSimulation` set (every import does it where it
 is empty, on old worlds too) and a shore map: `Build-EnfusionMap.ps1` makes it
 last (`BB_BuildShoreMap`: `<World>.smd`, `<World>_SMD.conf`, `.Shore/` beside
 the `.ent`; a warning when Workbench writes none; `-NoShoreMap` leaves it out).
-Build it again when the coast changes. The open-sea swell runs one way over
+Build it again when the coast or the sea floor near it changes (a bundle made
+before `output.shoreline` has other heights there, so its map is out of date
+once the new terrain is in). The open-sea swell runs one way over
 the whole map: `output.swell_from_deg` (compass bearing it comes from, 0 to
 360; 315 in `big-sur` and `point-sur-20k`; left out, the side the sea is on)
 goes into the manifest as `ocean: {swell_from_deg, swell_source, wind_angle}`,
@@ -870,6 +872,42 @@ so a bundle made before is written right. The old ocean (angle 90) sent the
 swell north, along the Point Sur beach instead of onto it, and there were no
 breakers: that was the "wrong direction". Results and pictures:
 `docs/workbench-tests/waves.md`.
+
+`output.shoreline` (`shoreline.py`; on for every map, `false` turns it off) lets
+the land run into the sea. The land/sea split calls every sea-connected cell up
+to `sea_level_m` sea, and the sea-floor step gave all of them a floor that began
+1.1 m deep, beside land that kept its 1.0-1.2 m: a wall of 2.0-2.6 m over one
+cell along every coast, with the square outline of the grid. Now:
+- The game's sea is at 0 m. `sea_level_m` (or 5 cm over the lidar's flat water
+  where that is higher) goes to 0 m: the ground beside the sea is lowered by
+  it, less and less up to `top_over_m` (6 m) above it (or
+  `terrain.ocean.sea_to_zero_m`) and from 40 to 120 m inland. The waterline is
+  then a height contour, not cell edges; the land keeps its area. Roads and
+  buildings over 1.5 m keep their heights (12 m blend beside them; a trail on
+  the beach goes down with it), low ground behind the
+  beach stays 5 cm over the sea. `manifest.json` `sea_level_m` is 0.
+- Under the water the lidar's own foreshore goes on, then a floor as steep as
+  the beach above it (5% at least, 1:30 farther out), into the build's own sea
+  floor by `floor_blend_m` (80 m). Past that nothing changes, unless the build
+  found no floor or one under 3 m deep everywhere (a small map): then a shelf
+  to 12 m.
+- A shore that rises over 0.5 (27 degrees) within 12 m of the sea is rocky:
+  the floor goes down with the cliff's slope, rough, and offshore rocks of the
+  lidar stay. Under 0.22 it is sand; between, a mix, and the photo's pale sand
+  or grey rock tips it.
+- Paint: `wet_sand` in the swash (up to `wet_up_m`, 0.8 m, give or take 0.4 m
+  of world-fixed noise) and on the shallow floor off sand, `rock` on a rocky
+  shore and the shallow floor off it, down to 3-5.5 m. `sand` is no longer laid
+  as a 6 m strip under cliffs, and the 30 m beach band behind it ends at 14 to
+  46 m, in world-fixed noise (it copied the coast line as a straight edge). `Write-SurfaceLayers.ps1` paints `SeaBed_01`
+  (dark, weedy) only where no layer paints: on the shallows and the sand's edge
+  it was the black patches and the black rim.
+- A waterway whose last point lies within 60 m of the sea on ground under 6 m
+  runs on into it, so its channel and water cross the beach.
+- `report.json` `shoreline`: `changed_cells`, `floor_raised_cells`. A bad key or
+  value stops the profile load. `output.beach`'s seam ramp
+  (`beach.shore_heights`) only runs with `shoreline: false`; its sand and
+  satellite rules work with both.
 
 `output.dune_fields` (set in `big-sur` and `point-sur-20k`: `el_sur_dunes`
 and `point_sur_tombolo`) marks old dunes that the land cover maps as grass:
@@ -910,7 +948,7 @@ material, `"{GUID}path.emat"`. Surfaces left out take
 `dry_grass_bare`, `rocky_grass`, `crop`, `dirt`,
 `scrub`, `sage_scrub`, `chaparral`, `forest_floor`, `oak_floor`,
 `pine_floor`, `redwood_floor`, `verge`, `creek_fringe`, `dune`,
-`water_edge`, `gravel`, `asphalt`, `sand`, `cut_bank`, `rock`, `riverbed`,
+`water_edge`, `gravel`, `asphalt`, `sand`, `wet_sand`, `cut_bank`, `rock`, `riverbed`,
 `road_bed` (`verge`, `creek_fringe` and `cut_bank` are the late edge
 layers, `rocky_grass` the headland rule's). A biome's surface comes from
 `enfusion.surface_for`: the listed Big Sur keys, else whole words of the key
@@ -968,8 +1006,9 @@ map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 `BB_OakFloor_01` (the same grass with leaf litter, the same
 `SatMapBlend` and middle texture), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
-ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale, sand
-footsteps, nothing growing), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale grey-buff, sand
+footsteps, nothing growing), `wet_sand` = `BB_WetSand_01` (the same sand, darker
+and smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
 `BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (buff, with rock debris).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
@@ -979,10 +1018,13 @@ a build from it changes the sand only. Export again (`run`, `bundle-full`)
 for the new ground. Rules: steep land (38°; 55° under scrub and `dry_grass`)
 is `rock`; no-biome land by the sea (within 600 m, under 40 m) is `dune`
 where plants grow and `sand` where the satellite shows bare ground or in the
-30 m beach band. A terrain block (32 cells) holds 5 materials. Where more
-meet, the writer keeps the road and river beds first, drops the `verge`
+30 m beach band; at the water the shore step decides between sand, wet sand
+and rock (`output.shoreline`). A terrain block (32 cells) holds 5 materials. Where more
+meet, the writer keeps the road and river beds, the wet sand and the sea bed first, gives a shore block's sea bed to its wet sand or rock (a straight edge
+in 3-5 m of water, not in the beach), drops the `verge`
 first and the `creek_fringe` next (`DropFirst`), then the others with the
-least paint in the block, gives a dropped material's ground to a like one in
+least paint in the block (beside wet sand, sand and dune
+count 8 times their paint: a beach that went ended at a straight 64 m edge), gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
 `dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,
 `water_edge`, `verge`, `creek_fringe`; `cut_bank` is in no family, so a

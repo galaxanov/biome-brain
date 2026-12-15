@@ -579,9 +579,32 @@ SHORE_FIX_M = 40.0          # land this close to the sea is checked for water an
 CLEAN_STRIP_PX = 64 * 1024 * 1024   # bigger images are cleaned in strips of about this many pixels
 
 
-def clean_satellite(rgb, heights, sea_level_m: float, px_m: float):
+SHORE_BLUR_M = 3.0          # with output.beach: fills take the mean colour over this
+
+
+def _blurred(rgb, ok, sigma_px: float):
+    """rgb's colours of the `ok` pixels, averaged over a Gaussian of
+    sigma_px (only `ok` pixels counted), as uint8: a fill taken from it has
+    no streaks of single odd pixels."""
+    import numpy as np
+    from scipy import ndimage
+    w = ok.astype("float32")
+    den = ndimage.gaussian_filter(w, sigma_px)
+    out = np.empty(rgb.shape, "uint8")
+    for k in range(3):
+        num = ndimage.gaussian_filter(rgb[..., k].astype("float32") * w, sigma_px)
+        out[..., k] = np.clip(np.rint(num / np.maximum(den, 1e-6)), 0, 255)
+    return out
+
+
+def clean_satellite(rgb, heights, sea_level_m: float, px_m: float, beach: dict | None = None):
     """rgb (HxWx3 uint8) with sea and shore fixed; `heights` (HxW, metres) are
-    the terrain heights on the same grid, NaN where unknown (treated as sea)."""
+    the terrain heights on the same grid, NaN where unknown (treated as sea).
+    `beach` (profile output.beach, beach.beach_settings): white sand is not
+    foam (a bright pixel is foam only when B - R >= foam_blue_min), turquoise
+    swash is water (B >= G - wet_green_tol), and the sea floor next to a
+    bright shore starts at the shore's colour, reaching the depth colour at
+    shallow_blend_m."""
     import numpy as np
     from scipy import ndimage
     sea = ~(heights >= sea_level_m)                     # NaN -> sea
@@ -595,19 +618,46 @@ def clean_satellite(rgb, heights, sea_level_m: float, px_m: float):
     mx, mn = v.max(-1), v.min(-1)
     looks_wet = (b > r + 18) & (b >= g)                 # open water
     surf = (mn >= 185) & (mx - mn <= 35)                # white foam
+    if beach:
+        # sand is warm or grey (B - R under 2 at Carmel), the water and its
+        # foam and swash bluish: every bluish pixel by the sea is water
+        looks_wet = ((b > r + 18) & (b >= g - beach["wet_green_tol"])) \
+            | ((b - r) >= beach["foam_blue_min"])
+        surf &= (b - r) >= beach["foam_blue_min"]
     nodata = mx < 12                                    # no photo here
     near = ndimage.distance_transform_edt(~sea) * px_m <= SHORE_FIX_M
     bad = ~sea & ((near & (looks_wet | surf)) | nodata)
     if bad.any():
         good = ~sea & ~bad
         if good.any():
+            src = _blurred(rgb, good, SHORE_BLUR_M / px_m) if beach else rgb
             idx = ndimage.distance_transform_edt(~good, return_distances=False,
                                                  return_indices=True)
-            out[bad] = rgb[idx[0][bad], idx[1][bad]]
-    return out, {"sea_px": int(sea.sum()), "shore_fixed_px": int(bad.sum())}
+            out[bad] = src[idx[0][bad], idx[1][bad]]
+    blended = 0
+    if beach and beach.get("shallow_blend_m", 0) > 0 and sea.any() and (~sea).any():
+        t = np.clip(depth / beach["shallow_blend_m"], 0.0, 1.0)
+        shallow = sea & (t < 1.0)
+        if shallow.any():
+            landcol = _blurred(out, ~sea, SHORE_BLUR_M / px_m)
+            idx = ndimage.distance_transform_edt(sea, return_distances=False,
+                                                 return_indices=True)
+            shore = landcol[idx[0][shallow], idx[1][shallow]].astype("float32")
+            bright = shore.mean(-1) >= beach["sand_bright_min"]
+            tt = t[shallow][:, None]
+            mix = shore * (1 - tt) + out[shallow].astype("float32") * tt
+            cur = out[shallow]
+            cur[bright] = np.clip(np.rint(mix[bright]), 0, 255).astype("uint8")
+            out[shallow] = cur
+            blended = int(bright.sum())
+    rep = {"sea_px": int(sea.sum()), "shore_fixed_px": int(bad.sum())}
+    if beach:
+        rep["shallows_blended_px"] = blended
+    return out, rep
 
 
-def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | None:
+def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0,
+                        beach: dict | None = None) -> dict | None:
     """Rewrite <bundle>/satellite_map.png with clean_satellite, using the
     bundle's heightmap.tif (with its sea floor) resampled to the image. None
     when the bundle has no satellite map or heightmap."""
@@ -641,7 +691,7 @@ def clean_satellite_png(bundle_dir: str, sea_level_m: float = 0.0) -> dict | Non
                          resampling=Resampling.bilinear).astype("float32")
             if src.nodata is not None:
                 h[h <= src.nodata + 1] = np.nan
-            out, r = clean_satellite(rgb[a0:a1], h, sea_level_m, px_m)
+            out, r = clean_satellite(rgb[a0:a1], h, sea_level_m, px_m, beach)
             keep = slice(r0 - a0, r1 - a0)
             if step == rows:
                 rep = r
