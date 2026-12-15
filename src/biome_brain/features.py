@@ -112,10 +112,17 @@ def _geofabrik_features(area, tags: dict, shp_dir: str, keep_geom):
     return g
 
 
-def _fetch(area, tags, name, *, cache_dir=None, ttl_days=30.0, keep_geom=None, shp_dir=None):
-    """OSM features for a tag filter: a fresh Overpass cache first (so a map
-    built before keeps the same input), then the Geofabrik extract when the
-    profile uses one (offline, no throttle), else live Overpass."""
+def _fetch(area, tags, name, *, cache_dir=None, ttl_days=30.0, keep_geom=None, shp_dir=None,
+           snap=None):
+    """OSM features for a tag filter: the profile's frozen snapshot when it
+    has one (`snap`, osm.snapshot_setting; for the lone trees), else a fresh
+    Overpass cache first (so a map built before keeps the same input), then
+    the Geofabrik extract when the profile uses one (offline, no throttle),
+    else live Overpass."""
+    if snap:
+        g = osm.snapshot_features(snap, area, tags, keep_geom=keep_geom)
+        if g is not None:
+            return g
     if shp_dir and not (cache_dir and osm._fresh(osm._cache_path(cache_dir, name, area, tags), ttl_days)):
         g = _geofabrik_features(area, tags, shp_dir, keep_geom)
         if g is not None:
@@ -509,7 +516,7 @@ def drop_near(found, keep, min_gap_m=TREE_MIN_GAP_M):
 
 def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=30.0,
                  ndvi=None, biome_id=None, prefab=DEFAULT_TREE_PREFAB, debug=False,
-                 rgb=None, shp_dir=None, lidar=False, max_count=LONE_TREE_MAX):
+                 rgb=None, shp_dir=None, lidar=False, max_count=LONE_TREE_MAX, snap=None):
     """Write trees.csv: individual trees from OSM, plus satellite-found lone trees.
 
     OSM `natural=tree` points and `natural=tree_row` lines are always used. When
@@ -522,7 +529,7 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
     inst = []
 
     pts = _fetch(area, TREE_POINT_TAGS, "trees", cache_dir=cache_dir,
-                 ttl_days=ttl_days, shp_dir=shp_dir)
+                 ttl_days=ttl_days, shp_dir=shp_dir, snap=snap)
     if pts is not None and len(pts):
         pts = pts[pts.geom_type == "Point"]
     osm_pt = point_instances(pts, area, reg, kind="tree", prefab=prefab)
@@ -530,7 +537,7 @@ def export_trees(reg, area, out_dir, *, profile=None, cache_dir=None, ttl_days=3
     rep["sources"]["osm_points"] = len(osm_pt)
 
     rows = _fetch(area, TREE_ROW_TAGS, "tree_rows", cache_dir=cache_dir,
-                  ttl_days=ttl_days, keep_geom="line", shp_dir=shp_dir)
+                  ttl_days=ttl_days, keep_geom="line", shp_dir=shp_dir, snap=snap)
     osm_row = linear_instances(rows, area, reg, kind="tree", prefab=prefab,
                                spacing=TREE_ROW_SPACING_M)
     inst += osm_row
@@ -857,6 +864,7 @@ def export_features(reg, area, profile, out_dir, *, cache_dir=None, debug=False,
                             shp_dir=shp_dir)
     trees = export_trees(reg, area, out_dir, profile=profile, cache_dir=cache_dir,
                          shp_dir=shp_dir, lidar=lidar, max_count=max_trees,
+                         snap=osm.snapshot_setting(profile, area),
                          ndvi=ndvi, biome_id=biome_id, debug=debug, rgb=rgb)
     from .bundle_trees import _read_rows
     scrub = export_scrub(reg, area, out_dir, profile=profile, biome_id=biome_id,

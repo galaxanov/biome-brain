@@ -460,6 +460,10 @@ def write_mapping(mapping, path):
     part = _profile_part(getattr(mapping, "profile", None))
     snap = default_mapping()
     _town_entries(snap, part)
+    from .streetscape import MAPPING as _STREET
+    for key, entry in _STREET.items():          # only a map with streetscape has these keys
+        if key in mapping:
+            snap[key] = json.loads(json.dumps(entry))
     for key, entry in part["mapping"].items():
         snap[key] = dict(entry)
     snap["_settings"].update(part["settings"])
@@ -484,15 +488,23 @@ def ensure_mapping(out_dir) -> dict:
 # Sources
 # ---------------------------------------------------------------------------
 def _fetch_osm(area, tags, name, *, cache_dir=None, ttl_days=30.0, keep_geom=None,
-               use_osm=True):
+               use_osm=True, snap=None):
     """OSM features for a tag filter (grid CRS; may be empty), or None when
     they could not be had: Overpass failed and nothing was ever cached.
+
+    snap: the profile's frozen OSM snapshot (osm.snapshot_setting): it
+    answers first, also with use_osm off (a file on disk), unless it holds
+    none of the keys asked for.
 
     An Overpass failure falls back to the last download, however old: an old
     fence is better than no fence. With use_osm off (--no-osm) nothing is
     fetched or read and the answer is None, "no source", not "nothing there":
     the class then keeps what the last export read."""
     from . import osm
+    if snap:
+        g = osm.snapshot_features(snap, area, tags, keep_geom=keep_geom)
+        if g is not None:
+            return g
     if not use_osm:
         return None
     try:
@@ -668,7 +680,8 @@ def _kinds_frame(gdf, kinds, area):
                             geometry=[g for g, _k in rows], crs=area.crs)
 
 
-def _load_sites(area, *, cache_dir=None, ttl_days=30.0, shp_dir=None, use_osm=True):
+def _load_sites(area, *, cache_dir=None, ttl_days=30.0, shp_dir=None, use_osm=True,
+                snap=None):
     """Mapped single structures, camp and picnic sites and guard rails as
     geometry + `kind` (grid CRS), or None when no source answered.
 
@@ -676,7 +689,7 @@ def _load_sites(area, *, cache_dir=None, ttl_days=30.0, shp_dir=None, use_osm=Tr
     download, else the Geofabrik extract's points of interest."""
     from . import osm
     g = _fetch_osm(area, SITE_TAGS, "sites", cache_dir=cache_dir, ttl_days=ttl_days,
-                   use_osm=use_osm)
+                   use_osm=use_osm, snap=snap)
     if g is not None:
         return _kinds_frame(g, [_site_kind(r) for _, r in g.iterrows()], area)
     parts = []
@@ -2176,6 +2189,8 @@ def read_sources(out_dir, area) -> dict:
                 out[cls] = gpd.GeoDataFrame(sub[cols].reset_index(drop=True), crs=area.crs)
         except Exception:
             pass
+    from . import streetscape
+    out.update(streetscape.read_sources(out_dir, area))
     from .roadfence import FILE as _RF_FILE
     path = os.path.join(out_dir, _RF_FILE)
     if os.path.exists(path):
@@ -2304,6 +2319,21 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
 
     footprints = None if src.get("buildings") is None else _footprints(src["buildings"], area)
 
+    # --- the town's streets (streetscape.py, output.objects.streetscape):
+    # garden walls into walls.csv, garden fences and hedges into fences.csv,
+    # street furniture into sites.csv, no cap
+    from . import streetscape
+    st_walls, st_fences, st_sites = [], [], []
+    if src.get("garden") is not None or src.get("street") is not None:
+        for key, entry in streetscape.MAPPING.items():
+            if key not in mapping:
+                mapping[key] = json.loads(json.dumps(entry))
+        snotes = {}
+        st_walls, st_fences, st_sites = streetscape.place(src, area, reg, mapping, roads, snotes)
+        report["streetscape"] = {"garden_wall_pieces": len(st_walls),
+                                 "garden_fence_pieces": len(st_fences),
+                                 "furniture": len(st_sites), **snotes}
+
     # --- sites first: a lighthouse or tank replaces the outline under it ---
     structures = []
     if src.get("site") is not None:
@@ -2314,6 +2344,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
             roads=roads, waters=waters, notes=snotes)
         if snotes:
             notes["sites"] = snotes
+        rows = rows + st_sites
         c["sites"] = len(rows)
         report["files"]["sites_csv"] = write_object_csv(rows, path("sites.csv"))
         all_inst = list(rows)
@@ -2359,6 +2390,7 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
                               roads=roads, notes=lnotes)
         if lnotes:
             notes[cls] = lnotes
+        inst = inst + (st_fences if cls == "fence" else st_walls)
         c[cls] = len(inst)
         report["files"][csv_name] = write_object_csv(inst, path(csv_name))
         all_inst += inst
@@ -2435,6 +2467,11 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
               + (f" and {over} of the smallest were left out" if over else "")
               + ". Raise _settings.building_entity_budget in prefab_mapping.json "
               "(or output.objects.building_entity_budget) for the full models.")
+    st = report.get("streetscape")
+    if st:
+        print(f"           streets: {st['garden_wall_pieces']} garden wall pieces (in walls.csv), "
+              f"{st['garden_fence_pieces']} garden fence pieces and hedge bushes (in "
+              f"fences.csv), {st['furniture']} lamps, benches and bins (in sites.csv)")
     rf = report.get("roadside_fences")
     if rf:
         print(f"           {rf['pieces']} road-side fence pieces ({rf['lines']} lines, "
@@ -2521,6 +2558,11 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
         from .features import _extract_dir
         shp_dir = _extract_dir(profile, area, cache_dir, debug)
     kw = {"cache_dir": cache_dir, "use_osm": use_osm}
+    from . import osm
+    snap = osm.snapshot_setting(profile, area) if profile is not None else None
+    if snap:
+        print(f"  objects: fences, walls, power and sites from the OSM snapshot "
+              f"{os.path.basename(snap)} (no Overpass)")
 
     used = []
     bcfg = (profile.sources or {}).get("buildings") if profile is not None else None
@@ -2535,17 +2577,17 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
                                                      shp_dir=shp_dir, used=used, **kw)}
     # fences + walls (OSM barriers; Overture and the Geofabrik extract have none)
     barriers = _fetch_osm(area, {"barrier": ["fence", "wall"]}, "barriers",
-                          keep_geom="line", **kw)
+                          keep_geom="line", snap=snap, **kw)
     for cls in ("fence", "wall"):
         src[cls] = None if barriers is None else _kind_col(
             _col_eq(barriers, "barrier", cls), "barrier", cls)
     src["powerline"] = _kind_col(
         _fetch_osm(area, {"power": ["line", "minor_line"]}, "powerlines",
-                   keep_geom="line", **kw), "power", "line")
-    nodes = _fetch_osm(area, {"power": ["tower", "pole"]}, "powertowers", **kw)
+                   keep_geom="line", snap=snap, **kw), "power", "line")
+    nodes = _fetch_osm(area, {"power": ["tower", "pole"]}, "powertowers", snap=snap, **kw)
     src["powertower"] = _kind_col(
         None if nodes is None else nodes[nodes.geom_type == "Point"], "power", "pole")
-    src["site"] = _load_sites(area, shp_dir=shp_dir, **kw)
+    src["site"] = _load_sites(area, shp_dir=shp_dir, snap=snap, **kw)
 
     # a class no source answered: what the last export into out_dir read
     if any(v is None for v in src.values()):
