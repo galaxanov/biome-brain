@@ -521,7 +521,7 @@ output:
   # (outcrops.py): buttresses on the sea cliffs, boulders at their foot and at
   # the beach ends, rocks in the surf, groups on the Point Sur headland; in
   # objects/outcrops.csv. Entities, held by the server and every client, no
-  # cap (`max: N` sets one): 1,827 on the 5 km test window, 970 on the 2.5 km
+  # cap (`max: N` sets one): 1,827 on the 5 km test window, 1,048 on the 2.5 km
   # window at Bixby.
   objects:
     enabled: false

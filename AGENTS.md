@@ -883,7 +883,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      checked in Workbench).
    - `report.json` `objects.outcrops`: `pieces`, `groups`,
      `pieces_by_place`, `models`, `left_out_cap`. `ENFUSION_IMPORT.md` lists
-     the file. Each is one entity. @COUNTS@
+     the file. Each is one entity. Point Sur 5 km window: 1,827
+     (headland 516, cliff 278, shore 693, surf 340); 2.5 km window at Bixby
+     Bridge: 1,048 (cliff 525, shore 233, surf 290).
 
 4. **Check a result**. JSON for agents:
    ```bash
