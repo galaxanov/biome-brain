@@ -1095,7 +1095,9 @@ class BB_OrientRequest : JsonApiStruct
 }
 
 //! For imported objects: the stored yaw, and the world bearing (clockwise from
-//! north) of the model's longest horizontal axis, to find a prefab's yaw offset.
+//! north) of the model's longest horizontal axis, to find a prefab's yaw offset;
+//! then its prefab, its place and how far the model reaches from its pivot along
+//! its own X and Z (a piece laid from its start reaches from 0 to its length).
 class BB_Orient : NetApiHandler
 {
 	override JsonApiStruct GetRequest() { return new BB_OrientRequest(); }
@@ -1127,7 +1129,12 @@ class BB_Orient : NetApiHandler
 			float bearing = Math.Atan2(axis[0], axis[2]) * Math.RAD2DEG;
 			vector ang;
 			src.Get("angles", ang);
-			s += string.Format("%1 storedYaw=%2 longAxis=%3 size=%4 x %5 worldBearing=%6\n", src.GetName(), ang[1], alongX, maxs[0] - mins[0], maxs[2] - mins[2], bearing);
+			s += string.Format("%1 storedYaw=%2 longAxis=%3 size=%4 x %5 worldBearing=%6", src.GetName(), ang[1], alongX, maxs[0] - mins[0], maxs[2] - mins[2], bearing);
+			string prefab;
+			BaseContainer anc = src.GetAncestor();
+			if (anc)
+				prefab = anc.GetResourceName();
+			s += string.Format(" x=%1..%2 z=%3..%4 at=%5 %6 prefab=%7\n", mins[0], maxs[0], mins[2], maxs[2], m[3][0], m[3][2], prefab);
 			n++;
 		}
 		resp.Result = s;

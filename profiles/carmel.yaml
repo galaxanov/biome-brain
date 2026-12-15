@@ -276,6 +276,25 @@ output:
   splines: {min_area_m2: 200, simplify_m: 1.5, max_points: 120}
   enfusion: true
   environment: ca-coast
+  # June to September: marine layer at night and in the morning, cloud on blue
+  # through the morning, clear by the afternoon. A built world changes with
+  # enfusion/tools/Update-Atmosphere.ps1.
+  weather: ca-coast-summer
+  # The open-sea swell runs one way over the whole map. The Pacific's northwest
+  # swell bends round Pescadero Point into Carmel Bay: the sand of Carmel Beach
+  # faces 236 to 241 degrees here (its waterline on the lidar), the bay is open
+  # to the west (270). 255 is between the two, so the waves run up the beach
+  # nearly square, a little from the north side. (The breakers need no setting.)
+  swell_from_deg: 255
+  # Roads on smooth curves with level beds (roadshape.py), but not moved
+  # sideways onto the lidar's flat strip: the mapped street centres are right
+  # (checked on NAIP and the county lots), and the flat strips here are yards.
+  # Streets among street corners keep the lidar's height within 0.4 m.
+  road_shape: {snap: false}
+  # The land runs into the sea at 0 m without a step, wet sand at the water
+  # (shoreline.py). It takes the place of terrain.ocean.sea_to_zero_m above and
+  # of the waterline ramp of `beach` below; the paint and props of `beach` stay.
+  shoreline: true
   # The heightmap keeps the DEM's own 1 m CoNED sea floor: the seabed step
   # would overwrite it with the coarser CUDEM (about 3.4 m) it fetches.
   seabed: false
@@ -302,6 +321,11 @@ output:
   # lidar shows is a tree, in town and out, and the forests stand at their
   # canopy cover (500 trees per ha where it is closed). The tree step finds
   # 34,751 crown tops in the window, 18,607 of them in town.
+  # An option for the forests round the town: trees for every lidar crown top
+  # instead of canopy cover. Cover plants about 410 trees per ha where the
+  # lidar shows 46 wide crowns; 5 per crown (about 230 per ha) comes nearer to
+  # the satellite's stands with their glades. Off: the cover rule.
+  # trees_per_crown: 5
   # Object export on for `run` (a dict without enabled: false). Road-side
   # fences as in big-sur (grassland only, NAIP confirmed: expect few in town).
   # The building source is left to the build (--objects-source, or the GUI's

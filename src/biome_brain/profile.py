@@ -246,6 +246,11 @@ def _validate(prof: Profile) -> None:
             scattered_count(n)
         except ValueError as e:
             raise ProfileError(f"output.scattered_trees {e}") from None
+    from .enfusion import trees_per_crown
+    try:
+        trees_per_crown(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] {e}") from None
     try:
         dune_fields(prof.output)
     except ValueError as e:

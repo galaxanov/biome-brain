@@ -1311,14 +1311,44 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
     return blocks
 
 
-def forest_shares(blocks: list, canopy: str | None = None):
+def trees_per_crown(output) -> float | None:
+    """The profile's output.trees_per_crown, None when left out: with a lidar
+    canopy a forest area then plants this many trees per crown top the lidar
+    shows in it, not its canopy cover. ValueError for anything but a number
+    over 0, at most 50."""
+    v = output.get("trees_per_crown") if isinstance(output, dict) else None
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 50:
+        raise ValueError(f"output.trees_per_crown must be a number over 0, at most 50, not {v!r}")
+    return float(v)
+
+
+def crown_shares(blocks: list, chm_path: str, per_crown: float) -> list:
+    """Each block's share of a closed forest (FOREST_TREES_PER_HA) that plants
+    `per_crown` trees for every crown top (bundle_trees.lidar_tree_tops) in it."""
+    import shapely
+    from .bundle_trees import lidar_tree_tops
+    box = shapely.unary_union([shapely.box(*b["poly"].bounds) for b in blocks]).bounds
+    x, z, *_ = lidar_tree_tops(chm_path, box)
+    tree = shapely.STRtree(shapely.points(np.asarray(x) + box[0], np.asarray(z) + box[1]))
+    n = [len(tree.query(b["poly"], "contains")) for b in blocks]
+    return [min(1.0, k * per_crown / (b["area"] / 10_000.0 * FOREST_TREES_PER_HA))
+            for k, b in zip(n, blocks)]
+
+
+def forest_shares(blocks: list, canopy: str | None = None, per_crown: float | None = None):
     """(areas, weights) for forest_density_scale: each block as (forest type,
     share of a closed forest, m2). With `canopy` (a lidar canopy-height
     raster that exists) the share is the block's real canopy cover and no
-    forest type is favoured; else it is its density-class share and
+    forest type is favoured (with `per_crown`, trees_per_crown, its crown tops
+    decide: crown_shares); else it is its density-class share and
     FOREST_TYPE_WEIGHT applies."""
     if canopy and os.path.exists(canopy) and blocks:
         covers = canopy_cover([b["poly"] for b in blocks], canopy)
+        if per_crown:
+            covers = [None if c is None else v for c, v in
+                      zip(covers, crown_shares(blocks, canopy, per_crown))]
         return [(b["type"], b["share"] if c is None else
                  max(FOREST_MIN_SCALE, c * CANOPY_SCALE_PER_COVER.get(b["type"], 1.0)),
                  b["area"]) for b, c in zip(blocks, covers)], {}
@@ -1428,15 +1458,17 @@ def remove_old_layers(bundle_dir: str) -> None:
 def _record_forest_inputs(hoff: str, canopy: str | None, land_km2: float | None,
                           scattered: float | None = None,
                           sea_level_m: float | None = None, limits: dict | None = None,
-                          town: dict | None = None) -> None:
+                          town: dict | None = None, per_crown: float | None = None) -> None:
     """What the forest and tree step needs from the build, for a later rewrite
     of the bundle alone: the lidar canopy raster, the land area, the profile's
     scattered-tree number (None: no limit), the sea level, its tree limits
-    (limits.TREE_LIMITS) and, for a profile with output.town_green, its settings
+    (limits.TREE_LIMITS), its trees per lidar crown (trees_per_crown) and, for a profile with output.town_green, its settings
     (towngreen.town_settings; the files it names made absolute)."""
     d = {"canopy": os.path.abspath(canopy) if canopy else None,
          "land_km2": land_km2, "scattered": scattered, "sea_level_m": sea_level_m,
          "limits": limits or {}}
+    if per_crown:
+        d["trees_per_crown"] = per_crown
     if town:
         town = dict(town)
         for k in ("paved", "parcels"):
@@ -1537,7 +1569,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
             inputs["limits"] = limits
         _record_forest_inputs(hoff, inputs.get("canopy"), inputs.get("land_km2"),
                               inputs.get("scattered"), inputs.get("sea_level_m"),
-                              limits=inputs.get("limits"), town=inputs.get("town"))
+                              limits=inputs.get("limits"), town=inputs.get("town"),
+                              per_crown=inputs.get("trees_per_crown"))
     canopy, land_km2 = inputs.get("canopy"), inputs.get("land_km2")
     lidar = bool(canopy and os.path.exists(canopy))
     if lidar:
@@ -1593,7 +1626,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                            roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
                            groves=groves)
     del veg, groves
-    areas, weights = forest_shares(blocks, canopy if lidar else None)
+    areas, weights = forest_shares(blocks, canopy if lidar else None,
+                                   inputs.get("trees_per_crown"))
     trees_csv = os.path.join(bundle_dir, "objects", "trees.csv")
     osm_csv = os.path.join(bundle_dir, "objects", "trees_osm.csv")
     report = {"total": None if total is None else round(total),
@@ -1773,7 +1807,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
                           bundle_sea_level(profile.raw),
                           limits={k: v for k, v in profile_limits(profile).items()
                                   if k in TREE_LIMITS},
-                          town=tset)
+                          town=tset, per_crown=trees_per_crown(profile.output))
     # what the lone-tree step may not plant on, for every command that reruns it
     write_ndvi_png(out_dir, ndvi)
     write_buildings_png(out_dir, reg.get("buildings"))

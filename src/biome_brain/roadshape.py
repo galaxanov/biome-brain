@@ -94,6 +94,15 @@ SNAP_FAR = 0.004              # cost of standing off the mapped line, per metre 
 SNAP_TURN = 0.35              # cost of moving sideways, per (metre per metre) squared x STEP_M
 SNAP_ALONG_M = 10.0           # the ground is averaged this far along the road
 SNAP_MAX_TILT = 0.06          # a bench may lean this much and still be flat
+# in a town the flat strip beside a street is yards and drives, and the mapped
+# line is good: no snap where this many street corners lie this near
+TOWN_CORNERS, TOWN_NEAR_M = 3, 200.0
+# and a town street keeps the lidar's own height: it dips flat at each crossing,
+# and gates, steps and houses stand at its side (v_wave_m, grade_step, fill_m)
+TOWN_PROFILE = (16.0, 0.02, 0.4)
+# a closed way this round (perimeter squared over 4 pi x area; a circle is 1) is
+# a turning circle: its bends may be as tight as RING_RADIUS of its own radius
+RING_ROUND, RING_RADIUS = 1.35, 0.85
 # chains: ways that go on as one road
 JOIN_M = 0.5                  # way ends this near each other are one node
 GO_ON_DEG = 45.0
@@ -104,6 +113,7 @@ ONE_WAY_IF = ("highway", "bridge", "tunnel", "layer", "oneway")
 # bed
 CUT_RUN = 2.0                 # blend length per metre of height: cut ...
 FILL_RUN = 2.5                # ... and fill (the hillside's own slope comes on top)
+FOOT_OVER_M = 0.5             # a footprint cell this far past the asphalt is not moved
 SEA_CLEAR_M = 0.3             # ground lower than this over the sea is left alone
 BANK_PER_CURVE = 3.0          # lean per (1 / radius in metres): 0.04 at 75 m
 JOIN_RAMP = 0.15             # steepest change of height a side road needs no more room for
@@ -537,6 +547,7 @@ class Chain:
         self.cuts = []               # station where each way starts, and the last end
         self.of = None               # index into self.ways of each station
         self.rank = 0
+        self.town = None             # per station: among street corners
         self.y = None                # the road's height per station (Shaped.profiles)
 
 
@@ -638,6 +649,47 @@ def _on_line(q, p, k) -> bool:
     return False
 
 
+def street_corners(lines: list, classes: list) -> np.ndarray:
+    """The places (n x 2) where streets meet: a point three or more arms of main
+    and minor roads come to (a way that passes has two, one that ends has one)"""
+    from scipy.spatial import cKDTree
+    pts, arms = [], []
+    for ln, hw in zip(lines, classes):
+        if kind_of(hw) in ("main", "minor"):
+            pts.append(ln)
+            arms.append(np.r_[1, np.full(len(ln) - 2, 2), 1])
+    if not pts:
+        return np.zeros((0, 2))
+    pts, arms = np.vstack(pts), np.concatenate(arms)
+    near = cKDTree(pts).query_ball_point(pts, JOIN_M)
+    first = [i for i, js in enumerate(near) if min(js) == i and arms[js].sum() > 2]
+    return pts[first]
+
+
+def _ring_radius(p: np.ndarray) -> float | None:
+    """The radius of a closed line that is nearly a circle, else None."""
+    if len(p) < 6 or np.hypot(*(p[0] - p[-1])) > JOIN_M:
+        return None
+    x, z = p[:-1].T - p[0][:, None]
+    area = abs(float((x * np.roll(z, -1) - z * np.roll(x, -1)).sum())) / 2
+    around = float(_along(p)[-1])
+    if around ** 2 > RING_ROUND * 4 * math.pi * max(area, 1e-9):
+        return None
+    return around / (2 * math.pi)
+
+
+def _fit_ring(p: np.ndarray, radius: float, *, wave, tol, pins) -> np.ndarray:
+    """fit() for a turning circle: three times round, the middle one counts, so
+    the place where the way starts is no corner."""
+    n = len(p) - 1
+    q = np.vstack([p[:-1]] * 3 + [p[-1:]])
+    again = {k + n * i: v for k, v in pins.items() for i in range(3) if k < n}
+    out = fit(q, wave=min(wave, 1.5 * radius), tol=tol, bend=1.0 / (RING_RADIUS * radius),
+              pins=again)[n:2 * n + 1]
+    out[-1] = out[0]
+    return out
+
+
 class Shaped:
     """What shape_roads made: `roads` (the rows with their shaped lines, one
     LineString each, and the column bb_order: the road a row is part of, and the
@@ -714,7 +766,8 @@ class Shaped:
         for o in done:                        # the roads it meets that go first
             by = float(o.flat.max() + flat.max())
             lo, hi = o.line.min(axis=0) - by, o.line.max(axis=0) + by
-            near = np.flatnonzero(((p > lo) & (p < hi)).all(axis=1) & ~deck_at)
+            # (not past the map's edge: both heights there are made up)
+            near = np.flatnonzero(((p > lo) & (p < hi)).all(axis=1) & ~deck_at & ok)
             if not len(near):
                 continue
             d, j = o.tree.query(p[near])
@@ -736,9 +789,9 @@ class Shaped:
             ch.extra[k] = max(ch.extra[k], ch.extra[k + 1] - JOIN_RAMP * STEP_M)
         seen = np.where(ok, 1.0, 0.01)
         if self.cfg["profile"]:
-            y = fit(g[:, None], wave=self._per_station(ch, "v_wave_m"),
-                    tol=self._per_station(ch, "fill_m") + ch.extra,
-                    bend=self._per_station(ch, "grade_step"), pins=own, weight=seen, hard_tol=True)
+            wave, step, off = (np.where(ch.town, t, self._per_station(ch, f)) for f, t in
+                               zip(("v_wave_m", "grade_step", "fill_m"), TOWN_PROFILE))
+            y = fit(g[:, None], wave=wave, tol=off + ch.extra, bend=step, pins=own, weight=seen, hard_tol=True)
         else:
             y = fit(g[:, None], wave=12.0, tol=0.5, bend=1.0, pins=own, weight=seen, hard_tol=True)
         bend = fit(curvature(p)[:, None], wave=40.0, tol=9.0, bend=9.0)[:, 0]
@@ -796,7 +849,7 @@ class Shaped:
 
         p = np.column_stack([ip(ch.line[:, 0]), ip(ch.line[:, 1])])
         nn, y, bank = normals(p), ip(ch.y), ip(ch.bank)
-        flat = ip(ch.flat)
+        flat, half = ip(ch.flat), ip(ch.half)
         blend, cap = ip(self._per_station(ch, "blend_m")), self._per_station(ch, "cap_m")
         cap = ip(np.maximum(cap, np.minimum(cap + ch.extra, KINDS["main"].cap_m)))
         dead = ip((ch.deck | ~ch.ok).astype(float)) > 0.01
@@ -843,6 +896,10 @@ class Shaped:
             new[q] = g[q] + gap[j[q]] * f
         on = np.abs(o) <= flat[j]
         beds[r[on], c[on]] = True
+        if buildings is not None:
+            # a house in the bed's shoulder keeps its ground; under asphalt it has none
+            kept = on & (np.abs(o) > half[j] + FOOT_OVER_M) & buildings[r, c]
+            new[kept] = g[kept]
         move, lim = new - g, cap[j]
         over = int((np.abs(move) > lim).sum())
         move = np.clip(move, -lim, lim)
@@ -962,6 +1019,8 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
     trees = [cKDTree(ch.raw) for ch in chains]
     boxes = np.array([(*ch.raw.min(axis=0), *ch.raw.max(axis=0)) for ch in chains])
     tips = np.array([ch.raw[e] for ch in chains for e in (0, -1)])
+    corners = street_corners(lines, sh.classes)
+    corners = cKDTree(corners) if len(corners) >= TOWN_CORNERS else None
     moved = []
     for n, ch in enumerate(chains):
         m, last = len(ch.raw), len(ch.raw) - 1
@@ -992,7 +1051,15 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
             by = np.asarray(v) - ch.raw[k]
             f = np.clip(1 - np.abs(s - s[k]) / max(BEND_IN_M, 6 * float(np.hypot(*by))), 0, 1)
             p += by * (f * f * (3 - 2 * f))[:, None]
+        ring = _ring_radius(ch.raw)
         reach = sh._per_station(ch, "snap_m")
+        if ring is not None:
+            reach[:] = 0.0
+        ch.town = np.zeros(m, bool)
+        if corners is not None:
+            ch.town = corners.query_ball_point(ch.raw, TOWN_NEAR_M,
+                                               return_length=True) >= TOWN_CORNERS
+            reach = np.where(ch.town, 0.0, reach)
         if cfg["snap"] and reach.max() > 0 and m >= 5:
             half = np.array([sh.halves[w] for w, _r in ch.ways])[ch.of]
             free = _spread(np.array([bridge[w] for w, _r in ch.ways])[ch.of], 2)
@@ -1014,7 +1081,13 @@ def shape_roads(roads, area: TerrainArea, ground, cfg: dict, *, stripes=None,
             p = p + normals(p) * c[:, None]
         for k, v in pins.items():
             p[k] = v
-        if cfg["curve"] and m >= 5:
+        if cfg["curve"] and ring is not None:
+            # its first and last point are one
+            if last in pins:
+                pins.setdefault(0, pins[last])
+            p = _fit_ring(p, ring, wave=float(sh._per_station(ch, "wave_m")[0]),
+                          tol=float(sh._per_station(ch, "tol_m")[0]), pins=pins)
+        elif cfg["curve"] and m >= 5:
             pins.setdefault(0, p[0])
             pins.setdefault(last, p[last])
             p = fit(p, wave=sh._per_station(ch, "wave_m"), tol=sh._per_station(ch, "tol_m"),

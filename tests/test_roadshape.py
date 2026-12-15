@@ -544,3 +544,68 @@ def test_wiring_the_shape_reaches_masks_heightmap_and_layer(monkeypatch, tmp_pat
     prof.output = {"road_shape": False}
     v = tiling.prefetch_vectors(prof, area, str(tmp_path), 30, use_osm=False, ground=dem)
     assert v["highway"] is r
+
+
+# ---- towns ------------------------------------------------------------------ #
+def _town(extra=()):
+    """A 4 x 4 street grid, 90 m blocks, each street one way with its corners."""
+    at = [100.0 + 90 * i for i in range(4)]
+    rows = [({"highway": "residential"}, [(x, z) for z in at]) for x in at]
+    rows += [({"highway": "residential"}, [(x, z) for x in at]) for z in at]
+    return [*rows, *extra]
+
+
+def test_a_town_street_is_not_snapped_off_its_mapped_line():
+    area = _area()
+    bench = _hillside(193.0, half=3.0, slope=0.6)
+    alone = rs.shape_roads(_gdf(_town()[1]), area, _dem(area, bench), ALL)
+    assert abs(np.median(_xy(alone.roads.geometry[0])[:, 0]) - 193.0) < 1.0
+    town = rs.shape_roads(_gdf(*_town()), area, _dem(area, bench), ALL)
+    line = min(town.roads.geometry, key=lambda g: abs(g.centroid.x - E0 - 190))
+    assert np.abs(_xy(line)[:, 0] - 190.0).max() < 0.3
+
+
+def test_a_town_street_keeps_the_lidars_height():
+    """It dips flat at a crossing; a country road may smooth that over."""
+    area = _area()
+    step = _dem(area, lambda x, z: 100 + 0.15 * z + 1.2 * np.exp(-((z - 235) / 9) ** 2))
+    rows = _town()
+
+    def off(sh):
+        ch = next(c for c in sh.chains if np.ptp(c.line[:, 0]) < 1 and abs(c.line[0, 0] - 190) < 2)
+        mid = np.abs(ch.line[:, 1] - 235) < 25
+        return float(np.abs(ch.y - rs.Ground(area, step)(*ch.line.T))[mid].max())
+    alone, town = _laid(area, step.copy(), [rows[1]])[0], _laid(area, step.copy(), rows)[0]
+    assert off(town) < 0.45 < off(alone)
+
+
+def test_a_turning_circle_stays_a_circle():
+    area = _area()
+    t = np.linspace(-np.pi / 2, 1.5 * np.pi, 17)
+    ring = [(300 + 7 * np.cos(a), 307 + 7 * np.sin(a)) for a in t]
+    ring[-1] = ring[0]
+    sh = rs.shape_roads(_gdf(({"highway": "residential"}, [(300, 100), (300, 300)]),
+                             ({"highway": "residential"}, ring)), area,
+                        _dem(area, lambda x, z: 100 + 0 * x), ALL)
+    p = _xy(next(g for g in sh.roads.geometry if g.length < 60))
+    r = np.hypot(p[:, 0] - 300, p[:, 1] - 307)
+    assert r.min() > 5.8 and r.max() < 7.4
+    assert np.hypot(*(p[0] - p[-1])) < 1e-6 and np.hypot(*(p[0] - (300, 300))) < 0.6
+
+
+def test_a_block_round_a_square_is_no_turning_circle():
+    assert rs._ring_radius(np.array([(0, 0), (80, 0), (80, 80), (0, 80), (0, 0)], float)) is None or \
+        rs.RING_ROUND > 16 / (4 * np.pi)
+    assert rs._ring_radius(np.array([(0, 0), (80, 0), (80, 20), (40, 20), (0, 20), (0, 0)], float)) is None
+
+
+def test_a_house_in_the_shoulder_keeps_its_ground():
+    area = _area()
+    dem = _dem(area, lambda x, z: 100 + 0.3 * (x - 300))
+    b = np.zeros(area.shape, bool)
+    x = np.arange(area.cols) * area.cell_m
+    b[100:110, (x > 303.2) & (x < 312)] = True
+    _sh, out = _laid(area, dem.copy(), [({"highway": "residential"}, [(300, 50), (300, 550)])],
+                     buildings=b)
+    far = b & (np.abs(x - 300) > 4.2)[None]
+    assert np.abs((out - dem)[far]).max() < 0.01

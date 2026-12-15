@@ -328,6 +328,12 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    forest area is planted at its density class, or with a lidar canopy raster
    (`sources.canopy.path`, made by `biome-brain lidar-canopy`) at its real
    canopy cover, and every crown found outside is a lone tree.
+   `output.trees_per_crown: <k>` (a number over 0, off by default) makes a
+   lidar forest follow its crowns instead: k trees for every crown top the
+   lidar shows in the area (the tops the lone trees stand on), at most 500 per
+   hectare. Cover alone plants 420 trees per hectare under wide old crowns
+   (Carmel's pines: 49 crown tops per hectare). `trees_per_crown` in
+   `handoff/forest_inputs.json`, then `enfusion --write`, changes a built bundle.
    `output.scattered_trees: <N>` is the most trees that may stand outside the
    mapped forests (a count for the whole map, not a share: 0.1 is refused;
    0 = none, no groves either). It is left aside when the build is a `--window`
@@ -559,11 +565,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - `snap`: the line moves sideways onto the flat strip the DEM shows (at
      most 5 m for motorway to secondary, 4 m for tertiary and residential,
      3 m for service roads and tracks, foot trails not at all). With no clear
-     strip, on a bridge, or beside a bigger road it stays.
+     strip, on a bridge, or beside a bigger road it stays. In a town (three
+     or more street corners within 200 m) it stays too: the flat strips there
+     are yards. `carmel` sets `snap: false` for the whole map.
    - `curve`: ways that go on as one road become one smooth line. The bend
      changes gradually, no bend is under the class's least radius (25 m main,
      10 m minor, 6 m service, 4 m track) unless none that wide fits; a
-     hairpin opens to 1.35 x half the road's width. Elsewhere the line stays
+     hairpin opens to 1.35 x half the road's width, and a closed way that is
+     nearly a circle (a turning circle) stays that circle. Elsewhere the line stays
      within 1.2 m of the snapped one. Spline points are 8 m apart on main
      roads, 5-6 m on the others, closer (2.5 m at least) in tight bends. The
      painted lines are cut from the same curve. Ways alike in class, bridge,
@@ -573,15 +582,16 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      (0.15% per metre on main roads) within 2.5 m of the ground (1-2 m on
      small roads). It meets a bridge at its deck's height and a bigger road
      at that road's height, level with it as long as the two beds overlap.
-     From there it may ramp at 15% past its own limits.
+     From there it may ramp at 15% past its own limits. A street in a town
+     stays within 0.4 m of the lidar, with shorter humps and 2% per metre.
    - `bed`: the shipped heightmap is set to that height across the asphalt and
      a shoulder (0.75 of a cell at least); main roads lean up to 4% into
      their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
      (at most 9 m), and no road cuts or fills a cell more than 4 m (main),
      3, 2 or 1.5 m (up to 4 m on a ramp to a bigger road); where two beds
      overlap the two add up. None under decks, on a mapped bridge
-     that gets no deck (it would dam the water), in the sea, beside the bed at a
-     building, or for foot trails. Only with `--roads`.
+     that gets no deck (it would dam the water), in the sea, at a building
+     (from 0.5 m past the asphalt on), or for foot trails. Only with `--roads`.
      Biomes, slopes and rock paint come from the ground without the beds.
    - `joins`: a smaller road ends 0.3 m inside the asphalt of the paved road
      it meets or crosses, earlier at a slant, so it never covers the edge

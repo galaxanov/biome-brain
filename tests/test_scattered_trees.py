@@ -343,6 +343,31 @@ def test_without_limits_every_crown_is_a_tree_and_forests_keep_their_cover(tmp_p
     capsys.readouterr()
 
 
+def test_trees_per_crown_plants_by_the_crown_tops_not_the_cover(tmp_path):
+    bundle, chm = _bundle(tmp_path)
+    _build(bundle, chm, scattered=None, limits={})
+    cover = _planted(bundle)
+    p = os.path.join(bundle, "handoff", "forest_inputs.json")
+    d = json.load(open(p))
+    json.dump({**d, "trees_per_crown": 2.0}, open(p, "w"))
+    _build(bundle, chm, scattered=None, limits={})          # a rewrite keeps it
+    assert json.load(open(p))["trees_per_crown"] == 2.0
+    x, z, *_ = BT.lidar_tree_tops(chm, BOUNDS)
+    blocks = [{"poly": box(BOUNDS[0] + 5, BOUNDS[1] + 5, BOUNDS[2] - 5, BOUNDS[3] - 5)}]
+    blocks[0]["area"] = blocks[0]["poly"].area
+    inside = ((x > 5) & (x < 395) & (z > 5) & (z < 395)).sum()
+    want = min(1.0, 2.0 * inside / (blocks[0]["area"] / 1e4 * 500))
+    assert abs(E.crown_shares(blocks, chm, 2.0)[0] - want) < 0.01
+    assert 0 < _planted(bundle) < cover
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, "3", 51, [2]])
+def test_a_wrong_trees_per_crown_is_refused(bad):
+    with pytest.raises(ValueError):
+        E.trees_per_crown({"trees_per_crown": bad})
+    assert E.trees_per_crown({}) is None
+
+
 def _areas(bundle):
     """handoff/vegetation_outlines.txt, parsed here: (type, biome, scale, polygon)."""
     out, cur = [], None
