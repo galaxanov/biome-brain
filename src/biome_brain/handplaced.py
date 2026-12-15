@@ -345,8 +345,44 @@ def profile_dir(profile):
         if v is False or v is None or v == "":
             return None
         if v is not True:
-            return os.path.abspath(str(v))
+            v = os.path.expanduser(str(v))
+            src = getattr(profile, "source_path", None)
+            if not os.path.isabs(v) and src:
+                # relative to the profile's own folder, not the working folder
+                v = os.path.join(os.path.dirname(os.path.abspath(src)), v)
+            return os.path.abspath(v)
     return repo_dir(profile.name)
+
+
+def check_handplaced_settings(output) -> None:
+    """ValueError for a wrong output.objects.handplaced_max (a whole number
+    from 0 to HANDPLACED_MAX: the cap of replicated entities may be lowered,
+    not lifted) or placements (true, false or a folder path)."""
+    o = (output or {}).get("objects") if isinstance(output, dict) else None
+    if not isinstance(o, dict):
+        return
+    if "handplaced_max" in o:
+        v = o["handplaced_max"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= HANDPLACED_MAX:
+            raise ValueError(f"output.objects.handplaced_max must be a whole number from 0 to "
+                             f"{HANDPLACED_MAX}, not {v!r}")
+    if "placements" in o:
+        v = o["placements"]
+        if not (v is None or isinstance(v, bool) or (isinstance(v, str) and v.strip())):
+            raise ValueError(f"output.objects.placements must be true, false or a folder path, "
+                             f"not {v!r}")
+
+
+def handplaced_cap(value) -> int:
+    """The row cap from a mapping or profile setting: a whole number, at most
+    HANDPLACED_MAX; anything else is HANDPLACED_MAX."""
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return HANDPLACED_MAX
+    if isinstance(value, bool) or v != value:
+        return HANDPLACED_MAX
+    return max(0, min(v, HANDPLACED_MAX))
 
 
 def _read_sites_file(objects_dir) -> dict:

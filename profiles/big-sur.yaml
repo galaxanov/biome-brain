@@ -426,26 +426,25 @@ output:
   # the Point Sur rock (a dark volcanic knob under a low scrub mat).
   headlands:
     - {name: point_sur, center: [598604, 4018515], radius_m: 420}
+  # Late ground paint along the edges of the open land (groundedges.py), on
+  # the final roads, fences and creeks; paint only, no entity. verge: the
+  # ungrazed tall grass 4 m beyond the roads (not within 25 m of a building;
+  # the 2 m each side of the fences waits for the block budget: fences: true);
+  # cut_bank: raw orange-brown soil on steep creek banks, the sea bluff, road
+  # cuts and steep grass the imagery shows bare, none on a headland above
+  # (Point Sur's dark volcanic rock is not soil);
+  # creek_fringe: the green rush and nettle strip 3-6 m along creeks in open
+  # grass. true takes the defaults (groundedges.DEFAULTS); a dict overrides
+  # them, enabled: false turns one off.
+  verge: true
+  cut_bank: true
+  creek_fringe: true
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
   # and Sur subsoils, 5YR-7.5YR), so the road and trail beds take it too:
   # the bare copy, without the chaparral shrub clutter (BB_RedSoil_01 grew
   # shrubs through the asphalt of every road).
-  # Late ground paint along the edges of the open land (groundedges.py), on
-  # the final roads, fences and creeks; paint only, no entity. verge: the
-  # ungrazed tall grass 4 m beyond the roads (not within 25 m of a building;
-  # the 2 m each side of the fences waits for the block budget: fences: true);
-  # cut_bank: raw orange-brown soil on steep creek banks, the sea bluff, road
-  # cuts and steep grass the imagery shows bare, none on Point Sur itself
-  # (the dark volcanic rock is not soil: 420 m round the lighthouse);
-  # creek_fringe: the green rush and nettle strip 3-6 m along creeks in open
-  # grass. true takes the defaults (groundedges.DEFAULTS); a dict overrides
-  # them, enabled: false turns one off.
-  verge: true
-  cut_bank:
-    exclude: [{x: 598607, y: 4018492, r_m: 420}]
-  creek_fringe: true
   surface_materials:
     road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"
     # the Santa Lucia cliffs and scree are buff, not grey granite

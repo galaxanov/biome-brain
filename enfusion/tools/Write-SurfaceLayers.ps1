@@ -176,7 +176,10 @@ public static class BBSurfaceWriter
         new[] { "forest_floor", "pine_floor", "redwood_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "dune" },
-        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt", "cut_bank" } };
+        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
+    // cut_bank is in no family: a dropped cut bank falls to the ground around
+    // it (grass or scrub), never to the always-kept pebble riverbed or road bed
+    // beside it (a 30-degree creek bank turned golden pebbles)
 
     // Grass cells: the engine splits a terrain block into n x n cells of about
     // 10 m. A material grows grass in a cell where its paint passes GrassMin

@@ -186,6 +186,14 @@ GRASS_BARE_FRAY_M = 10.0
 # (dry_grass_green), not the stock lawn (Grass_01): that read as a mint-green
 # spring meadow. A wet meadow keeps the stock grass.
 LAWN_NDVI_MIN = 0.25
+# grass-kind biomes that keep the stock green grass under the pasture rule:
+# a key with one of these whole words (wet_meadow, salt_marsh, seep_meadow...)
+WET_GRASS_WORDS = frozenset({"wet", "marsh", "seep", "wetland", "fen", "bog", "spring"})
+
+
+def is_wet_grass(biome) -> bool:
+    """A wet grass-kind biome (WET_GRASS_WORDS in its key): it stays green."""
+    return bool(set(str(getattr(biome, "key", "")).split("_")) & WET_GRASS_WORDS)
 GRASS_SURFACES = ("grass", "dry_grass", "dry_grass_green", "dry_grass_bare")
 
 
@@ -682,8 +690,10 @@ ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not r
 
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
-                        ndvi=None, dune_fields=None, headlands=None):
+                        ndvi=None, dune_fields=None, headlands=None, info=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
+    `info` (a dict) gets "dune_field": the cells the dune fields paint (the
+    field and the scrub frayed into it), for the late edge layers.
 
     biome_id drives vegetation/ground classes; steep land adds `rock`; the
     coast fringe adds `sand` if dist_coast is in the registry. Scrub holds on
@@ -728,7 +738,7 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
             if "grass" in masks:
                 # pasture only (grass-kind biomes): a wet meadow keeps its green
                 pasture = [b.code for b in biomes if getattr(b, "kind", None) == "grass"
-                           and getattr(b, "key", "") != "wet_meadow"]
+                           and not is_wet_grass(b)]
                 past = (masks["grass"] > 0) & np.isfinite(ndvi) & np.isin(biome_id, pasture)
                 masks["grass"][past] = 0
                 _add("dry_grass", past & ~lawn)
@@ -754,6 +764,8 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     _add("dune", dune)
     if field:
         _fray_dune_paint(masks, field, biome_id, surf_of_code, _add)
+        if isinstance(info, dict):
+            info["dune_field"] = field["field"] | field["scrub_in"] | field["scrub_out"]
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
@@ -771,7 +783,12 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
         # bare scrub from 38 degrees, and a headland's rock without the NDVI gate
         nd = ndvi if ndvi is not None and ndvi.shape == biome_id.shape else None
         is_scrub = np.isin(biome_id, [b.code for b in biomes if forest_type_for(b) == "scrub"])
-        rock |= hl.scrub_bare_rock(slope, nd, is_scrub, land, rock=rock, cell_m=area.cell_m)
+        bare_scrub = hl.scrub_bare_rock(slope, nd, is_scrub, land, rock=rock, cell_m=area.cell_m)
+        if bare_scrub.any():
+            # no stamped disc: its edge frays into the scrub (world-fixed clumps)
+            bare_scrub = hl.fray_bare_scrub(bare_scrub & ~rock, area, slope,
+                                            allowed=land & is_scrub & ~rock) | (bare_scrub & rock)
+        rock |= bare_scrub
         zones = hl.headland_zones({"headlands": headlands})
         rock |= hl.headland_rock(area, zones, slope, reg.get("elev", reg.get("dem")), land)
         for name, m in masks.items():
@@ -1566,6 +1583,7 @@ def tree_budget_report(bundle_dir: str, report: dict | None = None) -> dict:
 
 NDVI_PNG = "ndvi.png"
 BUILDINGS_PNG = "buildings_mask.png"
+DUNE_FIELD_PNG = "dune_field_mask.png"
 
 
 def _write_mask_png(path: str, png) -> None:
@@ -1632,9 +1650,14 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     write_buildings_png(out_dir, reg.get("buildings"))
 
     from .profile import dune_fields
+    info: dict = {}
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
                                 dune_fields=dune_fields(profile.output),
-                                headlands=(profile.output or {}).get("headlands"))
+                                headlands=(profile.output or {}).get("headlands"), info=info)
+    # the dune fields, so the late edge layers (groundedges) keep off them
+    df = info.get("dune_field")
+    _write_mask_png(os.path.join(out_dir, DUNE_FIELD_PNG),
+                    np.where(df, 255, 0) if df is not None and df.any() else None)
     # the pebble riverbed comes from the river export (roadlayer.
     # write_riverbed_surface); a handoff rewrite keeps it while the rivers stay
     bed = os.path.join(out_dir, "surface_riverbed.png")

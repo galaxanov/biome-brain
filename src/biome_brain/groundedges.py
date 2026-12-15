@@ -112,7 +112,7 @@ DEFAULTS = {
     VERGE: {"width_m": VERGE_M, "fence_m": VERGE_FENCE_M, "fences": False,
             "building_m": VERGE_BUILDING_M},
     # exclude: [{x, y, r_m}, ...] circles in the map's CRS that get no cut
-    # bank (a headland of dark rock that the paint cannot make)
+    # bank; the profile's output.headlands never get one either
     CUT_BANK: {"rules": CUT_BANK_RULES, "canopy_m": CUT_BANK_CANOPY_M,
                "min_m2": CUT_BANK_MIN_M2,
                "road_up_m": ROAD_CUT_UP_M, "exclude": ()},
@@ -227,7 +227,8 @@ def is_grass(surface: str) -> bool:
     """A grass-kind ground: `grass`, any `*_grass` surface (dry_grass,
     rocky_grass) and whatever splits them (`dry_grass_green`,
     `dry_grass_bare`, `grass_*`). The dune fields' sand, dune grass and swale
-    (`sand`, `dune`, `water_edge`) are not grass: no verge or fringe crosses them."""
+    (`sand`, `dune`, `water_edge`) are not grass; the swale, painted
+    dry_grass_green, is kept out by the dune-field mask (edge_masks)."""
     return (surface == "grass" or surface.endswith("_grass") or surface.startswith("grass_")
             or surface.startswith("dry_grass_"))
 
@@ -371,6 +372,16 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     grass = np.isin(top, grass_ix)
     scrub = np.isin(top, scrub_ix)
     del top
+    # the dune fields (enfusion.DUNE_FIELD_PNG): their swale and green dune
+    # grass are painted the olive grass, yet no verge, fringe or cut bank
+    # crosses a field
+    from .enfusion import DUNE_FIELD_PNG
+    field = _png(os.path.join(hoff, DUNE_FIELD_PNG), shape)
+    if field is not None:
+        field = field >= 128
+        grass &= ~field
+        scrub &= ~field
+    del field
     bed = _png(os.path.join(hoff, "surface_road_bed.png"), shape)
     bed = bed >= 128 if bed is not None else np.zeros(shape, bool)
     river_bed = _png(os.path.join(hoff, "surface_riverbed.png"), shape)
@@ -431,11 +442,14 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
     rule_cells = {k: 0 for k in rules}
     rules_ix = {k: i + 1 for i, k in enumerate(rules)}
     rule_of = np.zeros(shape, "uint8") if cut is not None else None   # the rule that took a cell
-    keep_out = None                               # cut-bank exclusion circles
-    if cut is not None and settings[CUT_BANK].get("exclude"):
+    keep_out = None          # cut-bank exclusion circles and the headlands
+    if cut is not None and (settings[CUT_BANK].get("exclude") or settings[CUT_BANK].get("headlands")):
         from shapely.geometry import Point
-        keep_out = rio.rasterize_mask([Point(float(z["x"]), float(z["y"])).buffer(float(z["r_m"]))
-                                       for z in settings[CUT_BANK]["exclude"]], area)
+        from .headland import _zone_geom
+        zones = [Point(float(z["x"]), float(z["y"])).buffer(float(z["r_m"]))
+                 for z in settings[CUT_BANK].get("exclude") or ()]
+        zones += [_zone_geom(z) for z in settings[CUT_BANK].get("headlands") or ()]
+        keep_out = rio.rasterize_mask(zones, area)
     sea_all = np.zeros(shape, bool)               # the sea, for every layer
     if settings:
         import rasterio
@@ -665,6 +679,10 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
             area = bundle_area(json.load(f))
     hoff = os.path.join(bundle, "handoff")
     settings = edge_settings(output)
+    if CUT_BANK in settings:
+        # a headland (output.headlands) is rock, not soil: no cut bank on it
+        from .headland import headland_zones
+        settings[CUT_BANK]["headlands"] = headland_zones(output)
     rep: dict = {}
     if not os.path.exists(os.path.join(hoff, "surface_layers.json")):
         return rep

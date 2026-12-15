@@ -64,7 +64,13 @@ HEADLAND_MIN_PATCH_M2 = 100.0
 
 SCRUB_BARE_NDVI_MAX = 0.10
 SCRUB_BARE_ROCK_SLOPE_DEG = 38.0
-SCRUB_BARE_MIN_PATCH_M2 = 100.0
+SCRUB_BARE_MIN_PATCH_M2 = 300.0
+# ...and its edge frays into the scrub over this band (enfusion.fray_edges, in
+# world-fixed clumps), on ground of SCRUB_BARE_FRAY_MIN_DEG or steeper only:
+# with a hard rim a bare patch on a sage hill read as a pale stamped disc
+# (f09, Little Sur, the window overview in the second ground batch)
+SCRUB_BARE_FRAY_M = 12.0
+SCRUB_BARE_FRAY_MIN_DEG = 30.0
 
 ROCKY_GRASS_SLOPE_DEG = 28.0
 ROCKY_GRASS_NDVI_MAX = 0.10
@@ -313,6 +319,29 @@ def scrub_bare_rock(slope, ndvi, is_scrub, land, *, rock=None, cell_m: float = 0
         small = sizes < SCRUB_BARE_MIN_PATCH_M2
         small[0] = False
         out &= ~small[lab]
+    return out
+
+
+def fray_bare_scrub(bare, area, slope, *, allowed=None, seed: int = 26) -> np.ndarray:
+    """The bare-scrub rock cells `bare` with their edges dithered into the
+    scrub across SCRUB_BARE_FRAY_M (enfusion.fray_edges): growing only onto
+    `allowed` cells of SCRUB_BARE_FRAY_MIN_DEG or steeper. Worked in the box
+    of the patches; world-fixed, so a window and the full map agree."""
+    if not bare.any():
+        return bare
+    from .enfusion import clump_random, fray_edges
+    cell = float(area.cell_m)
+    rr, cc = np.nonzero(bare)
+    p = int(np.ceil(SCRUB_BARE_FRAY_M / cell)) + 2
+    rows, cols = bare.shape
+    b = (slice(max(rr.min() - p, 0), min(rr.max() + 1 + p, rows)),
+         slice(max(cc.min() - p, 0), min(cc.max() + 1 + p, cols)))
+    ok = np.nan_to_num(np.asarray(slope[b], "float32"), nan=0.0) >= SCRUB_BARE_FRAY_MIN_DEG
+    if allowed is not None:
+        ok &= allowed[b]
+    out = np.zeros_like(bare)
+    out[b] = fray_edges(bare[b], cell, SCRUB_BARE_FRAY_M,
+                        clump_random(area.transform, b[0], b[1], seed=seed), allowed=ok | bare[b])
     return out
 
 

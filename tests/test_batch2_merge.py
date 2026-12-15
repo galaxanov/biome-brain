@@ -157,7 +157,7 @@ def test_bare_scrub_rock_adds_no_crumbs():
     assert not got[5, 5]
     assert got[20:30, 20:30].all()
     assert not got[40:42, 40:42].any()
-    assert H.SCRUB_BARE_MIN_PATCH_M2 == 100.0
+    assert H.SCRUB_BARE_MIN_PATCH_M2 == 300.0
 
 
 def test_frayed_edges_come_in_clumps_the_paint_blur_keeps():

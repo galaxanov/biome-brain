@@ -356,15 +356,16 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      shows it bare. Without imagery the first three rules hold on grass by
      slope alone. It is never under lidar canopy of `canopy_m` (2.5 m) or
      more, and patches under `min_m2` (100 m2) are left out.
-     `exclude: [{x, y, r_m}]` circles in the map CRS get none; Point Sur
-     keeps 420 m around the lighthouse clear, because its dark rock is not
-     soil.
+     `exclude: [{x, y, r_m}]` circles in the map CRS get none, and neither
+     does any `output.headlands` zone (Point Sur's dark rock is not soil).
    - `creek_fringe` (`BB_CreekFringe_01`): lush grass with nettle, dock and
      oat grass, 3 m (`near_m`) beyond the cut of every creek through grass,
      and out to 6 m (`far_m`) where NDVI is 0.18 (`ndvi_min`) or more.
    - Grass here is `grass`, any `*_grass` surface and its splits
-     (`dry_grass_green`, `dry_grass_bare`, `rocky_grass`); the dune fields'
-     sand, dune grass and swale paint are not, so no strip crosses them.
+     (`dry_grass_green`, `dry_grass_bare`, `rocky_grass`). No strip or cut
+     bank crosses a dune field: the export writes its cells (the field and
+     the scrub frayed into it, swale and green dune grass included) to
+     `handoff/dune_field_mask.png`, and the edge step leaves them alone.
    - A wrong key or value stops the profile load.
    - Masks are `handoff/surface_<name>.png`. In `surface_layers.json` the
      layers sit after the forest floors (verge, creek_fringe) and under rock
@@ -403,7 +404,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      writes no hand-placed files.
    - It writes `objects/handplaced.csv`: clipped to the map square, at most
      3,000 rows per map (`_settings.handplaced_max` or
-     `output.objects.handplaced_max`). Y is the shipped heightmap as the
+     `output.objects.handplaced_max`, a whole number that may lower the cap,
+     not raise it; a wrong value, or a `placements` that is not true, false
+     or a folder, stops the profile load; a relative folder is read from the
+     profile file's own folder). Y is the shipped heightmap as the
      Workbench terrain holds it, plus the offset. A row with an offset
      carries it as a 9th number, which the Workbench plugin keeps over the
      live ground (entity `BB_Obj_handplaced_<n>_z<cm>`, also after
@@ -524,8 +528,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `point-sur-20k` and `big-sur` name the Point Sur rock (598604, 4018515,
    420 m): about 8 ha of rock on it (was 1.5). With NDVI, scrub under
    NDVI 0.10 is rock from 38 degrees (green scrub from 55), in patches of
-   100 m2 or more (`SCRUB_BARE_MIN_PATCH_M2`: single noisy pixels made
-   thousands of rock crumbs, each one more material in its block). Golden grass
+   300 m2 or more (`SCRUB_BARE_MIN_PATCH_M2`: single noisy pixels made
+   thousands of rock crumbs, each one more material in its block), its edge
+   frayed into the scrub over 12 m in world-fixed clumps, only onto ground of
+   30 degrees or more (`fray_bare_scrub`; with a hard rim a bare patch on a
+   sage hill read as a pale stamped disc). Golden grass
    (`dry_grass` and any `dry_grass_*`) of 28 degrees or more (±3 jitter)
    under NDVI 0.10, in patches of 400 m2 or more, becomes `rocky_grass`
    (`BB_RockyGrass_01`: the golden blades with loose stones and rock debris
@@ -533,7 +540,13 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    Write-SurfaceLayers puts it in the grass family. Rock (headland or not)
    and rocky grass win over the grass split and the dune fields where they
    meet. `BB_Rock_01` takes 30% satellite colour (SatMapBlend 0.3),
-   everywhere on the map.
+   everywhere on the map. Far off the terrain shows the satellite map, and
+   the spring photo made Point Sur a bright green dome: with
+   `sources.imagery.satmap_grade` on, a headland's rock cells are graded
+   toward grey-buff (`imagery.HEADLAND_ROCK_RATIO` 1.0 : 0.92 : 0.80, 0.85)
+   and its other land toward the season's grass colour (0.6, whatever the
+   NDVI), both fading with the zone's strength (`report.json`
+   `satellite_map.grade.headland`).
 
    **Outcrops** (`outcrops.py`, off by default and in every profile).
    `output.objects.outcrops: {enabled: true, max: N}` (`max` a whole number
@@ -772,7 +785,9 @@ read as small pale discs), and the rest fray into the gold over 10 m
 `dry_grass`, built land with no biome and pasture (grass-kind biomes, not a
 wet meadow) take `dry_grass`, and with NDVI over 0.25 (`LAWN_NDVI_MIN`)
 `dry_grass_green`, the olive grass: the stock lawn (`grass`, Grass_01)
-read as a mint-green spring meadow. A wet meadow keeps `grass`. Point Sur
+read as a mint-green spring meadow. A wet grass biome keeps `grass`: one
+whose key has a whole word `wet`, `marsh`, `seep`, `wetland`, `fen`, `bog`
+or `spring` (`enfusion.WET_GRASS_WORDS`). Point Sur
 window (first ground batch), before -> after: `grass` 67 -> 15 ha (now 0
 on land), `dry_grass` 822 -> 587, `dry_grass_green` 63, `dry_grass_bare`
 57; grass cells over 100 m from a change of surface 10.7% -> 0.7%.
@@ -822,8 +837,9 @@ first and the `creek_fringe` next (`DropFirst`), then the others with the
 least paint in the block, gives a dropped material's ground to a like one in
 the block (`Families`: the grass family is `grass`, `dry_grass`,
 `dry_grass_green`, `dry_grass_bare`, `rocky_grass`, `oak_floor`, `crop`,
-`water_edge`, `verge`, `creek_fringe`; `cut_bank` goes with the road beds
-and dirts), and prints `N of M blocks had more than 5 materials`. The base layer (the first surface
+`water_edge`, `verge`, `creek_fringe`; `cut_bank` is in no family, so a
+dropped cut bank falls to the grass or scrub around it, never to the kept
+riverbed or road bed), and prints `N of M blocks had more than 5 materials`. The base layer (the first surface
 in paint order) shows only where no mask paints.
 
 Air. A new world gets Everon's exposure (`Lighting_Eden.et` values), the

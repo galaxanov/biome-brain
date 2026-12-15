@@ -134,7 +134,9 @@ def test_profile_keys_turn_each_layer_on_and_override_its_constants():
         assert set(GE.edge_settings(prof.output)) == set(GE.EDGE_SURFACES)
         s = GE.edge_settings(prof.output)
         assert s["verge"]["fences"] is False                     # waits for the block budget
-        assert any(abs(z["x"] - 598607) < 1 and z["r_m"] == 420 for z in s["cut_bank"]["exclude"])
+        # Point Sur is kept off by its headland zone, not by a second circle
+        assert not s["cut_bank"]["exclude"]
+        assert any(z["name"] == "point_sur" for z in prof.output["headlands"])
     world = load_profile(os.path.join(ROOT, "profiles", "worldwide.yaml"))
     assert GE.edge_settings(world.output) == {}
     # a rule set to false or null is off; the others keep their defaults
@@ -329,7 +331,9 @@ def test_the_writer_drops_the_edge_strips_first_and_hands_them_to_the_grass():
     fam = re.search(r"Families = \{(.*?)\};", w, re.S).group(1)
     grass = re.search(r'new\[\] \{ "grass"[^}]*\}', fam).group(0)
     assert '"verge"' in grass and '"creek_fringe"' in grass
-    assert re.search(r'new\[\] \{ "road_bed"[^}]*"cut_bank"[^}]*\}', fam)
+    # a cut bank never hands its ground to the always-kept beds beside it
+    assert re.search(r'new\[\] \{ "road_bed"[^}]*\}', fam)
+    assert '"cut_bank"' not in fam
 
 
 PS = __import__("shutil").which("powershell")
@@ -514,3 +518,33 @@ def test_the_report_handoff_lists_the_edge_layers(tmp_path):
     GE.write_ground_edges(str(bundle), area, {}, handoff=handoff)
     assert handoff["surface_layers"] == before and handoff["surface_masks"] == pngs
     assert "edges" not in handoff
+
+
+def test_no_edge_paint_on_a_dune_field(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    GE.write_ground_edges(str(bundle), area, ALL_ON)
+    before = {n: _mask(bundle, n) for n in GE.EDGE_SURFACES}
+    field = cols >= 60                                           # the creek and its banks
+    _save(bundle / "handoff" / E.DUNE_FIELD_PNG, field)
+    GE.write_ground_edges(str(bundle), area, ALL_ON)
+    for n in GE.EDGE_SURFACES:
+        m = _mask(bundle, n)
+        if n != GE.VERGE:
+            assert before[n] is not None and (before[n] & field).any(), n
+        if m is not None:
+            assert not (m & field).any(), n
+            # outside nothing new (a patch cut by the field may fall under min_m2)
+            assert not (m & ~before[n]).any(), n
+
+
+def test_no_cut_bank_on_a_headland(tmp_path):
+    bundle, area, rows, cols = _bundle(tmp_path)
+    _with_sea(bundle)
+    zone = {"name": "h", "center": [LEFT + 2 * 88, TOP - 2 * 85], "radius_m": 8.0}
+    GE.write_ground_edges(str(bundle), area, {"cut_bank": True, "headlands": [zone]})
+    cut = _mask(bundle, "cut_bank")
+    x = LEFT + (cols + 0.5) * CELL
+    y = TOP - (rows + 0.5) * CELL
+    inside = np.hypot(x - zone["center"][0], y - zone["center"][1]) <= zone["radius_m"]
+    assert inside.sum() > 40 and not (cut & inside).any()
+    assert cut[60:71, 0:50].any()

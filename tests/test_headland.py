@@ -155,8 +155,11 @@ def test_bare_scrub_is_rock_from_38_degrees_green_scrub_from_55():
     ndvi = np.full(area.shape, 0.05, "float32"); ndvi[:, 25:] = 0.15
     reg = {"land": np.ones(area.shape, bool), "slope_deg": slope}
     m = E.build_surface_masks(bid, reg, area, _BIOMES, ndvi=ndvi)
-    assert m["rock"][:, :25].all() and not m["rock"][:, 25:].any()
-    assert m["sage_scrub"][:, 25:].all()
+    # the bare half is rock, its edge frayed into the green scrub (fray_bare_scrub)
+    rock = m["rock"] > 0
+    assert rock[:, :19].all() and not rock[:, 31:].any()
+    assert 0.2 < rock[:, 19:31].mean() < 0.8
+    assert (m["sage_scrub"] > 0)[:, 31:].all()
     # no NDVI: the old rule alone (55 degrees)
     m = E.build_surface_masks(bid, reg, area, _BIOMES)
     assert "rock" not in m

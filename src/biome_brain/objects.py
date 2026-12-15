@@ -2228,7 +2228,8 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
     hrows, clear, cleared = [], hp.Clearance([]), {}
     if handplaced is not None:
         hrows, hrep = hp.instances(handplaced, area, reg.get("dem"),
-                                   cap=settings.get("handplaced_max", HANDPLACED_MAX))
+                                   cap=hp.handplaced_cap(settings.get("handplaced_max",
+                                                                      HANDPLACED_MAX)))
         clear = hp.Clearance([r["poly"] for r in hrows])
         c["handplaced"] = len(hrows)
         hp.write_rows(hrows, path(hp.CSV))
