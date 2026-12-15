@@ -752,7 +752,7 @@ def flush_ends(drawn: list[dict]) -> None:
         for k, (end, inner) in enumerate(((q[0], q[1]), (q[-1], q[-2]))):
             if d["flush"][k]:
                 continue
-            for j in tree.query(Point(end), predicate="dwithin", distance=widest):
+            for j in tree.query(Point(end), predicate="dwithin", distance=widest + d["half"]):
                 o, oq = drawn[ok[j]], xz[ok[j]]
                 if ok[j] == i:
                     continue
@@ -762,7 +762,8 @@ def flush_ends(drawn: list[dict]) -> None:
                     if any(np.hypot(*(a - end)) <= FLUSH_M and float((b - a) @ out) > 0
                            for a, b in ((oq[0], oq[1]), (oq[-1], oq[-2]))):
                         d["flush"][k] = True           # it goes on there
-                if both and lines[j].distance(Point(end)) <= o["half"]:
+                # (a slanting one ends when its near corner is on it: trim_joins)
+                if both and lines[j].distance(Point(end)) <= o["half"] + d["half"] - 0.3:
                     d["flush"][k] = True               # on the other road's asphalt
                 if d["flush"][k]:
                     break

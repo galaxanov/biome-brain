@@ -379,3 +379,10 @@ def test_the_parts_of_a_long_road_run_into_each_other():
     d = [part(0, 101), part(100, 201)]
     roadlayer.flush_ends(d)
     assert [x["flush"] for x in d] == [[False, True], [True, False]]
+
+
+def test_a_slanting_side_road_keeps_no_fade_at_the_highway(tmp_path):
+    _rep, text, _l = _write(tmp_path, [("primary", [(50, 200), (350, 200)]),
+                                       ("residential", [(150, 200), (250, 300)])])
+    head = [ln for ln in text.splitlines() if "// residential" in ln]
+    assert len(head) == 1 and "| flush: start |" in head[0]
