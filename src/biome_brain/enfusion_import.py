@@ -89,6 +89,10 @@ def _present(bundle_dir: str):
     items.append(("Roads + trails", has("roads.layer"),
                   f"roads.layer ({roads.get('splines', '?')} splines)"
                   if has("roads.layer") else "roads.layer (run with --roads)"))
+    marks = (j.get("roads") or {}).get("markings") or {}
+    if has("road_markings.layer") and marks.get("lines"):
+        items.append(("Painted road lines", True,
+                      f"road_markings.layer ({marks['lines']} lines)"))
     items.append(("Buildings", has("objects/buildings.csv"),
                   f"objects/buildings.csv ({objs.get('buildings', '?')})"
                   if has("objects/buildings.csv") else "objects/buildings.csv (--objects)"))
@@ -98,6 +102,9 @@ def _present(bundle_dir: str):
     if has("objects/roadside_fences.csv"):
         items.append(("Road-side fences", True, "objects/roadside_fences.csv "
                       f"({objs.get('roadside_fence', '?')})"))
+    if objs.get("handplaced"):
+        items.append(("Placed by hand", True, "objects/handplaced.csv "
+                      f"({objs['handplaced']}, from placements/<profile>/*.csv)"))
     items.append(("Power poles", has("objects/powerlines.csv"),
                   f"objects/powerlines.csv ({objs.get('powerline', '?')})"
                   if has("objects/powerlines.csv") else "objects/powerlines.csv (--objects)"))
@@ -105,6 +112,10 @@ def _present(bundle_dir: str):
     items.append(("Guard rails", has("objects/guardrails.csv"),
                   f"objects/guardrails.csv ({rails})" if has("objects/guardrails.csv")
                   else "objects/guardrails.csv (--roads; main roads with a drop beside them)"))
+    if has("objects/outcrops.csv"):
+        oc = (j.get("objects") or {}).get("outcrops") or {}
+        items.append(("Granite outcrops", True,
+                      f"objects/outcrops.csv ({oc.get('pieces', '?')} static rocks)"))
     items.append(("Lone trees", has("objects/trees.csv"),
                   "objects/trees.csv" if has("objects/trees.csv")
                   else "objects/trees.csv (--features)"))
@@ -194,8 +205,10 @@ def build_sheet(bundle_dir: str) -> str:
              "`handoff/surface_layers.json` (base first).")
     L.append("5. Load `roads.layer`; drag a `RoadGeneratorEntity` onto each spline "
              "as a direct child (never nest it in the file - it hangs the editor at "
-             "4%). After the roads edit terrain, **Manage -> Rebuild Height Map** "
-             "(or Bake Selection).")
+             "4%). A line that gives `width:` needs that RoadWidth on its "
+             "generator. `road_markings.layer` holds the painted lines the same "
+             "way (one runway line generator per spline). After the roads edit "
+             "terrain, **Manage -> Rebuild Height Map** (or Bake Selection).")
     L.append("6. Feed the `objects/*.csv` to the Object Import Tool: buildings, fences, "
              "walls, power poles, guard rails and sites already name models that "
              "ship with the game. To use other models, edit "

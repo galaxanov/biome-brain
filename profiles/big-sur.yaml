@@ -426,6 +426,23 @@ output:
                 [599024, 4018568], [598864, 4018608], [598784, 4018538]]
       relief_m: 0
       max_elev_m: 8
+  # Headlands (headland.py): rock paint from 32 degrees with no NDVI gate on
+  # the Point Sur rock (a dark volcanic knob under a low scrub mat).
+  headlands:
+    - {name: point_sur, center: [598604, 4018515], radius_m: 420}
+  # Late ground paint along the edges of the open land (groundedges.py), on
+  # the final roads, fences and creeks; paint only, no entity. verge: the
+  # ungrazed tall grass 4 m beyond the roads (not within 25 m of a building;
+  # the 2 m each side of the fences waits for the block budget: fences: true);
+  # cut_bank: raw orange-brown soil on steep creek banks, the sea bluff, road
+  # cuts and steep grass the imagery shows bare, none on a headland above
+  # (Point Sur's dark volcanic rock is not soil);
+  # creek_fringe: the green rush and nettle strip 3-6 m along creeks in open
+  # grass. true takes the defaults (groundedges.DEFAULTS); a dict overrides
+  # them, enabled: false turns one off.
+  verge: true
+  cut_bank: true
+  creek_fringe: true
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos

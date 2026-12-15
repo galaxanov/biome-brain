@@ -248,9 +248,19 @@ same `objects/` folder:
   tinted to the red-brown of Santa Lucia trails and road cuts (USDA 5YR-7.5YR
   subsoils). The stock dirts read grey-yellow and mountain grass olive.
   It also dots the vegetated dunes with low bushes and stands the odd single
-  bush in grassland, as on the real coast. Each bush is its own World Editor
-  entity, so a map holds at most 40,000 (`SCRUB_MAX_BUSHES`): past that the
-  spacing widens evenly over the whole map.
+  bush in grassland, as on the real coast. With a lidar canopy raster these
+  open-ground bushes stand on the real shrub stands the lidar shows (a bush
+  at each stand's top, more on big stands, the model and size by the canopy
+  height), not on an even grid; without one they keep the grid. Each bush is
+  its own World Editor entity, so a map holds at most 40,000
+  (`SCRUB_MAX_BUSHES`): the open ground gets at most a quarter of them with a
+  canopy (a tenth without), the big stands' tops first, and past the rest
+  the scrub fill's spacing widens evenly over the whole map.
+- `handplaced.csv`: **objects placed by hand**, from the site files in
+  `placements/<profile>/<site>.csv` (prefab, easting, northing, height,
+  yaw, scale, note; see AGENTS.md). They survive every rebuild, and
+  generated buildings, fences, trees and bushes make room for them.
+  `biome-brain placements <files>` checks site files without building.
 
 **Tree budget.** Reforger's forest generators plant about 1,000 trees a
 hectare. Big Sur village (260 ha of forest) grew 205,000 trees and Workbench
@@ -378,15 +388,26 @@ sand footsteps. Land with no
 biome just behind the beach becomes `dune` where plants grow and `sand` where
 it is bare. `output.dune_fields` marks old dunes the land cover maps as grass
 (hand-drawn polygons; Point Sur's dunes and tombolo): their rough ground is
-painted `dune`, bare `sand` and damp coastal-grass swale (`water_edge`) by
-the satellite. Built-up land with no biome (CALVEG `URB`, OSM urban) is
-`grass`, never dune (golden `dry_grass` on a map that paints it; the green
-lawn then stays only where the satellite shows green turf). Every road and trail bed, at its road prefab's width,
+painted `dune`, bare `sand` and damp swale (the olive `dry_grass_green`) by
+the satellite, their edges frayed in clumps over 6-18 m so sand and dune grass
+interlock instead of meeting along a line. Built-up land with no biome
+(CALVEG `URB`, OSM urban) is `grass`, never dune (golden `dry_grass` on a
+map that paints it, olive `dry_grass_green` where the satellite shows green
+turf, as for green pasture: the stock lawn read as a spring meadow). Bare
+patches under 14 m across stay golden. A headland named in the profile
+(`output.headlands`; the Point Sur rock) is painted rock from 32 degrees,
+and steep, bare golden grass elsewhere becomes `rocky_grass` (the gold with
+loose stones). Late edge layers follow the final roads, fences and creeks
+(`output.verge`, `cut_bank`, `creek_fringe`): a strip of taller ungrazed
+grass beside the roads, orange-brown raw soil on steep bare creek banks,
+bluffs and road cuts, and a green rush and nettle strip along creeks
+through grass. All of it is paint: no entity. Every road and trail bed, at its road prefab's width,
 is `road_bed`, painted last with `Dirt_01` so terrain grass does not grow
 through the road meshes. `Write-SurfaceLayers.ps1` paints other scrub and dune
 with Reforger's `Heather_01` and `BeachGrass_01`. Reforger holds five
 materials in one terrain block (64 m at 2 m cells); where more meet, the
-writer keeps the road and river beds and the strongest others, hands a
+writer keeps the road and river beds, drops the verge first and then the
+creek fringe, then the weakest others, hands a
 dropped material's ground to a similar one, and says how many blocks that
 happened in. A bundle made before these surfaces existed has to be exported
 again to get them.
