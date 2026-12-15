@@ -83,7 +83,7 @@ $AddonDir = [IO.Path]::GetFullPath($AddonDir)
 if (-not (Test-Path -LiteralPath (Join-Path $Bundle 'objects/prefab_mapping.json'))) { throw "no objects/prefab_mapping.json in $Bundle" }
 
 $bbRun = $null; $bbRc = -1
-$backup = $null; $layersCopy = $null; $objCopy = $null; $wbProc = $null; $started = $false
+$backup = $null; $layersCopy = $null; $objCopy = $null; $wbProc = $null; $started = $false; $marked = $false
 $asserts = $null; $approve = $null
 $layersDir = Join-Path $AddonDir "${World}_Layers"
 try {
@@ -96,12 +96,22 @@ $why = Get-BBWorldProblem $AddonDir $World
 if ($why) { throw "refused: $why" }
 $src = Get-BBSourceCopy $AddonDir $Bundle
 if (-not $src) { throw "refused: no bundle copy under '$AddonDir/source' (the build leaves one): build the world with Build-EnfusionMap.ps1 first" }
-$other = @('heightmap.asc', 'roads.layer', 'rivers.layer', 'handoff/vegetation_outlines.txt' | Where-Object {
+$other = @($script:BBBuildFiles | Where-Object {
     (Get-BBHash (Join-Path $Bundle $_)) -ne (Get-BBHash (Join-Path $src $_)) })
 if ($other.Count) {
     $msg = "more than the objects changed in the bundle: $($other -join ', ')"
     if (-not $Force) { throw "refused: $msg. Those need a build (Build-EnfusionMap.ps1 -Update, or Build-LookTile.ps1 -Fresh); -Force re-imports the objects anyway." }
     Write-Host "WARNING: $msg (re-importing the objects anyway: -Force)"
+}
+if ((Test-BBHasRows (Join-Path $Bundle 'objects/scrub.csv')) -ne (Test-BBHasRows (Join-Path $src 'objects/scrub.csv')) -and -not $Force) {
+    throw 'refused: objects/scrub.csv came or went, and the scrub areas depend on it. That needs a build; -Force re-imports the objects anyway.'
+}
+$cutOff = Test-Path -LiteralPath (Get-BBMarkerPath $AddonDir $World)
+if ($cutOff) {
+    # an earlier update was killed half way: its backup goes back first
+    if (@(Get-BBAddonWorkbench $AddonDir).Count -or @(Get-BBUnknownWorkbench).Count) { throw 'refused: an earlier update of this world was cut off and a Workbench is open; close it first, then run this again' }
+    Step 'an earlier update was cut off: putting the old files back first'
+    [void](Restore-BBMarker $AddonDir $World)
 }
 $objChanged = @(Get-BBChangedFiles (Join-Path $Bundle 'objects') (Join-Path $src 'objects'))
 $srcObj = Join-Path $src 'objects'
@@ -119,7 +129,8 @@ $games = Get-BBAddonGame $AddonDir
 if ($games.Count) { throw "refused: the game has this addon loaded (pid $(($games | % ProcessId) -join ', ')); close it first" }
 $mine = @(Get-BBAddonWorkbench $AddonDir)
 $any = @(Get-Process ArmaReforgerWorkbench* -ErrorAction SilentlyContinue)
-if ($any.Count -and -not $mine.Count) { throw "refused: a Workbench on another project is running (pid $(($any | % Id) -join ', ')): it holds the NET API. Close it first." }
+$others = @($any | Where-Object { @($mine | % ProcessId) -notcontains $_.Id })
+if ($others.Count) { throw "refused: a Workbench on another project is running (pid $(($others | % Id) -join ', ')): it may hold the NET API. Close it first." }
 if ($mine.Count -and -not (NetApiUp)) { throw "refused: Workbench is open on this addon (pid $(($mine | % ProcessId) -join ', ')) but its NET API does not answer; close it first" }
 
 Step 'backing up the world''s layers and the addon''s objects'
@@ -127,11 +138,17 @@ $t = Get-Date
 $backup = Join-Path $BackupRoot ("{0}-{1:yyyyMMdd-HHmmss}" -f ((Split-Path $AddonDir -Leaf) -replace '[^A-Za-z0-9_.-]', '_'), (Get-Date))
 $layersCopy = Backup-BBFolder $layersDir (Join-Path $backup 'layers')
 if (Test-Path -LiteralPath $srcObj) { $objCopy = Backup-BBFolder $srcObj (Join-Path $backup 'objects') }
+# a save also writes the terrain tiles the road generators reshaped
+$terrCopy = Backup-BBFolder (Join-Path $AddonDir 'Terrain') (Join-Path $backup 'terrain')
 Lap 'backup' $t
 Write-Host ("backup: {0} ({1} MB)" -f $backup, (Get-BBFolderMB $backup))
 
 Step 'copying the bundle''s objects and the Biome Brain scripts into the addon'
 $t = Get-Date
+$folders = @{ $layersDir = $layersCopy; (Join-Path $AddonDir 'Terrain') = $terrCopy }
+if ($objCopy) { $folders[$srcObj] = $objCopy }
+Set-BBMarker $AddonDir $World 'objects' $backup $folders
+$marked = $true
 New-Item -ItemType Directory -Force $srcObj | Out-Null
 foreach ($f in $stale) { Remove-Item -LiteralPath (Join-Path $srcObj $f) -Force }
 Copy-Item (Join-Path (Join-Path $Bundle 'objects') '*') $srcObj -Recurse -Force
@@ -160,9 +177,9 @@ if ($mine.Count) {
         throw 'refused: the NET API port (127.0.0.1:5775) is held by a program that has ended (a crashed Workbench''s Crash Reporter window?). Close that window first.'
     }
     Step 'starting Workbench'
+    $started = $true
     $wbProc = & (Join-Path $tools 'Start-Workbench.ps1') -Gproj (Join-Path $AddonDir 'addon.gproj') -Wait
     $wbProc = @($wbProc | Where-Object { $_ -is [Diagnostics.Process] })[0]
-    $started = $true
 }
 if ((& $wb BB_Status).ErrorCode -ne 'Ok') { throw 'Workbench has no Biome Brain API (scripts failed to compile? look for BiomeBrain errors in its console.log)' }
 Lap 'workbench_start' $t
@@ -192,18 +209,24 @@ Assert-Alive
 Lap 'save' $t
 $after = Read-Counts (Call BB_CountImport)
 Write-Host ("after:  {0}" -f (($after.GetEnumerator() | Sort-Object Name | % { "$($_.Name)=$($_.Value)" }) -join ' '))
+$rows = 0
+foreach ($f in $script:BBObjectFiles) {
+    $p = Join-Path $srcObj $f
+    if ($f -like '*.csv' -and (Test-Path -LiteralPath $p)) { $rows += @(Select-String -LiteralPath $p -Pattern '^\s*"').Count }
+}
+Write-Host "rows in the CSVs: $rows; objects in the world: $($after['obj'])"
+if ($rows -and $after['obj'] -lt 0.5 * $rows) { throw "only $($after['obj']) of $rows object rows are in the world" }
+if ($after['obj'] -lt 0.98 * $rows) { Write-Host "WARNING: $($rows - $after['obj']) object rows are not in the world (no prefab mapped, or it could not be created)" }
 foreach ($k in 'roads', 'rivers', 'veg', 'other') {
     if ($before[$k] -ne $after[$k]) { throw "the update changed more than the objects: $k $($before[$k]) -> $($after[$k])" }
 }
 
+Clear-BBMarker $AddonDir $World
+$marked = $false
 if ($started -and -not $KeepWorkbench) {
     Step 'closing the Workbench this run started'
     $t = Get-Date
-    foreach ($n in 1..4) {
-        if ($wbProc.HasExited) { break }
-        [void]$wbProc.CloseMainWindow(); [void]$wbProc.WaitForExit(20000)
-    }
-    if (-not $wbProc.HasExited) { Write-Host "WARNING: Workbench (pid $($wbProc.Id)) did not close; it is left open" }
+    if (-not (Close-BBWorkbench $wbProc)) { Write-Host "WARNING: Workbench (pid $($wbProc.Id)) did not close; it is left open" }
     Lap 'close' $t
 }
 if ($KeepBackup) { Write-Host "backup kept: $backup" }
@@ -218,26 +241,33 @@ $bbRc = 0
 } catch {
     $bbRc = 1
     Write-Host "!! $($_.Exception.Message)"
-    if ($backup -and (Test-Path -LiteralPath $backup)) {
-        # the layers go back only with the world closed: a Workbench this run
-        # started is ended first (it is the only process this script ends)
-        if ($started -and $wbProc -and -not $wbProc.HasExited) {
-            try { Stop-Process -Id $wbProc.Id -Force; [void]$wbProc.WaitForExit(30000) } catch { }
-        }
-        if (-not $wbProc -or $wbProc.HasExited) {
-            try {
-                Restore-BBFolder $layersCopy $layersDir
-                if ($objCopy) { Restore-BBFolder $objCopy $srcObj }
-                Write-Host "!! the world's layers and objects were put back from $backup (kept)"
-            } catch { Write-Host "!! putting the layers back failed ($($_.Exception.Message)); the old ones are in $backup" }
-        } else {
-            Write-Host "!! Workbench (not started by this run) is still open on the world: close it WITHOUT saving, then copy $layersCopy back over $layersDir"
-        }
-    }
     throw
 } finally {
-    foreach ($j in $asserts, $approve) {
-        if ($j) { Stop-Job $j; Receive-Job $j -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $j -Force }
-    }
-    Exit-BBRunLock $bbRun $bbRc
+    # here and not in the catch: Ctrl+C runs only the finally
+    try {
+        foreach ($j in $asserts, $approve) {
+            if ($j) { Stop-Job $j; Receive-Job $j -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $j -Force }
+        }
+        if ($marked) {
+            # the layers go back only with the world closed: the Workbench this
+            # run started is ended first (the only process this script ends)
+            if ($started) {
+                if (-not $wbProc) {        # cut off while it started: the one on this addon, none was open before
+                    $p = @(Get-BBAddonWorkbench $AddonDir | Where-Object { $_.CreationDate -ge $t0 })[0]
+                    if ($p) { $wbProc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue }
+                }
+                if ($wbProc -and -not $wbProc.HasExited) {
+                    try { Stop-Process -Id $wbProc.Id -Force; [void]$wbProc.WaitForExit(30000) } catch { }
+                }
+            }
+            if (-not $wbProc -or $wbProc.HasExited) {
+                try {
+                    [void](Restore-BBMarker $AddonDir $World)
+                    Write-Host "!! the world's layers, terrain and objects were put back from $backup (kept)"
+                } catch { Write-Host "!! putting the world back failed ($($_.Exception.Message)); the old files are in $backup, and the next run tries again" }
+            } else {
+                Write-Host "!! Workbench (not started by this run) is still open on the world: close it WITHOUT saving, then run this script again: it puts the old files back first"
+            }
+        }
+    } finally { Exit-BBRunLock $bbRun $bbRc }
 }

@@ -92,8 +92,12 @@ $t0 = Get-Date
 $bmArgs = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $tools 'Build-EnfusionMap.ps1'), '-Bundle', $Bundle,
     '-AddonDir', $addon, '-World', $world, '-Title', "look $Tile", '-TileSize', $TileSize) + $upd
 # each output line stamped with the time, for the step timings
+# (with 'Stop' the first error line of a failed build would end this script
+# here, with Workbench left open and no summary)
+$ErrorActionPreference = 'Continue'
 & powershell @bmArgs 2>&1 | ForEach-Object { '{0:HH:mm:ss.f} {1}' -f (Get-Date), $_ } | Tee-Object -FilePath $log | Out-Null
 $rc = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
 $wall = ((Get-Date) - $t0).TotalSeconds
 if (-not $KeepWorkbench) {
     # only the Workbench of this tile's addon, started by this build: never another one

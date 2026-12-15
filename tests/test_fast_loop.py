@@ -23,6 +23,7 @@ PS = shutil.which("powershell")
 pytestmark = pytest.mark.skipif(PS is None, reason="needs Windows PowerShell")
 TOOLS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "enfusion", "tools"))
 N = 128
+ENV = {"BIOME_BRAIN_TEST_IGNORE_WORKBENCH": "1"}       # a Workbench open on this PC is not the tests' business
 LAYER = """GenericWorldEntity world {
 }
 $grp SplineShapeEntity {
@@ -38,7 +39,8 @@ SCR_DestructibleBuildingEntity BB_Obj_buildings_1 : "{99F6E8E52B71B137}Prefabs/B
 
 def _ps(script: str, timeout: int = 300) -> subprocess.CompletedProcess:
     return subprocess.run([PS, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                           "-Command", script], capture_output=True, text=True, timeout=timeout)
+                           "-Command", script], capture_output=True, text=True, timeout=timeout,
+                          env={**os.environ, **ENV})
 
 
 def _tool(name: str, **args) -> subprocess.CompletedProcess:
@@ -111,7 +113,25 @@ def world(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     (addon / "w_Layers" / "default.layer").write_text(LAYER)
     shutil.copytree(bundle, addon / "source" / "map")
+    shutil.copytree(os.path.join(TOOLS, "..", "addon"), addon, dirs_exist_ok=True)
+    _record(addon)
     return bundle, addon
+
+
+def _record(addon):
+    r = _ps(f""". '{TOOLS}\\FastLoop.ps1'
+Set-BBToolRecord '{addon}' 'w' '{TOOLS}' @('paint', 'satellite', 'build', 'plugin')""")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def _change(bundle, addon, repo=None) -> dict:
+    """Get-BBWorldChange as JSON: {Build, Paint, Objects}."""
+    repo = repo or os.path.abspath(os.path.join(TOOLS, "..", ".."))
+    r = _ps(f"""$ErrorActionPreference = 'Stop'
+. '{TOOLS}\\FastLoop.ps1'
+Get-BBWorldChange '{bundle}' '{addon}' 'w' '{repo}' | ConvertTo-Json -Depth 4""")
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads(r.stdout)
 
 
 def _snapshot(folder):
@@ -225,3 +245,110 @@ def test_objects_update_refuses_before_it_needs_workbench(world, tmp_path):
     assert r.returncode != 0 and "not built by Biome Brain" in r.stdout, r.stdout + r.stderr
     (addon / "w_Layers" / "default.layer").write_text(LAYER)
     assert _snapshot(addon) == before
+
+
+def test_a_killed_repaint_is_put_back_by_the_next_run(world, tmp_path):
+    """A run that is killed leaves its marker: the bundle copy says "nothing
+    changed" while the terrain is half painted. The next run must not believe it."""
+    bundle, addon = world
+    before = _snapshot(addon)
+    _bundle(bundle, rock_east=False)
+    # what a killed run leaves: the backup, the marker, the new masks in source/, a broken tile
+    bk = tmp_path / "bk" / "killed"
+    shutil.copytree(addon / "Terrain", bk / "terrain")
+    r = _ps(f"""$ErrorActionPreference = 'Stop'
+. '{TOOLS}\\FastLoop.ps1'
+$files = @(Backup-BBFiles '{addon}\\source\\map' @('handoff/surface_rock.png') '{bk}\\source')
+Set-BBMarker '{addon}' 'w' 'ground paint' '{bk}' @{{ '{addon}\\Terrain' = '{bk}\\terrain' }} $files
+""")
+    assert r.returncode == 0, r.stdout + r.stderr
+    shutil.copy(bundle / "handoff" / "surface_rock.png", addon / "source" / "map" / "handoff")
+    (addon / "Terrain" / ".Data" / "Terrain_0_layer.edds").write_bytes(b"half")
+    c = _change(bundle, addon)
+    assert "cut off" in c["Build"][0]
+    r = _tool("Update-GroundPaint.ps1", Bundle=bundle, AddonDir=addon, World="w", BackupRoot=tmp_path / "bk2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "cut off" in r.stdout and "ground paint True" in r.stdout
+    assert not (addon / "w.update_in_progress.json").exists()
+    c = _change(bundle, addon)
+    assert c == {"Build": [], "Paint": [], "Objects": []}
+    assert _snapshot(addon / "Terrain") != {k[8:]: v for k, v in before.items() if k.startswith("Terrain" + os.sep)}
+
+
+def test_a_marker_without_its_backup_refuses(world, tmp_path):
+    bundle, addon = world
+    _ps(f""". '{TOOLS}\\FastLoop.ps1'
+Set-BBMarker '{addon}' 'w' 'ground paint' 'x' @{{ '{addon}\\Terrain' = '{tmp_path}\\gone' }}""")
+    before = _snapshot(addon)
+    r = _tool("Update-GroundPaint.ps1", Bundle=bundle, AddonDir=addon, World="w", BackupRoot=tmp_path / "bk")
+    assert r.returncode != 0 and "build the world again" in r.stdout, r.stdout + r.stderr
+    assert _snapshot(addon) == before                   # the marker stays: nothing trusts this world
+
+
+def test_a_changed_paint_writer_counts_as_a_change(world, tmp_path):
+    bundle, addon = world
+    assert _change(bundle, addon) == {"Build": [], "Paint": [], "Objects": []}
+    rec = json.loads((addon / "w.tools.json").read_text())
+    rec["paint"] = "painted by another version"
+    (addon / "w.tools.json").write_text(json.dumps(rec))
+    assert _change(bundle, addon)["Paint"] == ["Write-SurfaceLayers.ps1"]
+    r = _tool("Update-GroundPaint.ps1", Bundle=bundle, AddonDir=addon, World="w", BackupRoot=tmp_path / "bk")
+    assert r.returncode == 0 and "ground paint True" in r.stdout and "satellite False" in r.stdout, r.stdout + r.stderr
+    assert _change(bundle, addon) == {"Build": [], "Paint": [], "Objects": []}
+
+
+def test_an_unfinished_build_is_not_updated(world, tmp_path):
+    """Build-EnfusionMap copies the bundle first: a build that stopped later
+    has the new bundle in source/ and an old or half world."""
+    bundle, addon = world
+    prog = addon / "w.build_progress.json"
+    prog.write_text(json.dumps({"signature": "x", "done": ["heights", "import"]}))
+    r = _tool("Update-GroundPaint.ps1", Bundle=bundle, AddonDir=addon, World="w", BackupRoot=tmp_path / "bk")
+    assert r.returncode != 0 and "did not finish" in r.stdout, r.stdout + r.stderr
+    assert "did not finish" in _change(bundle, addon)["Build"][0]
+    prog.write_text(json.dumps({"signature": "x", "done": ["heights", "import", "textures"]}))
+    assert _change(bundle, addon)["Build"] == []
+
+
+def test_what_a_change_needs(world, tmp_path):
+    bundle, addon = world
+    # an object list: objects
+    (bundle / "objects" / "buildings.csv").write_text('"{99F6E8E52B71B137}Prefabs/Barn.et" 120 0 100 0 0 0 1\n')
+    c = _change(bundle, addon)
+    assert c["Objects"] == ["objects/buildings.csv"] and not c["Build"] and not c["Paint"]
+    # painted road lines, sky: a build
+    (bundle / "road_markings.layer").write_text("// lines\n")
+    (bundle / "manifest.json").write_text(json.dumps({"environment": "ca-coast"}))
+    c = _change(bundle, addon)
+    assert "road_markings.layer" in c["Build"] and any("manifest" in x for x in c["Build"])
+    # a repaint of such a bundle says what it leaves out
+    _bundle(bundle, rock_east=False)
+    (bundle / "objects" / "buildings.csv").write_text("")
+    r = _tool("Update-GroundPaint.ps1", Bundle=bundle, AddonDir=addon, World="w", BackupRoot=tmp_path / "bk")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "WARNING: the bundle also changes" in r.stdout and "road_markings.layer" in r.stdout
+    # and those parts are still seen as changed after it
+    c = _change(bundle, addon)
+    assert "road_markings.layer" in c["Build"] and not c["Paint"]
+    # another plugin: a build; a world nobody recorded: a build
+    rec = json.loads((addon / "w.tools.json").read_text())
+    (addon / "w.tools.json").write_text(json.dumps({**rec, "plugin": "older"}))
+    assert any("plugin" in x for x in _change(bundle, addon)["Build"])
+    (addon / "w.tools.json").unlink()
+    assert any("no record" in x for x in _change(bundle, addon)["Build"])
+
+
+def test_no_world_needs_a_build(world, tmp_path):
+    bundle, _addon = world
+    assert _change(bundle, tmp_path / "addons" / "look none")["Build"]
+
+
+def test_a_build_drops_the_marker_and_records_its_tools():
+    """A build replaces what a cut-off update left: were the marker kept, the
+    next update would put the old backup over the new world."""
+    s = open(os.path.join(TOOLS, "Build-EnfusionMap.ps1"), encoding="utf-8-sig").read()
+    copy = s.index("Step 'copying bundle and scripts'")
+    assert s.index("Clear-BBMarker $AddonDir $World") < copy
+    assert s.index('Remove-Item -LiteralPath (Join-Path $AddonDir "$World.tools.json")') < copy
+    assert s.index("@('paint', 'satellite')") < s.index("MarkDone 'textures'")
+    assert s.index("@('build', 'plugin')") > s.index("Step 're-seating objects after the reload'")

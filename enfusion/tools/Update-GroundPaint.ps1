@@ -28,9 +28,14 @@
      the satellite tiles when satellite_map.png changed, the ground-paint
      layers when a mask, surface_layers.json or a material changed. -Force
      rewrites both. Nothing changed: nothing is written (exit 0).
+     A paint or satellite writer (Write-SurfaceLayers.ps1,
+     Write-SatelliteMap.ps1) that changed since it last wrote this world
+     (<World>.tools.json) counts as a change too.
   4. Backs up the terrain folder and every file it replaces (under
      -BackupRoot), writes, and removes the backup when everything went well.
-     A failure puts every file back from the backup and keeps it.
+     A failure or Ctrl+C puts every file back from the backup and keeps it.
+     A run that was killed leaves <World>.update_in_progress.json in the
+     addon: the next run puts the old files back first, then starts over.
 
   Not for: heights, roads, rivers, forests, objects (Update-Objects.ps1 for the
   object lists). A new material file (a GUID the addon never had) is copied,
@@ -81,7 +86,7 @@ foreach ($need in 'heightmap.asc', 'handoff/surface_layers.json') {
 }
 
 $bbRun = $null; $bbRc = -1
-$backup = $null; $restore = @(); $terrCopy = $null; $parked = $false
+$backup = $null; $restore = @(); $terrCopy = $null; $parked = $false; $marked = $false
 try {
 $bbRun = Enter-BBRunLock -Kind 'ground_paint' -Label "Ground paint: $World" -ScriptPath $PSCommandPath -Arguments $PSBoundParameters -Fields @{
     out_dir = $AddonDir; bundle = (Split-Path $Bundle -Leaf); addon = (Split-Path $AddonDir -Leaf); world = $World }
@@ -104,8 +109,17 @@ if (-not $IgnoreHeights -and (Get-BBHash (Join-Path $Bundle 'heightmap.asc')) -n
 }
 $games = Get-BBAddonGame $AddonDir
 if ($games.Count) { throw "refused: the game has this addon loaded (pid $(($games | % ProcessId) -join ', ')); close it first" }
-$wbs = Get-BBAddonWorkbench $AddonDir
+$wbs = @(Get-BBAddonWorkbench $AddonDir)
+$unknown = @(Get-BBUnknownWorkbench)
+if ($unknown.Count) { throw "refused: a Workbench is running whose project is not known (pid $(($unknown | % ProcessId) -join ', ')): if it has this addon open it would write the old ground back; close it first" }
 if ($wbs.Count -and -not (NetApiUp)) { throw "refused: Workbench is open on this addon (pid $(($wbs | % ProcessId) -join ', ')) but its NET API does not answer; close it first" }
+
+# an earlier update that was killed half way: its backup goes back first
+if (Test-Path -LiteralPath (Get-BBMarkerPath $AddonDir $World)) {
+    if ($wbs.Count) { throw 'refused: an earlier update of this world was cut off and Workbench is open on the addon; close it first, then run this again' }
+    Step 'an earlier update was cut off: putting the old files back first'
+    [void](Restore-BBMarker $AddonDir $World)
+}
 
 # what changed
 $res = Join-Path $repo 'enfusion/addon'
@@ -117,8 +131,18 @@ $paintChanged = @($paintFiles | Where-Object { (Get-BBHash (Join-Path $Bundle $_
 $satChanged = (Test-Path -LiteralPath (Join-Path $Bundle 'satellite_map.png')) -and
     ((Get-BBHash (Join-Path $Bundle 'satellite_map.png')) -ne (Get-BBHash (Join-Path $src 'satellite_map.png')))
 $matChanged = @($resChanged | Where-Object { $_ -like 'Terrains/*' -or $_ -like 'Configs/*' })
-$doSat = [bool]($Force -or $satChanged) -and (Test-Path -LiteralPath (Join-Path $Bundle 'satellite_map.png'))
-$doPaint = [bool]($Force -or $paintChanged.Count -or $matChanged.Count)
+$tNow = Get-BBToolHashes $tools ([bool]$SatelliteUncompressed)
+$tRec = Get-BBToolRecord $AddonDir $World
+$paintTool = $tRec.paint -ne $tNow.paint
+$satTool = $tRec.satellite -ne $tNow.satellite
+if ($paintTool) { Write-Host 'the paint writer is not known to be the one that wrote this ground: painting again' }
+if ($satTool) { Write-Host 'the satellite writer (or its format) is not known to be the one that wrote this map: writing it again' }
+$doSat = [bool]($Force -or $satChanged -or $satTool) -and (Test-Path -LiteralPath (Join-Path $Bundle 'satellite_map.png'))
+$doPaint = [bool]($Force -or $paintChanged.Count -or $matChanged.Count -or $paintTool)
+# what a repaint leaves as it is: say so rather than let the pictures mislead
+$left = @($script:BBBuildFiles + @($script:BBObjectFiles | ForEach-Object { "objects/$_" }) | Where-Object {
+    $_ -ne 'heightmap.asc' -and (Get-BBHash (Join-Path $Bundle $_)) -ne (Get-BBHash (Join-Path $src $_)) })
+if ($left.Count) { Write-Host "WARNING: the bundle also changes $($left -join ', '): a repaint does not put that into the world" }
 Write-Host ("changed: {0} ground-paint file(s), satellite map {1}, {2} resource file(s) ({3} new); will write: satellite {4}, ground paint {5}, normal maps {6}" -f
     $paintChanged.Count, $(if ($satChanged) { 'yes' } else { 'no' }), $resChanged.Count, $resNew.Count, $doSat, $doPaint, [bool]$NormalMaps)
 foreach ($p in $paintChanged) { Write-Host "  paint: $p" }
@@ -146,11 +170,17 @@ Lap 'backup' $t
 Write-Host ("backup: {0} ({1} MB)" -f $backup, (Get-BBFolderMB $backup))
 
 $t = Get-Date
-Step 'copying the bundle''s paint and Biome Brain''s resources into the addon'
 $srcFiles = @($paintChanged)
 if ($satChanged) { $srcFiles += 'satellite_map.png' }
-$restore += @(Copy-BBFilesWithBackup $Bundle $src $srcFiles (Join-Path $backup 'source'))
-$restore += @(Copy-BBFilesWithBackup $res $AddonDir $resChanged (Join-Path $backup 'addon'))
+$restore = @(Backup-BBFiles $src $srcFiles (Join-Path $backup 'source')) + @(Backup-BBFiles $AddonDir $resChanged (Join-Path $backup 'addon')) +
+    @(Backup-BBFiles $AddonDir @("$World.tools.json") (Join-Path $backup 'tools'))
+$folders = @{}
+if ($terrCopy) { $folders[$terrDir] = $terrCopy }
+Set-BBMarker $AddonDir $World 'ground paint' $backup $folders $restore
+$marked = $true
+Step 'copying the bundle''s paint and Biome Brain''s resources into the addon'
+Copy-BBFiles $Bundle $src $srcFiles
+Copy-BBFiles $res $AddonDir $resChanged
 Lap 'copy' $t
 
 if ($doSat) {
@@ -171,6 +201,13 @@ if ($doPaint) {
     & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff (Join-Path $src 'handoff')
     Lap 'ground_paint' $t
 }
+
+$wrote = @()
+if ($doPaint) { $wrote += 'paint' }
+if ($doSat) { $wrote += 'satellite' }
+if ($wrote.Count) { Set-BBToolRecord $AddonDir $World $tools $wrote ([bool]$SatelliteUncompressed) }
+Clear-BBMarker $AddonDir $World
+$marked = $false
 
 if ($parked) {
     Step "opening $World.ent again"
@@ -197,15 +234,16 @@ $bbRc = 0
 } catch {
     $bbRc = 1
     Write-Host "!! $($_.Exception.Message)"
-    if ($backup -and (Test-Path -LiteralPath $backup)) {
-        try {
-            if ($terrCopy) { Restore-BBFolder $terrCopy $terrDir }
-            Restore-BBFiles $restore
-            Write-Host "!! everything this run replaced was put back from $backup (kept)"
-        } catch { Write-Host "!! putting the files back failed ($($_.Exception.Message)); the old files are in $backup" }
-    }
-    if ($parked) { try { Call BB_OpenWorld @{ WorldPath = "$World.ent"; SaveFirst = $false } | Out-Null } catch { } }
     throw
 } finally {
-    Exit-BBRunLock $bbRun $bbRc
+    # here and not in the catch: Ctrl+C runs only the finally
+    try {
+        if ($marked) {
+            try {
+                [void](Restore-BBMarker $AddonDir $World)
+                Write-Host "!! everything this run replaced was put back from $backup (kept)"
+            } catch { Write-Host "!! putting the files back failed ($($_.Exception.Message)); the old files are in $backup, and the next run tries again" }
+        }
+        if ($parked) { try { Call BB_OpenWorld @{ WorldPath = "$World.ent"; SaveFirst = $false } | Out-Null } catch { } }
+    } finally { Exit-BBRunLock $bbRun $bbRc }
 }

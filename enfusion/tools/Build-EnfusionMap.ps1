@@ -141,6 +141,7 @@ $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
 . (Join-Path $tools 'BuildProgress.ps1')
 . (Join-Path $tools 'RunLock.ps1')
+. (Join-Path $tools 'FastLoop.ps1')     # what the fast look loop needs to know about a built world
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -250,6 +251,15 @@ if ($Resume) {
 }
 function IsDone($step) { $script:done -contains $step }
 function MarkDone($step) { Add-BuildProgress $progressPath $signature $step; $script:done += $step }
+
+# a fast update (Update-GroundPaint.ps1, Update-Objects.ps1) that was cut off:
+# this build replaces what it left, so its backup must never go back over it
+if (Test-Path -LiteralPath (Get-BBMarkerPath $AddonDir $World)) {
+    if ($Resume) { throw "an update of $World was cut off ($World.update_in_progress.json): run that update again (it puts the old files back first), or build with -Update" }
+    Clear-BBMarker $AddonDir $World
+}
+# which tools wrote the world is recorded as it is written (Set-BBToolRecord)
+if (-not $Resume) { Remove-Item -LiteralPath (Join-Path $AddonDir "$World.tools.json") -Force -ErrorAction SilentlyContinue }
 
 # 2. bundle and scripts into the addon
 Step 'copying bundle and scripts'
@@ -505,6 +515,7 @@ else {
     $handoff = Join-Path $src 'handoff'
     if (Test-Path (Join-Path $handoff 'surface_layers.json')) { & (Join-Path $tools 'Write-SurfaceLayers.ps1') -TerrainDir $terrDir -Handoff $handoff }
     else { Write-Host 'no handoff/surface_layers.json in the bundle (surface materials skipped)' }
+    Set-BBToolRecord $AddonDir $World $tools @('paint', 'satellite') ([bool]$SatelliteUncompressed)
     MarkDone 'textures'
     Call BB_OpenWorld @{ WorldPath = $worldRes; SaveFirst = $false } | Write-Host
 }
@@ -538,6 +549,9 @@ else { Write-Host 'forest generators: all on their outlines' }
 $size = [double]$cells * $hdr['cellsize']
 Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null
 Stop-AssertWatch
+# a resumed build may hold parts an older plugin imported: not recorded, so the
+# fast look loop builds such a world again before it trusts it
+if (-not $Resume) { Set-BBToolRecord $AddonDir $World $tools @('build', 'plugin') }
 Step "done: $worldRes in '$Title' is ready in the World Editor"
 $bbRc = 0
 } catch {
