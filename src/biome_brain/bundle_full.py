@@ -88,6 +88,15 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         if not os.path.exists(os.path.join(full_dir, f)):
             print(f"error: {full_dir}/{f} missing: run `biome-brain run-full` first")
             return 1
+    from . import fullrecord
+    unusable, doubts = fullrecord.check(full_dir, profile)
+    if unusable:
+        print(f"error: the masks in {full_dir} cannot be used: {unusable}. "
+              "Run `biome-brain run-full` again first")
+        return 1
+    for d in doubts:
+        print(f"  WARNING: the masks in {full_dir} may be old: {d}. "
+              "Run `biome-brain run-full` first to make them again")
     from .enfusion import remove_old_layers
     remove_old_layers(out_dir)
     print(f"  bundle : {area.cols}x{area.rows} m from {full_dir}")

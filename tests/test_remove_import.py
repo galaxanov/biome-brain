@@ -258,3 +258,37 @@ def test_memory_guard_waits_for_free_memory_then_stops_safely():
     assert "RETURNED" in out and "memory back to safe" in out
     out = _guard([(8, 1.0)], 0)                          # never recovers: clean stop, not a crash
     assert "THREW Stopped to protect the PC" in out and "-Resume" in out
+
+
+def _other_project(cmdlines, gproj):
+    """Run Build-EnfusionMap.ps1's Find-OtherProject on Workbench command lines."""
+    import re
+    src = open(BUILD, encoding="utf-8").read()
+    fn = re.search(r"^function Find-OtherProject.*?^}", src, re.S | re.M).group(0)
+    arr = "@(" + ",".join("'" + c.replace("'", "''") + "'" for c in cmdlines) + ")"
+    r = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-Command",
+                        fn + f"\n'got [{{0}}]' -f (Find-OtherProject {arr} '{gproj}')"],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return re.search(r"got \[(.*)\]", r.stdout).group(1)
+
+
+def test_a_workbench_on_another_project_is_not_taken_over():
+    mine = r"C:\Users\me\BiomeBrain\addons\point sur\addon.gproj"
+    line = r'"C:\Steam\ArmaReforgerWorkbenchSteamDiag.exe" -gproj "%s" -addonsDir "C:\a,C:\b" -wbModule=WorldEditor'
+    assert _other_project([], mine) == ""                         # no Workbench: one is started
+    assert _other_project([line % mine], mine) == ""
+    assert _other_project([line % mine.upper().replace("\\", "/")], mine) == ""
+    test = mine.replace("point sur", "point sur test")            # a name that starts the same
+    assert _other_project([line % test], mine) == test
+    assert _other_project([line % mine, line % test], mine) == test
+    assert _other_project([r"C:\wb.exe -gproj C:\x\addon.gproj"], mine) == r"C:\x\addon.gproj"
+    assert _other_project(["", r"C:\wb.exe -wbModule=WorldEditor"], mine) == ""    # says no project
+
+
+def test_the_build_looks_at_the_open_project_before_it_touches_workbench():
+    src = open(BUILD, encoding="utf-8").read()
+    look = src.index("if ($other) { throw")
+    for later in ("Remove-Item $progressPath", "Step 'copying bundle and scripts'", "Clear-StaleNetApi\n",
+                  "'reloading Biome Brain scripts'"):
+        assert look < src.index(later)
