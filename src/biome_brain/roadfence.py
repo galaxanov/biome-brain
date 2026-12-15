@@ -691,11 +691,11 @@ def main_road_lines(roads, classes):
     """[(LineString, highway, half width)] of the main roads in `roads`
     ([(geometry, highway)]): the lines of one class joined end to end."""
     import shapely
-    from .roadlayer import tag_for_highway
+    from .roadlayer import base_class, tag_for_highway
     by = {}
     for g, hw in roads or []:
         hw = (hw or "").strip()
-        if hw in classes and g is not None and not g.is_empty:
+        if base_class(hw) in classes and g is not None and not g.is_empty:
             by.setdefault(hw, []).append(shapely.set_precision(g, 0.05))
     out = []
     for hw in sorted(by):
@@ -766,7 +766,7 @@ def roadside_fence_lines(roads, area, cfg, *, grass, ndvi, dem=None, mapped=None
     dict per grassland run (checks). Returns (GeoDataFrame-ready rows
     [(LineString, props)], report)."""
     import shapely
-    from .roadlayer import tag_for_highway
+    from .roadlayer import base_class, tag_for_highway
     classes = set(cfg["roads"])
     main = main_road_lines(roads, classes)
     every = []
@@ -776,7 +776,7 @@ def roadside_fence_lines(roads, area, cfg, *, grass, ndvi, dem=None, mapped=None
             continue
         for p in (g.geoms if hasattr(g, "geoms") else [g]):
             if p.geom_type == "LineString" and p.length > 0:
-                if (hw or "").strip() in classes:
+                if base_class(hw) in classes:
                     main_idx.append(len(every))
                 every.append((p, float(tag_for_highway(hw or "")["width"]) / 2.0))
     cls = class_raster(area, grass=grass, roads=every, main=main_idx, cfg=cfg, waters=waters,

@@ -477,6 +477,42 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    at import; only a hand import needs a `RoadGeneratorEntity` dragged onto
    each spline. Uses `sources.roads`, so set that
    to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
+   **Road surface** (`roadsurface.py`, always on). What a road is made of
+   comes from OSM's own tags (`surface`, `tracktype`, `smoothness`, `width`,
+   `lanes`, `lane_markings`) before the rule by class: the Old Coast Road is
+   `unclassified` and a dirt road. Where the tags come from, best first: the
+   road source's own columns; `sources.roads.tags_file: {path, layer}` (a
+   local file with `osm_id` and the tag columns); a lookup by `osm_id`, kept
+   in `<osm cache>/osm_road_tags.json` (read again after `cache_days`; a failed
+   lookup keeps the old answers; `--no-osm` reads the file only). The lookup
+   is one Overpass request for the map, else the OSM API in requests of 200
+   ways, at most 10 per map (2,000 ways, the longest first).
+   `sources.roads.surface_lookup: false` turns it off. TIGER has no OSM ids
+   and no surface: the class rule.
+   - Untagged pieces of one name that join take the surface their tagged
+     neighbours agree on (`neighbour`); between asphalt and dirt, and
+     everywhere else, the class rule holds (`class`).
+   - Unpaved: `dirt` (dirt, ground, unpaved, sand, ...) is `RG_Road_Forest_01`
+     (tan), `gravel` (gravel, compacted, ...) `RG_Road_Dirt_02` (grey,
+     stony), `grass` `RG_Road_Dirt_01` (grass in the middle). RoadWidth by
+     the `width` tag, 4 m for one lane, 6 m for two, else
+     `roadlayer.UNPAVED_ROAD_M` (unclassified 5.5, residential 5). One road of
+     one name has one look and width, its pieces mapped as tracks too. No
+     painted lines, no guard rails, `road_shape` limits of a lane; it runs in
+     under the asphalt of the road it ends on, whose edge line opens for it.
+     Service roads and tracks keep their look when they are unpaved.
+   - A service road or track tagged paved gets plain asphalt, 4 m wide.
+     `lane_markings=no` or `lanes=1` takes the painted lines off (not off
+     motorway, trunk and primary).
+   - The answer rides in the `highway` value, as `class:surface[:width]`
+     (`unclassified:dirt:5.5`, `tertiary:paved`), in the road frame, in
+     `roads.layer` and in `road_lines.geojson`. Code that compares classes
+     must use `roadlayer.base_class`.
+   - `roads_reference.csv`: `highway` (the class alone), `surface` and
+     `width_m` as drawn, `surface_from` (`source`, `tags_file`, `lookup`,
+     `neighbour`, `class`). `report.json` `roads.surfaces`: roads and km by
+     surface and by origin.
+
    **Road shape** (`output.road_shape`, on by default for every map;
    `roadshape.py`). OSM draws a road as straight sticks beside the real one,
    and the game drapes the asphalt on the shipped ground: its road generators

@@ -50,6 +50,7 @@ import os
 import numpy as np
 
 from . import bridge_models
+from .roadlayer import base_class
 
 # --- the stock pieces (Arma Reforger 1.x, read from addons/data) ----------- #
 # ConcreteBridge_01_Narrow_long.xob: X -0.01..26.01 (along), Y -1.33..0.13,
@@ -238,7 +239,7 @@ def span(pts, dem, area) -> dict:
 
 def wants_deck(highway: str, sp: dict, cfg: dict) -> bool:
     """True when a bridge way of this class and span becomes a deck."""
-    return bool(sp.get("ok") and highway in cfg["classes"]
+    return bool(sp.get("ok") and base_class(highway) in cfg["classes"]
                 and sp["length_m"] >= float(cfg["min_length_m"])
                 and sp["gap_m"] >= float(cfg["min_gap_m"])
                 and sp["over_m"] <= float(cfg["max_over_m"]))
@@ -374,7 +375,7 @@ def fit(pts, highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
     way = _way(pts)
     sp = span(way, dem, area)
     site = bridge_models.match(cfg, area, way.many([0.0, way.L]) + area.bounds[:2]) \
-        if highway in cfg["classes"] else None
+        if base_class(highway) in cfg["classes"] else None
     # only a way laid on the model's line (bridge_models.fit_roads, in load_roads)
     if site and sp["ok"] and abs(way.L - (site["s1"] - site["s0"])) < 1.0:
         ends = [(float(bridge_models.height(site, site[k])), r)
@@ -522,7 +523,7 @@ class Planner:
                  "length_m": round(sp["length_m"], 1), "gap_m": round(sp.get("gap_m", 0.0), 1)}
         if deck is None:
             if sp.get("ok") and sp["gap_m"] >= float(self.cfg["min_gap_m"]):
-                why = ("class" if highway not in self.cfg["classes"] else
+                why = ("class" if base_class(highway) not in self.cfg["classes"] else
                        "short" if sp["length_m"] < float(self.cfg["min_length_m"]) else
                        "ground over the deck line" if sp["over_m"] > float(self.cfg["max_over_m"])
                        else "steep")

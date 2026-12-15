@@ -88,6 +88,7 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
     # the road surface itself, at the width of the road prefab roads.layer gives
     # it: painted bare ground so terrain grass does not grow through the road mesh
     beds = {}
+    from .roadlayer import base_class
     for _, r in roads.iterrows():
         hw = r.get("highway")
         if hw is None or hw != hw:
@@ -96,11 +97,11 @@ def build_exclude(area: TerrainArea, cfg: dict | None = None, *,
         if collect is not None and g is not None and not g.is_empty:
             from .roadlayer import tag_for_highway
             beds.setdefault(tag_for_highway(str(hw))["width"] / 2.0, []).append(g)
-        if hw in TRAIL_HIGHWAYS:
+        if base_class(hw) in TRAIL_HIGHWAYS:
             under |= rio.rasterize_mask([g], area, buffer_m=max(0.5, trail_extra))
             counts["trail"] += 1
         else:
-            hard |= rio.rasterize_mask([g], area, buffer_m=_road_halfwidth(hw, road_m))
+            hard |= rio.rasterize_mask([g], area, buffer_m=_road_halfwidth(base_class(hw), road_m))
             counts["road_hard"] += 1
     if beds:
         bed = np.zeros(area.shape, bool)
