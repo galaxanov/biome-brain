@@ -57,6 +57,9 @@ def test_lock_plan_covers_the_writing_commands(tmp_path):
         ("build_dem", "Build DEM: merged.tif")
     assert cli._lock_plan(args(cmd="lidar-canopy", out="d/chm.tif"))[:2] == \
         ("lidar_canopy", "Lidar canopy: chm.tif")
+    assert cli._lock_plan(args(cmd="import-fbx", files=["a/b.fbx", "a/c.fbx"], check=False))[:2] == \
+        ("import_fbx", "Import models: b.fbx and 1 more")
+    assert cli._lock_plan(args(cmd="import-fbx", files=["a/b.fbx"], check=True)) is None
 
 
 def test_read_only_commands_take_no_lock():

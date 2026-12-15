@@ -2,7 +2,7 @@ SCR_DestructibleBuildingEntity : "{A43A100E3C377DB2}Prefabs/Structures/Core/Buil
  ID "B1B5B7A1C0DE0012"
  components {
   MeshObject "{506EDA9D46FC6C06}" {
-   Object "Assets/Structures/BiomeBrain/BixbyBridge_01/BB_BixbyBridge_01_Arch.xob"
+   Object "{FA6FCA772C6B9C65}Assets/Structures/BiomeBrain/BixbyBridge_01/BB_BixbyBridge_01_Arch.xob"
    ClutterOccluder 0
   }
   RoadNetworkBridgeComponent "{5CCE97D5ED9A7BC7}" {

@@ -448,6 +448,65 @@ class BB_RegisterResource : NetApiHandler
 }
 
 //------------------------------------------------------------------------------
+class BB_ImportSourceRequest : JsonApiStruct
+{
+	string AbsPath;       // the .fbx, inside the open addon
+	string OutPath;       // the game file it becomes (.xob or .anm); its .meta is there already
+
+	void BB_ImportSourceRequest()
+	{
+		RegV("AbsPath");
+		RegV("OutPath");
+	}
+}
+
+//! Build the game file of an .fbx whose .meta is already written (by
+//! `biome-brain import-fbx`, which chose model or animation). It never registers
+//! a file without a .meta: Workbench would stop on its "model or animation"
+//! question. It touches no file itself (FileIO would bring up Workbench's
+//! script permission box). Answers with the resource's name, {GUID}path.
+class BB_ImportSource : NetApiHandler
+{
+	override JsonApiStruct GetRequest()
+	{
+		return new BB_ImportSourceRequest();
+	}
+
+	override JsonApiStruct GetResponse(JsonApiStruct request)
+	{
+		BB_ImportSourceRequest req = BB_ImportSourceRequest.Cast(request);
+		BB_TextResponse resp = new BB_TextResponse();
+		ResourceManager rm = Workbench.GetModule(ResourceManager);
+		if (!rm)
+		{
+			Workbench.OpenModule(ResourceManager);
+			rm = Workbench.GetModule(ResourceManager);
+		}
+		if (!rm)
+		{
+			resp.Result = "ERROR: no Resource Manager";
+			return resp;
+		}
+		MetaFile meta = rm.GetMetaFile(req.OutPath);
+		string via = "out";
+		if (!meta)
+		{
+			meta = rm.GetMetaFile(req.AbsPath);
+			via = "source";
+		}
+		if (!meta)
+		{
+			resp.Result = "ERROR: Workbench does not see " + req.OutPath + ".meta";
+			return resp;
+		}
+		string name = meta.GetResourceID();
+		resp.Result = name + " (" + via + ", source " + meta.GetSourceFilePath() + ")";
+		rm.RebuildResourceFile(req.AbsPath, "PC", false);
+		return resp;
+	}
+}
+
+//------------------------------------------------------------------------------
 //! Height of every imported object above the terrain under it, per kind.
 class BB_GroundCheck : NetApiHandler
 {
