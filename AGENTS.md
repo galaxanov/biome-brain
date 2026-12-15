@@ -928,38 +928,39 @@ sets the time-and-weather manager's `WeatherStateMachine` on every import:
 machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
 one plus a `MarineLayer` state, with these
 shares of time, clear / marine layer / cloud / rain: summer (June-September)
-58 / 35 / 7 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
-(November-March) 51 / 10 / 27 / 11. The summer one opens in the marine
-layer, clear by early afternoon, fog building again from the evening to
-dawn. The game's weather has no month or clock input: the season is the
+42 / 34 / 24 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
+(November-March) 51 / 10 / 27 / 11. The summer one opens in fair-weather
+cloud on blue, is clear by the afternoon and evening, and the marine layer
+builds after midnight and breaks up into cloud again around 09:00. The game's weather has no month or clock input: the season is the
 profile's choice, and a scenario that forces its own start hour or weather
 breaks the rhythm. `MarineLayer` is a closed grey deck at 500-1400 m (500 is
 the lowest base the editor takes; a deck 300 m thick drew as loose puffs) with
-1-4 m/s of wind; the machine's hours clear it (to `Clear` by early afternoon).
+1-4 m/s of wind; the machine's hours clear it (through `Cloudy` to `Clear`).
 `Clear` is the stock clear sky with the coast's north-west wind and thin high
 cloud in the golden hour. Winter `Rainy` is a 10-15 m/s southerly with heavy
 rain and a 600 m base, no lightning. The configs are written by
 `enfusion/tools/make_weather.py`, which holds every number and what it means:
 edit there, run it, then `Update-Atmosphere.ps1` (states, transitions and
 hours are edited in the `BB_WeatherStates_*.conf` files).
-Seen in the game on 14 December 2026 (3 km Point Sur world, July date; shots
-and numbers in `docs/workbench-tests/ground-and-air.md`, E5-E8): every state
-loads and forces with no log error naming a weather or ocean file. Clear looks
-like the stock game (blue sky, gold grass) and the evening is gold at 19:45;
-the game clock keeps summer time (sun 21 degrees up at 18:30), so July sunset
-is about 20:20. Two first-version settings made all clear land cyan and are
-off (`WARM_EVENING_LIGHT`, `COAST_HAZE`). The wind config counts the heading
-blown toward from north (`GetWindDirection` = value x 360, read back as 138.7
-in `Clear` and 357.1 in `Rainy`; the old count had the everyday wind from the
-south-east, shown by breakers on the wrong shore). The marine layer reads as a
-flat grey ceiling at 06:15, 09:00, 10:00 and noon; at 06:45-07:30 the game
-draws it a dull blue-grey with thin streaks, exactly as it draws stock
-`Overcast` at those hours (the engine's low-sun look). No fog: the weather's fog amount
-stayed 0 in every state, and even a forced 0.9 only hazed the far headland, so
-there is no fog bank to look down on from a hill. One fast game day: marine
-layer from the 09:36 start to 12:30, `Clear` from 13:00 to the end at 09:50
-(the 13-15 h blend back to the marine layer had not finished). Cost against
-`Clear` in one view: marine layer -21%, cloudy -26%, overcast -21%, rain -32%.
+Seen in the game on 14 and 15 December 2026 (3 km Point Sur world, July date;
+shots and numbers in `docs/workbench-tests/ground-and-air.md`, E5-E8): every
+state loads and forces with no log error naming a weather or ocean file. The
+clear sky at noon measures the same as the stock one (mean RGB 102, 163, 213;
+a fog amount of only 0.03-0.08 had made it milky, so `Clear` has no fog of its
+own). `Cloudy` is white cumulus on blue. The evening is gold at 19:45; the
+game clock keeps summer time, so July sunset is about 20:20. The marine layer
+is a grey lid with mist (`MARINE_MIST`): from 600 m away trees pale, Point Sur
+rock at 1.3 km is a ghost, the hills fade. It needs its own grey for the
+shaded side of the cloud (`MARINE_CLOUDS` 56): the stock blue drew the deck as
+a blue sky from 06:30 to 08:00, as it does the game's own `Overcast`. Not
+possible: a deck lower than 500 m, or a sea of cloud seen from above on ridges
+under it. The wind config counts the heading blown toward from north
+(`GetWindDirection` = value x 360). One fast game day, shot every half hour:
+cloud 09:36-13:30, clear from 15:00, gold and pink from 19:30, marine layer by
+02:00, thinning from 07:30, cloud again at 08:30. The weather runs on the game
+clock, and a world's day lasts 24 real hours unless something sets it faster:
+a short walk sees the opening sky (cloud on blue). Cost against `Clear` in one
+view: marine layer -21%, cloudy -26%, overcast -21%, rain -32%.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,

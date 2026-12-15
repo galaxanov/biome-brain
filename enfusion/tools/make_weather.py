@@ -57,11 +57,16 @@ SOUTHERLY = (340, 359)      # a winter storm comes up the coast from the south (
 
 # Fog: amount 0..1, low and high. Height density 1 as in every stock state (a
 # density, not metres).
-# In the game (14 December 2026) GetFogAmount stayed 0 in every forced state,
-# stock Rainy too, and even a forced amount of 0.9 only hazed the far headland
-# from the hilltop: no fog bank to look down on. Kept for the engine's sake.
+# GetFogAmount reads 0 in every forced state, stock Rainy too, so a list that
+# climbs with the amount may do nothing: the marine layer's real fog is
+# MARINE_MIST below.
 MARINE_FOG = (0.25, 0.45)
 MARINE_WIND = (1, 4, NW)
+# The mist of the marine layer: density of the fog entity's distance fog, the
+# same at every fog amount. Seen in the game (15 December 2026): 0.4 hardly
+# shows, 0.6 makes Point Sur rock a pale ghost 1.3 km off, climbing to 1 with
+# the amount hides the rock, 2 whites out the beach.
+MARINE_MIST = 0.6
 # Cloud base and top, metres. 500 is the lowest base the editor takes. The real
 # layer on this coast has its top at 250-450 m, but a deck 300 m thick drew as
 # loose puffs in the game; 900 m reads as one grey sheet from below.
@@ -111,13 +116,21 @@ MARINE_CLOUDS = {
     44: "CloudHeightRange 0.2:%d | 0.2:%d" % MARINE_DECK,
     47: "TopOffset 0.2:150",                          # stock (40 with a 300 m deck broke it into puffs)
     55: "CoverageModifier 0.5:2",                     # stock overcast
+    # The shaded side of the cloud. Stock is blue (0.19, 0.42, 0.96 under a low
+    # sun), so the deck drew as a blue sky from 06:30 to 08:00; a near-neutral
+    # grey makes it a grey lid at every hour.
+    56: "ShadowHazeColor 0.42:0.5 0.7:0.7 | 0.42:0.54 0.7:0.74 | 0.42:0.6 0.7:0.79",
 }
-# The camera: stock overcast. A first version let the exposure open a stop
-# further at a high sun (TargetEVLimitBright 40:-5.25 80:-4.25), meant for a
-# deck that opens at noon; the deck no longer opens, and in the game (14
-# December 2026) the marine layer at noon came out brighter than full sun
-# (ground mean 175 against 124 for stock overcast).
-MARINE_CAMERA: dict = {}
+# The camera: half a stop under stock overcast once the sun is up, or the lid is
+# bright white by noon (ground mean 152 stock, 120-129 so; full sun 137). Not
+# TargetBrightness: -0.5 there burnt the ground out. A first version let the
+# exposure open with the sun and was brighter than full sun.
+MARINE_CAMERA = {11: "TargetEV 0:0 40:-0.5"}
+
+# The sun under the deck: 1.5 stops weaker at a high sun. The deck lets shafts
+# of full sun through, and with the exposure open for a grey day such a patch
+# burnt the ground out at noon (ground mean 208 against 137 in full sun).
+MARINE_LIGHT = {1: "DirectLightLV 30:10 50:8.5"}
 
 # Clear weather: sea haze. Stock air has its haze 2.2 km deep and thin, so near
 # and far ridges look alike. Salt haze lies low (about 0.9 km): over twice the
@@ -405,11 +418,11 @@ def machine(text: str, season: str) -> str:
 
 
 def marine_items() -> str:
-    lists = [item_list("SunLightingParams", OVERCAST_LIGHT), ["MoonLightingParams +{", "}"],
+    lists = [item_list("SunLightingParams", OVERCAST_LIGHT, MARINE_LIGHT), ["MoonLightingParams +{", "}"],
              item_list("SunCameraParams", OVERCAST_CAMERA, MARINE_CAMERA),
              item_list("SunAtmosphereParams", OVERCAST_AIR, CLEAR_AIR_COAST if COAST_HAZE else None), ["MoonAtmosphereParams +{", "}"],
              item_list("CloudsParams", OVERCAST_CLOUDS, MARINE_CLOUDS),
-             item_list("FogEntityParams", OVERCAST_FOG)]
+             item_list("FogEntityParams", OVERCAST_FOG, {64: f"DistanceDensity 0:{MARINE_MIST:g} 1:{MARINE_MIST:g}"})]
     head = 'WeatherItems : "{22BB8FE416F87D7B}' + STOCK + 'Variant_Clear_items.conf" {'
     return "\n".join([head] + [" " + line for one in lists for line in one] + ["}"])
 

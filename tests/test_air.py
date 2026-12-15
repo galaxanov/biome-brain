@@ -25,8 +25,10 @@ WEATHER = os.path.join(ROOT, "enfusion", "addon", "Terrains", "BiomeBrain", "Wea
 PLUGIN = os.path.join(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain")
 
 # % of time clear / marine layer / cloudy and overcast / rain: the month table
-# of docs/reviews/2026-12-08/research_big-sur-climate.md, averaged per season
-TARGETS = {"Summer": (57, 36, 7, 0), "Shoulder": (54, 22, 19, 5), "Winter": (52, 10, 27, 11)}
+# of docs/reviews/2026-12-08/research_big-sur-climate.md, averaged per season.
+# Summer has more cloud than the table (7): the marine layer breaks up through
+# fair-weather cloud every morning (it is the sky a visitor sees first)
+TARGETS = {"Summer": (42, 34, 24, 0), "Shoulder": (54, 22, 19, 5), "Winter": (52, 10, 27, 11)}
 STOCK_STATES = ["Clear", "Cloudy", "Overcast", "Rainy"]
 STOCK_STATE_IDS = ["5554DA5A67ACC7E5", "5556710B6B2315D0", "55568B9A09118BA8", "5556B626F7F40452"]
 
@@ -211,21 +213,23 @@ def test_summer_has_no_rain_and_its_fog_keeps_to_the_night_and_morning():
         if s not in reach:
             reach.add(s); todo += [d for d, p, _ in states[s]["to"] if p > 0]
     assert "Rainy" not in reach and "Overcast" not in reach
-    # the world opens in the marine layer, which burns off by early afternoon
-    # and builds again from the evening to dawn. The machine has no clock: one
-    # fog night and one clear afternoon add up to a day, so the rhythm holds
+    # the world opens as the marine layer has just broken into cloud; clear by the
+    # afternoon, and the layer builds again after midnight. The machine has no
+    # clock: one round of the three states adds up to a day, so the rhythm holds
     # from the stock 09:36 start and from a scenario's 08:00 alike, and still
     # after a week.
-    assert start == "MarineLayer"
-    loop = (sum(states["MarineLayer"]["dur"]) + sum(states["MarineLayer"]["to"][0][2])
-            + sum(states["Clear"]["dur"]) + sum(states["Clear"]["to"][0][2])) / 2
-    assert states["Clear"]["to"][0][0] == "MarineLayer" and loop == pytest.approx(24.0)
+    assert start == "Cloudy"
+    round_ = {"Cloudy": "Clear", "Clear": "MarineLayer", "MarineLayer": "Cloudy"}
+    loop = 0
+    for state, dest in round_.items():
+        assert [d for d, _p, _t in states[state]["to"]] == [dest]
+        loop += (sum(states[state]["dur"]) + sum(states[state]["to"][0][2])) / 2
+    assert loop == pytest.approx(24.0)
     for start_hour in (9.6, 8.0):
         for days in (1, 7):
             by_hour = np.mean([_marine_by_hour(states, start, days, seed, start_hour) for seed in range(60)], axis=0)
-            assert by_hour[14:18].max() < 0.1, (start_hour, days, by_hour.round(2))     # clear afternoon
-            assert by_hour[5:9].min() > 0.55, (start_hour, days, by_hour.round(2))      # fog at dawn
-            assert by_hour[int(start_hour)] > 0.75                                       # fog as it opens
+            assert by_hour[11:20].max() < 0.1, (start_hour, days, by_hour.round(2))     # no fog by day
+            assert by_hour[3:6].min() > 0.55, (start_hour, days, by_hour.round(2))      # marine layer before dawn
 
 
 def _make_weather():
@@ -277,6 +281,14 @@ def test_marine_layer_is_a_low_closed_deck_with_light_wind():
     # closed at every hour, as stock overcast: a curve over the sun angle came
     # out inverted in the game, so the machine's hours clear it instead
     assert clouds[55, 0] == [(0.5, 2.0)]
+    # the shaded side of the deck is near grey, not the stock blue (it drew as a
+    # blue sky at 07:00), and the mist does not wait for a fog amount
+    for x in (0, 1):
+        rgb = [clouds[56, c][x][1] for c in range(3)]
+        assert max(rgb) - min(rgb) <= 0.1, rgb
+    assert {v for _x, v in _items(text)["FogEntityParams"][64, 0]} == {0.6}
+    # clear weather has no fog of its own: 0.03 of it made the sky milky
+    assert "WeatherFogPattern" not in _machine("Summer")[3].split('StateName "Cloudy"')[0]
     # clear weather holds the deck's heights, so the deck thins where it is
     for season in ("Summer", "Shoulder"):
         clear = _items(_machine(season)[3].split('StateName "Cloudy"')[0])["CloudsParams"]

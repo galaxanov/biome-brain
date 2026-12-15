@@ -263,10 +263,11 @@ files changed by `Update-Atmosphere.ps1` only, no rebuild.
   hour. Bisected in one launch by putting candidate skies into three states:
   the cause was the `SunLightingParams` list (`WARM_EVENING_LIGHT`, now off);
   the sea haze (`COAST_HAZE`) was turned off before that and not shot again
-  alone. Now: blue sky, gold grass, as the stock game; 17:00 warm; 19:45 gold
+  alone, so it is not shown to be a cause. The sky was still milky (top of the
+  frame 185, 212, 233 against the stock 102, 163, 213): fixed on 15 December,
+  see below. Then: 17:00 warm; 19:45 gold
   on the hilltop and the terrace, the sun on the sea from the beach; 20:18 a
-  pink glow over the sea; 20:30 blue dusk. The sky is a little paler than
-  the stock clear sky.
+  pink glow over the sea; 20:30 blue dusk.
 - **MarineLayer**: the first deck (500-800 m, coverage following the sun) came
   out inverted: blue sky with wisps at 07:00 and 19:30, a white sheet at noon.
   Now a closed deck (500-1400 m, coverage 2 as stock overcast): a flat grey
@@ -274,7 +275,8 @@ files changed by `Update-Atmosphere.ps1` only, no rebuild.
   06:45-07:30 the game draws it a dull blue-grey with thin streaks; stock
   `Overcast` shot at the same views and hours looks the same, so that is the
   engine's low sun, not this deck. From the
-  hilltop the deck is above you: the real look, a white sea of cloud below,
+  hilltop the deck is above you (over-exposed at noon, ground mean 175 against
+  124 for stock overcast: see 15 December): the real look, a white sea of cloud below,
   is not possible (500 m is the lowest base).
 - **Fog (E7)**: `GetFogAmount` and `GetFogHeightDensity` read 0 in every
   forced state, stock `Rainy` included. Forced amounts of 0.3, 0.6 and 0.9 at
@@ -297,6 +299,28 @@ files changed by `Update-Atmosphere.ps1` only, no rebuild.
   155.5 (-32%). The clouds cost the most, as expected.
 - Not done: E1-E4, E9, E10, a dedicated server with a late joiner, the 20 km
   map's ridges against the deck.
+
+### Seen in the game, 15 December 2026
+
+Four launches of the same world (bench runs `k1` to `k4`), several
+candidate skies put into unused states so one launch compared them.
+
+- **Clear** without a fog pattern of its own: top of the frame 102, 163, 213 at
+  noon, equal to stock. The milky sky came from the fog amount of 0.03-0.08.
+- **Marine layer at 07:00**: blue because the shaded side of the stock cloud is
+  blue (item 56). Near-neutral grey there makes a grey lid at every hour.
+- **Mie haze** (`MieScale` 0.25 and 0.7): hardly fades anything, not used.
+- **Mist**: the fog entity's `DistanceDensity` (item 64) does work when the list
+  is not 0 at fog amount 0. 0.25 and 0.4: nothing to see. 0.6: rock at 1.3 km a
+  ghost. 0.6 rising to 1 with the amount: the rock gone. 2 with no height
+  pattern: a white-out on the beach, the rock standing out of a low bank.
+- **Exposure**: `TargetEV` -0.5 at a high sun gives a grey noon (ground mean
+  120-129); `TargetBrightness` -0.5 burns the ground out. With a break in the
+  deck the noon ground still burnt out (191-208), so the sun under the deck is
+  1.5 stops weaker from 50 degrees up (`MARINE_LIGHT`).
+- **One game day** (240 s, a shot every half hour): cloud 09:36-13:30, thinning,
+  clear 15:00, sun glow 17:30, high cloud and gold 19:00-20:00, pink 20:30,
+  marine layer 02:00, mist thinning 07:30, cloud 08:30. No bad blend.
 
 ### E1. Fog colour
 
@@ -416,11 +440,11 @@ against the ridges on the 20 km map only.**
 
 | state, hour | pass | fail | second try (`make_weather.py`) |
 |---|---|---|---|
-| MarineLayer 07:00, road | a flat grey ceiling, no sun disc, the rock soft, the horizon gone; 500 m to 2 km of sight | white-out under 200 m; a blue sky | fog: `MARINE_FOG` (0.15, 0.3), or (0.4, 0.6); a blue sky: coverage (item 55) 3 and density (53) 3 |
+| MarineLayer 07:00, road | a flat grey ceiling, no sun disc, the rock soft, the horizon gone; 500 m to 2 km of sight | white-out under 200 m; a blue sky | `MARINE_MIST` 0.5 or 0.7; a blue sky: item 56 nearer grey |
 | MarineLayer 07:00, hills from the road | the hill tops fade into the grey | cloud pieces standing in the valley; a hard flat cut | base 600 |
 | MarineLayer 07:00, 970 m summit | above the deck: a white floor over the sea, sun, clear air | inside thick fog, or no cloud below | fog falls off with height: see E7 |
-| MarineLayer 12:00 | a bright grey ceiling (the deck no longer opens by itself; the machine moves to Clear by early afternoon) | blue sky | |
-| Clear 12:00, road | blue sky, the sea's edge soft and white, near ridges sharp, far ones blue-white one behind the other | milky sky everywhere; grey hills 1 km away | `MieScale` by half; `haze` (0, 0) |
+| MarineLayer 12:00 (forced: the summer machine never has it at noon) | a grey ceiling, the ground no brighter than in full sun | blue sky; pale burnt-out grass | `MARINE_CAMERA` TargetEV -0.8 |
+| Clear 12:00, road | deep blue sky as stock, near ridges sharp, far ones blue-white one behind the other | milky sky everywhere; grey hills 1 km away | `haze` None, `COAST_HAZE` False |
 | Clear 18:15 | gold on the west slopes, a warm low sky to the west, thin streaks of high cloud | orange everything; a painted ring or seam in the sky; no streaks | `CLEAR_LIGHT_COAST` nearer 1; `cirrus` opacity 0 |
 | Overcast 12:00 (winter) | a high grey sky, wind from the south, clear sight to the far hills | the same picture as the marine layer | |
 | Rainy 12:00 (winter) | heavy rain driven from the left when you look west (from the south), trees and grass worked hard, cloud on the hills | drizzle; no wind | wind (12, 18) |
