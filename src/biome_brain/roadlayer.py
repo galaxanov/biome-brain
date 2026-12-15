@@ -1363,6 +1363,8 @@ RIPARIAN_RAGGED = (0.55, 1.35)
 # bed still gets no cut, pebbles or boulders.
 CULVERT_MARGIN_M = 3.0
 DECK_MARK = "| bridge: deck"      # bridges.MARK on a roads.layer line
+DECK_HALF_M = 5.0                 # bridges.DECK_HALF_WIDTH_M: the stock deck, 10 m wide
+DECK_CLEAR_M = 1.0                # road_corridors: no tree or bush this much past its edge
 CULVERT_SHOULDER_M = 1.5
 CULVERT_MIN_PIECE_M = 15.0
 BRIDGE_DECK_UP_M = 2.0
@@ -1956,7 +1958,10 @@ def road_corridors(layer_path: str, *, margin_m: float = 1.0):
     """The roads and trails of a roads.layer as one polygon in local metres: each
     spline buffered by half its highway width plus margin_m. None if the file
     is missing or has no roads. Forest outlines are cut by it, so no tree stands
-    on a road; the margin is small so that trees still crowd the verge."""
+    on a road; the margin is small so that trees still crowd the verge. A
+    bridge deck (DECK_MARK) is as wide as the stock deck plus DECK_CLEAR_M:
+    at its ends the ground lies just under it, and the outlines' 2 m steps
+    reached 0.1 m into its edge (scrub growing through the deck)."""
     import re
     import shapely
     from shapely.geometry import LineString
@@ -1964,7 +1969,10 @@ def road_corridors(layer_path: str, *, margin_m: float = 1.0):
     for head, pts in _layer_splines(layer_path):
         m = re.search(r"// (\S+) \| prefab", head)
         tag = tag_for_highway(m.group(1) if m else "")
-        parts.append(LineString(pts).buffer(float(tag["width"]) / 2 + margin_m))
+        half = float(tag["width"]) / 2
+        if DECK_MARK in head:
+            half = max(half, DECK_HALF_M + DECK_CLEAR_M)
+        parts.append(LineString(pts).buffer(half + margin_m))
     return shapely.unary_union(parts) if parts else None
 
 

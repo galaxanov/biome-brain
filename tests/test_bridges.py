@@ -424,3 +424,22 @@ def test_the_plugin_holds_the_bridges_wherever_it_settles_objects():
     script = open(os.path.join(root, "tools/Build-EnfusionMap.ps1"), encoding="utf-8").read()
     pattern = re.search(r"\[regex\]::Matches\(\$l, '([^']+)'\)", script).group(1)
     assert not re.search(pattern, msg.replace("%1", "7").replace("%2", "8"))    # moved is not placed
+
+
+def test_trees_keep_clear_of_a_deck_s_edge(tmp_path):
+    """road_corridors: a deck spline is cleared as wide as the stock deck plus
+    DECK_CLEAR_M (its ends lie just over the ground), a road by its class."""
+    from biome_brain import roadlayer
+    assert roadlayer.DECK_HALF_M == bridges.DECK_HALF_WIDTH_M
+    assert roadlayer.DECK_MARK == "| " + bridges.MARK
+    layer = tmp_path / "roads.layer"
+    blk = ("SplineShapeEntity Road_{n} {{ // primary | prefab: RG_Road_Asphalt_E_01{mark}"
+           " | fq: x\n coords 0 0 {z}\n Points {{\n  ShapePoint sp_0 {{\n   Position 0 0 0\n  }}\n"
+           "  ShapePoint sp_1 {{\n   Position 100 0 0\n  }}\n }}\n}}\n")
+    layer.write_text(blk.format(n=1, mark="", z=0) + blk.format(n=2, mark=" | bridge: deck", z=100))
+    cor = roadlayer.road_corridors(str(layer))
+    from shapely.geometry import Point
+    half = float(roadlayer.tag_for_highway("primary")["width"]) / 2
+    assert cor.contains(Point(50, half + 0.9)) and not cor.contains(Point(50, half + 1.1))
+    edge = bridges.DECK_HALF_WIDTH_M + roadlayer.DECK_CLEAR_M + 1.0
+    assert cor.contains(Point(50, 100 + edge - 0.1)) and not cor.contains(Point(50, 100 + edge + 0.1))
