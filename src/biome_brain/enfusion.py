@@ -845,6 +845,13 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
             m[town_cells] = 0
         for name, m in (town.get("ground") or {}).items():
             _add(name, np.asarray(m, bool) & town_cells)
+        if town.get("median") is not None:
+            # the planted strip of a divided street, over its paved lots
+            from .townstreets import MEDIAN_SURFACE
+            median = town["median"] & town_cells
+            for m in masks.values():
+                m[median] = 0
+            _add(MEDIAN_SURFACE, median)
 
     # rock: steep land overrides whatever ground class sat there
     slope = reg.get("slope_deg")
@@ -920,6 +927,8 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     bed = reg.get("road_bed")
     if bed is not None and bed.shape == biome_id.shape:
         bed = bed.astype(bool) & land
+        if town_cells is not None and town.get("median") is not None:
+            bed &= ~(town["median"] & town_cells)      # no bare soil rim on a planted median
         for m in masks.values():
             m[bed] = 0
         _add("road_bed", bed)
@@ -1988,11 +1997,18 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
         tm = town_mod.town_mask(blds, reg["land"], area.cell_m, tset["reach_m"])
         town_mod.write_town_png(out_dir, tm)
         if tset["ground"]:
-            town = {"mask": tm, "ground": town_mod.town_ground(
-                tm, buildings=blds, chm=town_mod.chm_on_grid(canopy, area), ndvi=ndvi,
+            chm = town_mod.chm_on_grid(canopy, area)
+            from .townstreets import planted_median
+            median = planted_median(reg.get("medians") or [], area, ndvi, chm)
+            town = {"mask": tm, "median": median, "ground": town_mod.town_ground(
+                tm, buildings=blds, chm=chm, ndvi=ndvi,
                 paved=town_mod.paved_mask(tset["paved"], area), cell_m=area.cell_m,
                 bright=town_mod.satellite_brightness(os.path.dirname(os.path.abspath(out_dir)),
                                                      biome_id.shape))}
+            del chm
+            if (median & tm).any():
+                print(f"  town   : {(median & tm).sum() * area.cell_m ** 2:,.0f} m2 of planted "
+                      "median in divided streets")
         print(f"  town   : {tm.sum() * area.cell_m ** 2 / 1e4:,.0f} ha within "
               f"{tset['reach_m']:g} m of a building"
               + ("; ground " + ", ".join(f"{k} {v.sum() * area.cell_m ** 2 / 1e4:,.0f} ha"
