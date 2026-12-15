@@ -202,3 +202,32 @@ def test_an_unstriped_primary_keeps_its_own_generator_width(tmp_path):
     # RG_Road_Asphalt_E_02 (RoadWidth 8): 4 m to the paved edge
     assert rep["guardrails"]["pieces"] and all(
         abs(float(r[r.index('"', 1) + 1:].split()[2]) - (ROAD_Z - 4.75)) < 0.05 for r in rows)
+
+
+def test_the_drop_is_looked_for_past_the_class_width_not_the_drawn_asphalt(tmp_path):
+    """A striped Highway 1 is drawn 10 m wide (RoadWidth 10, not the 8 m of
+    its class's RG_Road_Asphalt_E_02): its rail stands 1 m further out, but
+    the drop is still looked for 2-6 m past the class's 4 m half width, so
+    the same rails stand where they stood before the road was widened."""
+    def rails(dem, stripes, sub):
+        d = tmp_path / sub
+        (d / "objects").mkdir(parents=True)
+        rep = roadlayer.write_roads_layer(_roads(), _area(), dem, str(d / "roads.layer"),
+                                          ref_csv_path=str(d / "objects" / "roads_reference.csv"),
+                                          stripes=stripes)
+        rows = [ln for ln in (d / "objects" / guardrails.CSV_NAME).read_text().splitlines() if ln]
+        return rep["guardrails"], [[float(t) for t in r[r.index('"', 1) + 1:].split()] for r in rows]
+
+    # ground falling away 11 m off the centre: past 4 + 6 m, inside 5 + 6 m
+    far = np.full((SIZE, SIZE), 50.0, "float32")
+    far[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 11)), np.arange(SIZE))] = 40.0
+    for i, stripes in enumerate((None, {"primary": False})):
+        rep, _rows = rails(far, stripes, f"far{i}")
+        assert rep["pieces"] == 0, stripes
+    # a drop 8 m off: the same rail either way, 1 m further out on the wide road
+    wide, wrows = rails(_dem(), None, "wide")
+    narrow, nrows = rails(_dem(), {"primary": False}, "narrow")
+    assert wide["runs"] == narrow["runs"] == 1 and wide["pieces"] == narrow["pieces"] > 20
+    assert all(abs(v[2] - (ROAD_Z - 5.75)) < 0.05 for v in wrows)
+    assert all(abs(v[2] - (ROAD_Z - 4.75)) < 0.05 for v in nrows)
+    assert sorted(round(v[0], 1) for v in wrows) == sorted(round(v[0], 1) for v in nrows)

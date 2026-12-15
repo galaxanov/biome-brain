@@ -136,7 +136,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      barrier pieces (12, 6, 3 m) beside motorway, trunk, primary and secondary
      roads where the ground within 6 m of the paved edge lies over 3 m
      (`guardrail.drop_m`) under the road, in runs of 24 m or more, open where
-     another road joins, none on bridges. At most 3,000 pieces
+     another road joins, none on bridges. The paved edge of the drop search
+     is the class's own stock generator (Highway 1: 4 m off the centre), not
+     the drawn asphalt, while the rail stands 0.75 m off the drawn asphalt
+     (5.75 m on the 10 m wide striped Highway 1). At most 3,000 pieces
      (`guardrail.max`; over that the drop is raised 0.5 m at a time). A mapped
      `barrier=guard_rail` is laid as mapped. With no rail the file is written
      empty (not deleted), so an `-Update` build does not place the old rails
