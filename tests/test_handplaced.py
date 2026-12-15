@@ -592,7 +592,7 @@ def test_the_plugin_imports_handplaced_csv_and_keeps_its_offset():
 def test_the_shipped_site_files_are_clean_and_on_the_map():
     folder = os.path.join(ROOT, "placements", "point-sur-20k")
     res = hp.check([folder], bounds=(589520, 4009520, 610000, 4030000))
-    assert res == {**res, "errors": 0, "warnings": 0} and res["files"] == 8
+    assert res == {**res, "errors": 0, "warnings": 0} and res["files"] == 9
     rows = []
     for site, text in hp.read_folder(folder).items():
         rows += hp.parse_site(text, site)[0]

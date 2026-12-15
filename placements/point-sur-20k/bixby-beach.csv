@@ -1,0 +1,16 @@
+# The south end of Bixby Creek beach and the creek's canyon (placed for the owner, 15 December 2026): docs/bixby-cave.md
+# The cave: its place is read from the owner's photo, the end of the sand and lidar, good to about 8 m. Moving it: docs/bixby-cave.md
+# The wreck, the cabin and the footbridge are symbols (Jack Kerouac, "Big Sur"), not places that exist: no mapped house is within 200 m of the cabin.
+prefab,easting,northing,height,yaw,scale,note
+"{B1B5B7A1C0DE0021}Prefabs/Rocks/BiomeBrain/BB_SeaCave_01.et",598425.5,4025495.5,ground,312,1,sea cave at the south end of the beach
+"{B1B5B7A1C0DE0022}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_A.et",598419.4,4025517.8,ground,35,1.05,pointed rock on the sand
+"{B1B5B7A1C0DE0023}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_B.et",598421.6,4025518.8,ground,10,0.9,second group: the pointed one
+"{B1B5B7A1C0DE0024}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_C.et",598422.9,4025517.4,ground,200,0.75,second group: the long low one
+"{B1B5B7A1C0DE0022}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_A.et",598420.6,4025518.3,ground,250,0.45,second group: the small one
+"{B1B5B7A1C0DE0024}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_C.et",598424.2,4025511.8,ground-0.5,75,2,foot of the cliff that comes out onto the sand
+"{1A1CE09F7BCA6650}Prefabs/Props/Wrecks/S105_wreck/S105_wreck_static.et",598436.5,4025685.2,ground-0.45,62,1,"car wreck sunk in the dry sand under the slope the road runs on; stock static model, no vehicle"
+"{D61A7F2891D457C6}Prefabs/Structures/Houses/Shed/Shed_02/Shed_02_square.et",598671.5,4025774.5,ground,180,1,"the cabin: one room of planks on the flat above the creek; door side to be checked in the game"
+"{C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et",598667.5,4025768.6,ground,75,1,table before the cabin
+"{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et",598675.4,4025775,ground,90,1,firewood at the wall
+"{6105032F794BA64B}Prefabs/Props/Civilian/LogChopping_01.et",598677.2,4025772.3,ground,20,1,chopping block
+"{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et",598666,4025750.2,ground+0.95,0,1,plank footbridge over the creek with steps up the south bank

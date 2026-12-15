@@ -233,6 +233,11 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         hm = dem
     if shore_rep:
         report["shoreline"] = shore_rep
+    # the notch of a hand-placed model (a sea cave), as `run` cuts it
+    from . import notches
+    if hm is dem and run_objects and notches.placed(profile):
+        hm = np.array(dem)
+    reg["notches"] = notches.step(profile, area, out_dir, [hm], objects=run_objects)
     tif = os.path.join(out_dir, "heightmap.tif")
     rio.write_gtiff(tif, np.asarray(hm, "float32"), area, nodata=area.nodata, dtype="float32")
     if hm is not dem:
@@ -348,6 +353,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         report["features"] = frep
         t["features"] = time.time() - t0
 
+    # the bridge banks and the river channels moved heights since: a notch keeps its floor
+    notches.hold(out_dir, reg["notches"])
     if beach_cfg:
         # stairs, driftwood and granite stones (output.beach.props) into
         # rocks.csv, and the river boulders off the open sand
