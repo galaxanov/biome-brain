@@ -639,22 +639,33 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
    terrain and ground paint come from the bundle) or `-Resume` (finishes a
    stopped build; `<AddonDir>/<World>.build_progress.json`). Not both. Other
-   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
+   flags: `-Title -NoRoads -NoObjects -NoVegetation -NoShoreMap -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
    `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.
    `Remove-BiomeBrainImport.ps1 -AddonDir <dir> -World <name> [-WhatIf]`
    strips an import alone (world closed; backs layers up first).
+   `Update-Atmosphere.ps1 -AddonDir <dir> -World <name> [-Weather
+   ca-coast-summer|ca-coast-shoulder|ca-coast-winter|stock|"{GUID}path.conf"]
+   [-Fog "Key=value,..."] [-NoOcean] [-WhatIf] [-Force]` puts this checkout's
+   weather and ocean files into a built world and sets its weather, in seconds:
+   it copies the files and edits a few keys of the world's `.layer` text.
+   Workbench and the game must be closed (`-Force`: neither has this addon
+   open); what it replaces is backed up (the first backup and the newest
+   `-KeepBackups`, default 2, are kept). The swell angle comes from the bundle's
+   manifest (`ocean.swell_from_deg`). `-ShoreMap` also builds the shore map in
+   a Workbench it starts and closes (the game must be closed; a world built
+   from 14 December 2026 on has one already).
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `fetch`, `build-dem`, `lidar-canopy`,
-   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`, and
-   `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
+   `wizard`, a build started in the GUI, `Build-EnfusionMap.ps1`,
+   `Update-Atmosphere.ps1`, and `Remove-BiomeBrainImport.ps1` run on its own. A start while one runs
    changes nothing, prints what is running (what, since when, from the command
    line or the GUI, its log file, the GUI address; `biome-brain` on stderr,
    the `.ps1` scripts on stdout) and exits with code **75**. Wait and run it
    again. Never refused: `inspect`, `doctor`, `profiles`, `placements`,
    `status`, `enfusion` without `--write`, `fetch --dry-run`,
-   `Remove-BiomeBrainImport.ps1 -WhatIf`, `gui`.
+   `Remove-BiomeBrainImport.ps1 -WhatIf`, `Update-Atmosphere.ps1 -WhatIf`, `gui`.
    ```bash
    biome-brain status --json
    ```
@@ -755,9 +766,33 @@ min_m2: 2000}` moves the `from` cells where `when:` holds; patches under
 Chaparral ground (`BB_RedSoil_01`) carries Biome Brain's dense shrub clutter
 (`enfusion/addon/Configs/Clutter/BiomeBrain`) and blends in the satellite colour
 past the clutter range. Road and trail beds take `BB_RedSoilBare_01`, the same
-soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell with shore breakers
+soil without the clutter (shrubs must not grow through a road). New worlds get a Pacific swell
 (`BB_Ocean_01` + `BB_OceanSimSwell_01`); an existing world keeps its ocean
 (set the world's `OceanMaterial` / `OceanSimulation` to change it).
+
+Waves are two systems. The shore breakers run toward the land by themselves,
+but only with the world's `ShoreSimulation` set (every import does it where it
+is empty, on old worlds too) and a shore map: `Build-EnfusionMap.ps1` makes it
+last (`BB_BuildShoreMap`: `<World>.smd`, `<World>_SMD.conf`, `.Shore/` beside
+the `.ent`; a warning when Workbench writes none; `-NoShoreMap` leaves it out).
+Build it again when the coast changes. The open-sea swell runs one way over
+the whole map: `output.swell_from_deg` (compass bearing it comes from, 0 to
+360; 315 in `big-sur` and `point-sur-20k`; left out, the side the sea is on)
+goes into the manifest as `ocean: {swell_from_deg, swell_source, wind_angle}`,
+and the build script writes `wind_angle` into the addon's copy of
+`BB_OceanSimSwell_01.emat` (one angle per addon, so two coasts need two
+addons). No sea, or sea all round with no key: the file's own 315 stays. The
+engine's angle was measured in the game (14 December 2026, sea heights read by
+script over 15 s): it counts from east toward north, where the swell goes
+(`ocean.ANGLE_CONVENTION = "math_to"`, the same word in
+`enfusion/tools/OceanAngle.ps1`): angle 0 ran east, 90 north, 315 south-east.
+For a north-west swell that is the same number as a compass bearing, so 315
+was right; other coasts were not. The build and `Update-Atmosphere.ps1` take
+the angle from `ocean.swell_from_deg`, never from the stored `wind_angle`,
+so a bundle made before is written right. The old ocean (angle 90) sent the
+swell north, along the Point Sur beach instead of onto it, and there were no
+breakers: that was the "wrong direction". Results and pictures:
+`docs/workbench-tests/waves.md`.
 
 `output.dune_fields` (set in `big-sur` and `point-sur-20k`: `el_sur_dunes`
 and `point_sur_tombolo`) marks old dunes that the land cover maps as grass:
@@ -889,18 +924,43 @@ manifest key `environment`) turns a new world's fog from grey to a cool
 blue-white coast haze. `output.weather` (manifest key `weather_machine`)
 sets the time-and-weather manager's `WeatherStateMachine` on every import:
 `ca-coast-summer`, `ca-coast-shoulder`, `ca-coast-winter`, or a
-`"{GUID}path.conf"` of your own. No shipped profile sets it yet. The three
+`"{GUID}path.conf"` of your own. `big-sur` and `point-sur-20k` set the summer one. The three
 machines (`enfusion/addon/Terrains/BiomeBrain/WeatherPresets`) are the stock
-one plus a `MarineLayer` state (fog, overcast, light wind), with these
+one plus a `MarineLayer` state, with these
 shares of time, clear / marine layer / cloud / rain: summer (June-September)
-58 / 35 / 7 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
-(November-March) 51 / 10 / 27 / 11. The summer one opens in the marine
-layer, clear by early afternoon, fog building again from the evening to
-dawn. The game's weather has no month or clock input: the season is the
+42 / 34 / 24 / 0, shoulder (April, May, October) 53 / 23 / 19 / 5, winter
+(November-March) 51 / 10 / 27 / 11. The summer one opens in fair-weather
+cloud on blue, is clear by the afternoon and evening, and the marine layer
+builds after midnight and breaks up into cloud again around 09:00. The game's weather has no month or clock input: the season is the
 profile's choice, and a scenario that forces its own start hour or weather
-breaks the rhythm. Nothing in this paragraph and none of the new ground
-materials has been seen in Workbench yet; what to look at, with pass and
-fail signs, is in `docs/workbench-tests/ground-and-air.md`.
+breaks the rhythm. `MarineLayer` is a closed grey deck at 500-1400 m (500 is
+the lowest base the editor takes; a deck 300 m thick drew as loose puffs) with
+1-4 m/s of wind; the machine's hours clear it (through `Cloudy` to `Clear`).
+`Clear` is the stock clear sky with the coast's north-west wind and thin high
+cloud in the golden hour. Winter `Rainy` is a 10-15 m/s southerly with heavy
+rain and a 600 m base, no lightning. The configs are written by
+`enfusion/tools/make_weather.py`, which holds every number and what it means:
+edit there, run it, then `Update-Atmosphere.ps1` (states, transitions and
+hours are edited in the `BB_WeatherStates_*.conf` files).
+Seen in the game on 14 and 15 December 2026 (3 km Point Sur world, July date;
+shots and numbers in `docs/workbench-tests/ground-and-air.md`, E5-E8): every
+state loads and forces with no log error naming a weather or ocean file. The
+clear sky at noon measures the same as the stock one (mean RGB 102, 163, 213;
+a fog amount of only 0.03-0.08 had made it milky, so `Clear` has no fog of its
+own). `Cloudy` is white cumulus on blue. The evening is gold at 19:45; the
+game clock keeps summer time, so July sunset is about 20:20. The marine layer
+is a grey lid with mist (`MARINE_MIST`): from 600 m away trees pale, Point Sur
+rock at 1.3 km is a ghost, the hills fade. It needs its own grey for the
+shaded side of the cloud (`MARINE_CLOUDS` 56): the stock blue drew the deck as
+a blue sky from 06:30 to 08:00, as it does the game's own `Overcast`. Not
+possible: a deck lower than 500 m, or a sea of cloud seen from above on ridges
+under it. The wind config counts the heading blown toward from north
+(`GetWindDirection` = value x 360). One fast game day, shot every half hour:
+cloud 09:36-13:30, clear from 15:00, gold and pink from 19:30, marine layer by
+02:00, thinning from 07:30, cloud again at 08:30. The weather runs on the game
+clock, and a world's day lasts 24 real hours unless something sets it faster:
+a short walk sees the opening sky (cloud on blue). Cost against `Clear` in one
+view: marine layer -21%, cloudy -26%, overcast -21%, rain -32%.
 
 `when:` expressions use these variables only:
 `elev, dem, slope_deg, aspect_deg, northness, eastness, tpi_local, tpi_canyon,

@@ -296,11 +296,13 @@ def _validate(prof: Profile) -> None:
             road_stripes(prof.output.get("road_stripes"))
         except ValueError as e:
             raise ProfileError(f"[{prof.name}] {e}") from None
-    # output.environment / output.weather: a wrong name should stop the load,
-    # not the end of a long build
+    # output.environment / output.weather / output.swell_from_deg: a wrong value
+    # should stop the load, not the end of a long build
     from .manifest import air_block
+    from .ocean import swell_setting
     try:
         air_block(prof.output if isinstance(prof.output, dict) else None)
+        swell_setting(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
     # output.verge / cut_bank / creek_fringe: the late edge paint

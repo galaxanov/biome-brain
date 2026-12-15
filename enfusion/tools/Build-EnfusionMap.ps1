@@ -114,6 +114,8 @@ param(
     [switch] $NoObjects,
     [switch] $NoVegetation,
     [switch] $NoAutoApprove,
+    # leave out the shore map: no breakers at the beach, the rest is the same
+    [switch] $NoShoreMap,
     # Store the satellite tiles the game loads uncompressed (BGRA8, 8x the
     # size) instead of BC1. BC1 is what a packed addon should ship.
     [switch] $SatelliteUncompressed,
@@ -141,6 +143,7 @@ $wb = Join-Path $tools 'Invoke-Workbench.ps1'
 $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # ships with the game
 . (Join-Path $tools 'BuildProgress.ps1')
 . (Join-Path $tools 'RunLock.ps1')
+. (Join-Path $tools 'OceanAngle.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -268,6 +271,21 @@ $scriptsChanged = [bool](Compare-Object @($before) @($after))
 # .meta so their GUIDs hold
 $ownRes = Join-Path $repo 'enfusion/addon'
 Copy-Item (Join-Path $ownRes '*') $AddonDir -Recurse -Force
+
+# The swell runs where this map's coast needs it: the bundle's manifest.json has
+# the angle (biome_brain/ocean.py), the simulation file holds it. A bundle from
+# before that, or without a sea, keeps the file as shipped.
+function Set-OceanWindAngle([string] $Emat, [string] $Manifest) {
+    if (-not (Test-Path $Emat)) { return }
+    $r = Resolve-BBOceanAngle $Manifest          # OceanAngle.ps1: from swell_from_deg, not the stored angle
+    if ($r.Angle) {
+        $old = [IO.File]::ReadAllText($Emat)
+        $new = [regex]::Replace($old, '(?m)^([ \t]*OceanWindAngle[ \t]+)[^\s]+', ('${1}' + $r.Angle))
+        if ($new -ne $old) { [IO.File]::WriteAllText($Emat, $new) }
+    }
+    if ($r.Note) { $r.Note }
+}
+Set-OceanWindAngle (Join-Path $AddonDir 'Terrains/BiomeBrain/BB_OceanSimSwell_01.emat') (Join-Path $src 'manifest.json') | Write-Host
 
 # 3. Workbench
 # A Workbench that crashed (say on "GPU error!") leaves Bohemia's Crash Reporter
@@ -515,6 +533,33 @@ Step 're-seating objects after the reload'
 Call BB_Settle | Write-Host
 Call BB_Save | Write-Host
 
+# The shore map (distance to the shore) that the breakers run along. Workbench
+# makes it from the saved world, beside the .ent. A build without it is still a
+# whole map, so a failure here is a warning.
+function Test-ShoreMap([string] $Dir, [string] $Name, [datetime] $Since) {
+    $smd = Get-Item -LiteralPath (Join-Path $Dir "$Name.smd") -ErrorAction SilentlyContinue
+    [bool]($smd -and $smd.LastWriteTime -ge $Since)
+}
+$manifestFile = Join-Path $src 'manifest.json'
+$hasSea = $true
+if (Test-Path $manifestFile) {
+    $elevation = (Get-Content $manifestFile -Raw | ConvertFrom-Json).elevation
+    if ($elevation -and $null -ne $elevation.ocean_cells) { $hasSea = $elevation.ocean_cells -gt 0 }
+}
+if ($hasSea -and -not $NoShoreMap) {
+    Step 'building the shore map (breakers at the beach)'
+    $t0 = (Get-Date).AddSeconds(-2)
+    try {
+        Call BB_BuildShoreMap -TimeoutMs 900000 | Write-Host
+        Call BB_Save | Out-Null
+        if (Test-ShoreMap $AddonDir $World $t0) { Write-Host "shore map: $World.smd written" }
+        else { Write-Host "WARNING: Workbench wrote no $World.smd, so the beach has no breakers. In the World Editor run Build shore map, then save." }
+    } catch {
+        Write-Host ("WARNING: no shore map ($($_.Exception.Message)), so the beach has no breakers. " +
+            "The world is saved: if Workbench went away, run this build again with -Resume -NoShoreMap to finish it.")
+    }
+}
+
 # A forest generator sits on its outline's origin. A non-zero coords inside one
 # is an offset from the outline, and its trees grow that far off the ground
 # (a detached-and-reattached generator once kept the outline's world position:
@@ -536,7 +581,9 @@ else { Write-Host 'forest generators: all on their outlines' }
 
 # frame the map: from the south-east corner, looking at the middle
 $size = [double]$cells * $hdr['cellsize']
-Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null
+# (only a view: a Workbench that went away at the shore map must not fail a saved build)
+try { Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null }
+catch { Write-Host "note: could not frame the map in the World Editor ($($_.Exception.Message))" }
 Stop-AssertWatch
 Step "done: $worldRes in '$Title' is ready in the World Editor"
 $bbRc = 0

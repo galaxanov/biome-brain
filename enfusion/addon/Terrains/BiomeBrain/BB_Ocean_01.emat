@@ -39,7 +39,7 @@ MatOcean {
  ShoreWaveLength 25
  ShoreWaveAmplitude 1
  ShoreWaveSharpness 0.8
- ShoreWaveWindInfluence 1
+ ShoreWaveWindInfluence 0
  ShoreWaveOnShoreHeight 2
  ShoreWavePhaseNoiseStrength 2
  ShoreWavePhaseNoiseScale 0.04

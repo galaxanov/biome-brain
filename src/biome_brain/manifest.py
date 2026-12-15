@@ -18,6 +18,7 @@ import numpy as np
 
 from . import __version__
 from .area import TerrainArea
+from .ocean import ocean_block
 
 
 def _elevation_stats(reg) -> dict:
@@ -227,6 +228,8 @@ def write_manifest(out_dir: str, report: dict, profile, area: TerrainArea, reg,
         # the air of a new Workbench world and the map's own weather, when the
         # profile names them (output.environment, output.weather)
         **air_block(getattr(profile, "output", None)),
+        # where the swell comes from and the ocean simulation's angle for it
+        **ocean_block(getattr(profile, "output", None), reg.get("ocean")),
         "sea_level_m": sea_level,
         "vertical_datum": ("DEM native vertical datum (3DEP lidar is NAVD88 metres; "
                            "SRTM/GEBCO is EGM96). Not reconciled across sources; treat "
