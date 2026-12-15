@@ -467,9 +467,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `out/<profile>/roads.layer`: one spline-only `SplineShapeEntity` per road
    and trail, in local metres (SW corner = 0,0, +X east, +Z north),
    terrain-following (Y sampled from the DEM every 5 m, de-spiked, smoothed
-   and held to 25% grade, 50% for trails). Corners sharper than 30 degrees
-   are rounded, spline points sit 4-12 m apart, and foot trails under 20 m
-   are left out, so the road generator builds no invalid segments. Each
+   and held to 25% grade, 50% for trails). The lines are shaped first (Road
+   shape, below); foot trails under 20 m are left out. Each
    entity names its Arma
    Reforger road prefab (`RG_Road_*` / `RG_Trail*`) and the paste-ready
    `{GUID}path.et` form in a `//` comment; `objects/roads_reference.csv`
@@ -478,6 +477,52 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    at import; only a hand import needs a `RoadGeneratorEntity` dragged onto
    each spline. Uses `sources.roads`, so set that
    to `geofabrik` for full OSM trail coverage (TIGER has almost no trails).
+   **Road shape** (`output.road_shape`, on by default for every map;
+   `roadshape.py`). OSM draws a road as straight sticks beside the real one,
+   and the game drapes the asphalt on the shipped ground: its road generators
+   level the terrain in the editor only, a tiled build saves none of it. So
+   the lines and the ground are made right before anything reads them. Parts:
+   - `snap`: the line moves sideways onto the flat strip the DEM shows (at
+     most 5 m for motorway to secondary, 4 m for tertiary and residential,
+     3 m for service roads and tracks, foot trails not at all). With no clear
+     strip, on a bridge, or beside a bigger road it stays.
+   - `curve`: ways that go on as one road become one smooth line. The bend
+     changes gradually, no bend is under the class's least radius (25 m main,
+     10 m minor, 6 m service, 4 m track) unless none that wide fits; a
+     hairpin opens to 1.35 x half the road's width. Elsewhere the line stays
+     within 1.2 m of the snapped one. Spline points are 8 m apart on main
+     roads, 5-6 m on the others, closer (2.5 m at least) in tight bends. The
+     painted lines are cut from the same curve. Ways alike in class, bridge,
+     tunnel, layer and direction become one row.
+   - `profile`: the road's height along the line, with limited change of grade
+     (0.15% per metre on main roads) within 2.5 m of the ground (1-2 m on
+     small roads). It meets a bridge at its deck's height and a bigger road
+     at that road's height.
+   - `bed`: the shipped heightmap is set to that height across the asphalt and
+     a shoulder (0.75 of a cell at least); main roads lean up to 4% into
+     their bends. The hillside runs into it over 2 x the cut or 2.5 x the fill
+     (at most 9 m), and no road cuts or fills a cell more than 4 m (main),
+     3, 2 or 1.5 m. None under decks, in the sea, beside the bed at a
+     building, or for foot trails. Only with `--roads`.
+     Biomes, slopes and rock paint come from the ground without the beds.
+   - `joins`: a smaller road ends 0.3 m inside the asphalt of the paved road
+     it meets or crosses, earlier at a slant, so it never covers the edge
+     line; what is left under 5 m is dropped. An unpaved road drawn along
+     another within 1 m for 8 m is drawn once. Roads on a bridge, in a tunnel
+     or on another layer pass over or under; two carriageways both stay.
+   `road_shape: false` (or `{enabled: false}`) turns all of it off,
+   `road_shape: {snap: false}` one part; any other key or value stops the
+   profile load. The shaped lines reach the carve masks, road-bed paint,
+   guard rails, fences, objects, rivers and bridges. `run-full` shapes them
+   on the same heights as `bundle-full`, so after an update or a change of
+   this key run `run-full` again (`bundle-full` warns).
+   `report.json` `roads.shape` holds how far lines moved and the beds' hectares,
+   cut and fill; `roads.joins` the cuts; `roads.bad_segments` how many
+   segments the game will log as invalid (a bend tighter than half the
+   RoadWidth, `roadshape.bad_segments`). Point Sur 20 km: 602 such segments on
+   78 roads before (the game logged 568 on 78), 28 on 11 after; Highway 1's
+   sideways slope over 8% on 23% of its length before, 0% after.
+   Not yet seen in Workbench or the game.
    **Painted lines** (with `--roads`). Main roads are striped with the
    game's own line generators, as splines of their own in
    `out/<profile>/road_markings.layer` (`Road_<n>_<kind><k>`, in the world

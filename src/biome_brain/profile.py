@@ -289,6 +289,13 @@ def _validate(prof: Profile) -> None:
         check_handplaced_settings(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
+    # output.road_shape: the roads' line, bed and joins (roadshape)
+    if isinstance(prof.output, dict) and "road_shape" in prof.output:
+        from .roadshape import settings as road_shape
+        try:
+            road_shape(prof.output)
+        except ValueError as e:
+            raise ProfileError(f"[{prof.name}] {e}") from None
     # output.road_stripes: the painted lines of the main roads (roadlayer)
     if isinstance(prof.output, dict) and "road_stripes" in prof.output:
         from .roadlayer import road_stripes
