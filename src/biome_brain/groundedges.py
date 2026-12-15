@@ -683,6 +683,16 @@ def sync_handoff_report(hoff: str, handoff: dict | None) -> None:
             json.dump(disk, f, indent=2)
 
 
+def _take_off_rock(hoff: str, cut: np.ndarray) -> None:
+    """Rock is painted over the cut bank: no rock where an include zone made a
+    cut bank of it."""
+    from PIL import Image
+    path = os.path.join(hoff, "surface_rock.png")
+    rock = _png(path, cut.shape)
+    if rock is not None and ((rock >= 128) & cut).any():
+        Image.fromarray(np.where(cut, 0, rock).astype("uint8"), mode="L").save(path)
+
+
 def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dict | None = None,
                        *, debug: bool = False, handoff: dict | None = None) -> dict:
     """The late edge layers of a bundle (see the module doc), from the
@@ -705,6 +715,8 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
     if not os.path.exists(os.path.join(hoff, "surface_layers.json")):
         return rep
     masks = edge_masks(bundle, area, settings, report=rep) if settings else {}
+    if masks.get(CUT_BANK) is not None and settings[CUT_BANK].get("include"):
+        _take_off_rock(hoff, masks[CUT_BANK])
     written = write_edge_layers(hoff, masks, (output or {}).get("surface_materials"))
     ha = area.cell_m * area.cell_m / 1e4
     rep["layers_ha"] = {n: round(float(masks[n].sum()) * ha, 2) for n in written}

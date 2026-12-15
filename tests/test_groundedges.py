@@ -555,9 +555,12 @@ def test_a_slope_the_profile_names_is_cut_bank_though_green(tmp_path):
     zone = {"x": LEFT + 2 * 75, "y": TOP - 2 * 66, "r_m": 12.0}      # steep, NDVI 0.30
     GE.write_ground_edges(str(bundle), area, {"cut_bank": True})
     before = _mask(bundle, "cut_bank")
+    _save(bundle / "handoff" / "surface_rock.png", (rows >= 64) & (cols > 70))      # painted over the cut bank
     GE.write_ground_edges(str(bundle), area, {"cut_bank": {"include": [zone]}})
     after = _mask(bundle, "cut_bank")
     near = np.hypot(LEFT + (cols + .5) * CELL - zone["x"], TOP - (rows + .5) * CELL - zone["y"]) <= 8
     assert not before[near].all() and after[near].all()
+    rock = _mask(bundle, "rock")
+    assert not (rock & after).any() and rock[90:, 90:].all()
     far = np.hypot(LEFT + cols * CELL - zone["x"], TOP - rows * CELL - zone["y"]) > 16
     assert (before[far] == after[far]).all()
