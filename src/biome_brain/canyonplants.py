@@ -279,21 +279,11 @@ class _Off:
 
 
 def _sampler(bundle, area):
-    """height(x, z) at local metres, bilinear, of the heights the bundle ships
-    (heightmap.asc: the river channels are cut into it)."""
-    from scipy import ndimage
+    """height(x, z) at local metres, as the Workbench terrain holds it, of the
+    heights the bundle ships (heightmap.asc: the river channels are cut into it)."""
+    from .grounding import sampler
     from .objects import bundle_ground
-    dem = bundle_ground(bundle, area)
-    dem[~np.isfinite(dem) | (dem <= -9000)] = 0.0
-    top, cell = area.rows * area.cell_m, area.cell_m
-
-    def at(x, z):
-        if not len(x):
-            return np.zeros(0)
-        return ndimage.map_coordinates(
-            dem, [(top - np.asarray(z)) / cell - 0.5, np.asarray(x) / cell - 0.5],
-            order=1, mode="nearest").astype("float64")
-    return at
+    return sampler(bundle_ground(bundle, area), area)
 
 
 def _tops(canopy, area, zone, size_m: float = 512.0):
@@ -347,7 +337,8 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     from .groundedges import _png
     from .handplaced import load_clearance
     from .lushcanyon import CANOPY_CAP_M, FLOOR, WALL_V, _cover
-    from .seating import drop, seat
+    from .grounding import too_steep
+    from .seating import seat
     left, bottom, _r, _t = area.bounds
     ground = _sampler(bundle, area)
     creek, roads = _Creek(bundle, area), _Off(bundle, area)
@@ -501,27 +492,23 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     s, key = s[good], key[good]
     sc = np.array([np.interp(q_, (0, 1), WOOD_SCALE.get(k, (0.7, 1.1)))
                    for k, q_ in zip(key, hash01(ix[s], iz[s], 22))]) if len(s) else np.zeros(0)
-    # root plates and branch piles have no foot to speak of: down to the low side
-    low = np.full(len(s), 0.08)
-    flat = np.isin(key, ("root_plate", "branches"))
-    if flat.any():
-        size = np.array([MODELS[k][1:] for k in key[flat]], float) * sc[flat, None]
-        low[flat] = np.clip(drop(ground, x[s[flat]], z[s[flat]], 0.6 * size[:, 1]), 0.08, 0.5 * size[:, 0])
-    add("wood", key, x[s], z[s], 360 * hash01(ix[s], iz[s], 23), sc, -low)
+    # (pressed in a little; they lie on the slope they are on: grounding.py)
+    add("wood", key, x[s], z[s], 360 * hash01(ix[s], iz[s], 23), sc, np.full(len(s), -0.08))
     g = w[is_log]
     key = np.array([r_[0] for r_ in LOGS], dtype=object)[
         _pick(LOGS, np.ones(len(g), bool), hash01(ix[g], iz[g], 21))]
     sc = np.array([np.interp(q_, (0, 1), WOOD_SCALE.get(k, (0.7, 1.15)))
                    for k, q_ in zip(key, hash01(ix[g], iz[g], 22))]) if len(g) else np.zeros(0)
     half = sc * np.array([MODELS[k][2] for k in key], float) if len(g) else np.zeros(0)
-    yaw, lift, fits = _lay(x[g], z[g], half, ground, hash01(ix[g], iz[g], 23))
+    yaw, _lift, fits = _lay(x[g], z[g], half, ground, hash01(ix[g], iz[g], 23))
     ax, az = np.sin(np.radians(yaw)) * half, np.cos(np.radians(yaw)) * half
     for e in (-1, -0.5, 0.5, 1):
         fits &= roads.dist(x[g] + e * ax, z[g] + e * az) > 0.8
         fits &= away(x[g] + e * ax, z[g] + e * az, X, Z, 0.7)
         if houses is not None:
             fits &= ~_at(houses, area, x[g] + e * ax, z[g] + e * az)
-    add("wood", key[fits], x[g][fits], z[g][fits], yaw[fits], sc[fits], lift[fits])
+    add("wood", key[fits], x[g][fits], z[g][fits], yaw[fits], sc[fits],
+        np.full(int(fits.sum()), -0.05))
     n_bridge = _logs_over_creek(add, creek, codes, area, ground, roads, houses, left, bottom, (X, Z), away)
 
     # --- stones at the water
@@ -570,13 +557,16 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     add("ledge", key, wx[m_], wz[m_], 360 * hash01(wi[m_], wj[m_], 37), 0.6 + 0.5 * hash01(wi[m_], wj[m_], 38),
         np.full(len(m_), -0.15))
 
+    # ground too steep for a piece, so that it would hang in the air: none there
+    steep_ = too_steep(rows, ground, file="canyon")
+    rows = [r_ for r_, s_ in zip(rows, steep_) if not s_]
     floor_ha = float((codes == FLOOR).sum()) * area.cell_m ** 2 / 1e4
     kinds: dict = {}
     models: dict = {}
     for r_ in rows:
         kinds[r_["kind"]] = kinds.get(r_["kind"], 0) + 1
         models[r_["model"]] = models.get(r_["model"], 0) + 1
-    rep = {"pieces": len(rows), "by_kind": kinds, "lidar_crowns": int(n_tops),
+    rep = {"pieces": len(rows), "by_kind": kinds, "too_steep": int(steep_.sum()), "lidar_crowns": int(n_tops),
            "logs_over_water": n_bridge,
            "trees_per_ha": round(kinds.get("canopy", 0) / floor_ha) if floor_ha else 0,
            "pieces_per_ha": round(sum(n for k_, n in kinds.items() if k_ not in ("wall", "ledge"))

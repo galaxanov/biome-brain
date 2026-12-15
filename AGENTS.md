@@ -99,8 +99,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      `objects.dropped.over_budget` hold the counts.
    - `fences.csv`, `walls.csv`: pieces laid end to end along each mapped line
      (3 and 6 m fence pieces, 4 and 8 m wall pieces), cut at corners over 20
-     degrees, the short piece where the ground rises more than `slope_tol_m`
-     along a long one. A run's last gap is closed only where the joints and
+     degrees, the short piece where the ground leaves the straight line between
+     a long one's ends by more than `slope_tol_m` (pieces lie along the slope). A run's last gap is closed only where the joints and
      ends can take up the extra length (0.3 m per joint, a fifth of the short
      piece past each end); else it stays open, and a run much shorter than a
      piece gets none. A line opens where it crosses a road or trail (the road's
@@ -354,6 +354,49 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    number, metres over the ground); one that would be all but buried, on
    ground too steep for it, is left out. The canyon floors' stones, root
    plates and branch piles sit the same way.
+
+   **How objects stand on the ground** (`grounding.py`, plugin `BB_Seat.c`).
+   One rule seats every object, in the Workbench plugin at import and at every
+   settle, on the terrain as it is then, and offline for the check:
+   - It uses the model's feet: where its mesh reaches the ground line, with
+     the lowest point there (a foundation's edge, a post's end, a root), read
+     from the game's meshes into `model_feet.py` by `scripts/measure_feet.py`
+     (needs `lz4` and the game). Run that again when a new model is used; a
+     test fails for a model of ours without feet, and the plugin seats an
+     unknown one by its bounding box and names it. `BB_ModelFeet.c` is the
+     plugin's copy: do not edit either by hand.
+   - Lean: fence, wall and rail pieces pitch along their run (at most 40
+     degrees) so their ends meet; logs lie along the slope (35); low plants
+     (35), bushes over 2.2 m (20), stumps and branch piles (25) and loose props
+     (15) lie on the plane of the ground; trees, poles, buildings and rocks
+     stay upright. The yaw never changes.
+   - Height: the pivot on the ground, then down until no foot hangs, at most a
+     share of the object's height (`KINDS`). A building stands level with the
+     high side of its ground (0.3 m under it), its foundation (1-9 m deep in
+     the game's houses) fills the low side; when no outside door can be used
+     there it goes down to the first one that can, at most 1.2 m under the
+     high side.
+   - Kept as they are: hand-placed rows with an offset, rows held over the
+     ground (a log over a creek), outcrops, bridges, stairs, our own cave
+     models. A negative offset of a generated row (a rock's sink) is the least
+     it goes down. A hand-placed row without an offset is never lifted.
+   - Generated plants and rocks that would still hang over 0.25 m (ground too
+     steep for them) are left out of `trees.csv`, `scrub.csv`, `rocks.csv` and
+     `canyon.csv`.
+   - Every offline step samples `heightmap.asc` as Workbench does: sample
+     (column, row from the south) is the terrain vertex at (column x cell, row
+     x cell), not a cell's middle (`grounding.sampler`).
+   - The floating check: `report.json` `grounding` (`floating`, `by_file`:
+     `count`, `worst_gap_m`, `over_10cm`, `floating`, `buried`, `held`,
+     `no_usable_door`; `worst` with places) on every build and
+     `biome-brain objects`, with a WARNING line when anything hangs over
+     0.25 m. `Build-EnfusionMap.ps1` settles until two rounds in a row move
+     nothing (the road generators change the ground for a while after a
+     reload), then measures the entities themselves (`BB_GroundCheck`), prints
+     one line per kind, writes the worst places to `<World>.floating.txt`
+     beside the world, and warns in red at the end when anything floats.
+   - `scripts/make_seat_test.py <dir>` writes a small bundle with every kind
+     on slopes of 0 to 40 degrees; `docs/workbench-tests/grounding.md`.
 
    **Edge paint** (optional, profile keys `output.verge`, `output.cut_bank`,
    `output.creek_fringe`: `true` or a dict of settings; `enabled: false`

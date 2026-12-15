@@ -224,13 +224,15 @@ def test_the_object_step_stands_on_the_shipped_heights_and_keeps_off_the_road(tm
     b, area, dem, _rep = _build(tmp_path, monkeypatch, with_roads=False)
     ground = objects.bundle_ground(str(b), area)
     assert not np.allclose(ground, dem)
+    from biome_brain.grounding import sampler
+    at = sampler(ground, area)
     roads = objects._Roads(objects.bundle_roads(str(b), area))
     assert len(roads) == 1
     for name in ("fences.csv", "walls.csv", "buildings.csv"):
         for line in (b / "objects" / name).read_text().splitlines():
             q = line.index('"', 1)
             x, y, z = (float(t) for t in line[q + 1:].split()[:3])
-            assert abs(y - ground[area.rows - 1 - int(z), int(x)]) < 1e-3, name
+            assert abs(y - at(x, z)) < 0.02, name           # as the Workbench terrain holds it
     for line in (b / "objects" / "fences.csv").read_text().splitlines():
         q = line.index('"', 1)
         v = [float(t) for t in line[q + 1:].split()]

@@ -579,6 +579,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             report["handoff"]["vegetation_outlines"] = n
         tree_budget_report(os.path.join(out_root, profile.name), report)
 
+    # the floating check: every object seated on the final heights as the plugin does
+    from .grounding import check_bundle
+    report["grounding"] = check_bundle(bundle, area)
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

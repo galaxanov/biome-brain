@@ -125,13 +125,16 @@ def test_pieces_stop_at_a_corner_and_never_overshoot():
     assert max(p[1] + p[3] for p in north) <= 9 + 1e-6
 
 
-def test_short_pieces_on_a_slope():
+def test_long_pieces_on_an_even_slope_short_ones_over_a_hump():
     flat = walk_pieces([(0, 0), (24, 0)], [6, 3], height_at=lambda e, n: 0.0, tol=0.3)
-    steep = walk_pieces([(0, 0), (24, 0)], [6, 3], height_at=lambda e, n: 0.2 * e, tol=0.3)
-    assert [p[3] for p in flat] == [6, 6, 6, 6]
-    assert [p[3] for p in steep] == [3] * 8
-    # heights can also ride on the points
-    assert [p[3] for p in walk_pieces([(0, 0, 0.0), (24, 0, 6.0)], [6, 3], tol=0.3)] == [3] * 8
+    # a piece lies along the slope (BB_Seat.c), so an even one takes long pieces
+    slope = walk_pieces([(0, 0), (24, 0)], [6, 3], height_at=lambda e, n: 0.2 * e, tol=0.3)
+    humps = walk_pieces([(0, 0), (24, 0)], [6, 3], height_at=lambda e, n: abs((e % 6) - 3), tol=0.3)
+    assert [p[3] for p in flat] == [p[3] for p in slope] == [6, 6, 6, 6]
+    assert {p[3] for p in humps} == {3}
+    # each covers its length times the cosine of the slope: more pieces, no gap
+    steep = walk_pieces([(0, 0, 0.0), (24, 0, 18.0)], [6, 3], tol=0.3)
+    assert len(steep) == 5 and steep[1][0] - steep[0][0] == pytest.approx(6 * 0.8, abs=0.31)
 
 
 def test_a_run_shorter_than_a_piece_gets_one_centred():

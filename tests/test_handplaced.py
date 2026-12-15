@@ -584,7 +584,7 @@ def test_the_plugin_imports_handplaced_csv_and_keeps_its_offset():
     files = c[c.index("array<string> files = {"):]
     files = files[:files.index("}")]
     assert '"handplaced"' in files and '"sites"' in files
-    assert "HandOffset(src.GetName())" in c and '"_z" + cm.ToString()' in c
+    assert "HandOffset(name)" in c and '"_z" + cm.ToString()' in c
     # the offset is the row's 9th number, never file Y minus the live ground
     assert "Math.Round(nums[7] * 100)" in c and "nums[1] - pos[1]" not in c
 

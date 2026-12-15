@@ -196,18 +196,18 @@ def _hash01(ix, iz, salt=0):
 
 
 def _bilinear(dem, area, x, z):
-    """Height at local x, z (metres from the SW corner), bilinear between cell
-    centres; NaN off the grid."""
+    """Height at local x, z (metres from the SW corner) as the Workbench terrain
+    holds it: bilinear between its vertices (grounding.sampler); NaN off the grid."""
     cell = float(area.cell_m)
-    fc = np.asarray(x, float) / cell - 0.5
-    fr = (area.rows * cell - np.asarray(z, float)) / cell - 0.5
+    fc = np.asarray(x, float) / cell
+    fr = area.rows - 1 - np.asarray(z, float) / cell
     c0, r0 = np.floor(fc).astype(int), np.floor(fr).astype(int)
     tc, tr = fc - c0, fr - r0
     c0c, c1c = np.clip(c0, 0, area.cols - 1), np.clip(c0 + 1, 0, area.cols - 1)
     r0c, r1c = np.clip(r0, 0, area.rows - 1), np.clip(r0 + 1, 0, area.rows - 1)
     v = (dem[r0c, c0c] * (1 - tc) * (1 - tr) + dem[r0c, c1c] * tc * (1 - tr)
          + dem[r1c, c0c] * (1 - tc) * tr + dem[r1c, c1c] * tc * tr)
-    off = (fc < -0.5) | (fr < -0.5) | (fc > area.cols - 0.5) | (fr > area.rows - 0.5)
+    off = (fc < 0) | (fr < -1) | (fc > area.cols) | (fr > area.rows - 1)
     return np.where(off, np.nan, v)
 
 

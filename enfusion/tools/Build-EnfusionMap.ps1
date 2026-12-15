@@ -153,6 +153,25 @@ function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
     if ($res -match '^(ERROR|no World Editor)') { throw "$fn : $res" }
     $res
 }
+# Seat the objects until nothing moves: the road and river generators reshape the
+# ground for a while after they are made, and again after every reload, and an
+# object seated before they are done hangs in the air or stands in the ground.
+# Two quiet rounds in a row, $WaitS apart, are the end of it.
+function Settle-Objects([int] $WaitS = 10, [int] $Rounds = 8) {
+    $quiet = 0
+    for ($k = 1; $k -le $Rounds; $k++) {
+        $res = Call BB_Settle -TimeoutMs 3600000
+        $moved = 0
+        foreach ($m in [regex]::Matches("$res", 'settled (\d+) of|, (\d+) of \d+ pieces moved back')) {
+            $moved += [int]($m.Groups[1].Value + $m.Groups[2].Value)
+        }
+        ("$res" -split "`n") | Where-Object { $_ -match '^(OK: )?objects:' } | Write-Host
+        if ($moved -eq 0) { $quiet++ } else { $quiet = 0 }
+        if ($quiet -ge 2) { return }
+        Start-Sleep -Seconds $WaitS
+    }
+    Write-Host "WARNING: the ground still moved after $Rounds rounds of seating; run the build again with -Resume, or BB_Settle later"
+}
 # the assert watcher (started before the heights step) stops with the build,
 # also when it fails: a script's trap covers the whole script
 $script:asserts = $null
@@ -507,7 +526,7 @@ try {
     if ($approve) { Stop-Job $approve; Receive-Job $approve -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] } | Write-Host; Remove-Job $approve -Force }
 }
 Step 're-seating objects on the final ground'
-Call BB_Settle | Write-Host
+Settle-Objects
 Call BB_Save | Write-Host
 
 # 5. textures (world closed)
@@ -530,8 +549,16 @@ else {
 # few objects near roads end up metres under it (Point Sur: 95 bushes, worst
 # 9.6 m down). Once reloaded the ground holds still, so settle again and save.
 Step 're-seating objects after the reload'
-Call BB_Settle | Write-Host
+Settle-Objects
 Call BB_Save | Write-Host
+$floating = ''
+if (-not $NoObjects) {
+    # does anything hang in the air? Per kind, and the worst places with their
+    # coordinates in <World>.floating.txt beside the world
+    Step 're-seating check: nothing floats'
+    $floating = "$(Call BB_GroundCheck -TimeoutMs 3600000)"
+    Write-Host $floating
+}
 
 # The shore map (distance to the shore) that the breakers run along. Workbench
 # makes it from the saved world, beside the .ent. A build without it is still a
@@ -584,6 +611,11 @@ $size = [double]$cells * $hdr['cellsize']
 # (only a view: a Workbench that went away at the shore map must not fail a saved build)
 try { Call BB_Camera @{ X = $size * 0.95 + 0.01; Y = $size * 0.2 + 0.01; Z = $size * 0.05 + 0.01; TX = $size * 0.5 + 0.01; TY = 0.01; TZ = $size * 0.5 + 0.01 } | Out-Null }
 catch { Write-Host "note: could not frame the map in the World Editor ($($_.Exception.Message))" }
+if ($floating -match '^FLOATING') {
+    Write-Host ''
+    Write-Host '!! WARNING: OBJECTS HANG IN THE AIR. The worst places are in the file named below.' -ForegroundColor Red
+    Write-Host $floating -ForegroundColor Red
+}
 Stop-AssertWatch
 Step "done: $worldRes in '$Title' is ready in the World Editor"
 $bbRc = 0

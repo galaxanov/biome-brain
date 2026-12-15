@@ -578,11 +578,21 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
               "y": float(y[k]), "yaw": float(yaw[k]),
               "scale": round(float(np.clip(height[i] / LONE_TREE_HEIGHT_M, 0.7, 1.4)), 2)}
              for k, i in enumerate(chosen)]
+    # no tree and no bush where the ground is so steep that it would hang in the air
+    from .canyonplants import _sampler
+    from .grounding import too_steep
+    ground_at = _sampler(bundle, area) if os.path.exists(os.path.join(bundle, "heightmap.asc")) else None
+    steep = too_steep(found, ground_at) if ground_at else np.zeros(len(found), bool)
+    if steep.any():
+        dropped["too_steep"] = int(steep.sum())
+        found, chosen = [t for t, s in zip(found, steep) if not s], chosen[~steep]
     os.makedirs(obj, exist_ok=True)
     trees_csv = os.path.join(obj, "trees.csv")
     write_object_csv(mapped + found, trees_csv)
 
     if len(bushes):
+        if ground_at:
+            bush_gone |= too_steep(bushes, ground_at)
         trees_xz = np.r_[mapped_xz, xz[chosen].reshape(-1, 2)]
         if len(trees_xz):
             near, _ = cKDTree(trees_xz).query(bush_xz)

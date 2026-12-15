@@ -42,21 +42,31 @@ def seat(ground, x, z, radius, height, *, least=MIN_SINK_M, most=MAX_SINK_SHARE)
 def seat_rocks(bundle: str, area) -> dict:
     """Seat the boulders of a bundle's objects/rocks.csv on its final heights:
     each gets its sink as the row's 9th number (the Workbench plugin keeps it),
-    those on ground too steep for them go. Returns {"rocks", "too_steep"}."""
+    those on ground too steep for them go, and so do the bushes of scrub.csv.
+    Returns {"rocks", "too_steep", "bushes_too_steep"}."""
     from .canyonplants import _sampler
     from .handplaced import _read_csv
     from .objects import write_object_csv
     from .outcrops import OUTCROP_MODELS
     path = os.path.join(bundle, "objects", "rocks.csv")
+    ground = _sampler(bundle, area)
+    from .grounding import too_steep
+    scrub = os.path.join(bundle, "objects", "scrub.csv")
+    bushes = _read_csv(scrub) if os.path.exists(scrub) else []
+    steep = too_steep(bushes, ground)
+    if steep.any():
+        write_object_csv([b for b, s in zip(bushes, steep) if not s], scrub)
     rows = _read_csv(path) if os.path.exists(path) else []
     mine = [r for r in rows if r["prefab"] in ROCK_KEYS]
     if not mine:
-        return {}
-    ground = _sampler(bundle, area)
+        return {"bushes_too_steep": int(steep.sum())} if steep.any() else {}
     size = np.array([OUTCROP_MODELS[ROCK_KEYS[r["prefab"]]][1::2] for r in mine], float)
     s = np.array([r["scale"] for r in mine], float)
     x, z = np.array([r["x"] for r in mine], float), np.array([r["z"] for r in mine], float)
     sink, fits = seat(ground, x, z, s * size[:, 0], s * size[:, 1])
+    for r, d in zip(mine, sink):
+        r["dy"] = -float(d)
+    fits &= ~too_steep(mine, ground, file="rocks")
     g = ground(x, z)
     for r, d, ok, y in zip(mine, sink, fits, g):
         r["fits"] = bool(ok)
@@ -65,6 +75,8 @@ def seat_rocks(bundle: str, area) -> dict:
         r.setdefault("dy", 0.0)      # beach stairs and driftwood: on the ground, also after settling
     write_object_csv([r for r in rows if r.get("fits", True)], path)
     rep = {"rocks": int(fits.sum()), "too_steep": int((~fits).sum())}
+    if steep.any():
+        rep["bushes_too_steep"] = int(steep.sum())
     print(f"  rocks  : {rep['rocks']} boulders seated in the ground, {rep['too_steep']} left out on "
           "ground too steep for them")
     return rep
