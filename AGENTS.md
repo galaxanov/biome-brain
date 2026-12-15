@@ -91,11 +91,12 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      itself does not move. OSM `building=house`/`garage`/`barn`... picks a
      house or an outbuilding; untagged outlines of 45-450 m2 get 60% houses.
      Outlines under 4 m2 are left out. Under a
-     `building_entities` limit (Count limits below; none by default) buildings first take the plainest model of their kind
-     (a house stays a house, never an open roof without walls), then the
-     plainest model with walls, then the smallest are left out. The export
-     prints how many, and `report.json` `objects.notes.buildings.plainer` and
-     `objects.dropped.over_budget` hold the counts.
+     `building_entities` limit (Count limits below; none by default) buildings
+     first take the plainest model of their kind (a house stays a house, never
+     an open roof without walls), then the plainest model with walls, then the
+     smallest are left out. The export prints how many, and `report.json`
+     `objects.notes.buildings.plainer` and `objects.dropped.over_budget` hold
+     the counts.
    - `fences.csv`, `walls.csv`: pieces laid end to end along each mapped line
      (3 and 6 m fence pieces, 4 and 8 m wall pieces), cut at corners over 20
      degrees, the short piece where the ground rises more than `slope_tol_m`

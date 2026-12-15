@@ -132,9 +132,10 @@ Workbench* below) places them for you. They also work with the Arma Reforger
   on and the satellite refine): the fences beside main roads that the map
   data leaves out, only through grassland and only where the aerial imagery
   shows one fence line along the road at a steady distance
-  (`objects/roadside_fences.geojson`), in a lighter post fence. Not where the imagery could not be read, not under tall
-  lidar canopy, not across streams (the waterways are loaded for this even
-  without *Export features*). Open-field fences come from the map data only.
+  (`objects/roadside_fences.geojson`), in a lighter post fence. Not where the
+  imagery could not be read, not under tall lidar canopy, not across streams
+  (the waterways are loaded for this even without *Export features*).
+  Open-field fences come from the map data only.
 - `powerlines.csv`: poles along each power line (no wires yet), one per spot
   where ways meet, kept off the roads. `powertowers.csv`: mapped poles that
   stand on no line.
@@ -275,22 +276,22 @@ All keys, and the numbers that were built in before, are in AGENTS.md (*Count
 limits*).
 
 **Forest areas.** `handoff/vegetation_outlines.txt` gives each forest area a
-density scale and the plugin scales the generator's densities to match. On large merged areas a generator plants about 500 trees
-a hectare per unit of scale (`FOREST_TREES_PER_HA`); the rebuilt village
-planted 58,170. Workbench's memory also grows with every generator, so the
-areas of one forest type are merged into a few large ones, cut apart at every
-clearing of 500 m² or more so no generator fills a meadow (Big Sur village:
-793 areas down to 74). A tree patch under 2 ha that touches a bigger patch of
-another tree type is planted by that neighbour instead, so the village has 38
-forest generators.
+density scale and the plugin scales the generator's densities to match. On
+large merged areas a generator plants about 500 trees a hectare per unit of
+scale (`FOREST_TREES_PER_HA`); the village, rebuilt under the old total of 60,000, planted 58,170. Workbench's
+memory also grows with every generator, so the areas of one forest type are
+merged into a few large ones, cut apart at every clearing of 500 m² or more so
+no generator fills a meadow (Big Sur village: 793 areas down to 74). A tree
+patch under 2 ha that touches a bigger patch of another tree type is planted by
+that neighbour instead, so the village has 38 forest generators.
 
 **Scattered trees.** The lone trees of `trees.csv` are every crown found
 outside the forests. `output.scattered_trees: <number>` limits how many trees
 may stand outside the mapped forests: a number of trees for the whole map, not
 a share (0.1 is refused); 0 means none. A test build of a window of the map, or
 a build on a PC that lacks the profile's lidar raster, leaves the number aside
-and says so. Trees mapped in OpenStreetMap always stay, also
-inside a forest, and count towards the number.
+and says so. Trees mapped in OpenStreetMap always stay, also inside a forest,
+and count towards the number.
 
 With a lidar canopy-height raster (`sources.canopy.path`, made by
 `biome-brain lidar-canopy`) each

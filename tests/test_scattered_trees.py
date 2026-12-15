@@ -889,7 +889,7 @@ def test_a_number_for_the_whole_lidar_map_is_not_used_where_it_does_not_fit(tmp_
     p.write_text(_BIG_MAP % chm)
     prof = load_profile(str(p))
     assert E.scattered_setting(prof) == E.scattered_setting(prof, whole) == 120_000
-    assert E.lone_tree_cap(prof, 186.8, whole) == 120_000      
+    assert E.lone_tree_cap(prof, 186.8, whole) == 120_000
     notes: list = []
     assert E.scattered_setting(prof, window, notes) is None    # a window: left aside
     assert len(notes) == 1 and "window" in notes[0]
