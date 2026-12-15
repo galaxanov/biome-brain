@@ -1311,10 +1311,15 @@ RIPARIAN_RAGGED = (0.55, 1.35)
 # go), and the road bed (drawn half width plus CULVERT_SHOULDER_M) gets no
 # pebble paint, no boulder and no channel cut: the ground there stays as the
 # road was laid on it. A mapped bridge whose spline stands BRIDGE_DECK_UP_M or
-# more over the water is left alone (the water flows under the deck).
+# more over the water is left alone (the water flows under the deck), and so is
+# any mapped bridge over a river (its road is not lifted onto a deck yet: cut,
+# it would read as a dam across the river). Only the stretch of water that holds
+# a crossing, or that ends on the road (a creek running onto it), is opened:
+# where a waterway only runs beside a road its spline stays whole, and the road
+# bed still gets no cut, pebbles or boulders.
 CULVERT_MARGIN_M = 3.0
 CULVERT_SHOULDER_M = 1.5
-CULVERT_MIN_PIECE_M = 8.0
+CULVERT_MIN_PIECE_M = 15.0
 BRIDGE_DECK_UP_M = 2.0
 FORD_CLASSES = FOOT_TRAILS | {"track"}
 RIVER_ROCKS = (("PLACEHOLDER_ROCK_A", 0.5), ("PLACEHOLDER_ROCK_B", 0.4),
@@ -2080,12 +2085,16 @@ def culvert_roads(layer_path: str | None, objects_dir: str | None = None) -> lis
 
 
 def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
-                  reach: float = 30.0, water_half: float = 0.0) -> tuple[list, list]:
+                  reach: float = 30.0, water_half: float = 0.0,
+                  kind: str = "stream") -> tuple[list, list]:
     """([(s0, s1)] stretches of a channel to leave open, merged, for the
     culvert roads it crosses or runs onto (its water, `water_half` either side
-    of the line, reaching the road bed; see CULVERT_MARGIN_M), and the beds
-    of the culvert roads within `reach` of it (the cut there is undone) as
-    polygons clipped to that reach; a bridge left alone gives neither."""
+    of the line, reaching the road bed; see CULVERT_MARGIN_M): only a stretch
+    that holds a crossing or reaches an end of the channel, none where the
+    water only runs beside the road; and the beds of the culvert roads within
+    `reach` of it (the cut there is undone) as polygons clipped to that reach.
+    A bridge left alone (high enough, or any mapped bridge over a `river`)
+    gives neither."""
     import shapely
     from shapely.geometry import LineString, Point
     xz = np.array([[p["x"], p["z"]] for p in pts], float)
@@ -2109,17 +2118,25 @@ def _culvert_gaps(pts: list[dict], roads: list[dict], counts: dict,
         if r["bridge"]:
             deck = [float(np.interp(r["line"].project(Point(c)), r["s"], r["y"])
                           - np.interp(river.project(Point(c)), s, y)) for c in cross]
-            if not deck or max(deck) >= BRIDGE_DECK_UP_M:
+            if kind == "river" or not deck or max(deck) >= BRIDGE_DECK_UP_M:
                 counts["bridges_left"] = counts.get("bridges_left", 0) + 1
                 continue
-        key = "crossings" if len(cross) else "touches"
-        counts[key] = counts.get(key, 0) + 1
+            counts["bridges_cut"] = counts.get("bridges_cut", 0) + 1
+        sx = sorted(river.project(Point(c)) for c in cross)
+        found = []
         for g in shapely.get_parts(river.intersection(
                 r["line"].buffer(r["half"] + max(CULVERT_MARGIN_M,
                                                  CULVERT_SHOULDER_M + water_half)))):
             ss = [river.project(Point(c)) for c in shapely.get_coordinates(g)]
-            if ss:
-                gaps.append((min(ss), max(ss)))
+            if not ss:
+                continue
+            a, b = min(ss), max(ss)
+            # a crossing in it, or the channel ends in it: else only beside
+            if any(a - 1e-6 <= v <= b + 1e-6 for v in sx) or a <= 1e-6 or b >= s[-1] - 1e-6:
+                found.append((a, b))
+        key = "crossings" if len(cross) else ("touches" if found else "beside")
+        counts[key] = counts.get(key, 0) + 1
+        gaps += found
         beds.append(bed)
     gaps.sort()
     merged = []
@@ -2209,7 +2226,8 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
     channels = []
     roads = culvert_roads(roads_layer, os.path.join(os.path.dirname(os.path.abspath(out_path)),
                                                     "objects")) if roads_layer else []
-    culv = {"crossings": 0, "touches": 0, "bridges_left": 0, "pieces_left_out": 0}
+    culv = {"crossings": 0, "touches": 0, "beside": 0, "bridges_left": 0, "bridges_cut": 0,
+            "pieces_left_out": 0}
     beds: list = []
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     entities: list[str] = []
@@ -2275,7 +2293,8 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                             pts[first:last + 1], roads, culv,
                             reach=float(np.max(rw)) / 2 + RIVER_BANK_M
                             + max(RIVER_BAR_M.values()) + 2.0,
-                            water_half=(float(np.max(rw)) + RIVER_RIBBON_MARGIN_M) / 2)
+                            water_half=(float(np.max(rw)) + RIVER_RIBBON_MARGIN_M) / 2,
+                            kind=kind)
                         beds += rbeds
                         if gaps:
                             parts = _cut_reach(pts[first:last + 1], rw, gaps, culv)
@@ -2394,6 +2413,7 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
               + (f"; {c['rocks']} boulders" if "rocks" in c else "")
               + (f"; {c['riverbed_cells']} pebble cells" if "riverbed_cells" in c else "")
               + (f"; culverts under {culv['crossings']} road crossings"
-                 f" ({culv['touches']} touching, {culv['bridges_left']} bridges left)"
+                 f" ({culv['touches']} touching, {culv['beside']} beside,"
+                 f" {culv['bridges_left']} bridges left)"
                  if "culverts" in report else ""))
     return report

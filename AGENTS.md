@@ -304,10 +304,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the channel depth); with `--roads` (written first) a waterway passes under
    every road but a foot trail or track as through a culvert: its spline is
    cut in two over the drawn road width plus 3 m each side (more where its
-   water ribbon is wide), and the road bed
+   water ribbon is wide), only where it crosses the road or ends on it (where
+   it only runs beside a road its spline stays whole), pieces under 15 m left
+   out, and the road bed
    (drawn half width + 1.5 m) gets no channel cut, pebble paint or boulder (a
-   mapped bridge 2 m or more over the water is left alone; `report.json`
-   `features.culverts`);
+   mapped bridge 2 m or more over the water is left alone, and so is any
+   mapped bridge over a river: its road is not lifted onto a deck, so a cut
+   would dam the river; a mapped bridge low over a creek is cut like a road;
+   `report.json` `features.culverts`: `crossings`, `touches`, `beside`,
+   `bridges_left`, `bridges_cut`, `gap_m`);
    the Workbench plugin adds an `R_RiverMedium_01` generator under each river
    and canal, as wide as the spline's `width:` (a little over the widest cut),
    and under every creek, steep gullies included, marked
