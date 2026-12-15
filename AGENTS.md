@@ -496,7 +496,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      pieces, site objects (by their width) and poles on a hand-placed
      footprint (1 m around it) are left out; lidar lone trees (3 m) are
      dropped before the tree cap, so the room goes to other crowns; bushes
-     and boulders (1 m) are taken off.
+     and boulders (1 m) are taken off. Before the door of a building whose
+     door is known (`prefab_sizes.DOORS`: the cabin `Shed_02_square`) 3 x 3 m
+     and 1.5 m round it (crowns) stay free of trees, bushes, canyon plants and
+     stones the same way (`handplaced.geojson`, `door: true`). Hand-placed
+     rows are not moved or left out for it.
    - The doors and furniture of hand-placed buildings count in
      `objects.nested_entities` and are paid from `building_entity_budget`
      first.
