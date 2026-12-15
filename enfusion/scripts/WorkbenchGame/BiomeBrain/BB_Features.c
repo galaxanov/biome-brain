@@ -42,6 +42,14 @@ class BB_FeatureImporter
 	static const float OUTCROP_PITCH_SIGN = -1;
 	static const float OUTCROP_ROLL_SIGN = 1;
 	static const float OUTCROP_SINK_MAX_M = 12;
+	static const string SCRUB_PREFIX = "BB_Obj_scrub_";      // objects/scrub.csv: bushes
+	// the wide mounds of closed scrub (PLACEHOLDER_BRUSH_*) lean with the ground
+	static const float BRUSH_LEAN = 0.9;          // this share of the slope
+	static const float BRUSH_LEAN_MAX = 0.84;     // ...and at most this gradient (40 degrees)
+	static const float BRUSH_SPAN_M = 2;          // the slope is read over twice this
+	protected int m_iBrushPitch;                  // the engine's angle signs, 0 until
+	protected int m_iBrushRoll;                   // CalibrateBrush has read them back
+	protected bool m_bBrushUpright;               // the read-back failed: no lean
 	protected WorldEditorAPI m_API;
 	protected string m_sReport;
 	protected float m_fMapSize = 2048; // set from the terrain: vertices-1 * cell
@@ -206,7 +214,7 @@ class BB_FeatureImporter
 			}
 			else if (src.GetName().StartsWith(ROCK_PREFIX) && !src.GetName().Contains("_z"))
 				g -= ROCK_SINK_M;   // a boulder of an older bundle sits in the gravel, not on it
-			else if (src.GetName().StartsWith(ROCK_PREFIX) || src.GetName().StartsWith(HAND_PREFIX) || src.GetName().StartsWith(CANYON_PREFIX))
+			else if (src.GetName().StartsWith(ROCK_PREFIX) || src.GetName().StartsWith(HAND_PREFIX) || src.GetName().StartsWith(CANYON_PREFIX) || src.GetName().StartsWith(SCRUB_PREFIX))
 				g += HandOffset(src.GetName());   // placed by hand: its height over the ground
 			// Many prefabs keep coords Y relative to the terrain, so the engine adds
 			// the ground height to it. Measure what the stored Y really becomes
@@ -297,6 +305,8 @@ class BB_FeatureImporter
 			pre = CANYON_PREFIX.Length();
 		else if (name.StartsWith(ROCK_PREFIX))
 			pre = ROCK_PREFIX.Length();
+		else if (name.StartsWith(SCRUB_PREFIX))
+			pre = SCRUB_PREFIX.Length();
 		string rest = name.Substring(pre, name.Length() - pre);
 		int at = rest.IndexOf("@");
 		if (at >= 0)
@@ -574,6 +584,73 @@ class BB_FeatureImporter
 		if (m_API.TryGetTerrainSurfaceY(x, z, y))
 			return y;
 		return 0;
+	}
+
+	//------------------------------------------------------------------------
+	//! The up direction a brush mound takes at x, z: the live ground's normal
+	//! with BRUSH_LEAN of its slope, never over BRUSH_LEAN_MAX.
+	protected vector BrushUp(float x, float z)
+	{
+		float span = 2 * BRUSH_SPAN_M;
+		float gx = BRUSH_LEAN * (GroundY(x + BRUSH_SPAN_M, z) - GroundY(x - BRUSH_SPAN_M, z)) / span;
+		float gz = BRUSH_LEAN * (GroundY(x, z + BRUSH_SPAN_M) - GroundY(x, z - BRUSH_SPAN_M)) / span;
+		float g = Math.Sqrt(gx * gx + gz * gz);
+		if (g > BRUSH_LEAN_MAX)
+		{
+			gx = gx * BRUSH_LEAN_MAX / g;
+			gz = gz * BRUSH_LEAN_MAX / g;
+		}
+		float len = Math.Sqrt(gx * gx + gz * gz + 1);
+		return Vector(-gx / len, 1 / len, -gz / len);
+	}
+
+	//! Pitch and roll (degrees, unsigned sense: CalibrateBrush) that turn an
+	//! upright model of this yaw to `up`.
+	protected vector BrushAngles(vector up, float yaw, int pitchSign, int rollSign)
+	{
+		float a = yaw * Math.PI / 180;
+		float right = up[0] * Math.Cos(a) - up[2] * Math.Sin(a);
+		float ahead = up[0] * Math.Sin(a) + up[2] * Math.Cos(a);
+		float pitch = Math.Atan2(ahead, up[1]) * Math.RAD2DEG;
+		float roll = Math.Atan2(right, Math.Sqrt(Math.Max(0, 1 - right * right))) * Math.RAD2DEG;
+		return Vector(pitchSign * pitch, yaw, rollSign * roll);
+	}
+
+	//! Which way the engine turns a positive pitch and roll is read back from
+	//! the first mound on a real slope, not assumed: the pair of signs whose up
+	//! axis comes nearest to `up` is kept for the rest. None near: no lean.
+	protected void CalibrateBrush(IEntitySource e, vector up, float yaw)
+	{
+		float best = -2;
+		for (int p = -1; p <= 1; p += 2)
+		{
+			for (int r = -1; r <= 1; r += 2)
+			{
+				vector a = BrushAngles(up, yaw, p, r);
+				m_API.SetVariableValue(e, null, "angles", string.Format("%1 %2 %3", a[0], a[1], a[2]));
+				IEntity ent = m_API.SourceToEntity(e);
+				if (!ent)
+					continue;
+				vector m[4];
+				ent.GetTransform(m);
+				float len = Math.Sqrt(m[1][0] * m[1][0] + m[1][1] * m[1][1] + m[1][2] * m[1][2]);
+				if (len < 0.001)
+					continue;
+				float dot = (m[1][0] * up[0] + m[1][1] * up[1] + m[1][2] * up[2]) / len;
+				if (dot > best)
+				{
+					best = dot;
+					m_iBrushPitch = p;
+					m_iBrushRoll = r;
+				}
+			}
+		}
+		m_bBrushUpright = best < 0.99;         // over 8 degrees off: upright is better
+		vector keep = Vector(0, yaw, 0);
+		if (!m_bBrushUpright)
+			keep = BrushAngles(up, yaw, m_iBrushPitch, m_iBrushRoll);
+		m_API.SetVariableValue(e, null, "angles", string.Format("%1 %2 %3", keep[0], keep[1], keep[2]));
+		Note(string.Format("objects: brush leans with the ground: %1 (engine signs: pitch %2, roll %3, match %4)", !m_bBrushUpright, m_iBrushPitch, m_iBrushRoll, best));
 	}
 
 	//------------------------------------------------------------------------
@@ -1212,6 +1289,15 @@ class BB_FeatureImporter
 			return "{A43BE7E364B5CD67}Prefabs/Vegetation/Bush/b_juniperus_communis_2w.et";
 		if (key == "chaparral_c")
 			return "{C98A6C1C2372354E}Prefabs/Vegetation/Bush/b_corylus_avellana_1.et";
+		// scrub.csv closed scrub on a lidar canopy (brush.py MODELS)
+		if (key == "brush_mat")
+			return "{A43BE7E364B5CD67}Prefabs/Vegetation/Bush/b_juniperus_communis_2w.et";
+		if (key == "brush_low")
+			return "{B9D966CCC7F6DF22}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1d.et";
+		if (key == "brush_mound")
+			return "{23C0BE9D80929DBD}Prefabs/Vegetation/Bush/b_salix_cinerea_1w.et";
+		if (key == "brush_tall")
+			return "{BA785041AC632123}Prefabs/Vegetation/Bush/b_salix_cinerea_1.et";
 		// rocks.csv river boulders: rounded, water-worn granite stones and a
 		// big boulder now and then
 		if (key == "rock_a")
@@ -1877,6 +1963,7 @@ class BB_FeatureImporter
 			// a named model (beach stairs, driftwood: beach.py) stands on the
 			// ground as it is; only the placeholder boulders sink in
 			bool placeholder = prefab.StartsWith("PLACEHOLDER_");
+			bool brush = prefab.StartsWith("PLACEHOLDER_BRUSH_");
 			if (placeholder)
 			{
 				string key = prefab.Substring(12, prefab.Length() - 12);
@@ -1919,7 +2006,7 @@ class BB_FeatureImporter
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks") && nums.Count() >= 8)
+			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks" || kind == "scrub") && nums.Count() >= 8)
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);
@@ -1929,10 +2016,21 @@ class BB_FeatureImporter
 					objName += "_z" + cm.ToString();
 				}
 			}
+			vector up;
+			bool calibrate = false;
+			if (brush && !m_bBrushUpright)
+			{
+				up = BrushUp(x, z);
+				calibrate = m_iBrushPitch == 0 && up[1] < 0.95;
+				if (m_iBrushPitch != 0)
+					angles = BrushAngles(up, yaw, m_iBrushPitch, m_iBrushRoll);
+			}
 			IEntitySource e = m_API.CreateEntity(prefab, Tagged(objName), layerId, null, pos, angles);
 			if (e)
 			{
 				made++;
+				if (calibrate)
+					CalibrateBrush(e, up, yaw);
 				if (outcrop)
 				{
 					// a terrain-relative prefab adds the ground to the stored Y

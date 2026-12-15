@@ -317,7 +317,41 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `stands_with_bush`, `stand_spots`, `stand_bushes`, `grid_bushes` (and
    `field_bushes` with dune fields). Point Sur window: about 10,000
    open-ground bushes on lidar stands, every stand of 1,000 m2 or more
-   included; the scrub fill goes from about 36,000 to 30,000. Objects, fences and
+   included; the scrub fill goes from about 36,000 to 30,000.
+
+   **Closed brush** (`brush.py`; on by itself with a lidar canopy, profile
+   key `output.brush`). Where the lidar looked, the scrub's bushes stand on
+   the shrub it shows instead of the grid above, outside the 40,000 cap (the
+   cap stays for the open ground and for scrub no lidar surveyed).
+   - Crowns of 3.4 m radius go over shrub (canopy 0.5-5 m tall, 2 m clear of
+     tree crowns) that averages `min_height_m` (0.75) or more, where the most
+     uncovered shrub lies, in three passes (`passes`, 1-4: more bushes, more
+     cover). About 170 per ha of scrub; the same spots in every window.
+   - Models `PLACEHOLDER_BRUSH_MAT/LOW/MOUND/TALL` (`brush_mat` juniper,
+     `brush_low` dwarf birch, `brush_mound` and `brush_tall` grey willow in
+     `prefab_mapping.json`): by the canopy height, and by the satellite
+     photo's green over red (green shrub takes willow, grey-brown shrub
+     juniper and birch). The row's 9th number is the sink that brings the
+     top down to the canopy. The Workbench plugin leans them with the live
+     ground (90 % of the slope, at most 40 degrees); it reads the engine's
+     angle signs back from the first one and prints them (`objects: brush
+     leans with the ground`).
+   - The crown's radius stays off roads, trails, buildings, water and
+     a sea cave; hand-placed sites keep the crown clear. None on cut bank paint.
+   - Ground: mapped scrub with under 35 % shrub (10 m means, patches of
+     150 m2 or more) becomes grass (`sources.imagery.open_scrub_to`, else the
+     map's commonest dry grass), which then follows the photo; dry grass with
+     50 % or more shrub of 1 m or taller (300 m2 or more, not in a dune
+     field) becomes the nearest scrub. `gaps: false` and `grass_brush: false`
+     turn these off. Not where over 10 % is trees or no lidar looked.
+   - Lower shrub is ground cover of `BB_SageScrub_01` (no entities).
+   - `output.brush: false` gives the old scatter back; a wrong setting stops
+     the profile load. `report.json`: `brush` (`gap_ha`, `brush_ha`) and
+     `features.brush` (`bushes`, `models`, `shrub_ha`, `shrub_covered`).
+   - Full-size maps get many bushes (about 1 million on `point-sur-20k`, a third of it with `passes: 1`):
+     `passes: 1` or `min_height_m: 1.5` is the lever.
+
+   Objects, fences and
    roads are clipped to the map square. `--features` also writes
    `<profile>/rivers.layer`: one spline per river/stream/canal in flow
    direction, Y on the channel bed and never rising downstream, and cuts each
@@ -755,7 +789,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    them apart. Cells the lidar did not survey keep the NDVI rule;
    `open_lidar: false` turns the lidar check off. Point Sur window: 179 ha of
    scrub opened by NDVI alone, 38 ha with the lidar (looser: 1.0, 0.6, 0.3
-   gives 90 ha). The scrub the lidar keeps adds no bush: the scrub fill is
+   gives 90 ha). With `output.brush: false` the scrub the lidar keeps adds no bush: the scrub fill is
    capped at what the NDVI rule alone would give (`features.export_scrub`,
    rebuilt from the gated grid, within about 0.2%). `open_lidar` must be
    true or false and the three limits finite numbers (`open_shrub_max`
