@@ -142,6 +142,8 @@ REDWOOD_SURE_M = 34.0       # ...and anywhere: no alder, maple or bay gets there
 BESIDE_M = 14.0             # "beside the water"
 ROAD_CLEAR_M = 0.8          # trunk to the bed of a road or trail, plus its half width
 WATER_CLEAR_M = 0.5
+IVY_SHADE_M = 6.0           # ivy grows under a canopy this tall...
+IVY_PATH_M = 4.0            # ...and this far from a road or trail
 FLAT_PATCH_DEG = 14.0       # ivy and wide bramble mats lie flat: not on steeper ground
 HOUSE_CLEAR_M = 5.0
 LOG_LEVEL_M = 0.5           # the ground along a log may rise and dip this much
@@ -469,6 +471,9 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
         _pick(SHRUBS, wet[q] <= BESIDE_M, hash01(ix[q], iz[q], 15))]
     steep = slope(x[q], z[q]) > FLAT_PATCH_DEG
     key[steep & np.isin(key, ("ivy", "bramble_0l", "bramble_0"))] = "bramble_1"
+    # ivy is one round carpet: in the open, or at a path, it reads as a green disc
+    bare = (tall[q] < IVY_SHADE_M) | (roads.dist(x[q], z[q]) < IVY_PATH_M)
+    key[bare & (key == "ivy")] = "raspberry"
     body = np.array([MODELS[k][2] for k in key], float) if len(q) else np.zeros(0)
     far = roads.dist(x[q], z[q]) > 0.6 * body + 0.2
     q, key = q[far], key[far]
