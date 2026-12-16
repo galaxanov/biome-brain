@@ -81,6 +81,13 @@ over 1 is nearly always wrong. The deck has the tint, roughness and reflectance 
 stock road, its lines those of the stock painted lines. `tests/test_own_colours.py`
 holds these limits.
 
+Measured in the game on 15 December 2026 beside stock pieces in the same light (noon,
+18:30, marine layer; brightness in the picture, ours over stock), before and after:
+arch over the stock bridge's edge 1.5 to 1.6, now 1.0 to 1.2; deck from below 1.8, now
+1.2; deck over road 1.4, now 1.1; footbridge planks over the stock duckboard 1.9 to 3.5,
+now 1.1 to 1.5. The excess was the same in sun and shade, so it was the colour. The
+models still have no occlusion map of their own (second UV set and a new import).
+
 ## Seen in the game
 
 2.5 km window, 2 m cells, 15 December 2026.

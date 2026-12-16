@@ -149,7 +149,8 @@ exist. The footbridge and the houses up the canyon are.
 - **Boulders of the turnout** (`bixby-bridge-viewpoint.csv`): the stock granite
   beach stones in pale tan (`BB_TanBoulder_01` to `_03`, `assets/bixby/
   write_boulders.py`) in place of the mossy forest stones. The tint is worked out
-  from the textures, not yet seen in the game.
+  from the textures: 0.14 0.11 0.075 linear, 1.1 to 1.6 times the game's granite in the
+  same light (seen on 15 December 2026; before, 0.22 0.17 0.11, 1.5 to 2.1 times).
 - **Footbridge**: `BB_Footbridge_01`, middle at E 598695.5, N 4025879.5, 8 m from
   the place the owner named (its gate posts are 6 m from it): the spot and the
   turn (275 degrees) were fitted to the shipped ground, so that the west end is

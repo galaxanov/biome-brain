@@ -37,6 +37,14 @@ def test_timber_and_concrete_are_no_brighter_than_stock():
     assert seen >= 8
 
 
+def test_no_tan_boulder_is_tinted_over_one():
+    d = os.path.join(DATA, "..", "..", "Rocks", "BiomeBrain", "TanBoulder_01", "Data")
+    for n in ("01", "02", "03", "MLOD"):
+        with open(os.path.join(d, f"BB_TanBoulder_{n}.emat"), encoding="utf-8") as f:
+            tints = re.findall(r"^ Color2? (\S+) (\S+) (\S+) 1$", f.read(), re.M)
+        assert tints and all(float(v) < 1 for t in tints for v in t), n
+
+
 def test_the_deck_has_the_road_s_colours():
     """Road_Asphalt_E_01, and Runway_Line50_01 with its yellow twin, as the game has them."""
     d = "BixbyBridge_01/Data/BB_Bixby_"
