@@ -254,6 +254,31 @@ MEASURED = {
         (1.27, 1.3, 0.02, 0.02, 1.41),
     "{6105032F794BA64B}Prefabs/Props/Civilian/LogChopping_01.et":
         (0.47, 0.49, 0.0, 0.01, 0.72),
+    # wooden fishermen's cabins (bixby-canyon-cabins) and ferns
+    "{1FFA94F4319C780D}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V1.et":
+        (5.01, 6.66, -0.14, 0.05, 6.85),
+    "{B952B23CBCF785AB}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V2.et":
+        (5.01, 6.66, -0.14, 0.05, 6.85),
+    "{73AEA0148D58F723}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V1.et":
+        (4.28, 6.1, 0.32, -0.06, 7.27),
+    "{B3F7E2710AE7762C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V2.et":
+        (4.28, 6.1, 0.32, -0.06, 7.27),
+    "{1A6F379C9755CB88}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_green.et":
+        (7.32, 9.62, 0.0, 0.0, 7.9),
+    "{6C54C04A8C567370}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_red.et":
+        (7.32, 9.62, 0.0, 0.0, 7.9),
+    "{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et":
+        (7.32, 9.62, 0.0, 0.0, 7.9),
+    "{9BE32164370257C3}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_yellow.et":
+        (7.32, 9.62, 0.0, 0.0, 7.9),
+    "{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et":
+        (1.34, 1.36, 0.08, 0.07, 0.44),
+    "{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et":
+        (0.75, 0.94, 0.04, 0.14, 0.42),
+    "{3042375F6C45AF68}Prefabs/Vegetation/Plant/p_urtica_dioica_0s.et":
+        (1.25, 1.07, 0.0, 0.01, 1.14),
+    "{2BBA69F7F0BCD76E}Prefabs/Rocks/Granite/GraniteRock_01_Forest.et":
+        (15.58, 12.2, 0.12, -0.05, 7.92),
     # Biome Brain's own models (assets/bixby), measured in Blender
     "{B1B5B7A1C0DE0021}Prefabs/Rocks/BiomeBrain/BB_SeaCave_01.et":
         (24.99, 24.77, -0.04, -4.41, 37.8),
@@ -275,10 +300,36 @@ MEASURED = {
 }
 
 # The outside doors of a building placed by hand: (x, z) of the doorway's middle in
-# model metres, on the outer face of its +Z or -Z wall. Read from the model: the door
-# socket (`socket_door_ext_right_01`) and the hole in the wall. The ground before one
-# is kept free of trees, bushes and stones (handplaced.door_spaces).
+# model metres on the outer face of its +Z or -Z wall, or (x, z, way) with the way it
+# looks, degrees clockwise from +Z (a porch or steps count as part of the house).
+# Read from the model: the door socket (`socket_door_ext_right_01`) and the hole in the
+# wall. The ground before one is kept free of trees, bushes and stones
+# (handplaced.door_spaces).
 DOORS = {
     "{D61A7F2891D457C6}Prefabs/Structures/Houses/Shed/Shed_02/Shed_02_square.et":
         ((0.69, 1.6),),                # beside the window; 1.0 x 2.1 m
+    "{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et":
+        ((-2.7, 1.27, 270), (6.8, 4.0, 0)),    # into the hall; into the glazed porch
+    "{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et":
+        ((5.8, 2.9),),                 # the foot of the porch steps
+    "{18B2439FBF6CADFD}Prefabs/Structures/Houses/Farm/FarmHouse_E_1L01/FarmHouse_E_1L01_Wood.et":
+        ((-8.2, -1.8, 0),),
+    "{9562159FDE627B33}Prefabs/Structures/Recreation/Houses/Cottage_E_01/Cottage_E_01.et":
+        ((0.1, 5.0),),                 # the porch
+    "{1FFA94F4319C780D}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V1.et":
+        ((0.62, 2.8),),
+    "{B952B23CBCF785AB}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V2.et":
+        ((0.62, 2.8),),
+    "{73AEA0148D58F723}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V1.et":
+        ((-0.35, 2.55),),
+    "{B3F7E2710AE7762C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V2.et":
+        ((-0.35, 2.55),),
+    "{1A6F379C9755CB88}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_green.et":
+        ((0.0, 4.5),),
+    "{6C54C04A8C567370}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_red.et":
+        ((0.0, 4.5),),
+    "{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et":
+        ((0.0, 4.5),),
+    "{9BE32164370257C3}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_yellow.et":
+        ((0.0, 4.5),),
 }

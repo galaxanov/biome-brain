@@ -1,6 +1,7 @@
 # The south end of Bixby Creek beach and the creek's canyon (placed for the owner, 15 December 2026): docs/bixby-cave.md
 # The cave: its place is read from the owner's photo, the end of the sand and lidar, good to about 8 m. Moving it: docs/bixby-cave.md
-# The wreck, the cabin and the footbridge are symbols (Jack Kerouac, "Big Sur"), not places that exist: no mapped house is within 200 m of the cabin.
+# The wreck and the cabin are symbols (Jack Kerouac, "Big Sur"), not places that exist: no mapped house is within 200 m of the cabin.
+# The footbridge stands in bixby-footbridge.csv; the houses up the canyon in bixby-canyon-cabins.csv.
 prefab,easting,northing,height,yaw,scale,note
 "{B1B5B7A1C0DE0021}Prefabs/Rocks/BiomeBrain/BB_SeaCave_01.et",598425.5,4025495.5,ground,312,1,sea cave at the south end of the beach
 "{B1B5B7A1C0DE0022}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_A.et",598419.4,4025517.8,ground,35,1.05,pointed rock on the sand
@@ -9,8 +10,8 @@ prefab,easting,northing,height,yaw,scale,note
 "{B1B5B7A1C0DE0022}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_A.et",598420.6,4025518.3,ground,250,0.45,second group: the small one
 "{B1B5B7A1C0DE0024}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_C.et",598424.2,4025511.8,ground-0.5,75,2,foot of the cliff that comes out onto the sand
 "{1A1CE09F7BCA6650}Prefabs/Props/Wrecks/S105_wreck/S105_wreck_static.et",598436.5,4025685.2,ground-0.45,62,1,"car wreck sunk in the dry sand under the slope the road runs on; stock static model, no vehicle"
-"{D61A7F2891D457C6}Prefabs/Structures/Houses/Shed/Shed_02/Shed_02_square.et",598671.5,4025774.5,ground,192,1,"the cabin: one room of planks on the flat above the creek; the wall with its door and window looks to the footbridge"
-"{C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et",598667.5,4025768.6,ground,75,1,table before the cabin
-"{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et",598677.6,4025775,ground,0,1,firewood beside the wall
-"{6105032F794BA64B}Prefabs/Props/Civilian/LogChopping_01.et",598675.6,4025770.6,ground,20,1,chopping block
-"{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et",598666,4025750.2,ground+0.95,0,1,plank footbridge over the creek with steps up the south bank
+"{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",598668.5,4025774.5,ground+0.21,200,1,the cabin: an old board house of several rooms with two lean-to porches and two chimneys on the flat above the creek; the hall door looks to the trail and the creek
+"{C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et",598677,4025773.5,ground,20,1,table between the cabin and the trail
+"{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et",598670.2,4025768.3,ground,20,1,firewood against the wall beside the door
+"{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et",598669.7,4025767.0,ground,20,1,firewood against the wall beside the door
+"{6105032F794BA64B}Prefabs/Props/Civilian/LogChopping_01.et",598672.4,4025767.1,ground,20,1,chopping block

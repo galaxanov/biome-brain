@@ -16,7 +16,7 @@ from affine import Affine                                         # noqa: E402
 from shapely.geometry import LineString, Point, box               # noqa: E402
 
 from biome_brain import handplaced as hp                          # noqa: E402
-from biome_brain import objects, stockmodels                      # noqa: E402
+from biome_brain import objects, prefab_sizes, stockmodels        # noqa: E402
 from biome_brain.area import TerrainArea                          # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -595,7 +595,7 @@ def test_the_plugin_imports_handplaced_csv_and_keeps_its_offset():
 def test_the_shipped_site_files_are_clean_and_on_the_map():
     folder = os.path.join(ROOT, "placements", "point-sur-20k")
     res = hp.check([folder], bounds=(589520, 4009520, 610000, 4030000))
-    assert res == {**res, "errors": 0, "warnings": 0} and res["files"] == 12
+    assert res == {**res, "errors": 0, "warnings": 0} and res["files"] == 14
     rows = []
     for site, text in hp.read_folder(folder).items():
         rows += hp.parse_site(text, site)[0]
@@ -661,15 +661,65 @@ def test_the_ground_before_a_known_door_is_kept_free(tmp_path):
     assert list(g["door"]) == [False, True] and list(g["structure"]) == [True, False]
 
 
-def test_the_cabin_at_bixby_faces_the_footbridge():
-    rows = {}
-    for line in open(os.path.join(ROOT, "placements", "point-sur-20k", "bixby-beach.csv"), encoding="utf-8"):
-        for k in ("Shed_02_square", "BB_Footbridge_01"):
-            if line.startswith('"{') and k in line:
-                rows[k] = [float(v) for v in line.split('",')[1].split(",")[:2]] + [float(line.split(",")[4])]
-    (e, n, yaw), (fe, fn, _y) = rows["Shed_02_square"], rows["BB_Footbridge_01"]
-    to = np.degrees(np.arctan2(fe - e, fn - n)) % 360
-    assert abs((yaw - to + 180) % 360 - 180) < 3
+def _site(name):
+    text = open(os.path.join(ROOT, "placements", "point-sur-20k", name), encoding="utf-8").read()
+    rows, problems = hp.parse_site(text, name)
+    assert not problems
+    return rows
+
+
+def _drawn():
+    from biome_brain.profile import load_profile
+    from biome_brain.roads import drawn_roads
+    p = load_profile(os.path.join(ROOT, "profiles", "point-sur-20k.yaml"))
+    return drawn_roads(p.sources["roads"])
+
+
+def test_the_canyon_trails_meet_at_the_footbridge_and_pass_the_cabin_door():
+    from shapely.geometry import LineString
+    bridge, = [r for r in _site("bixby-footbridge.csv") if "BB_Footbridge_01" in r["prefab"]]
+    up, down = [LineString(d["line"]) for d in _drawn() if d["highway"] == "path"]
+    t = np.radians(bridge["yaw"])
+    at = [(bridge["e"] + s * np.sin(t), bridge["n"] + s * np.cos(t)) for s in (5.6, -7.4)]
+    assert down.distance(Point(at[0])) < 1.5 and up.distance(Point(at[1])) < 1.5
+    beach = _site("bixby-beach.csv")
+    assert not any("BB_Footbridge_01" in r["prefab"] or "Shed_02" in r["prefab"] for r in beach)
+    cabin, = [r for r in beach if "House_Wooden_E_1I02" in r["prefab"]]
+    poly = hp.footprint(cabin["prefab"], cabin["e"], cabin["n"], cabin["yaw"], 1)
+    hall, _porch = hp.door_spaces(cabin["prefab"], cabin["e"], cabin["n"], cabin["yaw"])
+    assert 2 < down.distance(poly) < 12 and down.distance(hall) < 8
+    for r in beach:
+        if r is not cabin and not hp.is_structure(r["prefab"]):
+            assert not hall.buffer(-hp.DOOR_CROWN_M).contains(Point(r["e"], r["n"]))
+    # no fern or rock on the planks, the landings or the trail
+    planks = LineString([(bridge["e"] + s * np.sin(t), bridge["n"] + s * np.cos(t)) for s in (6.5, -8)])
+    for r in _site("bixby-footbridge.csv"):
+        if r["prefab"] != bridge["prefab"]:
+            assert min(g.distance(Point(r["e"], r["n"])) for g in (planks, up, down)) > 1.7
+
+
+def test_the_canyon_cabins_are_wooden_and_stand_clear_of_each_other():
+    rows = _site("bixby-canyon-cabins.csv")
+    assert len(rows) == 26
+    polys = [hp.footprint(r["prefab"], r["e"], r["n"], r["yaw"], r["scale"]) for r in rows]
+    for i, r in enumerate(rows):
+        assert r["prefab"] in prefab_sizes.DOORS and hp.has_size(r["prefab"])
+        assert all(k not in r["prefab"] for k in ("Village", "Prefab_2", "Barn", "Metal"))
+        assert all(polys[i].intersection(q).area < 1 for q in polys[:i])
+
+
+def test_two_buildings_in_a_line_cover_one_long_outline():
+    from shapely.geometry import box
+    long = box(0, 0, 32, 10)
+    halves = [{"poly": box(x, 1, x + 9, 9), "structure": True} for x in (1, 14)]
+    assert hp.covered_outlines([long], halves[:1]) == [] and hp.covered_outlines([long], halves) == [0]
+
+
+def test_a_door_in_a_side_wall_keeps_the_ground_on_its_own_side():
+    res = next(k for k in prefab_sizes.DOORS if "House_Wooden_E_1I02" in k)
+    west, porch = hp.door_spaces(res, E0, N0, 0)
+    assert west.centroid.x == pytest.approx(E0 - 4.2, abs=0.01) and west.centroid.y == pytest.approx(N0 + 1.27, abs=0.01)
+    assert porch.centroid.y == pytest.approx(N0 + 5.5, abs=0.01)
 
 
 def test_the_tan_boulders_are_in_the_addon_under_the_names_the_rows_use():

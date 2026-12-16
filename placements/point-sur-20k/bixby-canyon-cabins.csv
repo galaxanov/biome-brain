@@ -1,0 +1,30 @@
+# Wooden cabins and houses along the lane up Bixby Creek's canyon (15 December 2026): docs/bixby-cave.md
+# Each stands on a building outline of the map (it replaces the generated model there) or on a roof NAIP or lidar shows; the models are the game's own, chosen by size and roof.
+# Private homes: nothing here but what the air photo shows, no names or numbers.
+prefab,easting,northing,height,yaw,scale,note
+"{9BE32164370257C3}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_yellow.et",598893.7,4025930.5,ground-0.03,90,1,"first house on the lane: main part, pale metal roof (NAIP)"
+"{B952B23CBCF785AB}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V2.et",598896.2,4025922.7,ground-0.14,90,1,first house: the south wing
+"{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",598941.4,4025825.1,ground-0.19,223,1,"dark red-brown roofs, several wings: the main cabin"
+"{73AEA0148D58F723}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V1.et",598953.6,4025832.8,ground-0.07,320,1,"the wing with the red-brown roof north-east of it, past the mapped outline (NAIP)"
+"{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599017.3,4025772.7,ground+0.02,58,1,"small house by the creek, grey roof"
+"{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",599062.7,4025768.6,ground+0.09,217,1,"grey roof, L shape, two porches"
+"{9562159FDE627B33}Prefabs/Structures/Recreation/Houses/Cottage_E_01/Cottage_E_01.et",599074.6,4025741.6,ground-0.23,51,1,small brown roof inside the ring of garden and drive
+"{1A6F379C9755CB88}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_green.et",599108.5,4025668.1,ground+0.17,227,1,grey-brown roof on the yard by the lane
+"{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",599126.0,4025657.6,ground-0.94,247,1,long cabin on the same yard
+"{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",599135.0,4025581.4,ground+0.10,52,1,large grey roof at the end of the short drive
+"{1FFA94F4319C780D}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V1.et",599146.2,4025575.3,ground-0.20,52,1,"its south-east wing, not in the mapped outline (NAIP and lidar)"
+"{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599184.0,4025594.5,ground-0.08,270,1,"low grey roof under the trees, not mapped (lidar: flat, 4 m high)"
+"{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599196.1,4025575.3,ground+0.03,51,1,"long pale roof: two cabins in one line, the north half"
+"{9BE32164370257C3}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_yellow.et",599203.1,4025565.3,ground+0.12,51,1,long pale roof: the south half
+"{6C54C04A8C567370}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_red.et",599256.1,4025630.3,ground+0.33,316,1,brown roof in the clearing under the Old Coast Road
+"{B3F7E2710AE7762C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V2.et",599265.7,4025639.1,ground+0.97,36,1,its outbuilding
+"{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",599183.9,4025352.7,ground-0.51,112,1,long grey roof: the house
+"{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599175.9,4025337.6,ground+0.29,112,1,long grey roof: the workshop end
+"{9BE32164370257C3}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_yellow.et",599331.3,4025446.4,ground-0.02,102,1,house above the upper lane
+"{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",599269.9,4025266.4,ground-0.81,97,1,dark red-brown roof in a garden
+"{9562159FDE627B33}Prefabs/Structures/Recreation/Houses/Cottage_E_01/Cottage_E_01.et",599282.4,4025201.5,ground-0.86,107,1,brown roof at the edge of a bare yard
+"{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",599444.8,4025298.3,ground-0.72,132,1,grey roof between the creek and the road
+"{1FFA94F4319C780D}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V1.et",599414.4,4025392.3,ground-0.13,138,1,small cabin by the creek
+"{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",599549.3,4025196.4,ground-0.33,119,1,tan roof in the orchard clearing
+"{18B2439FBF6CADFD}Prefabs/Structures/Houses/Farm/FarmHouse_E_1L01/FarmHouse_E_1L01_Wood.et",599498.4,4024619.5,ground-0.15,282,1,large grey roof with a side wing on the upper meadow
+"{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",599494.4,4024751.0,ground,65,1,grey roof by the pond
