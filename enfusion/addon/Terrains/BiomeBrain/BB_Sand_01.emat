@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 0.25 0.215 0.143 1
+ Color 0.23 0.206 0.162 1
  SurfaceProperties "{98A7DA3689C05F5C}Common/Materials/Game/sand.gamemat"
  BCRMap "{366028E90066FC57}Assets/_SharedData/Dirt/ST_Dirt_Sand_BCR.edds"
  NHOMap "{5D2CCDC6AF946FAE}Terrains/Common/Surfaces/Data/Dirt_03_NHO.edds"
@@ -18,8 +18,8 @@ TerrainMaterial {
  NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
  MiddleScaleUV 40
  MiddleNOBlend 0.7
- MiddleNOPower 0.7
- MiddleBCRBlend 1.1
+ MiddleNOPower 0.25
+ MiddleBCRBlend 0.7
  WetnessScale 0.85
  PorosityScale 0.7
  WaterAccumDetail 0.8

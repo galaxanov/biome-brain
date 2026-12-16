@@ -1396,11 +1396,11 @@ map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 `SatMapBlend` and middle texture, but the older, warmer tints and blades,
 `BB_cp_OakGrass_01`: the forest floors were left as they were), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
-ground under low grey-green shrubs), `sand` = `BB_Sand_01` (warm buff, sand
+ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale grey-buff as in the owner's beach photos, sand
 footsteps, nothing growing; the colour is the game's fine sand texture
 `ST_Dirt_Sand`, not `Dirt_03` with its pale pebbles, and only the relief is
 still `Dirt_03`'s, nearly flat), `wet_sand` = `BB_WetSand_01` (the same sand at
-0.6 of its brightness, smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+0.43 of its brightness, smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
 and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
@@ -1468,6 +1468,9 @@ rain and a 600 m base, no lightning. The configs are written by
 `enfusion/tools/make_weather.py`, which holds every number and what it means:
 edit there, run it, then `Update-Atmosphere.ps1` (states, transitions and
 hours are edited in the `BB_WeatherStates_*.conf` files).
+Every world also gets the stock river wetness (`RiverWetness*`: the band fades out
+0.1 m over the water): without it creek banks and boulders are soaked far above the
+water and mirror the sky in white-blue sheets.
 Seen in the game on 14 and 15 December 2026 (3 km Point Sur world, July date;
 shots and numbers in `docs/workbench-tests/ground-and-air.md`, E5-E8): every
 state loads and forces with no log error naming a weather or ocean file. The
