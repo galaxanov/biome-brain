@@ -126,8 +126,10 @@ def shoot(s, p, ang, length, col, size, curve, dense=1.0, bare=0.0):
     return pts
 
 
-def redwood(s, length, width, col, size=.021, gap=.048, dense=1.0, dead=False, hang=0.0):
-    """A flat spray from (0, 0) along +x."""
+def redwood(s, length, width, col, size=.023, gap=.056, dense=1.0, dead=False, hang=0.0, fork=.6):
+    """A flat spray from (0, 0) along +x: slim feathers with sky between them. The gaps
+    are wider than a 40th of the cell, or the game's small mips (and its low opacity
+    threshold) close them and the spray reads as one broad leaf from 30 m on."""
     r = s.r
     main = line((0, 0), r.uniform(-.04, .04), length * .93, 26, r.uniform(-.10, .10), .025, r)
     n = int(length * .86 / gap)
@@ -154,13 +156,13 @@ def redwood(s, length, width, col, size=.021, gap=.048, dense=1.0, dead=False, h
                 if r.random() < .35:
                     shoot(s, q, b + r.choice((-1, 1)) * .7, r.uniform(.03, .07), (.12, .062, .03), size * .8, 0, .6)
             continue
-        k = max(1, int(ln / .038))
-        for j in range(k):                   # the shoots of the side twig
-            u = .18 + .8 * (j + r.uniform(.2, .8)) / k
+        k = int(ln > .15 and r.random() < fork * 2) + int(ln > .26 and r.random() < fork)
+        for j in range(k):                   # a side twig forks once or twice, forwards
+            u = .35 + .45 * (j + r.uniform(.2, .8)) / k
             q, b = along(sub, u)
             sd = 1 if j % 2 else -1
-            m = min(.115, ln * .55) * (1.05 - .6 * u) * r.uniform(.8, 1.2)
-            shoot(s, q, b + sd * r.gauss(.80, .1), max(m, .03), s.tone(col, .10), size, -sd * .3, dense)
+            m = ln * (1 - u) * r.uniform(.6, .95)
+            shoot(s, q, b + sd * r.gauss(.62, .08), max(m, .05), s.tone(col, .10), size, -sd * .35, dense)
         shoot(s, p, ang, ln, s.tone(col, .08), size, -side * .2, dense, bare=.05)
         s.twig(sub, .0019, .0008, (.080, .056, .032))
     if not dead:
@@ -176,9 +178,9 @@ def redwood_sheet(s):
     def at(i):
         return (i % 2) * 1.46 + .03, (i // 2) * .73 + .365
     todo = [("shade_a", lambda: redwood(s, 1.40, .68, SHADE)), ("shade_b", lambda: redwood(s, 1.38, .62, SHADE)),
-            ("shade_c", lambda: redwood(s, 1.40, .70, DEEP, gap=.056)), ("sun_a", lambda: redwood(s, 1.36, .56, SUN, .016)),
-            ("sun_b", lambda: redwood(s, 1.30, .50, SUN, .014, gap=.042)), ("thin", lambda: redwood(s, 1.40, .60, SHADE, gap=.085)),
-            ("dead", lambda: redwood(s, 1.36, .62, SHADE, dead=True)), ("shoot", lambda: redwood(s, 1.25, .40, SUN, .020, gap=.06))]
+            ("shade_c", lambda: redwood(s, 1.40, .70, DEEP, gap=.068)), ("sun_a", lambda: redwood(s, 1.36, .60, SUN, .017)),
+            ("sun_b", lambda: redwood(s, 1.30, .50, SUN, .015, gap=.056)), ("thin", lambda: redwood(s, 1.40, .60, SHADE, gap=.085)),
+            ("dead", lambda: redwood(s, 1.36, .62, SHADE, dead=True)), ("shoot", lambda: redwood(s, 1.25, .40, SUN, .019, gap=.07))]
     cells = {}
     for i, (name, do) in enumerate(todo):
         k = len(s.v)

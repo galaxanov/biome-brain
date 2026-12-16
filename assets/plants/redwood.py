@@ -14,10 +14,10 @@ import plantkit as pk
 
 TAU = math.tau
 FORMS = {  # height, trunk at breast height, first green branch, crown radius, branches, seed
-    "15": dict(h=15.0, d=.30, base=1.2, r=2.1, n=88, seed=3, rise=(-14, 46), tile=.9, spray=(1.25, 1.8)),
-    "34": dict(h=34.0, d=.80, base=9.0, r=3.5, n=138, seed=12, rise=(-30, 42), tile=1.1, spray=(1.7, 2.5)),
-    "40": dict(h=40.0, d=1.05, base=13.0, r=4.0, n=156, seed=5, rise=(-32, 40), tile=1.15, spray=(1.9, 2.8)),
-    "55": dict(h=55.0, d=2.0, base=19.0, r=5.2, n=146, seed=8, rise=(-34, 30), tile=1.3, spray=(2.1, 3.1)),
+    "15": dict(h=15.0, d=.30, base=1.2, r=2.1, n=88, seed=3, rise=(-14, 46), tile=.9, spray=(.85, 1.25)),
+    "34": dict(h=34.0, d=.80, base=9.0, r=3.5, n=138, seed=12, rise=(-30, 42), tile=1.1, spray=(1.15, 1.7)),
+    "40": dict(h=40.0, d=1.05, base=13.0, r=4.0, n=156, seed=5, rise=(-32, 40), tile=1.15, spray=(1.25, 1.85)),
+    "55": dict(h=55.0, d=2.0, base=19.0, r=5.2, n=146, seed=8, rise=(-34, 30), tile=1.3, spray=(1.45, 2.1)),
 }
 NAMES = {"15": "BB_Redwood_15m_01", "34": "BB_Redwood_34m_01", "40": "BB_Redwood_40m_01", "55": "BB_Redwood_55m_01"}
 LODS = 4
@@ -189,7 +189,7 @@ class Redwood:
                                         b=s, rank=.5 + .5 * r.random(), droop=.25))
             return
         lo, hi = self.p["spray"]
-        n = max(2, int(round(ln * 2.9 / lo)))
+        n = max(3, int(round(ln * 6.2 / lo)))
         shade = ["shade_a", "shade_b", "shade_c", "shade_a", "shade_b", "thin"]
         for k in range(n):
             s = .30 + .62 * (k + r.uniform(.25, .75)) / n
@@ -222,7 +222,7 @@ class Redwood:
             path = [b["p"][k] for k in keep]
             pk.tube(m, path, [b["r"] * (1 - .85 * k / 3) for k in keep], [4 if lod == 0 and b["r"] > .06 else 3] * len(path), "bark",
                     [self.wind(q[2], k / 3) for q, k in zip(path, keep)], tile=(.9, 1.8), around=1)
-        share, grow, segs = [(1, 1, 2), (.55, 1.30, 1), (.34, 1.55, 1), (.19, 2.0, 1)][lod]
+        share, grow, segs = [(1, 1, 1), (.72, 1.13, 1), (.27, 1.7, 1), (.085, 2.7, 1)][lod]
         for s in self.sprays:
             if s["rank"] > share and not (s.get("top") and lod < 3):
                 continue
@@ -242,7 +242,7 @@ class Redwood:
                 flat = math.hypot(o[0], o[1]) or 1
                 return (o[0] / flat * .75, o[1] / flat * .75, .62 + .25 * (z / self.h))
             pk.card(m, root, d, side, ln, ln * (.36 if s.get("top") else .5), cells[s["cell"]], "leaf",
-                    lambda t: self.wind(z, s["b"], t), normal, segs=segs, fold=.30, droop=s["droop"], half=lod >= 2)
+                    lambda t: self.wind(z, s["b"], t), normal, segs=segs, fold=.30, droop=s["droop"], half=lod >= 1 or s["rank"] > .5)
         return m
 
     def collider(self):

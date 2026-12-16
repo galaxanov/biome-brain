@@ -83,7 +83,7 @@ def test_levels_and_parts(path):
     tris, info = triangles(path), fbximport.read(path)
     lods = [tris[f"{stem}_LOD{i}"] for i in range(sum("_LOD" in n for n in tris))]
     assert all(b <= .65 * a for a, b in zip(lods, lods[1:])) and lods[-1] <= 400, lods
-    assert lods[0] <= (800 if path not in TREES else 12000)
+    assert lods[0] <= (800 if path not in TREES else 13000)
     for n, q in info["meshes"].items():
         assert all(fbximport.GUID_TAIL.search(m) for m in q["materials"]), q
         assert (q["usage"] == "TreeFireView") == n.startswith("UTM_")
