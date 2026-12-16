@@ -84,6 +84,47 @@ fails when the row and `cave_site.json` disagree.
 
 Stock granite and wood textures only. One entity each, static, not replicated.
 
+## Cliff pieces (not placed yet)
+
+Eleven pieces of sea cliff that the terrain's 2 m cells cannot show: four feet that stand
+in the sand, five faces, two ribs. `Assets/Rocks/BiomeBrain/BixbyCliff_01`, prefabs in
+`Prefabs/Rocks/BiomeBrain/BixbyCliff_01`. All are cut by the same crack planes as the cave:
+beds that slant down to the right, joints across them; some blocks stand out, some are gone.
+
+| Model | Size | Triangles, LOD 0 / 1 / 2 / 3 | Colliders: people / bullets |
+|---|---|---|---|
+| `BB_CliffFoot_01_A` | 9.8 x 4.8 x 5.8 m | 5,000 / 1,800 / 600 / 119 | 500 / 2,200 |
+| `BB_CliffFoot_01_B` | 10.1 x 5.0 x 5.0 m | 4,999 / 1,799 / 600 / 162 | 499 / 2,200 |
+| `BB_CliffFoot_01_C` | 6.2 x 6.1 x 6.5 m | 5,000 / 1,799 / 599 / 119 | 500 / 2,200 |
+| `BB_CliffFoot_01_D` | 11.7 x 7.1 x 3.6 m | 4,499 / 1,600 / 549 / 120 | 499 / 2,199 |
+| `BB_CliffFace_01_A` | 16.5 x 10.1 x 14.7 m | 7,998 / 2,799 / 898 / 533 | 499 / 2,200 |
+| `BB_CliffFace_01_B` | 17.2 x 9.7 x 13.7 m | 7,999 / 2,799 / 898 / 410 | 499 / 2,199 |
+| `BB_CliffFace_01_C` | 9.4 x 7.0 x 9.5 m | 4,999 / 1,800 / 599 / 125 | 500 / 2,199 |
+| `BB_CliffFace_01_D` | 10.0 x 7.0 x 9.4 m | 4,999 / 1,799 / 600 / 135 | 500 / 2,200 |
+| `BB_CliffFace_01_E` | 10.2 x 7.5 x 10.5 m | 4,999 / 1,800 / 599 / 154 | 499 / 2,199 |
+| `BB_CliffFace_01_F` | 6.9 x 10.9 x 15.8 m | 6,999 / 2,499 / 799 / 313 | 500 / 2,200 |
+| `BB_CliffFace_01_G` | 6.8 x 11.9 x 16.9 m | 6,999 / 2,499 / 800 / 118 | 500 / 2,199 |
+
+- **Origin**: on the ground line at the front of the piece, +Z out to sea. It goes 1.2 to 1.5 m
+  under the ground and is open to the hill behind: 64-degree ground for a face (a rib 68,
+  a foot about 72, the washed rib `Foot_01_D` 60).
+- **Placing**: neighbours overlap by 15 to 25 %, turned at most 20 degrees from the cave's
+  yaw (312) so that the beds run on, scale 0.85 to 1.25, never mirrored.
+- **Textures**: two texture sets. The first carries tiling stock rock, the second the piece's
+  own baked maps (normal and occlusion 1024, masks and large colour 512): red mask red-brown
+  earth, green the wet dark foot, blue algae. Colours aimed at (linear albedo): dry rock
+  0.098 0.092 0.078, earth 0.122 0.068 0.041, wet 0.036 0.035 0.031.
+- **Another rock texture**: put its maps and mean colour into `TEX` of
+  `assets/bixby/write_cliffs.py` and its name into `ROCK` and `WET`, run the script. It takes
+  `BB_GreyRock_01` by itself as soon as that texture is in `enfusion/addon`.
+- **Proposed places**: `assets/bixby/proposed-bixby-cliffs.csv`, 13 rows round the cave's
+  headland, read off the heightmap by script. No build reads that folder.
+
+After a change: `blender -b --python assets/bixby/build_cliffs.py -- --out DIR --fbx DIR` (about
+a minute a piece), the `.fbx` into `enfusion/models/Assets/Rocks/BiomeBrain/BixbyCliff_01`,
+`python assets/bixby/write_cliffs.py --from DIR --tif DIR`, and the `.tif` through Workbench
+(`BB_RegisterResource`, `BB_ImportSource`); git takes the `.edds`.
+
 ## The timber models: no hand work
 
 `BB_Footbridge_01` and `BB_DoorStep_01` ship as `.fbx` in `enfusion/models` (the
@@ -155,10 +196,17 @@ exist. The footbridge and the houses up the canyon are.
   the place the owner named (its gate posts are 6 m from it): the spot and the
   turn (275 degrees) were fitted to the shipped ground, so that the west end is
   level with the bank and 0.6 m is free between the stringers and the creek bed. It is
-  made after the owner's photo: grey-violet planks laid crosswise, none alike in width
+  made after the owner's photo: weathered grey-brown planks laid crosswise, none alike in width
   or length, broad boards at the entrance, two square dark posts (the right one chest
-  high). In the photo the stair turns off to the left along the rock; here it goes
-  straight up the bank, where the trail is. The length and each step are fitted to the
+  high). The stair here goes
+  straight up the bank. In the photo it runs along the rock wall, across the bridge's end: from
+  below on the left, past the landing, up to the right, on two stringers with one handrail. That
+  does not fit the shipped ground (2 m cells, 16 December 2026): on the left of the landing
+  the bank lies level with the planks (-0.3 to +0.3 m over 9 m), so there is nothing to go down to
+  and a stair going up would end 0.9 m in the air; on the right it rises 0.8 m in 6 m, so a stair
+  as steep as the one in the photo would hang over it, and the trail is on the other side. A
+  stair slanted up to the left would have the bank about 0.4 m higher at one end of
+  each tread than at the other. It would need a wall and a gully cut into the terrain. The length and each step are fitted to the
   ground at this row (`timber.GROUND`): no step over 0.19 m, the last tread 0.01 to
   0.11 m over the bank. People walk on one unbroken body that runs into the ground at
   both ends, at most 23 degrees steep, within 0.12 m of the wood. Across it the bank rises

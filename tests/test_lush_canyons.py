@@ -315,6 +315,33 @@ def test_a_trail_stays_free_of_trunks_and_logs(tmp_path):
     assert len(near) > 10                                           # and the crowns hang over it
 
 
+def test_ivy_grows_beside_a_foot_trail_only_and_closes_round_the_trunk(tmp_path):
+    """A sleeve is two pieces that turn their corners away from the trunk."""
+    trail = [(188.0, 0.0), (188.0, 400.0)]
+    got = {}
+    for hw in ("path", "track"):
+        (tmp_path / hw).mkdir()
+        b, area = _bundle(tmp_path / hw, roads=[(hw, trail)])
+        got[hw] = CP.place(str(b), area, _zone(b, area), canopy=str(tmp_path / hw / "chm.tif"))[0]
+    assert not [r for r in got["track"] if r["kind"] == "ivy"]
+    ivy = [r for r in got["path"] if r["kind"] == "ivy"]
+    sleeves = [r for r in ivy if r["model"] == "ivy_sleeve"]
+    assert sleeves and len(sleeves) % 2 == 0
+    trunks = [r for r in got["path"] if r["model"] in CP.SLEEVED]
+    n = len(sleeves) // 2
+    for p, q in zip(sleeves[:n], sleeves[n:]):
+        x, z = (p["x"] + q["x"]) / 2, (p["z"] + q["z"]) / 2
+        t = min(trunks, key=lambda r: np.hypot(r["x"] - x, r["z"] - z))
+        assert np.hypot(t["x"] - x, t["z"] - z) < 0.01 and abs(x - 188) < CP.IVY_TRUNK_M + 2
+        assert abs((p["yaw"] - q["yaw"]) % 360 - 180) < 0.01
+        # the trunk stands on the model's -X, +Z side, the block's corner the piece wraps
+        a = np.radians(p["yaw"])
+        dx, dz = x - p["x"], z - p["z"]
+        r_ = 0.9 * CP.SLEEVED[t["model"]] * t["scale"]
+        assert abs(dx * np.cos(a) - dz * np.sin(a) + r_) < 0.01
+        assert abs(dx * np.sin(a) + dz * np.cos(a) - r_) < 0.01
+
+
 def test_trunks_stay_off_a_lane_as_wide_as_the_game_draws_it(tmp_path):
     from biome_brain.roadlayer import surface_half
     lane = (("residential", TRAIL[0][1]),)
@@ -402,7 +429,8 @@ def test_every_model_is_the_games_own_and_every_table_names_one():
         seen |= {r[0] for r in table}
     for table in (CP.REDWOODS, CP.THICKET, CP.SHRUBS, CP.LOGS, CP.OTHER_WOOD, CP.STONES, CP.RIBS, CP.LEDGES):
         seen |= {r[0] for r in table}
-    assert seen == set(CP.MODELS)
+    assert seen | {"ivy_sleeve"} == set(CP.MODELS)
+    assert set(CP.SLEEVED) <= set(CP.MODELS)
     stock = json.load(open(os.path.join(HERE, "stock_resources.json"), encoding="utf-8"))
     for name in CP.PREFABS.values():
         m = re.fullmatch(r"\{([0-9A-F]{16})\}(Prefabs/\S+\.et)", name)

@@ -1,0 +1,57 @@
+MetaFileClass {
+ Name "{9F6466FC95BAC96A}Assets/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{B8EC309FBD0F7622}" {
+     SourceMaterial "BB_CliffFoot_01_A_B1B5B7A1C0DE0310"
+     AssignedMaterial "{B1B5B7A1C0DE0310}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFoot_01_A.emat"
+    }
+    MaterialAssignClass "{7103C10BF96C1A1F}" {
+     SourceMaterial "BB_CliffFoot_01_A_Far_B1B5B7A1C0DE0320"
+     AssignedMaterial "{B1B5B7A1C0DE0320}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFoot_01_A_Far.emat"
+    }
+   }
+   GeometryParams {
+    GeometryParam UTM_BB_CliffFoot_01_A {
+     LayerPreset "Building"
+     SurfaceProperties {
+      "{D745FD8FC67DB26A}"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UTM_BB_CliffFoot_01_A_FireGeo {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{D745FD8FC67DB26A}"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{D5DCC82222810CC5}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{1B47695D437502EB}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{15DC6689B111F80F}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{376DE60D1ABFFC9E}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{3A572DE4E3C54B97}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{5CC6B3F6919B4DA7}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}
