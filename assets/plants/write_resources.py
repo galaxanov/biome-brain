@@ -85,12 +85,13 @@ def bark(tint, colour, normal):
 """
 
 
-def crown(name, thick=.7, sss=.25, length=.075, extra="", base='"{43AE18CB72CB7084}Assets/Vegetation/_Data/crown_base.emat"', spec=.2, sky="0.261 0.275 0.209"):
+def crown(name, thick=.7, sss=.25, length=.075, extra="", base='"{43AE18CB72CB7084}Assets/Vegetation/_Data/crown_base.emat"', spec=.2, sky="0.261 0.275 0.209", tint=None):
     """Leaves: the values of the game's own spruce and alder, without the shading
     boxes those fit to one tree each (ours share a material between sizes). sky: how
-    much of the sky the leaves mirror (SpecularIBL); left out, they turn blue-grey."""
+    much of the sky the leaves mirror (SpecularIBL); left out, they turn blue-grey.
+    tint multiplies the sheet: measured in the game beside the stock twin at noon."""
     return f"""MatPBRTreeCrown : {base} {{
- CastShadow 1
+{f" Color {tint} 1{chr(10)}" if tint else ""} CastShadow 1
  ReceiveShadow 1
  SpecularMul {spec:g}
  SpecularIBL {sky} 1
@@ -110,9 +111,9 @@ def crown(name, thick=.7, sss=.25, length=.075, extra="", base='"{43AE18CB72CB70
 """
 
 
-def far(name):
+def far(name, tint=None):
     return f"""MatPBRTreeCrown {{
- CastShadow 1
+{f" Color {tint} 1{chr(10)}" if tint else ""} CastShadow 1
  ReceiveShadow 1
  SpecularMul 0
  SpecularIBL 0.196 0.196 0.196 1
@@ -141,18 +142,19 @@ FERN = """ WindStiffness 0.5
  GeometryAODistance 0.1
  GeometryAOIntensity 0.2
 """
+ALDER_TINT = "0.5 0.46 0.5"         # an open crown: light shines through nearly every leaf
 # name: (folder, GUID, text). Bark: tint x stock mean = 0.093 0.050 0.032 (redwood), 0.108 0.105 0.081 (alder)
 MATERIALS = {
     "BB_Redwood_Bark_01": ("Redwood_01", "30", bark("0.95 0.5 0.48", "{401FBBBCAA638213}" + BARKS + "tilia_cordata_BCR.edds",
                                                     "{78C7002E7314D08D}" + BARKS + "tilia_cordata_NMO.edds")),
     "BB_Redwood_Spray_01": ("Redwood_01", "31", crown("BB_Redwood_Spray_01")),
     "BB_Redwood_Far_01": ("Redwood_01", "32", far("BB_Redwood_Far_01")),
-    "BB_SwordFern_Frond_01": ("SwordFern_01", "33", crown("BB_SwordFern_Frond_01", thick=.3, sss=.305, length=.005, extra=FERN, spec=.5, sky="0.671 0.708 0.535",
+    "BB_SwordFern_Frond_01": ("SwordFern_01", "33", crown("BB_SwordFern_Frond_01", thick=.3, sss=.2, tint="0.72 0.66 0.72", length=.005, extra=FERN, spec=.5, sky="0.671 0.708 0.535",
                                                           base='"{554A9EE44921BB14}Assets/Clutter/_Data/crown_clutter_base.emat"')),
     "BB_Alder_Bark_01": ("Alder_01", "34", bark("0.92 0.95 1", "{D8EC74585959AF35}" + BARKS + "carpinus_betulus_BCR.edds",
                                                 "{E034CFCA802EFDAB}" + BARKS + "carpinus_betulus_NMO.edds")),
-    "BB_Alder_Leaf_01": ("Alder_01", "35", crown("BB_Alder_Leaf_01", sss=.471, length=.1, spec=.5, sky="0.433 0.456 0.346")),
-    "BB_Alder_Far_01": ("Alder_01", "36", far("BB_Alder_Far_01")),
+    "BB_Alder_Leaf_01": ("Alder_01", "35", crown("BB_Alder_Leaf_01", sss=.22, tint=ALDER_TINT, length=.1, spec=.5, sky="0.433 0.456 0.346")),
+    "BB_Alder_Far_01": ("Alder_01", "36", far("BB_Alder_Far_01", ALDER_TINT)),
 }
 # name: (folder, number of its model 065x and prefab 066x, parent prefab, height of the leaves, level factors)
 CONIFER, LEAFY = "{DFC775FB2F47DF2D}Prefabs/Vegetation/Tree/Tree_Coniferous_Base.et", "{8146D5DE15931232}Prefabs/Vegetation/Tree/Tree_Leafy_Base.et"
