@@ -699,13 +699,29 @@ def test_the_canyon_trails_meet_at_the_footbridge_and_pass_the_cabin_door():
 
 
 def test_the_canyon_cabins_are_wooden_and_stand_clear_of_each_other():
-    rows = _site("bixby-canyon-cabins.csv")
+    rows = [r for r in _site("bixby-canyon-cabins.csv") if "BB_DoorStep_01" not in r["prefab"]]
     assert len(rows) == 26
     polys = [hp.footprint(r["prefab"], r["e"], r["n"], r["yaw"], r["scale"]) for r in rows]
     for i, r in enumerate(rows):
         assert r["prefab"] in prefab_sizes.DOORS and hp.has_size(r["prefab"])
         assert all(k not in r["prefab"] for k in ("Village", "Prefab_2", "Barn", "Metal"))
         assert all(polys[i].intersection(q).area < 1 for q in polys[:i])
+
+
+def test_the_plank_steps_lie_before_a_hall_door():
+    """Whole boards, along the landing (its edge is 4.39 m west of the pivot), not in it."""
+    n = 0
+    for site in ("bixby-beach.csv", "bixby-canyon-cabins.csv"):
+        rows = _site(site)
+        houses = [r for r in rows if "House_Wooden_E_1I02" in r["prefab"]]
+        for r in (r for r in rows if "BB_DoorStep_01" in r["prefab"]):
+            h = min(houses, key=lambda h: np.hypot(h["e"] - r["e"], h["n"] - r["n"]))
+            t, de, dn = np.radians(h["yaw"]), r["e"] - h["e"], r["n"] - h["n"]
+            x, z = de * np.cos(t) - dn * np.sin(t), de * np.sin(t) + dn * np.cos(t)
+            assert z == pytest.approx(1.27, abs=0.05) and (h["yaw"] - r["yaw"]) % 360 == 90
+            assert min(abs(x + 4.63), abs(x + 5.05)) < 0.05
+            n += 1
+    assert n == 4
 
 
 def test_two_buildings_in_a_line_cover_one_long_outline():

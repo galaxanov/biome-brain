@@ -8,10 +8,13 @@ prefab,easting,northing,height,yaw,scale,note
 "{73AEA0148D58F723}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_02/FishermanShed_02_V1.et",598953.6,4025832.8,ground-0.07,320,1,"the wing with the red-brown roof north-east of it, past the mapped outline (NAIP)"
 "{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599017.3,4025772.7,ground+0.02,58,1,"small house by the creek, grey roof"
 "{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",599062.7,4025768.6,ground+0.09,217,1,"grey roof, L shape, two porches"
+"{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et",599065.63,4025764.80,ground+0.11,127,1,"plank step before the landing of the hall door"
 "{9562159FDE627B33}Prefabs/Structures/Recreation/Houses/Cottage_E_01/Cottage_E_01.et",599074.6,4025741.6,ground-0.23,51,1,small brown roof inside the ring of garden and drive
 "{1A6F379C9755CB88}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_green.et",599108.5,4025668.1,ground+0.17,227,1,grey-brown roof on the yard by the lane
 "{C212C8AC6001F002}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I01/House_Wooden_E_1I01.et",599126.0,4025657.6,ground-0.94,247,1,long cabin on the same yard
 "{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",599135.0,4025581.4,ground+0.10,52,1,large grey roof at the end of the short drive
+"{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et",599133.15,4025585.83,ground+0.31,322,1,"plank step before the landing of the hall door"
+"{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et",599132.89,4025586.16,ground+0.16,322,1,lower plank step before it
 "{1FFA94F4319C780D}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_01/FishermanShed_01_V1.et",599146.2,4025575.3,ground-0.20,52,1,"its south-east wing, not in the mapped outline (NAIP and lidar)"
 "{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599184.0,4025594.5,ground-0.08,270,1,"low grey roof under the trees, not mapped (lidar: flat, 4 m high)"
 "{C04429E5BE065E0C}Prefabs/Structures/Infrastructure/Naval/Sheds/FishermanShed_03/FishermanShed_E_03_weathered.et",599196.1,4025575.3,ground+0.03,51,1,"long pale roof: two cabins in one line, the north half"
