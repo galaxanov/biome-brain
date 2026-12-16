@@ -296,7 +296,9 @@ MEASURED = {
     "{B1B5B7A1C0DE00A3}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_03.et":
         (2.65, 3.8, -0.04, 0.41, 2.01),
     "{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et":
-        (1.81, 13.2, 0.0, -0.95, 4.1),
+        (2.04, 13.36, 0.0, -0.89, 4.31),
+    "{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et":
+        (1.8, 0.42, 0.01, 0.0, 0.43),
 }
 
 # The outside doors of a building placed by hand: (x, z) of the doorway's middle in

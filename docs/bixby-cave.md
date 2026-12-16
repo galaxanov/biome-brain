@@ -11,7 +11,7 @@ file is a stock prefab.
 | `enfusion/notches/BB_SeaCave_01.json` | the cave's cut, in the model's own metres |
 | `assets/bixby/cave_fit.py`, `cave_site.json` | the cliff the cave is shaped to, read off the heightmap |
 | `assets/bixby/build_cave.py`, `rockform.py` | the cave and the three beach rocks |
-| `assets/bixby/build_footbridge.py` | the plank footbridge |
+| `assets/bixby/timber.py`, `build_footbridge.py` | the plank footbridge and the plank step of the cabin: the shapes, and Blender's part |
 | `assets/bixby/write_cave.py` | their materials, prefabs and `.meta` in `enfusion/addon` |
 
 ## How a cave fits a height field
@@ -79,25 +79,39 @@ fails when the row and `cave_site.json` disagree.
 |---|---|---|---|
 | `BB_SeaCave_01` | mouth about 6 m wide, 3.6 m high; 9.9 m deep; up to 4.2 m high inside, 1.75 m at the back | 20,000 / 7,000 / 2,400 / 900 | 3,000 / 6,000 |
 | `BB_BeachRock_01_A`, `_B`, `_C` | 1.9 to 2.5 m high with the foot | 1,900-2,600 / 660-910 / 230-310 / 80-120 | 285-390 / 570-780 |
-| `BB_Footbridge_01` | 10.8 m span, 1.1 m wide, no rails; seven steps with one handrail on the south bank | 420 / 420 / 312 / 168 | under 400 |
+| `BB_Footbridge_01` | 10.2 m of planks, 1.3 m walked width, no rails; seven steps with two handrails up the east bank | 1,080 / 900 / 350 / 200 | 212 / 420 |
+| `BB_DoorStep_01` | 1.8 x 0.4 m, 0.43 m deep (0.2 m over the ground) | 48 / 40 | 12 / 48 |
 
 Stock granite and wood textures only. One entity each, static, not replicated.
 
-## Workbench, in order
+## The timber models: no hand work
+
+`BB_Footbridge_01` and `BB_DoorStep_01` ship as `.fbx` in `enfusion/models` (the
+folders they have in the addon), their `.xob.meta` in `enfusion/addon`.
+`Build-EnfusionMap.ps1` has Workbench make both `.xob` in every build, before the world
+opens (`OwnModels.ps1`: "making Biome Brain's own models"; a `WARNING:` line when one
+fails, the model already in the addon then stays). The rows count as ready without the
+`.xob` (`notches.ready`). The `BB_Footbridge_01.xob` in this checkout is the first,
+plainer bridge: the build overwrites the addon's copy of it. Not yet run in Workbench.
+Start that first build with Workbench closed, so it reads the new `.meta` (two materials).
+
+After a change to `timber.py`: `blender -b --python assets/bixby/build_footbridge.py --
+--fbx enfusion/models/Assets/Structures/BiomeBrain/Footbridge_01`, then
+`python assets/bixby/write_cave.py`, and the sizes it prints into `prefab_sizes.MEASURED`.
+
+## Workbench, in order (the cave and the rocks)
 
 Not done yet.
 
 1. Copy `enfusion/addon/*` into the test addon. Copy the FBX files:
    `BB_SeaCave_01` and `BB_BeachRock_01_*` to
-   `Assets/Rocks/BiomeBrain/BixbyCave_01`, `BB_Footbridge_01` to
-   `Assets/Structures/BiomeBrain/Footbridge_01`.
+   `Assets/Rocks/BiomeBrain/BixbyCave_01`.
 2. Open the addon (`Start-Workbench.ps1 -Gproj <addon>/addon.gproj -Module
    ResourceManager -Wait`), then
-   `biome-brain import-fbx <addon>/Assets/Rocks/BiomeBrain/BixbyCave_01/*.fbx
-   <addon>/Assets/Structures/BiomeBrain/Footbridge_01/*.fbx`.
+   `biome-brain import-fbx <addon>/Assets/Rocks/BiomeBrain/BixbyCave_01/*.fbx`.
 3. Copy each new `.xob` and `.xob.meta` back to the same folder in this
    checkout's `enfusion/addon` and run `python assets/bixby/write_cave.py`. It
-   puts the models' GUIDs into the prefabs and must print `True` for all five.
+   puts the models' GUIDs into the prefabs and must print `True` for all.
    That turns the models and the notch on.
 4. Export the map **again** (`run ... --features --objects`, or `bundle-full`): the notch is
    cut into the heights, so a re-pick is not enough. The log must say
@@ -128,7 +142,9 @@ exist. The footbridge and the houses up the canyon are.
   N 4025774, ground 8.5 to 9.2 m, 1.6 m above the creek bed. The hall door looks
   to the trail and the creek (110 degrees); the ground before it stays free
   (`prefab_sizes.DOORS`, `handplaced.door_spaces`). The foundation reaches 4.6 m
-  under the floor, so no side is open. Table, firewood and chopping block are
+  under the floor, so no side is open. A plank step (`BB_DoorStep_01`) lies before the
+  hall door's landing, which was 0.4 m up: now two steps of 0.19 m. The porch and the
+  landing's ends have the house's own stairs. Table, firewood and chopping block are
   beside the door.
 - **Boulders of the turnout** (`bixby-bridge-viewpoint.csv`): the stock granite
   beach stones in pale tan (`BB_TanBoulder_01` to `_03`, `assets/bixby/
@@ -137,8 +153,14 @@ exist. The footbridge and the houses up the canyon are.
 - **Footbridge**: `BB_Footbridge_01`, middle at E 598695.5, N 4025879.5, 8 m from
   the place the owner named (its gate posts are 6 m from it): the spot and the
   turn (275 degrees) were fitted to the shipped ground, so that the west end is
-  level with the bank, the steps end 0.4 m over the ground of the east bank, and
-  0.7 m is free between the stringers and the creek bed. Across it the bank rises
+  level with the bank and 0.6 m is free between the stringers and the creek bed. It is
+  made after the owner's photo: grey-violet planks laid crosswise, none alike in width
+  or length, broad boards at the entrance, two square dark posts (the right one chest
+  high). In the photo the stair turns off to the left along the rock; here it goes
+  straight up the bank, where the trail is. The length and each step are fitted to the
+  ground at this row (`timber.GROUND`): no step over 0.19 m, the last tread 0.01 to
+  0.11 m over the bank. People walk on one unbroken body that runs into the ground at
+  both ends, at most 23 degrees steep, within 0.12 m of the wood. Across it the bank rises
   at 40 degrees; two game granite rocks are sunk in it as the steep face of the
   owner's photo, with ferns on both sides, more on the left.
 - **Creek trail**: OSM has none. `sources.roads.drawn` in `point-sur-20k.yaml` has

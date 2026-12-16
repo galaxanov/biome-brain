@@ -2,7 +2,7 @@
 # The place is the owner's, good to a few metres; the spot and the turn are fitted to the creek and its banks. The trails to both its ends: sources.roads.drawn in the profile.
 # Looking across (east): the rock face straight ahead, ferns mostly on the left, as in the owner's photo.
 prefab,easting,northing,height,yaw,scale,note
-"{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et",598695.5,4025879.5,ground+0.91,275,1,"plank footbridge over the creek at the place the owner named (within 9 m): gate posts on the west bank, the steps climb the east bank towards the steep wall"
+"{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et",598695.5,4025879.5,ground+0.91,275,1,"plank footbridge over the creek at the place the owner named (within 9 m): the dark posts of the entrance on the west bank, the steps climb the east bank towards the steep wall; its length and steps are fitted to the ground here (assets/bixby/timber.py)"
 "{2BBA69F7F0BCD76E}Prefabs/Rocks/Granite/GraniteRock_01_Forest.et",598711.4,4025878,ground-5.70,185,0.8,"rock face behind the footbridge steps, sunk in the bank"
 "{2BBA69F7F0BCD76E}Prefabs/Rocks/Granite/GraniteRock_01_Forest.et",598711,4025887,ground-3.61,275,0.75,"rock face behind the footbridge steps, sunk in the bank"
 "{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598692.6,4025882.9,ground,19,1.81,fern beside the footbridge
