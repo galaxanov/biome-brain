@@ -2,6 +2,7 @@ MatPBRTreeCrown {
  CastShadow 1
  ReceiveShadow 1
  SpecularMul 0
+ SpecularIBL 0.196 0.196 0.196 1
  WetnessScale 0
  PorosityScale 0
  DielectricReflectance 0.02

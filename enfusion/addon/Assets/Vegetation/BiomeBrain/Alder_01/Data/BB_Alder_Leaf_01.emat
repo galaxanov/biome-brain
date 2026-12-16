@@ -2,6 +2,7 @@ MatPBRTreeCrown : "{43AE18CB72CB7084}Assets/Vegetation/_Data/crown_base.emat" {
  CastShadow 1
  ReceiveShadow 1
  SpecularMul 0.5
+ SpecularIBL 0.433 0.456 0.346 1
  DielectricReflectance 0.02
  GlobalAOPower 0.65
  BCRMap "{B1B5B7A1C0DE0649}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Leaf_01_BCR.edds"
