@@ -1,0 +1,7 @@
+MatPBRTreeCrown : "{B1B5B7A1C0DE0631}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01.emat" {
+ GeometryAOCenter 0 36 0
+ GeometryAOHeight 19
+ GeometryAOWidth 4.4
+ GeometryAOOffset 0.8
+ GeometryAOIntensity 1
+}

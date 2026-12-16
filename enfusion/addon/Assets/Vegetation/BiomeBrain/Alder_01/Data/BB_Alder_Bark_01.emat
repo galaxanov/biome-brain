@@ -1,0 +1,13 @@
+MatPBRTreeTrunk : "{A68AAB1ACF2741E8}Assets/Vegetation/_Data/trunk_base.emat" {
+ Color 0.92 0.95 1 1
+ CastShadow 1
+ ReceiveShadow 1
+ SpecularMul 0.5
+ DielectricReflectance 0.02
+ GlobalAOPower 0.65
+ BCRMap "{D8EC74585959AF35}Assets/Vegetation/_Barks/bark_carpinus_betulus_BCR.edds"
+ NormalPower 1.5
+ NTCMap "{E034CFCA802EFDAB}Assets/Vegetation/_Barks/bark_carpinus_betulus_NMO.edds"
+ WindSmoothness 1
+ WindObjectScale 0.8
+}

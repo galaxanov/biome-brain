@@ -1,0 +1,21 @@
+MatPBRTreeCrown {
+ Color 0.68 0.6 0.46 1
+ CastShadow 1
+ ReceiveShadow 1
+ SpecularMul 0
+ SpecularIBL 0.196 0.196 0.196 1
+ WetnessScale 0
+ PorosityScale 0
+ DielectricReflectance 0.02
+ BCRMap "{B1B5B7A1C0DE064C}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Far_01_BCR.edds"
+ OpacityMap "{B1B5B7A1C0DE064E}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Far_01_A.edds"
+ NTCMap "{B1B5B7A1C0DE064D}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Far_01_NTC.edds"
+ WindSmoothness 1
+ WindObjectScale 0.8
+ GeometryAOIntensity 0
+ NormalsToCamera 1
+ ThicknessScale 0.4
+ SSSBackScattering 0.05
+ SSSColor 0.157 0.157 0.157 1
+ SSSColorMultiply 1
+}

@@ -1,0 +1,21 @@
+MatPBRTreeCrown : "{43AE18CB72CB7084}Assets/Vegetation/_Data/crown_base.emat" {
+ CastShadow 1
+ ReceiveShadow 1
+ SpecularMul 0.2
+ SpecularIBL 0.261 0.275 0.209 1
+ DielectricReflectance 0.02
+ GlobalAOPower 0.65
+ BCRMap "{B1B5B7A1C0DE0640}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01_BCR.edds"
+ OpacityMap "{B1B5B7A1C0DE0642}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01_A.edds"
+ NTCMap "{B1B5B7A1C0DE0641}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01_NTC.edds"
+ NormalPower 1.5
+ WindSmoothness 1
+ WindLocalBranchLength 0.075
+ WindObjectScale 0.8
+ FadeFaces 0.3
+ ThicknessScale 0.7
+ SSSIndirectionIntensity 0.9
+ SSSBackScattering 0.05
+ SSSColor 0.25 0.25 0.25 1
+ SSSColorMultiply 1
+}

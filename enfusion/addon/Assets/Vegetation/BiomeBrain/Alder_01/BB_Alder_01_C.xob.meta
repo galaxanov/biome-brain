@@ -1,0 +1,53 @@
+MetaFileClass {
+ Name "{B1B5B7A1C0DE0655}Assets/Vegetation/BiomeBrain/Alder_01/BB_Alder_01_C.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{97382278F0C2EB8C}" {
+     SourceMaterial "BB_Alder_Bark_01_B1B5B7A1C0DE0634"
+     AssignedMaterial "{B1B5B7A1C0DE0634}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Bark_01.emat"
+    }
+    MaterialAssignClass "{2F7FFAB2B0CA403C}" {
+     SourceMaterial "BB_Alder_Crown_01_C_B1B5B7A1C0DE063C"
+     AssignedMaterial "{B1B5B7A1C0DE063C}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Crown_01_C.emat"
+    }
+    MaterialAssignClass "{C261890CD436F6DB}" {
+     SourceMaterial "BB_Alder_Far_01_B1B5B7A1C0DE0636"
+     AssignedMaterial "{B1B5B7A1C0DE0636}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Far_01.emat"
+    }
+   }
+   GeometryParams {
+    GeometryParam UTM_BB_Alder_01_C {
+     LayerPreset "TreeFireView"
+     SurfaceProperties {
+      "{4B22746945A2EF7C}Common/Materials/Game/Tree/tree_alnus_glutinosa.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{C39B9187ADB8B64A}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{A795A5EE193BD358}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{01B3E3A25D9B1148}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{17B54C3EE30BE122}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{6123972D67B9B2D9}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{D2B9CEA20568005C}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}
