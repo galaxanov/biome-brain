@@ -161,7 +161,7 @@ def frond(mesh, path, side, width, cell, mat, wind, normal, fold=.3):
     pts, uvs, w = [], [], []
     for i in range(n + 1):
         near = (x >= run[max(i - 1, 0)]) & (x <= run[min(i + 1, n)])
-        e = float(np.mean(np.sort(half[near])[-max(1, near.sum() // 2):])) if 0 < i < n else (.10 if i == 0 else .06)
+        e = float(np.mean(np.sort(half[near])[-max(1, near.sum() // 2):])) if 0 < i < n else .30 if n == 1 else (.10 if i == 0 else .06)
         s = unit(side - t[i] * np.dot(side, t[i]))
         up = np.cross(s, t[i])
         up = up if up[2] >= 0 or abs(up[2]) < .05 else -up

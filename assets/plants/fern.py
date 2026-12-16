@@ -12,7 +12,7 @@ import plantkit as pk
 
 TAU = math.tau
 #        frond length, green fronds, dead fronds, seed: height about .45, .75 and 1.1 m
-FORMS = {"S": (.62, 13, 2, 2), "M": (.98, 19, 4, 4), "L": (1.42, 26, 5, 9)}
+FORMS = {"S": (.62, 15, 2, 2), "M": (.98, 22, 4, 4), "L": (1.42, 31, 6, 9)}
 NAMES = {k: f"BB_SwordFern_{k}_01" for k in FORMS}
 LODS = 4
 
@@ -37,10 +37,11 @@ class Fern:
 
     def build(self, lod, cells):
         m = pk.Mesh()
-        share, segs, grow = [(1, 5, 1), (.80, 3, 1.12), (.50, 2, 1.45), (.26, 1, 2.0)][lod]
-        for f in self.fronds:
-            if f["rank"] > share:
-                continue
+        share, segs, grow = [(1, 5, 1), (.80, 3, 1.12), (.48, 2, 1.4), (.24, 1, 1.9)][lod]
+        # evenly round the plant, so that no side goes bald with distance
+        ring = sorted((f for f in self.fronds if lod < 2 or f["cell"] != "dead"), key=lambda f: f["a"] % TAU)
+        n = max(5, round(share * len(self.fronds)))
+        for f in [ring[int(i * len(ring) / n)] for i in range(min(n, len(ring)))]:
             c, s = math.cos(f["a"]), math.sin(f["a"])
             out = np.array((c, s, 0))
             side = np.array((-s, c, 0)) * math.cos(f["twist"]) + np.array((0, 0, 1)) * math.sin(f["twist"])
@@ -59,6 +60,6 @@ class Fern:
                 d = pk.unit(np.asarray(q) - mid)
                 return d * .7 + np.array((0, 0, .75))
             cell = dict(cells[f["cell"]])
-            pk.frond(m, path, side, f["len"] * .2 * min(grow, 1.6), cell, "leaf",
+            pk.frond(m, path, side, f["len"] * .2 * grow, cell, "leaf",
                      lambda t: (max(0.0, t) ** 1.5, t, t), normal, fold=.34)
         return m

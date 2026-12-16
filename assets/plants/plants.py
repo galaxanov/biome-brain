@@ -4,7 +4,7 @@
 
 <work folder> holds what sheets.py and pack.py made. --bake photographs each tree
 for its far level (then run pack.py on the result and this again with --fbx),
---look renders pictures of the models for ourselves.
+--look and --grove render pictures of the models for ourselves.
 """
 import json
 import math
@@ -32,6 +32,8 @@ FERN = {"leaf": f"BB_SwordFern_Frond_01_{G}33"}
 WIND = None
 FAR_CELL = {"redwood_far": (256, 1024), "alder_far": (512, 512)}       # of a 2048 x 2048 sheet
 
+REDWOOD_CELLS = {"15": (0, 1, 2), "40": (3, 4, 5), "55": (6, 7, 8), "34": (10, 11, 12)}
+
 
 def cells(work, name):
     with open(os.path.join(work, f"{name}_cells.json")) as f:
@@ -43,7 +45,7 @@ def trees(work):
     for i, form in enumerate(redwood.FORMS):
         t = redwood.Redwood(form)
         yield dict(name=redwood.NAMES[form], folder="Redwood_01", mats=REDWOOD, sheet="redwood", bark="bark_tilia_cordata", tint=(.95, .50, .48),
-                   flat=(.093, .050, .032), h=t.h, half=t.p["r"] * 1.3, far=[(256 * (k % 8), 1024 * (k // 8)) for k in range(i * 3, i * 3 + 3)],
+                   flat=(.093, .050, .032), h=t.h, half=t.p["r"] * 1.3, far=[(256 * (k % 8), 1024 * (k // 8)) for k in REDWOOD_CELLS[form]],
                    top=(256, 1024 + 256 * i, 256), atlas="redwood_far", build=lambda lod, t=t: t.build(lod, c), lods=redwood.LODS,
                    collider=t.collider, usage="TreeFireView")
     c = cells(work, "alder")
@@ -120,9 +122,11 @@ if __name__ == "__main__":
     if "--fbx" in args:
         for t, coll, _o in made:
             pk.export(coll, os.path.join(MODELS, t["folder"], t["name"] + ".fbx"))
-    if "--look" in args or "--bake" in args:
+    if {"--look", "--bake", "--grove"} & set(args):
         import studio
         if "--bake" in args:
             studio.bake(made, work, FAR_CELL)
         if "--look" in args:
             studio.look(made, work)
+        if "--grove" in args:
+            studio.grove(made, work)

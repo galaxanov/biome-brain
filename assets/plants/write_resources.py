@@ -4,8 +4,9 @@ prefabs, ground cover configs and the .meta files of these, of the textures
 
     python assets/plants/write_resources.py
 
-The .tif textures are Workbench's input and are not in git: pack.py writes them
-beside their .meta, Workbench makes the .edds.
+The .tif textures are Workbench's input and are not in git: make.sh puts them beside
+the models (enfusion/models, the same folders as in the addon), Workbench makes the
+.edds in the addon, beside their .meta here.
 """
 import os
 import sys
@@ -152,7 +153,7 @@ MATERIALS = {
 }
 # name: (folder, number of its model 065x and prefab 066x, parent prefab, height of the leaves, level factors)
 CONIFER, LEAFY = "{DFC775FB2F47DF2D}Prefabs/Vegetation/Tree/Tree_Coniferous_Base.et", "{8146D5DE15931232}Prefabs/Vegetation/Tree/Tree_Leafy_Base.et"
-TREES = {"BB_Redwood_15m_01": ("Redwood_01", 0, CONIFER, 2), "BB_Redwood_40m_01": ("Redwood_01", 1, CONIFER, 13),
+TREES = {"BB_Redwood_15m_01": ("Redwood_01", 0, CONIFER, 2), "BB_Redwood_40m_01": ("Redwood_01", 1, CONIFER, 13), "BB_Redwood_34m_01": ("Redwood_01", "A", CONIFER, 9),
          "BB_Redwood_55m_01": ("Redwood_01", 2, CONIFER, 19), "BB_Alder_01_A": ("Alder_01", 3, LEAFY, 7), "BB_Alder_01_B": ("Alder_01", 4, LEAFY, 5),
          "BB_Alder_01_C": ("Alder_01", 5, LEAFY, 9), "BB_Alder_01_D": ("Alder_01", 6, LEAFY, 11)}
 LOD_FACTORS = "350 30 6 8 1"                        # the game's own 3s spruce, which has five levels as ours

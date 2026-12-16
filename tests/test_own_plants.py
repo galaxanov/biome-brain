@@ -83,7 +83,7 @@ def test_levels_and_parts(path):
     tris, info = triangles(path), fbximport.read(path)
     lods = [tris[f"{stem}_LOD{i}"] for i in range(sum("_LOD" in n for n in tris))]
     assert all(b <= .65 * a for a, b in zip(lods, lods[1:])) and lods[-1] <= 400, lods
-    assert lods[0] <= (700 if path not in TREES else 12000)
+    assert lods[0] <= (800 if path not in TREES else 12000)
     for n, q in info["meshes"].items():
         assert all(fbximport.GUID_TAIL.search(m) for m in q["materials"]), q
         assert (q["usage"] == "TreeFireView") == n.startswith("UTM_")
@@ -91,5 +91,5 @@ def test_levels_and_parts(path):
     assert os.path.exists(os.path.join(ADDON, OWN, os.path.basename(os.path.dirname(path)), stem + ".xob.meta"))
 
 
-def test_all_ten_are_there():
-    assert len(FBX) == 10 and len(TREES) == 7
+def test_all_are_there():
+    assert len(FBX) == 11 and len(TREES) == 8

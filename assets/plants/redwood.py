@@ -1,4 +1,4 @@
-"""Coast redwoods (Sequoia sempervirens) of 15, 40 and 55 m, made from measures:
+"""Coast redwoods (Sequoia sempervirens) of 15, 34, 40 and 55 m, made from measures:
 trunk, crown share and habit from USFS Silvics and conifers.org, crown width from
 NC State, the tallest in Big Sur about 61 m (UC Press).
 
@@ -15,10 +15,11 @@ import plantkit as pk
 TAU = math.tau
 FORMS = {  # height, trunk at breast height, first green branch, crown radius, branches, seed
     "15": dict(h=15.0, d=.30, base=1.2, r=2.1, n=88, seed=3, rise=(-14, 46), tile=.9, spray=(1.25, 1.8)),
+    "34": dict(h=34.0, d=.80, base=9.0, r=3.5, n=138, seed=12, rise=(-30, 42), tile=1.1, spray=(1.7, 2.5)),
     "40": dict(h=40.0, d=1.05, base=13.0, r=4.0, n=156, seed=5, rise=(-32, 40), tile=1.15, spray=(1.9, 2.8)),
     "55": dict(h=55.0, d=2.0, base=19.0, r=5.2, n=146, seed=8, rise=(-34, 30), tile=1.3, spray=(2.1, 3.1)),
 }
-NAMES = {"15": "BB_Redwood_15m_01", "40": "BB_Redwood_40m_01", "55": "BB_Redwood_55m_01"}
+NAMES = {"15": "BB_Redwood_15m_01", "34": "BB_Redwood_34m_01", "40": "BB_Redwood_40m_01", "55": "BB_Redwood_55m_01"}
 LODS = 4
 
 
@@ -42,8 +43,8 @@ class Redwood:
         self.p = p = FORMS[form]
         self.rng = r = random.Random(p["seed"])
         self.h, self.d, self.old = p["h"], p["d"], form == "55"
-        self.f = flutes(r, {"15": 6, "40": 9, "55": 12}[form])
-        self.roots = flutes(r, {"15": 4, "40": 6, "55": 7}[form])
+        self.f = flutes(r, {"15": 6, "34": 8, "40": 9, "55": 12}[form])
+        self.roots = flutes(r, {"15": 4, "34": 5, "40": 6, "55": 7}[form])
         self.burls = [(r.uniform(0, TAU), r.uniform(.3, 1.9), r.uniform(.10, .2)) for _ in range(0 if form == "15" else 3)]
         self.lean = (r.uniform(-1, 1) * .006 * self.h, r.uniform(-1, 1) * .006 * self.h)
         self.bend = r.uniform(0, TAU)
@@ -87,7 +88,7 @@ class Redwood:
         if lod == 0:
             zs = [-.5, 0, .18, .45, .8, 1.2, 1.7, 2.4, 3.4, 5] if self.d > .5 else [-.4, 0, .15, .4, .9, 1.8, 3]
             zs += list(np.linspace(zs[-1], z1, 13 if self.d > .5 else 8)[1:])
-            big = {"15": 14, "40": 34, "55": 44}[self.form]
+            big = {"15": 14, "34": 30, "40": 34, "55": 44}[self.form]
             sides = [big if z < 2 else int(big * .72) if z < 6 else max(8, int(big * .42)) if z < self.p["base"] else 8 if z < z1 * .8 else 5 for z in zs]
         else:
             n = (0, 9, 6, 4)[lod]
@@ -126,7 +127,7 @@ class Redwood:
 
     def skeleton(self):
         r, p = self.rng, self.p
-        self.form = {15: "15", 40: "40", 55: "55"}[int(self.h)]
+        self.form = str(int(self.h))
         base, self.limbs, self.sprays = p["base"], [], []
         gap = [(r.uniform(base, self.h * .9), r.uniform(0, TAU)) for _ in range(5)]
         turn, i = r.uniform(0, TAU), 0
