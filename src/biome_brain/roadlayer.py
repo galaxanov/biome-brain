@@ -1576,7 +1576,12 @@ def write_roads_layer(roads_gdf, area: TerrainArea, dem: np.ndarray, out_path: s
             else:
                 report["counts"]["roads"] += 1
 
+    at_deck = [list(d["flush"]) for d in drawn]          # so far only the ends at a deck
     flush_ends(drawn)
+    for d, ends in zip(drawn, at_deck):
+        for k, on in zip((0, -1), ends):
+            if on:
+                d["pts"] = planner.lap(d["pts"], k)
     entities = []
     for d in drawn:
         here = "+".join(k for k, on in zip(("start", "end"), d["flush"]) if on)

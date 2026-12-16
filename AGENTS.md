@@ -823,7 +823,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    over, or where a paved side road stops on another road's asphalt carries
    `| flush: start|end|start+end |` in its `roads.layer` line
    (`roadlayer.flush_ends`): the import gives that end no end piece, so the
-   asphalt runs up to it instead of fading out over its last 4 m. Road-bed
+   asphalt runs up to it instead of fading out over its last 4 m. At a deck the
+   road's last point lies 0.25 m past the joint (`bridges.DECK_LAP_M`), under
+   the deck's edge: edge to edge, a dark line of dirt showed. Road-bed
    paint stays under a deck's ends where the ground is less than 2 m below
    (`bridges.UNDER_CLEAR_M`), or plants stand through the deck.
    **Bridges over rivers** get a deck whatever the drop: a way mapped as a

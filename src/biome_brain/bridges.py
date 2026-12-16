@@ -103,6 +103,7 @@ SEAT_HALF_M = 3.0             # ... the middle of the ground this far to each si
 SEAT_MAX_GRADE = 0.15         # ... carried on to the deck; a steeper one is a slope, not a road: no deck
 APPROACH_FLAT_M, APPROACH_M = 8.0, 20.0     # graded whole / faded out, behind a deck
 APPROACH_HALF_M, APPROACH_FADE_M = 6.0, 3.0 # ... and to each side
+DECK_LAP_M = 0.25             # the asphalt goes on this far under the deck's edge (lap)
 MEET_M = 15.0                 # a road's end comes to the deck's height over this length
 BEND_DROP_M = 0.01            # every second piece on a bend: no two decks in one plane
 BANK_M = 8.0                  # ground over the deck this near its line is cut ...
@@ -819,6 +820,21 @@ class Planner:
                   for deck in self.decks for e in (deck["line"][0], deck["line"][-1]))
               for k in (0, -1)]
         return "both" if all(at) else "start" if at[0] else "end" if at[1] else ""
+
+    @staticmethod
+    def lap(pts: list[dict], k: int) -> list[dict]:
+        """A road's points with the end k (0 or -1) moved on by DECK_LAP_M, under
+        the deck it meets. Ending edge to edge, the last piece of road and the
+        deck lie a degree or so apart: a wedge of dirt up to 8 cm wide showed as
+        a dark line across the road. The ground falls under the deck
+        (BANK_UNDER_M), so the lap lies below its surface."""
+        q, p = pts[k], pts[1 if k == 0 else -2]
+        d = math.hypot(q["x"] - p["x"], q["z"] - p["z"])
+        if d < 1e-6:
+            return pts
+        f = DECK_LAP_M / d
+        end = {**q, "x": q["x"] + (q["x"] - p["x"]) * f, "z": q["z"] + (q["z"] - p["z"]) * f}
+        return [end] + pts[1:] if k == 0 else pts[:-1] + [end]
 
     def report(self) -> dict:
         wait = bridge_models.waiting(self.cfg, self.area)

@@ -184,6 +184,11 @@ def test_roads_layer_marks_the_deck_and_writes_bridges_csv(tmp_path):
     deck_ends = (marked[0][1][0], marked[0][1][-1])
     at = [q[0] if k == "start" else q[-1] for where, q in flush for k in where.split("+")]
     assert all(min(np.linalg.norm(p - e) for p in at) < 0.3 for e in deck_ends)
+    # its asphalt laps under the deck's edge: edge to edge left a line of dirt
+    (a, b), lap = deck_ends, bridges.DECK_LAP_M
+    over = [np.dot(min(at, key=lambda p: np.linalg.norm(p - e)) - e, to - e) / np.linalg.norm(to - e)
+            for e, to in ((a, b), (b, a))]
+    assert over == pytest.approx([lap, lap], abs=0.02)
     head, p = marked[0]
     assert "| prefab: " in head and "fq: " in head          # the other readers still parse it
     # the deck spline is straight at the abutments' height, not down in the canyon
