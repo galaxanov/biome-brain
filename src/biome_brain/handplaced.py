@@ -147,6 +147,9 @@ def footprint(prefab: str, easting: float, northing: float, yaw: float, scale: f
                          northing + (cx + a * hx) * uy + (cz + b * hz) * vy)
                         for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
+    if kind is None and prefab not in prefab_sizes.MEASURED \
+            and prefab in stockmodels.TOWN_MODELS:     # a model of the town pick (town.py)
+        kind, val = "building", stockmodels.TOWN_MODELS[prefab]
     if kind == "building":
         hl, hs = val["long"] / 2.0 * s, val["short"] / 2.0 * s
         hx, hz = (hl, hs) if val["axis"] == "x" else (hs, hl)

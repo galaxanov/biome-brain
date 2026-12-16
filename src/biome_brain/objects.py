@@ -2548,7 +2548,10 @@ def place_objects(src, area, reg, mapping, out_dir, *, debug=False, roads=None,
             # an outline a hand-placed building covers gets no model, and no
             # model stands on a hand-placed footprint
             covered = set(hp.covered_outlines([it["poly"] for it in binst], hrows))
-            kept = [it for i, it in enumerate(binst) if i not in covered]
+            # (all the models of that outline, a town outline may hold several)
+            gone = {binst[i]["poly"].wkb for i in covered if binst[i].get("poly") is not None}
+            kept = [it for i, it in enumerate(binst) if i not in covered
+                    and not (it.get("part", 1) > 1 and it["outline"].wkb in gone)]
             if len(kept) < len(binst):
                 dropped["under_handplaced"] = len(binst) - len(kept)
                 cleared["buildings"] = len(binst) - len(kept)
@@ -2749,6 +2752,7 @@ def _town_report(rows) -> dict:
     return {"roles": dict(Counter(r.get("role") for r in first).most_common()),
             "model_kinds": dict(Counter(r.get("model_kind") for r in rows).most_common()),
             "second_models": sum(1 for r in rows if r.get("part") == 2),
+            "further_models": sum(1 for r in rows if (r.get("part") or 1) > 2),
             "fill_first_q05_25_50_75_95": q(fill),
             "fill_q05_25_50_75_95": q(fill_all),
             "iou_q05_25_50_75_95": q([r["iou"] for r in first]),
@@ -2868,6 +2872,9 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
             if v is None and prev.get(cls) is not None and len(prev[cls]):
                 print(f"  objects: using the {cls} data of the last export")
                 src[cls] = prev[cls]
+    if profile is not None:
+        from .overhead import add_lidar_lines       # wires the lidar shows
+        add_lidar_lines(src, area, profile)
     return src, mapping, {"source": source, "source_used": used[-1] if used else source}
 
 

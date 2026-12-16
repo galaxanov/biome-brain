@@ -326,9 +326,11 @@ def _validate(prof: Profile) -> None:
     # load, not the object step at the end of a long build
     from .headland import headland_zones
     from .outcrops import check_outcrop_setting
+    from .overhead import enabled as _lidar_power_lines
     try:
         headland_zones(prof.output if isinstance(prof.output, dict) else None)
         check_outcrop_setting(prof.output)
+        _lidar_power_lines(prof)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
     # output.objects.handplaced_max / placements: checked here, not at the end
