@@ -3,7 +3,7 @@
 
 Metres, as the model has them: x across, y ahead (the game's +Z), z up; the pivot is
 on the planks. A timber is (centre, half sizes, turn about x, turn about z, wood):
-wood "wood" is the weathered grey-violet, "dark" the posts and the frame.
+wood "wood" is the weathered grey-brown, "dark" the posts and the frame.
 """
 import math
 import random

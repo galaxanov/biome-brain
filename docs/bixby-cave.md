@@ -155,7 +155,7 @@ exist. The footbridge and the houses up the canyon are.
   the place the owner named (its gate posts are 6 m from it): the spot and the
   turn (275 degrees) were fitted to the shipped ground, so that the west end is
   level with the bank and 0.6 m is free between the stringers and the creek bed. It is
-  made after the owner's photo: grey-violet planks laid crosswise, none alike in width
+  made after the owner's photo: weathered grey-brown planks laid crosswise, none alike in width
   or length, broad boards at the entrance, two square dark posts (the right one chest
   high). In the photo the stair turns off to the left along the rock; here it goes
   straight up the bank, where the trail is. The length and each step are fitted to the
