@@ -120,8 +120,26 @@ def solid(name, step):
     d = np.maximum(d, -(z + UNDER[kind]))
     # blades too thin to stand are gone
     d = np.maximum(d, blur(d, 0.30, step) - 0.16)
-    v, f = mesh_of(d, lo, step)
+    v, f = one_rock(*mesh_of(d, lo, step))
     return v, f, seed, kind, (hollow(d, step, 0.30), hollow(d, step, 0.9)), lo
+
+
+def one_rock(v, f):
+    """Only the rock itself: crumbs that hang loose beside it are dropped."""
+    lab = np.arange(len(v))
+    while True:
+        new = lab.copy()
+        low = lab[f].min(1)
+        for k in range(3):
+            np.minimum.at(new, f[:, k], low)
+        new = new[new]
+        if (new == lab).all():
+            break
+        lab = new
+    keep = lab[f[:, 0]] == np.bincount(lab).argmax()
+    f = f[keep]
+    used, f = np.unique(f, return_inverse=True)
+    return v[used], f.reshape(-1, 3)
 
 
 def blur(a, metres, step):

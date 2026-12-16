@@ -295,6 +295,29 @@ MEASURED = {
         (3.94, 3.48, -0.25, 0.22, 2.02),
     "{B1B5B7A1C0DE00A3}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_03.et":
         (2.65, 3.8, -0.04, 0.41, 2.01),
+    # (Bixby cliff pieces: assets/bixby/build_cliffs.py)
+    "{B1B5B7A1C0DE0330}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.et":
+        (9.83, 4.76, -0.08, 0.07, 4.40),
+    "{B1B5B7A1C0DE0331}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_B.et":
+        (10.07, 4.95, 0.06, 0.42, 3.66),
+    "{B1B5B7A1C0DE0332}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_C.et":
+        (6.21, 6.10, 0.08, 0.73, 5.01),
+    "{B1B5B7A1C0DE0333}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_D.et":
+        (11.70, 7.12, 0.06, 1.27, 2.46),
+    "{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et":
+        (16.50, 10.08, -0.16, -2.43, 13.53),
+    "{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et":
+        (17.22, 9.72, -0.01, -2.11, 12.48),
+    "{B1B5B7A1C0DE0336}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_C.et":
+        (9.37, 6.97, 0.36, -1.46, 8.29),
+    "{B1B5B7A1C0DE0337}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_D.et":
+        (10.03, 7.02, 0.03, -1.39, 8.26),
+    "{B1B5B7A1C0DE0338}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_E.et":
+        (10.17, 7.54, -0.04, -1.62, 9.28),
+    "{B1B5B7A1C0DE0339}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_F.et":
+        (6.90, 10.89, 0.11, -1.35, 14.66),
+    "{B1B5B7A1C0DE033A}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_G.et":
+        (6.80, 11.90, 0.13, -1.28, 15.71),
     "{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et":
         (2.04, 13.36, 0.0, -0.89, 4.31),
     "{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et":

@@ -151,6 +151,8 @@ def pack(name, src, out):
     from PIL import Image
     z = np.load(os.path.join(src, name + ".npz"))
     n, ao, mask = (z[k].astype("float32")[..., :3] for k in ("normal", "ao", "mask"))
+    empty = ao.max(-1) < 0.01                                    # no rock on this bit of the map
+    ao[empty] = 0.8, 0.5, 0.5
     ones = np.ones((*n.shape[:2], 1), "float32")
 
     def save(kind, a, size):
