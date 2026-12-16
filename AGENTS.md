@@ -1106,7 +1106,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Build-EnfusionMap.ps1` has Workbench make them in every build
    (`OwnModels.ps1`), and their rows count as ready without the `.xob`.
 
-   **Plants of our own** (`assets/plants`, not seen in the game yet, no map
+   **Plants of our own** (`assets/plants`, seen in a test world only, no map
    uses them yet): coast redwoods of 15, 34, 40 and 55 m, four alders, sword
    ferns in three sizes (also `Configs/Clutter/BiomeBrain/BB_c_sword_fern_*`).
    `make.sh <blender.exe> <python.exe> <work folder>` makes everything again:
@@ -1114,7 +1114,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the `.edds` Workbench made from them are: after a change to a leaf sheet let
    Workbench make them again. Wind: red of the vertex colour swings the leaf
    cards, and bark must be white (it multiplies its colour by the vertex
-   colour); `WIND` and `LEAF_SWING` in `plants.py`.
+   colour); `WIND` and `LEAF_SWING` in `plants.py`. Sparse sprays do not work:
+   redwood sprays with wide gaps looked right in Blender and were gone from 60 m
+   on in the game. The redwood far pictures in git show the crowns before the
+   cards were made smaller; `make.sh` bakes new ones, to be seen in the game.
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,

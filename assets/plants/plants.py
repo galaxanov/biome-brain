@@ -47,7 +47,11 @@ REDWOOD_CELLS = {"15": (0, 1, 2), "40": (3, 4, 5), "55": (6, 7, 8), "34": (10, 1
 
 
 def cells(work, name):
-    with open(os.path.join(work, f"{name}_cells.json")) as f:
+    """Where each spray lies on its sheet and how its card is cut. The redwoods keep the
+    cut they were tested in the game with (redwood_outline.json), a little inside the
+    sprays; delete that file to cut them to the sheet again."""
+    fixed = os.path.join(HERE, f"{name}_outline.json")
+    with open(fixed if os.path.exists(fixed) else os.path.join(work, f"{name}_cells.json")) as f:
         return json.load(f)
 
 
