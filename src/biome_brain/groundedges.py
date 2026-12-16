@@ -268,10 +268,11 @@ def _top_surface(hoff: str, shape) -> tuple[np.ndarray, list[str]]:
     base) where none is. The late layers themselves (the edge layers, the
     lush canyon floors) are left out, so a second run sees the ground the
     first one saw."""
+    from .cypress import SURFACE as CYPRESS
     from .lushcanyon import SURFACES as LUSH
     with open(os.path.join(hoff, "surface_layers.json")) as f:
         layers = sorted(json.load(f).get("layers", []), key=lambda lyr: lyr.get("order", 0))
-    layers = [lyr for lyr in layers if lyr.get("surface") not in (*EDGE_SURFACES, *LUSH)]
+    layers = [lyr for lyr in layers if lyr.get("surface") not in (*EDGE_SURFACES, *LUSH, CYPRESS)]
     names = [str(lyr.get("surface")) for lyr in layers]
     top = np.zeros(shape, "uint8")
     for i, lyr in enumerate(layers[1:], start=1):
@@ -766,6 +767,14 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
             handoff["edges"] = rep
         else:
             handoff.pop("edges", None)
+    # the cypress rows by the sea (output.coast_cypress)
+    from .cypress import write_cypress_ground
+    rows = write_cypress_ground(bundle, area, output)
+    if isinstance(handoff, dict):
+        if rows:
+            handoff["coast_cypress"] = rows
+        else:
+            handoff.pop("coast_cypress", None)
     # the lush canyon floors over them (output.lush_canyons)
     from .lushcanyon import write_lush_ground
     lush = write_lush_ground(bundle, area, output)

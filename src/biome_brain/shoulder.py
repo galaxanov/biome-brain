@@ -124,8 +124,11 @@ def measure(photo: np.ndarray, to_px, line, *, max_m: float = MAX_M, min_m: floa
     off = np.arange(-reach, reach + 1e-6, SIDE_M)
     row, col = to_px(x[:, None] + rx[:, None] * off, y[:, None] + ry[:, None] * off)
     inside = (row >= 0) & (row <= photo.shape[0] - 1) & (col >= 0) & (col <= photo.shape[1] - 1)
-    c = np.stack([ndimage.map_coordinates(photo[..., k], [row, col], order=1, mode="nearest",
-                                          output="float32") for k in range(3)], -1)
+    if isinstance(photo, np.ndarray):
+        c = np.stack([ndimage.map_coordinates(photo[..., k], [row, col], order=1, mode="nearest",
+                                              output="float32") for k in range(3)], -1)
+    else:
+        c = photo.sample(row, col)                   # phototiles.PhotoTiles
     c = ndimage.gaussian_filter1d(c, 1.0, axis=0, mode="nearest")
     i = np.arange(len(s))
 
@@ -209,22 +212,6 @@ def strips(line, half: float, width: np.ndarray, height=None, min_m: float = MIN
     return polys, bed, laid
 
 
-def _photo(bundle: str, area):
-    """(the bundle's satellite photo, to_px): the one kept from before a season
-    shift, else the map. None without one."""
-    from . import rio
-    from .season import PHOTO
-    for name in (PHOTO, "satellite_map.png"):
-        path = os.path.join(bundle, name)
-        if os.path.exists(path):
-            with rio.open_png(path) as im:
-                a = np.asarray(im.convert("RGB"))
-            left, bottom, right, top = area.bounds
-            fx, fy = a.shape[1] / (right - left), a.shape[0] / (top - bottom)
-            return a, lambda x, y: ((top - y) * fy - 0.5, (x - left) * fx - 0.5)
-    return None, None
-
-
 def shoulder_mask(bundle: str, area, settings: dict, bed: np.ndarray,
                   report: dict | None = None) -> np.ndarray:
     """The cells of a bundle's map that are shoulder (with the road bed beside
@@ -237,14 +224,20 @@ def shoulder_mask(bundle: str, area, settings: dict, bed: np.ndarray,
     from .roadlayer import culvert_roads
     out = np.zeros(area.shape, bool)
     rep = {"roads_m": 0, "road_side_m": 0, "pullout_m": 0}
-    photo, to_px = _photo(bundle, area)
-    if photo is None:
-        return out
     left, bottom, _r, _t = area.bounds
     groups: dict = {}
     for r in culvert_roads(os.path.join(bundle, "roads.layer"), os.path.join(bundle, "objects")):
         if r["hw"] in RAIL_CLASSES and not r["bridge"]:
             groups.setdefault((r["hw"], r["half"]), []).append(r["line"])
+    if not groups:
+        return out
+    # only the photo along the roads: whole, a 20 km map's takes gigabytes
+    from .phototiles import photo_at
+    at = np.concatenate([shapely.get_coordinates(shapely.segmentize(ln, 50.0))
+                         for lines in groups.values() for ln in lines])
+    photo, to_px = photo_at(bundle, area, at[:, 0] + left, at[:, 1] + bottom, 100.0)
+    if photo is None:
+        return out
     import rasterio
     tif = os.path.join(bundle, "heightmap.tif")
     dem = None

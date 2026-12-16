@@ -64,6 +64,8 @@ $redSoil = '{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat'
 $defaults = @{
     grass        = '{5E80F5F438B08C00}Terrains/Common/Surfaces/Grass_01.emat'
     pine_floor   = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
+    # cypress_floor: needle litter under the cypress rows by the sea (cypress.py)
+    cypress_floor = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
     forest_floor = '{1D56AF99835B3D59}Terrains/Common/Surfaces/ForestDeciduous_01_Base.emat'
     # sand: pale dry sand (Dirt_03 tinted; the game ships no sand texture),
     # sand footsteps, nothing growing. SeaBed_01 grew seaweed on the beach.
@@ -192,7 +194,7 @@ public static class BBSurfaceWriter
     static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
-        new[] { "forest_floor", "pine_floor", "redwood_floor", "canyon_floor" },
+        new[] { "forest_floor", "pine_floor", "cypress_floor", "redwood_floor", "canyon_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "wet_sand", "dune" },
         new[] { "rock", "canyon_wall" },

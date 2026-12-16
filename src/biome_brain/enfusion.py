@@ -95,7 +95,7 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "rock": 200, "sand": 220, "wet_sand": 215, "water_edge": 180,
                 "scrub": 90, "dune": 210, "road_bed": 150, "riverbed": 170,
                 "chaparral": 85, "dry_grass": 110, "oak_floor": 75, "rocky_grass": 120,
-                "canyon_floor": 55, "canyon_wall": 190,
+                "canyon_floor": 55, "canyon_wall": 190, "cypress_floor": 65,
                 "redwood_floor": 60, "sage_scrub": 95,
                 "dry_grass_green": 105, "dry_grass_bare": 130,
                 # late edge layers (groundedges.py)
@@ -961,7 +961,8 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "crop", "dirt",
                        "scrub", "sage_scrub", "chaparral", "forest_floor", "oak_floor", "pine_floor", "redwood_floor",
                        "verge", "creek_fringe",          # late edge layers (groundedges.py)
-                       "dune", "water_edge", "gravel", "asphalt", "sand",
+                       "dune", "water_edge", "cypress_floor",     # under cypress rows (cypress.py)
+                       "gravel", "asphalt", "sand",
                        "wet_sand",                       # the swash and the shallows (shoreline.py)
                        "rock", "cut_bank",               # red soil over the rock paint (bluffcolor.py)
                        "canyon_floor", "canyon_wall",    # lush canyon floors (lushcanyon.py)
@@ -1603,6 +1604,17 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if zone is not None:
             river = zone if river is None else river.union(zone)
     beach = open_sand(bundle_dir, bounds)
+    # so do the cypress rows by the sea (cypress.py), where lone trees are placed
+    from . import cypress
+    osm_csv = os.path.join(bundle_dir, "objects", "trees_osm.csv")
+    rows, cypress_at = [], None
+    if lidar and os.path.exists(osm_csv):
+        from .bundle_trees import step_area as _grid_of
+        grid_of = _grid_of(bundle_dir, crs, bounds)
+        rows, cypress_at = cypress.read_zone(bundle_dir, grid_of.shape)
+        if rows:
+            zone = cypress.zone_shape(cypress_at, grid_of.cell_m)
+            river = zone if river is None else river.union(zone)
     if beach is not None:
         river = beach if river is None else river.union(beach)
     from .bundle_trees import step_area
@@ -1618,6 +1630,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         ground = bundle_trees.tree_ground(bundle_dir, area, inputs.get("sea_level_m"))
         if lush is not None and lush.shape == ground.shape:
             ground[lushcanyon.planted(lush)] = bundle_trees.LUSH
+        if rows:
+            ground[cypress_at & (ground != bundle_trees.SEA)] = bundle_trees.CYPRESS
         if budget > 0:                    # 0 scattered trees: no groves either
             groves = canopy_mask(canopy, bounds, CELL_M)
             groves &= bundle_trees.grove_ground(ground, area, groves.shape, CELL_M)
@@ -1629,7 +1643,6 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     del veg, groves
     areas, weights = forest_shares(blocks, canopy if lidar else None)
     trees_csv = os.path.join(bundle_dir, "objects", "trees.csv")
-    osm_csv = os.path.join(bundle_dir, "objects", "trees_osm.csv")
     report = {"total": round(total), "scattered_budget": round(budget),
               "source": "lidar" if lidar else "imagery"}
     if lidar:
@@ -1658,8 +1671,11 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                 bundle_dir, area, blocks, canopy,
                 max(_count_rows(osm_csv), int(max(0.0, room))),
                 sea_level_m=inputs.get("sea_level_m"), ground=ground)
-    del ground
     n_lone = _count_rows(trees_csv)
+    if rows:          # over the map's tree total, as the canyon floors' plants are
+        report["cypress"] = cypress.write_cypress_trees(bundle_dir, area, rows, cypress_at,
+                                                        ground=ground)
+    del ground
     room = target = forest_budget(total, n_lone)
     scales = forest_density_scale(areas, target, weights)
     for _ in range(8):          # scales are written to 3 decimals: never round the map over
@@ -1720,7 +1736,7 @@ def tree_budget_report(bundle_dir: str, report: dict | None = None) -> dict:
         feat = report.get("features")
         if isinstance(feat, dict) and isinstance(budget.get("lone"), dict):
             counts = feat.setdefault("counts", {})
-            counts["trees"] = budget["lone_trees"]
+            counts["trees"] = budget["lone_trees"] + (budget.get("cypress") or {}).get("trees", 0)
             # the bush counts are the export's; this is what scrub.csv holds
             # once the groves and lone trees have cleared their ground
             counts["bushes_left"] = _count_rows(os.path.join(bundle_dir, "objects", "scrub.csv"))

@@ -499,6 +499,10 @@ output:
   # shows it (pullouts up to 20 m), none where it shows none or trees hide the
   # road (shoulder.py). It needs the photo (sources.imagery).
   shoulder: true
+  # coast_cypress: the dark Monterey cypress rows and groves on the sea terraces,
+  # found from the lidar crowns and the photo (cypress.py): one tree per crown,
+  # branches to the ground, needle litter under them.
+  coast_cypress: true
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos
