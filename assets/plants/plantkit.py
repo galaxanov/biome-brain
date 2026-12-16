@@ -199,8 +199,8 @@ def material(name):
 
 
 def to_object(mesh, name, coll, mats, colours=None, usage=None):
-    """mats: {key: material name with its GUID at the end}. colours(w) gives the
-    RGBA of a wind weight; None writes no vertex colours."""
+    """mats: {key: material name with its GUID at the end}. colours(w, material key)
+    gives the RGBA of a wind weight; None writes no vertex colours."""
     me = bpy.data.meshes.new(name)
     me.from_pydata(mesh.v, [], mesh.f)
     keys = list(dict.fromkeys(mesh.m))
@@ -212,7 +212,7 @@ def to_object(mesh, name, coll, mats, colours=None, usage=None):
         me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for f in mesh.uv for q in f for c in q])
         if colours:
             at = me.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="CORNER")
-            at.data.foreach_set("color", [min(1.0, float(c)) for f in mesh.f for i in f for c in colours(mesh.w[i])])
+            at.data.foreach_set("color", [min(1.0, float(c)) for f, k in zip(mesh.f, mesh.m) for i in f for c in colours(mesh.w[i], k)])
         me.normals_split_custom_set_from_vertices(mesh.n)
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)

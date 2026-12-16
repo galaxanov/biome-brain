@@ -44,7 +44,7 @@ def main():
     for name, ch in SET.items():
         coll = pk.collection(f"BB_WindTest_{name}")
         m = tree()
-        col = (lambda w, ch=ch: tuple(w if i == ch else 0.0 for i in range(4))) if isinstance(ch, int) else None
+        col = (lambda w, _mat, ch=ch: tuple(w if i == ch else 0.0 for i in range(4))) if isinstance(ch, int) else None
         ob = pk.to_object(m, f"BB_WindTest_{name}_LOD0", coll, MATS, col)
         if isinstance(ch, str):
             for n in ("UV2", "UV3"):
