@@ -1,0 +1,29 @@
+MatPBRTreeCrown : "{554A9EE44921BB14}Assets/Clutter/_Data/crown_clutter_base.emat" {
+ CastShadow 1
+ ReceiveShadow 1
+ SpecularMul 0.5
+ DielectricReflectance 0.02
+ GlobalAOPower 0.65
+ BCRMap "{B1B5B7A1C0DE0646}Assets/Vegetation/BiomeBrain/SwordFern_01/Data/BB_SwordFern_Frond_01_BCR.edds"
+ OpacityMap "{B1B5B7A1C0DE0648}Assets/Vegetation/BiomeBrain/SwordFern_01/Data/BB_SwordFern_Frond_01_A.edds"
+ NTCMap "{B1B5B7A1C0DE0647}Assets/Vegetation/BiomeBrain/SwordFern_01/Data/BB_SwordFern_Frond_01_NTC.edds"
+ NormalPower 1.5
+ WindSmoothness 1
+ WindLocalBranchLength 0.005
+ WindObjectScale 0.8
+ FadeFaces 0.3
+ ThicknessScale 0.3
+ SSSIndirectionIntensity 0.9
+ SSSBackScattering 0.05
+ SSSColor 0.305 0.305 0.305 1
+ SSSColorMultiply 1
+ WindStiffness 0.5
+ WindLocalBranchSpeed 0.8
+ ObstacleFlatteningAffection 0.5
+ ObstacleFlatten 1
+ ObstaclePerVertex 0
+ GeometryAOHeight 0.4
+ GeometryAOWidth 0.478
+ GeometryAODistance 0.1
+ GeometryAOIntensity 0.2
+}

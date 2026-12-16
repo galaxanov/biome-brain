@@ -1,0 +1,53 @@
+MetaFileClass {
+ Name "{B1B5B7A1C0DE0650}Assets/Vegetation/BiomeBrain/Redwood_01/BB_Redwood_15m_01.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{9E75E35DE71EF6F4}" {
+     SourceMaterial "BB_Redwood_Bark_01_B1B5B7A1C0DE0630"
+     AssignedMaterial "{B1B5B7A1C0DE0630}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Bark_01.emat"
+    }
+    MaterialAssignClass "{5B34104E1D94EF42}" {
+     SourceMaterial "BB_Redwood_Spray_01_B1B5B7A1C0DE0631"
+     AssignedMaterial "{B1B5B7A1C0DE0631}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01.emat"
+    }
+    MaterialAssignClass "{C2CEAAF0CAB972E0}" {
+     SourceMaterial "BB_Redwood_Far_01_B1B5B7A1C0DE0632"
+     AssignedMaterial "{B1B5B7A1C0DE0632}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Far_01.emat"
+    }
+   }
+   GeometryParams {
+    GeometryParam UTM_BB_Redwood_15m_01 {
+     LayerPreset "TreeFireView"
+     SurfaceProperties {
+      "{0E8D10D017A0FF0D}Common/Materials/Game/Tree/tree_picea_abies.gamemat"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{A9D36E80D37DEBCF}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{3080531B511421A6}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{E01AF53BB6EAF04E}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{943C672B9FA361ED}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{7798989989819362}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{1B44F1898D9C225E}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

@@ -1,0 +1,8 @@
+StaticModelEntity : "{6C98E4E8DE0A7F79}Prefabs/Vegetation/Plant/Clutter_base.et" {
+ ID "B1B5B7A1C0DE0667"
+ components {
+  MeshObject "{60CC826A01ED0B5B}" {
+   Object "{B1B5B7A1C0DE0657}Assets/Vegetation/BiomeBrain/SwordFern_01/BB_SwordFern_S_01.xob"
+  }
+ }
+}
