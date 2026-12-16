@@ -419,7 +419,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    steeper than a grade dry.) All of them get wet
    banks and Biome Brain's clear water (`BB_RiverClear_01`, copied into the
    addon from `enfusion/addon` by `Build-EnfusionMap.ps1`). The channel and a river's gravel bars are painted pebbles
-   (`handoff/surface_riverbed.png`, layer `riverbed`), and `objects/rocks.csv`
+   (`handoff/surface_riverbed.png`, layer `riverbed`; not on ground of 35 degrees or
+   more, `roadlayer.PEBBLE_MAX_DEG`: terrain paint is laid from above, with no
+   setting for side projection, and stretches stones there), and `objects/rocks.csv`
    holds boulders in and beside the channels (`PLACEHOLDER_ROCK_A/B/C`, mapped
    by `rock_a/b/c`; denser where the channel falls over 2%). Each boulder goes
    into the ground until its low side rests (`seating.py`; the row's 9th
@@ -1411,7 +1413,9 @@ Eight of these materials carry our own textures (`Terrains/BiomeBrain/Data`,
 road bed, shoulder, creek bed): CC0 photos graded to the measured colours and
 packed by `assets/ground/pack.py`; sources in `NOTICE`, what each must keep in
 `tests/test_ground_textures.py`. The canyon wall keeps the stock stony granite:
-our cracked rock lay in hard pale patches on the bank beside a trail. A material's `Color` alone sets its
+our cracked rock lay in hard pale patches on the bank beside a trail. `Write-SurfaceLayers.ps1` softens every paint's edge over 3 layer pixels, the
+pebbles and the shoulder gravel over 1 (else their tallest stones lie as pale
+plates on the ground beside). A material's `Color` alone sets its
 brightness. `ScaleUV` and `MiddleScaleUV` are metres per tile.
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock; `big-sur` and

@@ -126,6 +126,10 @@ Then look at:
 
 - **Material.** The foot of the cliff should be dark and the top light. The other
   way round: set `FLIP = True` in `write_cave.py` and run it again.
+- **Outside stone.** The cave's dry stone is `BB_SeaCave_Cliff_01` (with the stain
+  `BB_SeaCave_Ochre_01`), lighter and cooler than the beach rocks' `BB_SeaCave_Rock_01`:
+  its upright face gets less sky light than the cliff paint beside it (`CLIFF` in
+  `write_cave.py`).
 - **Light inside.** Two materials take less ambient light (`DiffuseIBL`,
   `SpecularIBL`). Whether that is dark enough, or too dark, shows only in the game.
 - **Seams** from the beach, from above and at the sides of the mouth; the ground
