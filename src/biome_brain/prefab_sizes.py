@@ -297,13 +297,13 @@ MEASURED = {
         (2.65, 3.8, -0.04, 0.41, 2.01),
     # (Bixby cliff pieces: assets/bixby/build_cliffs.py)
     "{B1B5B7A1C0DE0330}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.et":
-        (9.83, 4.76, -0.08, 0.07, 4.40),
+        (9.83, 4.66, -0.08, 0.12, 4.14),
     "{B1B5B7A1C0DE0331}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_B.et":
-        (10.07, 4.95, 0.06, 0.42, 3.66),
+        (10.06, 4.85, 0.06, 0.47, 3.26),
     "{B1B5B7A1C0DE0332}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_C.et":
-        (6.21, 6.10, 0.08, 0.73, 5.01),
+        (6.21, 5.93, 0.08, 0.81, 4.45),
     "{B1B5B7A1C0DE0333}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_D.et":
-        (11.70, 7.12, 0.06, 1.27, 2.46),
+        (11.70, 7.00, 0.06, 1.33, 2.25),
     "{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et":
         (16.50, 10.08, -0.16, -2.43, 13.53),
     "{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et":

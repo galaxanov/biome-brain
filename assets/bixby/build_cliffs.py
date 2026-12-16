@@ -69,6 +69,10 @@ def face_field(kind, wide, high, deep, seed, x, y, z):
     a = np.abs(x + 0.7 * rf.noise(z / 3.0, 0 * z + seed, 0 * z, seed)) / (wide / 2)
     side = np.clip((1.0 - a) / (0.30 if wide > 8 else 0.42), 0, 1)
     top = np.clip((1.0 - up + 0.16 * rf.noise(x / 2.2, 0 * x + seed, 0 * x, seed + 1)) / 0.28, 0, 1)
+    if kind in ("foot", "nose", "rib"):                         # no even top edge: each streak ends at its own height
+        b = (x * BEDS[0] + z * BEDS[2]) / 0.75
+        torn = 0.25 * rf.noise(b, 0 * x + 0.5, 0 * x, seed + 5) + 0.15 * rf.noise(x / 1.5, 0 * x, 0 * x + 0.5, seed + 6)
+        top = np.clip((0.86 - up + torn) / 0.42, 0, 1)
     show = side * side * (3 - 2 * side) * top * top * (3 - 2 * top)
     # ribs along the streaks, gullies between them
     n = np.array(BEDS) / np.linalg.norm(BEDS)
@@ -178,16 +182,20 @@ def colour(v, n, kind, seed):
     x, y, z = v.T
     depth = y - skin_y(kind, z)                                  # metres it stands out of the hill
     big = rf.fbm(x / 2.1, y / 2.1, z / 1.6, seed + 60, 3)
-    up = z + 0.8 * big + 0.35 * rf.noise(x / 0.6, y / 0.6, z / 0.6, seed + 61)
+    # the waves wet some streaks higher than others
+    streak = rf.noise((x * BEDS[0] + y * BEDS[1] + z * BEDS[2]) / 0.45, x / 2.5, z / 2.5, seed + 62)
+    up = z + 1.9 * big + 0.9 * streak + 0.45 * rf.noise(x / 0.5, y / 0.5, z / 0.5, seed + 61)
     # red-brown earth lies in the gullies and on what faces up, away from the waves
     mid = {"foot": 0.75, "nose": 1.0, "rib": 0.5, "face": 1.0, "spur": 1.1}[kind]
     earth = np.clip((mid - depth) * 1.1 + 0.9 * big, 0, 1) * np.clip(n[:, 2] * 1.6 + 0.35, 0, 1)
     earth = np.maximum(earth, np.clip(n[:, 2] * 2.4 - 1.25 + 0.5 * big, 0, 1) * 0.85)
     earth *= np.clip((z - (1.7 if kind in ("foot", "nose", "rib") else 0.6)) / 1.0 + 0.4 * big, 0, 1)
+    if kind in ("foot", "nose", "rib"):                         # the waves wash most of it off
+        earth *= 0.35
     wet = np.zeros(len(v))
     if kind in ("foot", "nose", "rib"):
         line = 1.05 if kind != "rib" else 0.55
-        wet = np.clip((line - up) / 0.55 + 0.5, 0, 1)
+        wet = np.clip((line - up) / 0.9 + 0.5, 0, 1)
     seep = np.clip(rf.noise(x / 0.9, y / 0.9, z / 6.0, seed + 71) * 2.6 - 0.95, 0, 1) * np.clip((3.4 - z) / 1.2, 0, 1)
     wet = np.maximum(wet, 0.8 * seep * (kind in ("foot", "nose")))
     green = np.clip(rf.fbm(x / 1.0, y / 1.0, z / 0.8, seed + 80, 2) * 2.2 - 0.7, 0, 1)
