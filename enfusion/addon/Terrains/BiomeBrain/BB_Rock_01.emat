@@ -20,5 +20,5 @@ TerrainMaterial {
  MiddleNOPower 1
  MiddleBCRBlend 0.5
  PorosityScale 0.8
- ScaleUV 10
+ ScaleUV 6
 }
