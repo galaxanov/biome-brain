@@ -1,0 +1,63 @@
+MatPBRMulti {
+ Color 1 1 1 1
+ SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
+ Specular 0.706 0.706 0.706 1
+ RoughnessScale 1
+ MetalnessScale 0
+ DielectricReflectance 0.03
+ CavityFromAO 0.5
+ OverlayWhitePower 0.1
+ GlobalMCRMap "{2828B9AF80758A71}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFoot_01_D_MCR.edds"
+ UVSrcGlobalMaps "UV set 2"
+ MaskMap "{99D64236510181EC}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFoot_01_D_MASK.edds"
+ NormalPower 1
+ GlobalNMOMap "{1893D1E73EAD735C}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFoot_01_D_NMO.edds"
+ UVSrcGlobNormal "UV set 2"
+ Enabled_4 1
+ Color_4 0.686 0.681 0.976 1
+ BCR_4 "{6927291AAAA083F0}Assets/Rocks/Granite/Data/Granite_moss_01_BCR.edds"
+ NMO_4 "{51FF928873D7D16E}Assets/Rocks/Granite/Data/Granite_moss_01_NMO.edds"
+ MaskSharpness_4 2
+ Mask_4 "{EDBC56194C78A396}Assets/Rocks/Granite/Data/Granite_05_MASK.edds"
+ UVTransform_4 MatUVTransform "{B1B5B7A1C0D40004}" {
+  TilingU 2
+  TilingV 2
+ }
+ DetNormal_4 1.2
+ Roughness_4 1
+ Metalness_4 0
+ Enabled_3 1
+ Color_3 0.130 0.130 0.143 1
+ BCR_3 "{B782DA168BC0C9E5}Terrains/BiomeBrain/Data/BB_GreyRock_01_BCR.edds"
+ NMO_3 "{90B5915288868FF2}Terrains/BiomeBrain/Data/BB_GreyRock_01_NHO.edds"
+ UVTransform_3 MatUVTransform "{B1B5B7A1C0D30004}" {
+  TilingU 0.75
+  TilingV 0.75
+ }
+ DetNormal_3 1.2
+ Roughness_3 0.5
+ Metalness_3 0
+ Enabled_2 1
+ Color_2 0.762 0.565 0.464 1
+ BCR_2 "{C1B825901DFF5ACA}Assets/Rocks/Granite/Data/Granite_08_BCR.edds"
+ NMO_2 "{F9609E02C4880854}Assets/Rocks/Granite/Data/Granite_08_NMO.edds"
+ MaskSharpness_2 2
+ Mask_2 "{EDBC56194C78A396}Assets/Rocks/Granite/Data/Granite_05_MASK.edds"
+ UVTransform_2 MatUVTransform "{B1B5B7A1C0D20004}" {
+  TilingU 1.5
+  TilingV 1.5
+ }
+ DetNormal_2 1.2
+ Roughness_2 1.25
+ Metalness_2 0
+ Color_1 0.506 0.493 0.554 1
+ BCR_1 "{B782DA168BC0C9E5}Terrains/BiomeBrain/Data/BB_GreyRock_01_BCR.edds"
+ NMO_1 "{90B5915288868FF2}Terrains/BiomeBrain/Data/BB_GreyRock_01_NHO.edds"
+ UVTransform_1 MatUVTransform "{B1B5B7A1C0D10004}" {
+  TilingU 0.75
+  TilingV 0.75
+ }
+ DetNormal_1 1.2
+ Roughness_1 1.05
+ Metalness_1 0
+}

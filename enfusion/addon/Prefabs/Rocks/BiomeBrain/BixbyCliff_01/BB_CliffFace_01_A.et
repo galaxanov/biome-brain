@@ -1,0 +1,16 @@
+SCR_IndestructibleEnvironmentalEntity : "{B94DDC61F0B7F9D7}Prefabs/Rocks/Rock_Base.et" {
+ ID "B1B5B7A1C0DE0334"
+ components {
+  MeshObject "{BB0C0DE0C0DE0334}" {
+   Object "{088D62998EBBE897}Assets/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.xob"
+   LODFactors {
+    20 10 3 1
+   }
+  }
+  RigidBody "{BB0C0DE1C0DE0334}" {
+   ModelGeometry 1
+   Static 1
+  }
+ }
+ Flags 0x10503 0x80000
+}

@@ -1,0 +1,7 @@
+MatPBRBasic {
+ Color 1 1 1 1
+ RoughnessScale 1
+ MetalnessScale 0
+ BCRMap "{7C56DD425344E590}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFoot_01_C_Far_BCR.edds"
+ SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
+}
