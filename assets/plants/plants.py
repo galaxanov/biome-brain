@@ -32,15 +32,15 @@ FERN = {"leaf": f"BB_SwordFern_Frond_01_{G}33"}
 
 def WIND(w, mat):
     """The vertex colour of a point with the weights w (trunk bend, branch, leaf edge).
-    Seen in the game at 4.6 m/s (16 Dec 2026, assets/plants/windtest): red swings the
-    leaf cards; green, blue and alpha do nothing; bark MULTIPLIES its colour by red,
-    green and blue, so it must be white. A trunk that bends was not seen."""
+    Seen in the game at 4.6 and 12 m/s (16 Dec 2026, assets/plants/windtest): red swings
+    the leaf cards; green, blue and alpha do nothing; trunks bend with height by
+    themselves; bark MULTIPLIES its colour by red, green and blue, so it must be white."""
     if mat == "bark":
         return 1, 1, 1, 1
     return (LEAF_SWING * w[2] if mat == "leaf" else 0), 0, 0, 1        # still at the twig, most at the tip
 
 
-LEAF_SWING = .5         # 1 swings clearly more than the stock spruce
+LEAF_SWING = .5         # as lively as the stock spruce at 12 m/s; 1 is clearly more
 FAR_CELL = {"redwood_far": (256, 1024), "alder_far": (512, 512)}       # of a 2048 x 2048 sheet
 
 REDWOOD_CELLS = {"15": (0, 1, 2), "40": (3, 4, 5), "55": (6, 7, 8), "34": (10, 11, 12)}
