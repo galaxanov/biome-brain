@@ -1,6 +1,7 @@
 # Sea cave, beach rocks, wreck, cabin and footbridge at Bixby Creek
 
-Placed by `placements/point-sur-20k/bixby-beach.csv`. The cave, the rocks and the
+Placed by `placements/point-sur-20k/bixby-beach.csv` (the footbridge by
+`bixby-footbridge.csv`, the houses up the canyon by `bixby-canyon-cabins.csv`). The cave, the rocks and the
 footbridge are Biome Brain's own models, built by script; everything else in the
 file is a stock prefab.
 
@@ -116,21 +117,43 @@ Then look at:
 
 ## The other things
 
-The wreck, the cabin and the footbridge are symbols for Jack Kerouac's "Big Sur",
-not places that exist.
+The wreck and the cabin are symbols for Jack Kerouac's "Big Sur", not places that
+exist. The footbridge and the houses up the canyon are.
 
 - **Wreck**: the stock static S105 wreck, 0.45 m into the dry sand at the foot of
   the slope, ground 4.0 m. A plain model: no vehicle, no fire, no replication.
-- **Cabin**: `Shed_02_square` (4.4 x 3.7 m, one room, wooden) with a table,
-  firewood and a chopping block, on the flat north of the creek 170 m up from the
-  bridge, 1.5 m above the water. The nearest mapped building is over 250 m away. No
-  trail is mapped to it, so none is drawn. Its one door is in the wall with the
-  window (read from the model: socket and wall hole at x 0.69, +Z side; 1.0 x 2.1 m,
-  a closed door to open), so yaw 192 turns it to the footbridge; the doorway's
-  middle is at E 598670.5, N 4025773.1. The 3 x 3 m before it stay free of plants and stones
-  (`prefab_sizes.DOORS`, `handplaced.door_spaces`).
+- **Cabin**: `House_Wooden_E_1I02` (14.8 x 13.1 m with its two lean-to porches,
+  7.4 m high: dark weathered boards, shake roof, two chimneys, a hall and four
+  rooms with furniture) on the flat north of the creek, middle about E 598667,
+  N 4025774, ground 8.5 to 9.2 m, 1.6 m above the creek bed. The hall door looks
+  to the trail and the creek (110 degrees); the ground before it stays free
+  (`prefab_sizes.DOORS`, `handplaced.door_spaces`). The foundation reaches 4.6 m
+  under the floor, so no side is open. Table, firewood and chopping block are
+  beside the door.
 - **Boulders of the turnout** (`bixby-bridge-viewpoint.csv`): the stock granite
   beach stones in pale tan (`BB_TanBoulder_01` to `_03`, `assets/bixby/
   write_boulders.py`) in place of the mossy forest stones. The tint is worked out
   from the textures, not yet seen in the game.
-- **Footbridge**: 24 m south of the cabin, over the creek.
+- **Footbridge**: `BB_Footbridge_01`, middle at E 598695.5, N 4025879.5, 8 m from
+  the place the owner named (its gate posts are 6 m from it): the spot and the
+  turn (275 degrees) were fitted to the shipped ground, so that the west end is
+  level with the bank, the steps end 0.4 m over the ground of the east bank, and
+  0.7 m is free between the stringers and the creek bed. Across it the bank rises
+  at 40 degrees; two game granite rocks are sunk in it as the steep face of the
+  owner's photo, with ferns on both sides, more on the left.
+- **Creek trail**: OSM has none. `sources.roads.drawn` in `point-sur-20k.yaml` has
+  two foot trails, routed over the lidar ground without wading: from the canyon
+  lane down the south bank to the steps (269 m), and from the west end past the
+  cabin to the beach (431 m). The steepest part of the first is a side slope of
+  30 to 40 degrees for 12 m, 30 m north of the bridge.
+- **Houses up the canyon**: 26 wooden models on the outlines of the map and on three
+  roofs the map lacks (a wing at E 598954, N 4025833, seen in NAIP; a wing at
+  E 599146, N 4025575, seen in NAIP and lidar; a low roof at E 599184, N 4025594,
+  seen in lidar). Concrete and plaster houses stood on four of them, stone barns on
+  three. Two cabins in a line stand for a long roof. Not placed, because neither
+  NAIP nor lidar shows a roof: E 598917 N 4025845, E 598953 N 4025794, E 599019
+  N 4025712 (bare ground), E 598988 N 4025701 (a tree by its lidar shape),
+  E 599107 N 4025688; and two red-brown patches NAIP shows at E 598926 N 4025889,
+  where the older lidar has open ground. The white trailers or cars are left out. Three bare drives
+  beside the lane are drawn as dirt, as NAIP shows them. The garden drive
+  (E 599058, N 4025719) ends at the creek; how it joins the lane is hidden by trees.

@@ -1,0 +1,43 @@
+# The plank footbridge over Bixby Creek under the bridge (15 December 2026): docs/bixby-cave.md
+# The place is the owner's, good to a few metres; the spot and the turn are fitted to the creek and its banks. The trails to both its ends: sources.roads.drawn in the profile.
+# Looking across (east): the rock face straight ahead, ferns mostly on the left, as in the owner's photo.
+prefab,easting,northing,height,yaw,scale,note
+"{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et",598695.5,4025879.5,ground+0.91,275,1,"plank footbridge over the creek at the place the owner named (within 9 m): gate posts on the west bank, the steps climb the east bank towards the steep wall"
+"{2BBA69F7F0BCD76E}Prefabs/Rocks/Granite/GraniteRock_01_Forest.et",598711.4,4025878,ground-5.70,185,0.8,"rock face behind the footbridge steps, sunk in the bank"
+"{2BBA69F7F0BCD76E}Prefabs/Rocks/Granite/GraniteRock_01_Forest.et",598711,4025887,ground-3.61,275,0.75,"rock face behind the footbridge steps, sunk in the bank"
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598692.6,4025882.9,ground,19,1.81,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598705.4,4025883.6,ground,108,1.41,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598699.9,4025882.0,ground,209,1.9,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598691.1,4025884.3,ground,199,1.78,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598690.3,4025881.8,ground,220,1.45,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598699.0,4025881.8,ground,313,1.89,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598691.6,4025882.8,ground,18,1.27,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598685.5,4025882.3,ground,144,1.81,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598692.4,4025881.8,ground,76,1.23,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598687.3,4025883.9,ground,86,1.73,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598705.3,4025880.6,ground,149,1.66,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598698.4,4025883.1,ground,348,1.39,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598685.6,4025885.1,ground,342,1.83,fern beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598690.0,4025884.4,ground,187,1.49,bracken beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598686.5,4025882.2,ground,194,1.38,fern beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598688.9,4025882.6,ground,342,1.88,bracken beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598688.1,4025883.3,ground,164,1.41,fern beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598685.5,4025884.2,ground,237,1.33,bracken beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598686.6,4025883.4,ground,293,1.23,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598700.4,4025882.8,ground,329,1.61,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598705.1,4025881.9,ground,227,1.47,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598700.5,4025880.9,ground,340,1.47,fern beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598690.6,4025885.9,ground,192,1.67,bracken beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598692.1,4025884.0,ground,297,1.48,bracken beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598690.6,4025874.5,ground,122,1.22,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598703.3,4025875.9,ground,151,1.7,fern beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598704.5,4025873.3,ground,192,1.51,fern beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598701.6,4025876.4,ground,206,1.22,bracken beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598699.6,4025877.1,ground,262,1.9,bracken beside the footbridge
+"{AF2C42DD5F33C2EA}Prefabs/Vegetation/Plant/c_dryopteris_filix-mas_01.et",598697.9,4025877.0,ground,20,1.55,fern beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598703.8,4025874.6,ground,339,1.67,bracken beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598700.7,4025876.0,ground,66,1.64,bracken beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598701.5,4025875.0,ground,159,1.84,bracken beside the footbridge
+"{3042375F6C45AF68}Prefabs/Vegetation/Plant/p_urtica_dioica_0s.et",598704.8,4025876.5,ground,179,1.03,nettle beside the footbridge
+"{6606A4D5521D79CE}Prefabs/Vegetation/Plant/c_pteridium_aquilinum_01.et",598699.4,4025875.3,ground,100,1.88,bracken beside the footbridge
+"{3042375F6C45AF68}Prefabs/Vegetation/Plant/p_urtica_dioica_0s.et",598686.3,4025878.2,ground,32,1.05,nettle beside the footbridge

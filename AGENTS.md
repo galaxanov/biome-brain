@@ -614,7 +614,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      live ground (entity `BB_Obj_handplaced_<n>_z<cm>`, also after
      settling). It also writes `objects/handplaced.geojson`, the footprints.
    - Generated objects make room: a mapped building outline 30% of whose own
-     area a hand-placed building covers gets no model (it comes back when
+     area hand-placed buildings together cover gets no model (it comes back when
      the row goes); a generated building model on a hand-placed object is
      fitted again inside its outline, and left out only if it still
      overlaps it by over 1 m2; fence, wall, road-side fence and guard rail
@@ -622,7 +622,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      footprint (1 m around it) are left out; lidar lone trees (3 m) are
      dropped before the tree cap, so the room goes to other crowns; bushes
      and boulders (1 m) are taken off. Before the door of a building whose
-     door is known (`prefab_sizes.DOORS`: the cabin `Shed_02_square`) 3 x 3 m
+     door is known (`prefab_sizes.DOORS`: the wooden cabins and houses at Bixby) 3 x 3 m
      and 1.5 m round it (crowns) stay free of trees, bushes, canyon plants and
      stones the same way (`handplaced.geojson`, `door: true`). Hand-placed
      rows are not moved or left out for it.

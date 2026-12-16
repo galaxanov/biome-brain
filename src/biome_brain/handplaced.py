@@ -166,9 +166,11 @@ def door_spaces(prefab: str, easting: float, northing: float, yaw: float, scale:
     from shapely.geometry import Polygon
     r, s = math.radians(yaw), max(float(scale), 0.01)
     out = []
-    for dx, dz in prefab_sizes.DOORS.get(prefab, ()):
-        far, half = math.copysign(DOOR_SPACE_M[0], dz), DOOR_SPACE_M[1] / 2.0
-        pts = [(dx * s + a, dz * s + b) for a, b in ((-half, 0), (half, 0), (half, far), (-half, far))]
+    for dx, dz, *way in prefab_sizes.DOORS.get(prefab, ()):
+        far, half = DOOR_SPACE_M[0], DOOR_SPACE_M[1] / 2.0
+        t = math.radians(way[0] if way else 0 if dz > 0 else 180)
+        pts = [(dx * s + a * math.cos(t) + b * math.sin(t), dz * s - a * math.sin(t) + b * math.cos(t))
+               for a, b in ((-half, 0), (half, 0), (half, far), (-half, far))]
         out.append(Polygon([(easting + x * math.cos(r) + z * math.sin(r),
                              northing - x * math.sin(r) + z * math.cos(r)) for x, z in pts]).buffer(DOOR_CROWN_M))
     return out
@@ -620,24 +622,21 @@ def write_geojson(rows, area, path) -> None:
 
 
 def covered_outlines(polys, rows) -> list:
-    """Indexes of the mapped outlines `polys` a hand-placed building covers:
-    COVER_SHARE of the outline's own area (a shed against a barn's wall
-    leaves the barn its outline)."""
+    """Indexes of the mapped outlines `polys` that hand-placed buildings, taken
+    together (a long roof may be two cabins in a line), cover: COVER_SHARE of the
+    outline's own area (a shed against a barn's wall leaves the barn its outline)."""
     builds = [r["poly"] for r in rows if r["structure"]]
     if not builds or not len(polys):
         return []
-    from shapely import STRtree
+    from shapely import STRtree, union_all
     tree = STRtree(builds)
     out = []
     for i, poly in enumerate(polys):
         if poly is None or poly.is_empty:
             continue
-        for j in tree.query(poly, predicate="intersects"):
-            b = builds[int(j)]
-            share = poly.intersection(b).area / max(poly.area, 1e-9)
-            if share >= COVER_SHARE:
-                out.append(i)
-                break
+        on = [builds[int(j)] for j in tree.query(poly, predicate="intersects")]
+        if on and poly.intersection(union_all(on)).area >= COVER_SHARE * max(poly.area, 1e-9):
+            out.append(i)
     return out
 
 
