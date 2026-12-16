@@ -2040,9 +2040,7 @@ class BB_FeatureImporter
 					continue;
 				}
 				prefab = real;
-				yaw += yawOffset;
-				if (kind == "trees")
-					yaw = Math.RandomFloat(0, 360);
+				yaw += yawOffset;                 // trees too: the CSV turns each its own way
 			}
 
 			float x = nums[0];

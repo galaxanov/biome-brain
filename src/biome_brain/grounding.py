@@ -264,21 +264,38 @@ def doors_open(doors, ground, x, z, yaw, scale, y) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # The ground of a bundle
 # ---------------------------------------------------------------------------
+def corner_weights(u, v):
+    """How much the south-west, south-east, north-west and north-east vertex of
+    a terrain cell count at (u, v), its place in the cell from west and from
+    south (0..1). Workbench draws a cell as two flat triangles that meet on the
+    line from the south-east to the north-west vertex; the bilinear surface
+    between the four is up to a quarter of the cell's twist beside it (0.3 m on
+    a 2 m cell of a gully). Measured on the 60,000 objects of a built world:
+    the split gives their heights to 2 cm, bilinear to 27 cm."""
+    low = u + v <= 1
+    return (np.where(low, 1 - u - v, 0.0), np.where(low, u, 1 - v),
+            np.where(low, v, 1 - u), np.where(low, 0.0, u + v - 1))
+
+
 def sampler(dem, area):
     """ground(x, z) at local metres as the Workbench terrain holds it: sample
     (column, row from the south) is the terrain's vertex at (column * cell,
     row * cell) (Write-TerrainHeights.ps1, handplaced.ground_at), not a cell's
-    middle."""
-    from scipy import ndimage
+    middle; between them corner_weights. Off the map: its edge."""
     dem = np.where(np.isfinite(dem) & (dem > -9000), dem, 0.0).astype("float32")
-    rows, cell = dem.shape[0], float(area.cell_m)
+    (rows, cols), cell = dem.shape, float(area.cell_m)
 
     def at(x, z):
         x, z = np.asarray(x, float), np.asarray(z, float)
         if not x.size:
             return np.zeros(x.shape)
-        at_ = [np.atleast_1d(rows - 1 - z / cell), np.atleast_1d(x / cell)]
-        return ndimage.map_coordinates(dem, at_, order=1, mode="nearest").astype("float64").reshape(x.shape)
+        fx, fz = np.clip(x / cell, 0, cols - 1), np.clip(z / cell, 0, rows - 1)
+        c = np.minimum(fx.astype("int64"), max(cols - 2, 0))
+        s = np.minimum(fz.astype("int64"), max(rows - 2, 0))
+        e, n = np.minimum(c + 1, cols - 1), np.minimum(s + 1, rows - 1)
+        sw, se, nw, ne = corner_weights(fx - c, fz - s)
+        return (sw * dem[rows - 1 - s, c] + se * dem[rows - 1 - s, e]
+                + nw * dem[rows - 1 - n, c] + ne * dem[rows - 1 - n, e])
     return at
 
 
@@ -484,7 +501,8 @@ def _standing(names, v, ground) -> dict:
         s = measure(m[3], ground, x, z, v[k, 3], scale, v[k, 1],
                     np.tan(np.radians(v[k][:, [5, 4]])), m[0])
         out["gap"][k] = s.gap
-        out["buried"][k] = s.y + m[1] * scale - s.ground < BURIED_SHARE * m[1] * scale
+        top = s.y + m[1] * scale * _axes(v[k, 3], s.up)[1][:, 1]
+        out["buried"][k] = top - s.ground < BURIED_SHARE * m[1] * scale
     return out
 
 

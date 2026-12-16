@@ -304,7 +304,7 @@ def _longest_wall_yaw(poly) -> float:
 
 def _dem_height(reg, area, easting: float, northing: float) -> float:
     """The ground at a projected point as the Workbench terrain holds it
-    (bilinear between its vertices, grounding.sampler). 0.0 out of range."""
+    (grounding.corner_weights). 0.0 out of range."""
     dem = reg.get("dem")
     if dem is None:
         return 0.0
@@ -319,8 +319,9 @@ def _dem_height(reg, area, easting: float, northing: float) -> float:
         col = min(col, w - 1.0)
         r, c = int(row), int(col)
         r1, c1, fr, fc = min(r + 1, h - 1), min(c + 1, w - 1), row - r, col - c
-        v = float((dem[r, c] * (1 - fc) + dem[r, c1] * fc) * (1 - fr)
-                  + (dem[r1, c] * (1 - fc) + dem[r1, c1] * fc) * fr)
+        from .grounding import corner_weights
+        sw, se, nw, ne = corner_weights(fc, 1 - fr)
+        v = float(nw * dem[r, c] + ne * dem[r, c1] + sw * dem[r1, c] + se * dem[r1, c1])
         if not math.isfinite(v):
             v = float(dem[int(round(row)), int(round(col))])
         if math.isfinite(v):

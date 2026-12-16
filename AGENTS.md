@@ -436,7 +436,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      (`FreePlacement`).
    - Every offline step samples `heightmap.asc` as Workbench does: sample
      (column, row from the south) is the terrain vertex at (column x cell, row
-     x cell), not a cell's middle (`grounding.sampler`).
+     x cell), not a cell's middle, and a cell is two flat triangles split from
+     its south-east to its north-west vertex, not a bilinear patch
+     (`grounding.corner_weights`; up to 0.3 m apart in a gully). So the offline
+     check and the plugin's (`<World>.floating.txt`) name the same places.
    - The floating check: `report.json` `grounding` (`floating`, `by_file`:
      `count`, `worst_gap_m`, `over_10cm`, `floating`, `buried`, `held`,
      `no_usable_door`; `worst` with places) on every build and

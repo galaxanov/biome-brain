@@ -137,7 +137,8 @@ def test_pieces_props_and_unknown_structures_have_a_ground_too():
 def _terrain_height(dem, cell, x, z):
     """The live Workbench ground at local (x, z) as Write-TerrainHeights.ps1
     builds it: asc sample (column gx, row rows-1-gz) on the vertex at
-    (gx * cell, gz * cell), bilinear between vertices."""
+    (gx * cell, gz * cell), two flat triangles a cell, split from its
+    south-east to its north-west vertex."""
     rows, cols = dem.shape
     fx, fz = x / cell, z / cell
     x0, z0 = min(int(fx), cols - 2), min(int(fz), rows - 2)
@@ -145,8 +146,10 @@ def _terrain_height(dem, cell, x, z):
 
     def v(gx, gz):
         return float(dem[rows - 1 - gz, gx])
-    return (v(x0, z0) * (1 - tx) * (1 - tz) + v(x0 + 1, z0) * tx * (1 - tz)
-            + v(x0, z0 + 1) * (1 - tx) * tz + v(x0 + 1, z0 + 1) * tx * tz)
+    sw, se, nw, ne = v(x0, z0), v(x0 + 1, z0), v(x0, z0 + 1), v(x0 + 1, z0 + 1)
+    if tx + tz <= 1:
+        return sw + (se - sw) * tx + (nw - sw) * tz
+    return ne + (nw - ne) * (1 - tx) + (se - ne) * (1 - tz)
 
 
 def test_ground_at_is_the_terrain_the_workbench_builds_from_the_asc():

@@ -266,7 +266,7 @@ def test_a_rock_on_flat_ground_stands_level_and_a_little_sunk():
 def test_a_rock_on_a_slope_leans_with_it_and_sinks_its_low_side():
     area = _area(50)
     dem = _plane(area, 20.0)                           # rising north
-    g = float(O._bilinear(dem, area, np.array([50.0]), np.array([50.0]))[0])
+    g = float(O._height(dem, area, np.array([50.0]), np.array([50.0]))[0])
     want = math.degrees(math.atan(O.ALIGN_SHARE * math.tan(math.radians(20.0))))
     pitch, roll, y = O.seat(dem, area, "boulder_1", 50.0, 50.0, 0.0, 1.0)
     assert abs(pitch - want) < 0.5 and abs(roll) < 0.5     # +Z (north) end raised

@@ -491,8 +491,9 @@ def ground_at(dem, area, easting, northing) -> float:
     """The shipped ground at a point as the Workbench terrain holds it:
     Write-TerrainHeights.ps1 puts heightmap.asc sample (column c, row r from
     the south) on the terrain vertex at local (c * cell, r * cell), so the
-    ground is bilinear between the four samples around (x / cell, z / cell),
-    not between cell middles. 0.0 off the grid."""
+    ground lies between the samples around (x / cell, z / cell), not between
+    cell middles, on one of the cell's two triangles (grounding.
+    corner_weights). 0.0 off the grid."""
     if dem is None:
         return 0.0
     left, bottom, _r, _t = area.bounds
@@ -505,8 +506,9 @@ def ground_at(dem, area, easting, northing) -> float:
     r1, c1 = min(r0 + 1, rows - 1), min(c0 + 1, cols - 1)
     tr, tc = fr - r0, fc - c0
     total = weight = 0.0
-    for rr, cc, w in ((r0, c0, (1 - tr) * (1 - tc)), (r0, c1, (1 - tr) * tc),
-                      (r1, c0, tr * (1 - tc)), (r1, c1, tr * tc)):
+    from .grounding import corner_weights
+    sw, se, nw, ne = (float(w) for w in corner_weights(tc, 1 - tr))
+    for rr, cc, w in ((r0, c0, nw), (r0, c1, ne), (r1, c0, sw), (r1, c1, se)):
         v = float(dem[rr, cc])
         if math.isfinite(v):
             total += v * w

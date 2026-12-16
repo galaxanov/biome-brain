@@ -122,6 +122,27 @@ def test_the_bundle_ground_is_the_terrains_vertices():
     dem = np.arange(25.0).reshape(5, 5)
     g = G.sampler(dem, types.SimpleNamespace(cell_m=2.0))
     assert g([0, 2, 1], [0, 0, 2]) == pytest.approx([20, 21, 15.5])
+    assert g([-9, 99], [-9, 99]) == pytest.approx([20, 4])            # beyond the map: its edge
+
+
+def test_a_terrain_cell_is_two_triangles():
+    """The split runs from the south-east to the north-west vertex, as measured
+    in a built world; every offline step reads the ground that way."""
+    import types
+    from biome_brain import handplaced, outcrops
+    dem = np.zeros((3, 3), "float32")
+    dem[2, 0] = 4.0                                    # the south-west vertex alone is high
+    area = types.SimpleNamespace(cell_m=2.0, rows=3, cols=3, bounds=(0.0, 0.0, 6.0, 6.0))
+    at = [(0.0, 0.0, 4.0), (0.5, 0.5, 2.0), (1.0, 1.0, 0.0), (1.5, 1.5, 0.0), (1.0, 0.0, 2.0)]
+    for x, z, want in at:                              # (bilinear: 1.0 in the middle)
+        assert G.sampler(dem, area)(np.array([x]), np.array([z]))[0] == pytest.approx(want)
+        assert handplaced.ground_at(dem, area, x, z) == pytest.approx(want)
+        assert outcrops._height(dem, area, x, z) == pytest.approx(want)
+
+
+def test_a_lone_tree_keeps_the_yaw_of_its_row():
+    c = _read("BB_Features.c")
+    assert "RandomFloat(0, 360)" not in c              # the check would measure another tree
 
 
 # --------------------------------------------------------------------------- #
