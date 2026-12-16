@@ -452,6 +452,10 @@ output:
   verge: true
   cut_bank: true
   creek_fringe: true
+  # shoulder: pale tan gravel beside Highway 1, as wide as the satellite photo
+  # shows it (pullouts up to 20 m), none where it shows none or trees hide the
+  # road (shoulder.py). It needs the photo (sources.imagery).
+  shoulder: true
   # Ground material per surface ("{GUID}path.emat"); surfaces left out take
   # Write-SurfaceLayers.ps1's defaults (chaparral is already the red soil).
   # Big Sur's trails, road cuts and roadsides are red-brown (USDA: Los Gatos

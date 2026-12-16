@@ -22,7 +22,12 @@ the pebble riverbed).
                 channel cut always, out to FRINGE_FAR_M where the imagery
                 shows it greener than FRINGE_NDVI_MIN. Paint only.
 
-Each is a profile key under `output` (`verge`, `cut_bank`, `creek_fringe`):
+  shoulder      pale tan gravel beside the main roads where the satellite
+                photo shows it, with the road bed along it (shoulder.py,
+                BB_Shoulder_01). The verge starts beyond it.
+
+Each is a profile key under `output` (`verge`, `cut_bank`, `creek_fringe`,
+`shoulder`):
 true, or a dict of settings (`enabled: false` turns it off; the other keys
 override the constants, see DEFAULTS). All three are paint: no entity is
 added. They go only onto grass-kind ground (a surface named `grass` or
@@ -50,9 +55,12 @@ import numpy as np
 
 from .area import TerrainArea
 
+from . import shoulder as _shoulder
+from .shoulder import SHOULDER
+
 VERGE, CUT_BANK, CREEK_FRINGE = "verge", "cut_bank", "creek_fringe"
 # strongest first: where two meet, the first wins
-EDGE_SURFACES = (CUT_BANK, CREEK_FRINGE, VERGE)
+EDGE_SURFACES = (SHOULDER, CUT_BANK, CREEK_FRINGE, VERGE)
 
 # --- verge ------------------------------------------------------------------
 # Highway 1 and the ranch roads: a 1-4 m strip of ungrazed tall grass beyond
@@ -125,6 +133,7 @@ DEFAULTS = {
                "road_up_m": ROAD_CUT_UP_M, "exclude": (), "include": (), "photo": True},
     CREEK_FRINGE: {"near_m": FRINGE_NEAR_M, "far_m": FRINGE_FAR_M,
                    "ndvi_min": FRINGE_NDVI_MIN, "kinds": FRINGE_KINDS},
+    SHOULDER: dict(_shoulder.DEFAULTS),
 }
 _FLAGS = {"enabled", "fences", "photo"}
 _NDVI_KEYS = {"ndvi_min"}
@@ -429,6 +438,10 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
             stream_channel = (river_bed & zone) | rio.rasterize_mask([ln for ln, _w in streams], area)
             del zone
 
+    gravel = None
+    if SHOULDER in settings:
+        gravel = _shoulder.shoulder_mask(bundle, area, settings[SHOULDER], bed, report) & ~channel
+        out[SHOULDER] = gravel
     verge_zone = None
     if VERGE in settings:
         s = settings[VERGE]
@@ -438,6 +451,9 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                 continue
             geoms.append(ln.buffer(float(tag_for_highway(hw)["width"]) / 2.0 + float(s["width_m"])))
         verge_zone = rio.rasterize_mask(geoms, area) if geoms else np.zeros(shape, bool)
+        if gravel is not None and gravel.any():       # the tall grass starts where the gravel ends
+            verge_zone |= ndimage.distance_transform_edt(~gravel) * cell <= float(s["width_m"])
+            verge_zone &= ~gravel
         verge_zone &= ~bed
         if s.get("fences", True) and float(s.get("fence_m", 0)) > 0:
             fences = _fence_lines(os.path.join(bundle, "objects"), area)
@@ -555,6 +571,8 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
                     land = ~sea[inner] & ~bed[r0:r1] & ~river_bed[r0:r1] & ~shaded
                     if keep_out is not None:
                         land &= ~keep_out[r0:r1]
+                    if gravel is not None:
+                        land &= ~gravel[r0:r1]
                     for name, (deg, reach, ndvi_max) in rules.items():
                         hit = land & (slope >= float(deg))
                         if reach is not None:
@@ -612,6 +630,10 @@ def edge_masks(bundle: str, area: TerrainArea, settings: dict, *,
         out[CUT_BANK] = cut
     if fringe is not None:
         out[CREEK_FRINGE] = fringe & ~(cut if cut is not None else False)
+        if gravel is not None:
+            out[CREEK_FRINGE] &= ~gravel
+    if gravel is not None:
+        gravel &= ~sea_all
     if verge_zone is not None:
         v = verge_zone & grass & ~sea_all
         for other in (CUT_BANK, CREEK_FRINGE):
@@ -711,7 +733,7 @@ def sync_handoff_report(hoff: str, handoff: dict | None) -> None:
 def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dict | None = None,
                        *, debug: bool = False, handoff: dict | None = None) -> dict:
     """The late edge layers of a bundle (see the module doc), from the
-    profile's `output` (its `verge`, `cut_bank`, `creek_fringe` keys and
+    profile's `output` (its `verge`, `cut_bank`, `creek_fringe`, `shoulder` keys and
     `surface_materials`). Returns {surface: hectares, ...}; the layers that
     are off are taken out of an earlier build's paint. `handoff` (a build's
     report["handoff"]) gets the result as `edges` and its surface lists
@@ -734,6 +756,7 @@ def write_ground_edges(bundle: str, area: TerrainArea | None = None, output: dic
     ha = area.cell_m * area.cell_m / 1e4
     from .brush import clear_cut_banks
     clear_cut_banks(bundle, area)
+    _shoulder.clear_bushes(bundle, area)
     rep["layers_ha"] = {n: round(float(masks[n].sum()) * ha, 2) for n in written}
     if debug or written:
         print("  edges  : " + (", ".join(f"{n} {rep['layers_ha'][n]:g} ha" for n in written)

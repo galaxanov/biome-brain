@@ -396,7 +396,8 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             report["roads"]["guardrails"] = rails
         t["objects"] = t.get("objects", 0.0) + time.time() - t0
     # the late ground paint along the edges of the open land (verge, cut
-    # banks, creek fringe: output.verge / cut_bank / creek_fringe), on the
+    # banks, creek fringe, gravel shoulders: output.verge / cut_bank /
+    # creek_fringe / shoulder), on the
     # final roads, fences and river channels; an earlier build's is taken out
     # when the profile turns them off
     if (profile.output or {}).get("enfusion", True):

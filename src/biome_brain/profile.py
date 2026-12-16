@@ -350,7 +350,7 @@ def _validate(prof: Profile) -> None:
         swell_setting(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
-    # output.verge / cut_bank / creek_fringe: the late edge paint
+    # output.verge / cut_bank / creek_fringe / shoulder: the late edge paint
     # and output.lush_canyons
     from .groundedges import validate_edges
     from .lushcanyon import validate as validate_lush

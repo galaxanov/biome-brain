@@ -99,7 +99,7 @@ SURFACE_GRAY = {"asphalt": 128, "gravel": 160, "crop": 145, "dirt": 140,
                 "redwood_floor": 60, "sage_scrub": 95,
                 "dry_grass_green": 105, "dry_grass_bare": 130,
                 # late edge layers (groundedges.py)
-                "verge": 115, "creek_fringe": 120, "cut_bank": 145}
+                "verge": 115, "creek_fringe": 120, "cut_bank": 145, "shoulder": 205}
 # No-biome land behind the beach (CALVEG barren/marine dunes) reads as dune
 # grass, not bare sand, within this far of the sea and below this height. The
 # beach band itself stays sand, and built-up land (DEVELOPED_CALVEG, OSM urban)
@@ -965,7 +965,8 @@ SURFACE_PAINT_ORDER = ["grass", "dry_grass", "dry_grass_green", "dry_grass_bare"
                        "wet_sand",                       # the swash and the shallows (shoreline.py)
                        "rock", "cut_bank",               # red soil over the rock paint (bluffcolor.py)
                        "canyon_floor", "canyon_wall",    # lush canyon floors (lushcanyon.py)
-                       "riverbed", "road_bed"]
+                       "riverbed", "road_bed",
+                       "shoulder"]                       # over the road bed beside it (shoulder.py)
 
 
 def build_surface_layers(masks: dict, materials: dict | None = None) -> dict:
@@ -1604,6 +1605,11 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     beach = open_sand(bundle_dir, bounds)
     if beach is not None:
         river = beach if river is None else river.union(beach)
+    from .bundle_trees import step_area
+    from .shoulder import polygons as shoulder_polygons
+    gravel = shoulder_polygons(bundle_dir, step_area(bundle_dir, crs, bounds))
+    if gravel is not None:                     # no forest on a pullout
+        river = gravel if river is None else river.union(gravel)
     if lidar:
         from . import bundle_trees
         from .forestmerge import CELL_M

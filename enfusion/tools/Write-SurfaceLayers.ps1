@@ -114,6 +114,10 @@ $defaults = @{
     verge        = '{5212C62EBDCEE3F5}Terrains/BiomeBrain/BB_Verge_01.emat'
     cut_bank     = '{D7A3D3A0F1C4B802}Terrains/BiomeBrain/BB_CutBank_01.emat'
     creek_fringe = '{A3A0FFF937A8D2AF}Terrains/BiomeBrain/BB_CreekFringe_01.emat'
+    # shoulder: pale tan gravel beside the main roads, where the satellite
+    # photo shows it (shoulder.py): Dirt_03 with its fine stones, tinted to
+    # the photo's colour, nothing growing
+    shoulder     = '{E41B7A5D2C9F6038}Terrains/BiomeBrain/BB_Shoulder_01.emat'
     # lush canyon floors (lushcanyon.py): dark moist litter under ferns, herbs
     # and nettles; grey rock walls with ferns and dry grass on the ledges
     canyon_floor = '{AFE00B1ED159931A}Terrains/BiomeBrain/BB_CanyonFloor_01.emat'
@@ -173,9 +177,10 @@ public static class BBSurfaceWriter
     // and a material that goes hands its ground to a relative left in the
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
+    // The shoulders stay for the road bed they lie on.
     // The wet sand and the sea bed stay too: a sea bed that went gave its ground
     // to the dry sand, a pale square with 64 m sides in the water off the beach.
-    static readonly string[] KeepFirst = { "road_bed", "riverbed", "wet_sand" };
+    static readonly string[] KeepFirst = { "road_bed", "riverbed", "wet_sand", "shoulder" };
     // What goes first: crumbs, a material on under CrumbShare of the block that
     // has a stronger relative there to take its ground (a few bare spots in the
     // golden grass, a corner of another forest floor). Then the edge strips
@@ -191,7 +196,7 @@ public static class BBSurfaceWriter
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "wet_sand", "dune" },
         new[] { "rock", "canyon_wall" },
-        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
+        new[] { "road_bed", "shoulder", "riverbed", "dirt", "gravel", "asphalt" } };
     // cut_bank is in no family: a dropped cut bank falls to the ground around
     // it (grass or scrub), never to the always-kept pebble riverbed or road bed
     // beside it (a 30-degree creek bank turned golden pebbles)

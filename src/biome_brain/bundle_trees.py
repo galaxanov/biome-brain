@@ -168,6 +168,10 @@ def _road_mask(bundle: str, area: TerrainArea) -> np.ndarray | None:
                                             transform=local, dtype="uint8",
                                             all_touched=True).astype(bool)
             mask = r if mask is None else mask | r
+    from .shoulder import mask_of
+    gravel = mask_of(bundle, area.shape)          # the gravel beside a main road
+    if gravel is not None:
+        mask = gravel if mask is None else mask | gravel
     return mask
 
 
@@ -602,6 +606,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     hand = prune_bundle_rows(obj, area)
     from .brush import clear_cut_banks
     clear_cut_banks(bundle, area)
+    from .shoulder import clear_bushes
+    clear_bushes(bundle, area)
     rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
            "crown_tops": int(len(x)),
            "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,

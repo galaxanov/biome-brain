@@ -110,6 +110,8 @@ def _bundle(tmp_path, *, ndvi=True):
     return bundle, area, rows, cols
 
 
+# the layers made here (the gravel shoulder needs a photo: test_shoulder.py)
+EDGES = (GE.CUT_BANK, GE.CREEK_FRINGE, GE.VERGE)
 ALL_ON = {"verge": {"fences": True}, "cut_bank": True, "creek_fringe": True}
 
 
@@ -269,12 +271,12 @@ def test_layers_take_their_place_in_the_paint_order_and_go_when_turned_off(tmp_p
                      "rock", "cut_bank", "riverbed", "road_bed"]
     assert [lyr["order"] for lyr in doc["layers"]] == list(range(len(order)))
     assert doc["layers"][3]["material_prefab"] == mats["verge"]
-    first = {n: _mask(bundle, n) for n in GE.EDGE_SURFACES}
+    first = {n: _mask(bundle, n) for n in EDGES}
     # a second run sees the same ground and replaces, not stacks
     GE.write_ground_edges(str(bundle), area, ALL_ON)
     doc = json.loads((bundle / "handoff" / "surface_layers.json").read_text())
     assert [lyr["surface"] for lyr in doc["layers"]] == order
-    assert all((first[n] == _mask(bundle, n)).all() for n in GE.EDGE_SURFACES)
+    assert all((first[n] == _mask(bundle, n)).all() for n in EDGES)
     # turned off: png and layer go
     GE.write_ground_edges(str(bundle), area, {"cut_bank": True})
     doc = json.loads((bundle / "handoff" / "surface_layers.json").read_text())
@@ -492,8 +494,8 @@ def test_strips_give_the_same_masks_as_one_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(GE, "STRIP_ROWS", 7)
     rep = {}
     many = GE.edge_masks(str(bundle), area, settings, report=rep)
-    assert set(one) == set(GE.EDGE_SURFACES)
-    for name in GE.EDGE_SURFACES:
+    assert set(one) == set(EDGES)
+    for name in EDGES:
         assert one[name].any() and (one[name] == many[name]).all(), name
     assert sum(rep["cut_bank_rules_ha"].values()) == pytest.approx(one["cut_bank"].sum() * 4 / 1e4, abs=0.01)
 
@@ -509,9 +511,9 @@ def test_the_report_handoff_lists_the_edge_layers(tmp_path):
     handoff = {"surface_masks": list(pngs), "surface_layers": list(before)}
     GE.write_ground_edges(str(bundle), area, ALL_ON, handoff=handoff)
     names = [lyr["surface"] for lyr in json.loads((hoff / "surface_layers.json").read_text())["layers"]]
-    assert handoff["surface_layers"] == names and set(GE.EDGE_SURFACES) <= set(names)
-    assert set(handoff["surface_masks"]) == set(pngs) | {f"surface_{n}.png" for n in GE.EDGE_SURFACES}
-    assert set(handoff["edges"]["layers_ha"]) == set(GE.EDGE_SURFACES)
+    assert handoff["surface_layers"] == names and set(EDGES) <= set(names)
+    assert set(handoff["surface_masks"]) == set(pngs) | {f"surface_{n}.png" for n in EDGES}
+    assert set(handoff["edges"]["layers_ha"]) == set(EDGES)
     disk = json.loads((hoff / "handoff_report.json").read_text())
     assert disk["surface_masks"] == handoff["surface_masks"] and disk["surface_layers"] == names
     # turned off: the lists lose them again, and the edges entry goes
@@ -523,11 +525,11 @@ def test_the_report_handoff_lists_the_edge_layers(tmp_path):
 def test_no_edge_paint_on_a_dune_field(tmp_path):
     bundle, area, rows, cols = _bundle(tmp_path)
     GE.write_ground_edges(str(bundle), area, ALL_ON)
-    before = {n: _mask(bundle, n) for n in GE.EDGE_SURFACES}
+    before = {n: _mask(bundle, n) for n in EDGES}
     field = cols >= 60                                           # the creek and its banks
     _save(bundle / "handoff" / E.DUNE_FIELD_PNG, field)
     GE.write_ground_edges(str(bundle), area, ALL_ON)
-    for n in GE.EDGE_SURFACES:
+    for n in EDGES:
         m = _mask(bundle, n)
         if n != GE.VERGE:
             assert before[n] is not None and (before[n] & field).any(), n
