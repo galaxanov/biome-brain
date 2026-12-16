@@ -1,5 +1,5 @@
 MatPBRTreeCrown {
- Color 0.5 0.46 0.5 1
+ Color 0.68 0.6 0.46 1
  CastShadow 1
  ReceiveShadow 1
  SpecularMul 0

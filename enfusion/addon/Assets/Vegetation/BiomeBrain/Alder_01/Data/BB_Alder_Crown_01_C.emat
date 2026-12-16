@@ -3,5 +3,5 @@ MatPBRTreeCrown : "{B1B5B7A1C0DE0635}Assets/Vegetation/BiomeBrain/Alder_01/Data/
  GeometryAOHeight 6.5
  GeometryAOWidth 4.8
  GeometryAOOffset 0.8
- GeometryAOIntensity 1
+ GeometryAOIntensity 0.5
 }
