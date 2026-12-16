@@ -500,15 +500,18 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
     scales = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
               if l.startswith("AREA ")}
     assert scales["coniferous"] * 700 == pytest.approx(0.5 * 500, abs=12)
-    assert scales["deciduous"] * 450 == pytest.approx(0.9 * 500, abs=12)
-    # a ceiling of 14,000 trees per km2 over the 4 km2 map: the full 140 ha
-    # (0.5 + 0.9) * 100 ha * 500 = 70,000 trees > 56,000 -> both thinned by 0.8
+    # deciduous: as many 55 m2 crowns as hide 90% of the ground, standing at random
+    broad = -np.log(0.1) / 55 * 10_000
+    assert scales["deciduous"] * 450 == pytest.approx(broad, abs=12)
+    # a ceiling of 14,000 trees per km2 over the 4 km2 map: the full
+    # (250 + 419) * 100 ha = 66,900 trees > 56,000 -> both thinned by 0.84
+    thin = 56_000 / ((250 + broad) * 100)
     monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 14_000.0)
     write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
     capped = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
               if l.startswith("AREA ")}
-    assert capped["coniferous"] / scales["coniferous"] == pytest.approx(0.8, abs=0.02)
-    assert capped["deciduous"] / scales["deciduous"] == pytest.approx(0.8, abs=0.02)
+    assert capped["coniferous"] / scales["coniferous"] == pytest.approx(thin, abs=0.02)
+    assert capped["deciduous"] / scales["deciduous"] == pytest.approx(thin, abs=0.02)
 
 
 def test_huge_polygons_are_split_for_the_rasterizer_without_losing_ground():
