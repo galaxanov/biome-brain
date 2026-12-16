@@ -1145,6 +1145,26 @@ FEET = {
         ("fence", 1.35, (0, 2.4, 0),
          ((0, 0, -0.9), (2.4, 0, -0.9),),
          ()),
+    "{B1B5FE4CE0000400}Prefabs/Structures/Walls/BiomeBrain/GuardRail_01/BB_GuardRail_01_7m6.et":
+        ("piece", 0.8, (0, 7.62),
+         ((0.95, -0.41, -1), (2.86, -0.41, -1), (4.76, -0.41, -1), (6.67, -0.41, -1),),
+         ()),
+    "{B1B5FE4CE0000401}Prefabs/Structures/Walls/BiomeBrain/GuardRail_01/BB_GuardRail_01_3m8.et":
+        ("piece", 0.8, (0, 3.81),
+         ((0.95, -0.41, -1), (2.86, -0.41, -1),),
+         ()),
+    "{B1B5FE4CE0000402}Prefabs/Structures/Walls/BiomeBrain/GuardRail_01/BB_GuardRail_01_1m9.et":
+        ("piece", 0.8, (0, 1.91),
+         ((0.95, -0.41, -1),),
+         ()),
+    "{B1B5FE4CE0000403}Prefabs/Structures/Walls/BiomeBrain/GuardRail_01/BB_GuardRail_01_Start.et":
+        ("piece", 0.8, (0, 3.81),
+         ((0.95, -0.92, -1), (2.86, -0.44, -1),),
+         ()),
+    "{B1B5FE4CE0000404}Prefabs/Structures/Walls/BiomeBrain/GuardRail_01/BB_GuardRail_01_End.et":
+        ("piece", 0.8, (0, 3.81),
+         ((0.95, -0.44, -1), (2.86, -0.92, -1),),
+         ()),
     "{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et":
         ("tree", 14.57, (-8.6, 4.46),
          ((-0.25, 0.62, -1.59), (0.58, 0.44, -1.6), (0.86, -0.16, -1.5), (0.62, -0.3, -1.34), (0.02, -0.76, -1.48), (-0.58, -0.25, -1.42), (-0.9, 0.07, -1.75), (-0.35, 0.53, -1.56),),

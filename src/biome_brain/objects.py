@@ -50,7 +50,7 @@ import math
 import os
 import zlib
 
-from . import stockmodels, wirefence
+from . import stockmodels, wirefence, woodrail
 
 # Footprint-area buckets (m^2) -> a prefab key. Order matters: first match wins.
 SIZE_BUCKETS = [
@@ -389,9 +389,19 @@ def _read_json(path, *, must_parse=False):
 def fence_model(profile) -> str:
     """Which fence an `output.objects` block asks for (`fence_model`): "stock",
     the game's pole fences, or "wire"."""
-    got = (profile or {}).get("fence_model", "stock")
-    if got not in ("stock", "wire"):
-        raise ValueError(f"output.objects.fence_model: {got!r} is not stock or wire")
+    return _own_or_stock(profile, "fence_model", "wire")
+
+
+def guardrail_model(profile) -> str:
+    """Which guard rail it asks for (`guardrail_model`): "stock", the game's
+    crash barrier on steel posts, or "wood", our own on wooden posts."""
+    return _own_or_stock(profile, "guardrail_model", "wood")
+
+
+def _own_or_stock(profile, key, own) -> str:
+    got = (profile or {}).get(key, "stock")
+    if got not in ("stock", own):
+        raise ValueError(f"output.objects.{key}: {got!r} is not stock or {own}")
     return got
 
 
@@ -404,6 +414,9 @@ def _profile_part(profile) -> dict:
     if fence_model(p) == "wire":                 # our ranch fence (wirefence.py) for both classes
         for key in ("fence", "roadside_fence"):
             entries.setdefault(key, wirefence.entry(DEFAULT_MAPPING[key].get("max")))
+    if guardrail_model(p) == "wood":             # our guard rail on wooden posts (woodrail.py)
+        stock = DEFAULT_MAPPING["guardrail"]
+        entries.setdefault("guardrail", woodrail.entry(stock.get("max"), stock.get("drop_m")))
     settings = dict(p.get("settings") or {})
     for key in ("power_wires", "building_entity_budget", "handplaced_max"):
         if key in p:

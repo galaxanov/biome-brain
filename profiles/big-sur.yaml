@@ -486,7 +486,10 @@ output:
   # Brain's own ranch fence (wirefence.py): wooden posts, some of steel, and
   # four barbed wires, braced where a line ends. Left out, or stock: the game's
   # pole fences.
+  # guardrail_model wood: the guard rails stand on wooden posts with blocks,
+  # their ends turned down into the ground (woodrail.py), as on Highway 1.
   objects:
     enabled: false
     fence_model: wire
+    guardrail_model: wood
     roadside_fences: {enabled: true}

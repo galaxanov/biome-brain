@@ -15,6 +15,9 @@ where the road spline hangs in the air or is steeper than a real road (a
 bridge nobody built). A mapped `barrier=guard_rail` is laid as mapped and
 replaces the worked-out rail beside it.
 
+A profile's `output.objects.guardrail_model: wood` takes our own rail on wooden
+posts (woodrail.py): its front faces the road and its ends go into the ground.
+
 The rails are stock crash barrier pieces laid end to end (objects.walk_pieces),
 written to objects/guardrails.csv in the object CSV format. The mapping's
 `guardrail` entry names the pieces, the drop (`drop_m`) and the most pieces
@@ -146,14 +149,15 @@ def _run_on(core: np.ndarray, easy: np.ndarray) -> np.ndarray:
 
 def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
                 drop_m: float = DROP_M, bridges=(), mapped=None,
-                fall=FALL_M) -> list:
+                fall=FALL_M, facing: bool = False) -> list:
     """The rails the terrain asks for: a list of runs, each an array of
     [x, z, road height] in local metres, STEP_M apart (see the module text).
 
     fall: what must lie beyond the first drop, (distance past the paved edge,
     metres under the road) pairs; () asks for the first drop only. bridges:
     road numbers (the N of `Road_N`) to leave bare. mapped: a geometry
-    in local metres; no run is made within MAPPED_NEAR_M of it."""
+    in local metres; no run is made within MAPPED_NEAR_M of it. facing: every
+    run goes with the road on its left (a rail with a front, woodrail.py)."""
     import shapely
     from shapely.geometry import LineString
 
@@ -230,6 +234,7 @@ def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
                 continue
             for g in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
                 if st[g[-1]] - st[g[0]] >= MIN_RUN_M:
+                    g = g[::-1] if facing and side < 0 else g
                     runs.append(np.column_stack([rx[g], rz[g], yc[g]]))
     return runs
 
@@ -259,12 +264,59 @@ def _mapped_rails(objects_dir: str, area: TerrainArea):
         return None
 
 
+def _road_on_left(lines: list, layer_path: str) -> list:
+    """Mapped rails ([(x, z), ...] each), turned so the nearest road is on the left."""
+    import shapely
+    from shapely.geometry import LineString
+    roads = [LineString(p[:, [0, 2]]) for _h, p in _splines(layer_path)]
+    if not roads:
+        return lines
+    tree, out = shapely.STRtree(roads), []
+    for pts in lines:
+        ln = LineString(pts)
+        a, mid, b = (ln.interpolate(q, normalized=True) for q in (0.45, 0.5, 0.55))
+        road = roads[tree.nearest(mid)]
+        to = road.interpolate(road.project(mid))
+        left = (b.x - a.x) * (to.y - mid.y) - (b.y - a.y) * (to.x - mid.x) > 0
+        out.append(list(pts) if left else list(pts)[::-1])
+    return out
+
+
+def _lay(line, entry, lengths, reg, area, **kw):
+    """(pieces, ends) of one rail. An entry with "start" and "end" has models for
+    the rail's two ends, each end_m long, laid inside the line: [(easting,
+    northing, bearing, model)]. A rail too short for them has none."""
+    from shapely.geometry import LineString
+    from shapely.ops import substring
+
+    from .objects import _rise_ahead, walk_pieces
+    models, end_m = (entry.get("start"), entry.get("end")), float(entry.get("end_m") or 0.0)
+    whole = LineString(line)
+    if not all(models) or end_m <= 0 or whole.length < 2 * (end_m + min(lengths)):
+        return walk_pieces(line, lengths, **kw), []
+    pieces = walk_pieces(list(substring(whole, end_m, whole.length - end_m).coords), lengths,
+                         close_ends=False, **kw)
+    if not pieces:
+        return walk_pieces(line, lengths, **kw), []
+
+    def ahead(e, n, brg, ln):
+        flat, b = ln / np.hypot(1.0, _rise_ahead(reg, area, e, n, brg, ln)), np.radians(brg)
+        return float(e + flat * np.sin(b)), float(n + flat * np.cos(b))
+
+    def bearing(a, b):
+        return float(np.degrees(np.arctan2(b[0] - a[0], b[1] - a[1])) % 360.0)
+    first, last = pieces[0][:2], ahead(*pieces[-1])
+    back, on = bearing(first, line[0]), bearing(last, line[-1])
+    return pieces, [(*ahead(*first, back, end_m), (back + 180.0) % 360.0, models[0]),
+                    (*last, on, models[1])]
+
+
 def guardrail_rows(layer_path: str, dem: np.ndarray, area: TerrainArea, entry: dict, *,
                    bridges=(), mapped=None) -> tuple[list, dict]:
     """(CSV rows, report) for the rails of a roads.layer with the mapping's
     `guardrail` entry. Over the entry's `max` pieces the drop asked for is
     raised DROP_STEP_M at a time until they fit."""
-    from .objects import _dem_height, _entry_pieces, _lines_of, piece_rows, walk_pieces
+    from .objects import _dem_height, _entry_pieces, _lines_of, _on_map, piece_rows
     left, bottom, _r, _t = area.bounds
     reg = {"dem": dem}
     lengths = [ln for _p, ln in _entry_pieces(entry, 3.0)]
@@ -276,24 +328,35 @@ def guardrail_rows(layer_path: str, dem: np.ndarray, area: TerrainArea, entry: d
         return [], rep
     tol = entry.get("slope_tol_m")
 
-    fixed = []                    # mapped rails, laid as mapped
+    faces = bool(entry.get("faces_road"))
+    fixed, fixed_ends = [], []    # mapped rails, laid as mapped
     if mapped is not None and not mapped.is_empty:
-        for ln in _lines_of(mapped):
-            fixed += walk_pieces([(x + left, z + bottom) for x, z in ln.coords], lengths,
-                                 tol=tol, height_at=lambda e, n: _dem_height(reg, area, e, n))
-            rep["mapped_m"] += float(ln.length)
+        lines = [list(ln.coords) for ln in _lines_of(mapped)]
+        for pts in _road_on_left(lines, layer_path) if faces else lines:
+            got, ends = _lay([(x + left, z + bottom) for x, z in pts], entry, lengths, reg, area,
+                             tol=tol, height_at=lambda e, n: _dem_height(reg, area, e, n))
+            fixed += got
+            fixed_ends += ends
+        rep["mapped_m"] += float(sum(ln.length for ln in _lines_of(mapped)))
 
     while True:
         runs = derive_runs(layer_path, dem, area, drop_m=rep["drop_m"], bridges=bridges,
-                           mapped=mapped)
-        pieces = list(fixed)
+                           mapped=mapped, facing=faces)
+        pieces, all_ends = list(fixed), list(fixed_ends)
         for run in runs:
-            pieces += walk_pieces([(x + left, z + bottom, y) for x, z, y in run], lengths,
-                                  tol=tol, max_sag=RAIL_SAG_M)
-        if len(pieces) <= cap or rep["drop_m"] >= DROP_LIMIT_M:
+            got, ends = _lay([(x + left, z + bottom, y) for x, z, y in run], entry, lengths, reg, area,
+                             tol=tol, max_sag=RAIL_SAG_M)
+            pieces += got
+            all_ends += ends
+        if len(pieces) + len(all_ends) <= cap or rep["drop_m"] >= DROP_LIMIT_M:
             break
         rep["drop_m"] += DROP_STEP_M
     rows = piece_rows(pieces[:cap], entry, "guardrail", area, reg)
+    yaw_off, scale = float(entry.get("yaw_offset", 0.0)), float(entry.get("scale", 1.0))
+    rows += [{"prefab": model, "kind": "guardrail", "x": e - left, "z": n - bottom,
+              "y": _dem_height(reg, area, e, n), "yaw": (brg + yaw_off) % 360.0, "scale": scale,
+              "length_m": float(entry.get("end_m") or 0.0)}
+             for e, n, brg, model in all_ends[:max(cap - len(rows), 0)] if _on_map(area, e, n)]
     rep.update(pieces=len(rows), runs=len(runs),
                length_m=round(float(sum((len(r) - 1) * STEP_M for r in runs)), 1))
     return rows, rep

@@ -10,7 +10,8 @@ MEAN = {"ST_WoodPlanks_01_BCR": (0.185, 0.177, 0.166), "ST_Concrete_Wood_01_BCR"
         "ST_Concrete_Clean_01_BCR": (0.425, 0.404, 0.376), "ST_Concrete_Mid_01_BCR": (0.443, 0.438, 0.428),
         "Road_Asphalt_E_01_BCR": (0.076, 0.074, 0.072),
         "ST_WoodPlain_Rough_01_BCR": (0.542, 0.542, 0.542), "ST_Wood_Ends_01_BCR": (0.356, 0.307, 0.256),
-        "ST_barb_wire_BCR": (0.462, 0.459, 0.457), "ST_Metal_Rust_01_BCR": (0.167, 0.083, 0.045)}
+        "ST_barb_wire_BCR": (0.462, 0.459, 0.457), "ST_Metal_Rust_01_BCR": (0.167, 0.083, 0.045),
+        "ST_Metal_Galv_01_BCR": (0.427, 0.427, 0.427)}
 
 
 def layers(text):

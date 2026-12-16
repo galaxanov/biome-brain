@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B1B5FE4CE0000601}Assets/Structures/BiomeBrain/GuardRail_01/Data/BB_GuardRail_Steel_01.emat"
+ Configurations {
+  EMATResourceClass PC {
+  }
+  EMATResourceClass XBOX_ONE : PC {
+  }
+  EMATResourceClass XBOX_SERIES : PC {
+  }
+  EMATResourceClass PS4 : PC {
+  }
+  EMATResourceClass PS5 : PC {
+  }
+  EMATResourceClass HEADLESS : PC {
+  }
+ }
+}

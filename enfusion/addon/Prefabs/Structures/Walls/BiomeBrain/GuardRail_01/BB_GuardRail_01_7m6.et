@@ -1,0 +1,29 @@
+SCR_DestructibleEntity : "{974224D8D3A81ABD}Prefabs/Structures/Walls/Crashbarrier/CrashBarrier_01/CrashBarrier_01_Base.et" {
+ ID "B1B5FE4CE0000400"
+ components {
+  MeshObject "{56DE7C8DCD0F4E0A}" {
+   Object "{B1B5FE4CE0000500}Assets/Structures/BiomeBrain/GuardRail_01/BB_GuardRail_01_7m6.xob"
+   LODFactors {
+    1000 250 100 40
+   }
+  }
+  NavmeshCustomLinkComponent "{5088C72B466E73FA}" {
+   LinkType NavmeshJumpLink "{5088C72B44859B28}" {
+    "Navmesh setting presets" {
+     NavmeshCustomLinkSetting "{5C90EA9654F713FE}" {
+      BeginPoint 3.81 0 1.5
+      EndPoint 3.81 0 -1.5
+     }
+    }
+   }
+  }
+ }
+ FirstDestructionPhase SCR_BaseDestructionPhase "{5A18F297698A2425}" {
+  m_sPhaseModel "{B1B5FE4CE0000500}Assets/Structures/BiomeBrain/GuardRail_01/BB_GuardRail_01_7m6.xob"
+ }
+ DamagePhases {
+  SCR_BaseDestructionPhase "{5AC4C7A264D329AF}" {
+   m_sPhaseModel "{B1B5FE4CE0000505}Assets/Structures/BiomeBrain/GuardRail_01/BB_GuardRail_01_7m6_dst.xob"
+  }
+ }
+}

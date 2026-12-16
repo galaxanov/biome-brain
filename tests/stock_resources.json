@@ -365,5 +365,8 @@
  "Configs/System/ResourceTypes/XBOX_SERIES/TextureOneChannel.conf": "C2F053ADC70F3804",
  "Prefabs/Vegetation/Plant/Clutter_base.et": "6C98E4E8DE0A7F79",
  "Prefabs/Vegetation/Tree/Tree_Coniferous_Base.et": "DFC775FB2F47DF2D",
- "Prefabs/Vegetation/Tree/Tree_Leafy_Base.et": "8146D5DE15931232"
+ "Prefabs/Vegetation/Tree/Tree_Leafy_Base.et": "8146D5DE15931232",
+ "Assets/_SharedData/Metal/ST_Metal_Galv_01_BCR.edds": "6E3195AD6C06CB70",
+ "Assets/_SharedData/Metal/ST_Metal_Galv_01_NMO.edds": "56E92E3FB57199EE",
+ "Prefabs/Structures/Walls/Crashbarrier/CrashBarrier_01/CrashBarrier_01_Base.et": "974224D8D3A81ABD"
 }
