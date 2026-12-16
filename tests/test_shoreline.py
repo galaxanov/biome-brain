@@ -297,7 +297,8 @@ def test_the_writer_keeps_the_sea_bed_off_painted_ground():
     from test_ground_textures import albedo
     dry, wet = albedo("BB_Sand_01"), albedo("BB_WetSand_01")
     assert (wet < 0.7 * dry).all()                          # darker than the dry sand
-    assert 0.65 < dry[2] / dry[0] < 0.75                    # grey-buff, as under the photo's grey sky (0.69)
+    for c in (dry, wet):                                    # the photos' pale grey-buff, on a grey texture
+        assert 0.65 < c[2] / c[0] < 0.75 and 0.88 < c[1] / c[0] < 0.92
 
 
 def test_a_creek_that_stops_on_the_beach_is_led_to_the_sea():

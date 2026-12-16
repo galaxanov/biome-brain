@@ -45,6 +45,13 @@ def test_no_tan_boulder_is_tinted_over_one():
         assert tints and all(float(v) < 1 for t in tints for v in t), n
 
 
+def test_the_sand_is_no_brighter_than_stock_concrete():
+    """The same 0.15 of the light at most."""
+    from test_ground_textures import albedo
+    for n in ("BB_Sand_01", "BB_WetSand_01"):
+        assert 0.02 < max(albedo(n)) < 0.15, n
+
+
 def test_the_deck_has_the_road_s_colours():
     """Road_Asphalt_E_01, and Runway_Line50_01 with its yellow twin, as the game has them."""
     d = "BixbyBridge_01/Data/BB_Bixby_"
