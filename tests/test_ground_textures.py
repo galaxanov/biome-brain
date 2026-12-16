@@ -14,7 +14,7 @@ MEAN = {"BB_DrySand_01": (0.410, 0.376, 0.294), "BB_DampSand_01": (0.229, 0.208,
         "BB_Litter_01": (0.286, 0.201, 0.113), "BB_TrailSoil_01": (0.300, 0.188, 0.113),
         "BB_Gravel_01": (0.294, 0.258, 0.198), "BB_CreekPebbles_01": (0.238, 0.207, 0.155)}
 USED_BY = {"BB_Sand_01": "BB_DrySand_01", "BB_WetSand_01": "BB_DampSand_01", "BB_Rock_01": "BB_GreyRock_01",
-           "BB_CanyonWall_01": "BB_GreyRock_01", "BB_CutBank_01": "BB_RedRock_01",
+           "BB_CutBank_01": "BB_RedRock_01",
            "BB_RedwoodFloor_01": "BB_Litter_01", "BB_RedSoilBare_01": "BB_TrailSoil_01",
            "BB_Shoulder_01": "BB_Gravel_01", "BB_RiverBed_01": "BB_CreekPebbles_01"}
 

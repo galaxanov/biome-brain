@@ -1406,11 +1406,12 @@ smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
 `BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (dark brown-grey; no ground cover: loose stones floated on its steep faces).
-Nine of these materials carry our own textures (`Terrains/BiomeBrain/Data`,
-50 MB: sand, wet sand, rock and canyon wall, cut bank, redwood floor, red soil
+Eight of these materials carry our own textures (`Terrains/BiomeBrain/Data`,
+50 MB: sand, wet sand, rock, cut bank, redwood floor, red soil
 road bed, shoulder, creek bed): CC0 photos graded to the measured colours and
 packed by `assets/ground/pack.py`; sources in `NOTICE`, what each must keep in
-`tests/test_ground_textures.py`. A material's `Color` alone sets its
+`tests/test_ground_textures.py`. The canyon wall keeps the stock stony granite:
+our cracked rock lay in hard pale patches on the bank beside a trail. A material's `Color` alone sets its
 brightness. `ScaleUV` and `MiddleScaleUV` are metres per tile.
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock; `big-sur` and
