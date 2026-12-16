@@ -14,7 +14,7 @@ MatPBRMulti {
  GlobalNMOMap "{A0104C6856BAEF82}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFace_01_D_NMO.edds"
  UVSrcGlobNormal "UV set 2"
  Enabled_4 1
- Color_4 0.686 0.681 1.098 1
+ Color_4 0.686 0.681 0.976 1
  BCR_4 "{6927291AAAA083F0}Assets/Rocks/Granite/Data/Granite_moss_01_BCR.edds"
  NMO_4 "{51FF928873D7D16E}Assets/Rocks/Granite/Data/Granite_moss_01_NMO.edds"
  MaskSharpness_4 2
