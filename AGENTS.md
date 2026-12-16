@@ -269,6 +269,22 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    lidar shows in the area (the tops the lone trees stand on), at most the
    closed forest (500 per hectare). `trees_per_crown` in
    `handoff/forest_inputs.json`, then `enfusion --write`, changes a built bundle.
+   With a lidar canopy a mapped conifer forest (`redwood`, `mixed`,
+   `coniferous`) is planted as conifers only under tall crowns: where less than
+   a tenth of the 30 m around is 18 m or taller (`enfusion.low_canopy`) it
+   becomes the forest type `low_oak` (the hornbeam generator with spreading
+   rowans of 6, 9 and 12 m). The edge is ragged, and no patch of one inside the
+   other is under 4,000 m2. Each type is counted by what its own generator
+   plants (`FOREST_YIELD_PER_HA`, trees per hectare at scale 1, counted in
+   built worlds: redwood 170, mixed 420, deciduous 450, coniferous 700,
+   riparian 600; `low_oak` takes deciduous's until it is counted). A share of 1
+   asks for 500 trees per hectare. The plugin does not raise a density over 1,
+   and for redwood it would not help (the generator keeps 5 m round its tall
+   spruces). What is missing in `redwood` and `mixed` areas stands on the
+   lidar's crown tops of 18 m or more instead, the tallest first: spruces as
+   tall as the crown, rows of `objects/trees.csv` (`CROWN_TREES`).
+   `handoff/tree_budget.json` `by_type` has areas, hectares, generator trees
+   and crown trees per type.
    With a lidar canopy the lone trees come from the lidar, not the imagery:
    one per crown top (5 m or taller, 4 m apart; wires, poles and brush left
    out) outside the final forest areas, off roads, water, buildings, the
@@ -279,7 +295,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    of 1,000 m2 or more outside the mapped forests becomes forest area (a
    grove: the biome of the forest it touches and that biome's own forest
    type, else the most widespread `deciduous` biome; it replaces scrub),
-   planted and counted like any forest area (area x 500/ha x its scale), and
+   planted and counted like any forest area (area x its type's yield x its scale), and
    is paid from the same N before the lone trees. Groves are planted whenever
    N is over 0: if they alone pass N, no lone trees are placed and
    `tree_budget.json` says so. When N is too small for every crown, the 250 m
@@ -638,6 +654,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    map near 60,000 trees, lone trees included (redwood and riparian are
    thinned least, `FOREST_TYPE_WEIGHT`; with a lidar canopy the scale is each
    area's canopy cover, thinned alike to 6,000 trees per km2 of land). Forest types are coniferous, deciduous, mixed,
+   low_oak (spreading rowans, where a conifer forest has no tall crown),
    redwood (tall spruce, its birch turned hornbeam for a tanoak/bay
    understory) and riparian (alder and crack willow: a ragged band about 7 m
    beyond each river bank, 6 m along creeks in open ground, cut out of the

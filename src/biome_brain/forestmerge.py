@@ -23,7 +23,8 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
                   clear=None, riparian=None, roads=None,
                   riparian_biome: str = "valley_foothill_riparian",
                   cell_m: float = CELL_M, groves=None, grove_min_m2: float = 1000.0,
-                  grove_share: list | None = None) -> list:
+                  grove_share: list | None = None, low=None, low_types=(),
+                  low_type: str = "low_oak", low_min_m2: float = 4000.0) -> list:
     """Forest generator areas as (forest_type, density_class, class share, biome,
     polygon), polygons without holes, sorted by forest type.
 
@@ -38,7 +39,11 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
     enfusion.canopy_mask). Where it lies outside the tree forests, on scrub or
     open ground, in patches of grove_min_m2 or more, it becomes forest too
     (_add_groves); smaller patches are left to the lone trees. `grove_share`,
-    a list, gets the share of each returned piece that came from groves."""
+    a list, gets the share of each returned piece that came from groves.
+
+    `low` (a bool grid like `groves`, enfusion.low_canopy) is ground without tall
+    crowns: there the forests of `low_types` (the conifers) become `low_type`.
+    Where the two meet, a patch of either under low_min_m2 goes to the other."""
     from rasterio.transform import from_origin
 
     left, bottom, right, top = bounds
@@ -78,6 +83,12 @@ def merge_forests(veg, bounds, *, class_scale: dict, tree_types, fold_m2: float,
             _fill_clearings(types, min_clearing_m2 / cell_m2)
         else:
             grove = None
+
+    if low is not None and low.shape == (rows, cols):
+        if _split_low(types, low, [code[n] for n in low_types if n in code],
+                      max(code.values()) + 1, low_min_m2 / cell_m2):
+            code[low_type] = max(code.values()) + 1
+            names = sorted(code, key=code.get)
 
     water = _burn([(clear, 1)], grid, all_touched=True) > 0 if _some(clear) else None
     if water is not None:
@@ -212,6 +223,33 @@ def _add_groves(types, dcs, bio, groves, src, code, biomes, biome_code, tree_typ
     bio[grove] = new_bio[lab[grove]]
     dcs[grove] = 3 + 1
     return grove
+
+
+def _split_low(types, low, tall_codes, low_code: int, min_cells: float) -> bool:
+    """Give the `tall_codes` forests the code low_code where `low`, in patches of
+    min_cells or more: a smaller low patch inside tall forest stays tall, and a
+    smaller tall patch left beside low forest becomes low. A forest that is low
+    (or tall) as a whole stays so, however small. Changes `types` in place; True
+    when any of it became low."""
+    from scipy import ndimage
+    near = np.ones((3, 3), bool)
+    for of_low in (True, False):
+        for c in tall_codes:
+            mine = (types == c) & low if of_low else types == c
+            rest = (types == c) & ~low if of_low else types == low_code
+            lab, n = ndimage.label(mine)
+            if not n:
+                continue
+            small = np.bincount(lab.ravel(), minlength=n + 1) < min_cells
+            touches = np.zeros(n + 1, bool)
+            touches[np.unique(lab[ndimage.binary_dilation(rest, near)])] = True
+            swap = small & touches
+            swap[0] = False
+            if of_low:
+                swap = ~swap                      # every low patch but the small ones
+                swap[0] = False
+            types[swap[lab]] = low_code
+    return bool((types == low_code).any())
 
 
 def _some(geom) -> bool:

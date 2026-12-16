@@ -63,9 +63,9 @@ FOREST_TYPE_BY_BIOME = {
 }
 # OSM-style keys the generator's forest_type_from_osm() consumes.
 _LEAF_TYPE = {"coniferous": "needleleaved", "deciduous": "broadleaved", "mixed": "mixed",
-              "redwood": "needleleaved", "riparian": "broadleaved"}
+              "redwood": "needleleaved", "riparian": "broadleaved", "low_oak": "broadleaved"}
 # Forest types the generators fill with trees (scrub is bushes).
-TREE_FOREST_TYPES = ("coniferous", "deciduous", "mixed", "redwood", "riparian")
+TREE_FOREST_TYPES = ("coniferous", "deciduous", "mixed", "redwood", "riparian", "low_oak")
 
 # Surface class per biome key (generator surface vocabulary). Woody floors +
 # grass/crop/water_edge. Unlisted biomes fall back by key words (surface_for),
@@ -742,15 +742,16 @@ FLOOR_FRAY_M = 12.0          # the edge frays over this
 FLOOR_REACH_M = 150.0        # open ground takes the surface of the nearest open land this near
 
 
-def crown_share(canopy: str, area: TerrainArea, r0: int, r1: int):
-    """Share of the ground under crowns of FLOOR_CROWN_M or more in a square of
-    FLOOR_ROUND_M round each cell of rows r0..r1; NaN where the lidar did not look."""
+def crown_share(canopy: str, area: TerrainArea, r0: int, r1: int,
+                crown_m: float = FLOOR_CROWN_M, round_m: float = FLOOR_ROUND_M):
+    """Share of the ground under crowns of crown_m or more in a square of
+    round_m round each cell of rows r0..r1; NaN where the lidar did not look."""
     import rasterio
     from rasterio.windows import from_bounds
     from scipy import ndimage
     from .lidar import CHM_NODATA, CHM_STEP_M
     cell, (left, _b, right, top) = float(area.cell_m), area.bounds
-    size = 2 * max(1, int(round(FLOOR_ROUND_M / 2 / cell))) + 1
+    size = 2 * max(1, int(round(round_m / 2 / cell))) + 1
     p = size // 2
     with rasterio.open(canopy) as ds:
         k = max(1, int(round(cell / abs(ds.transform.a))))
@@ -758,7 +759,7 @@ def crown_share(canopy: str, area: TerrainArea, r0: int, r1: int):
         n = r1 - r0 + 2 * p
         a = ds.read(1, window=win, out_shape=(n * k, area.cols * k), boundless=True, fill_value=CHM_NODATA)
     seen = a != CHM_NODATA
-    tall = seen & (a >= int(np.ceil(FLOOR_CROWN_M / CHM_STEP_M)))
+    tall = seen & (a >= int(np.ceil(crown_m / CHM_STEP_M)))
 
     def mean(m):
         return ndimage.uniform_filter(m.reshape(n, k, area.cols, k).mean((1, 3), dtype="float32"),
@@ -1095,13 +1096,35 @@ VEG_OUTLINES = "vegetation_outlines.txt"
 # Workbench out of GPU memory. So the generator densities are scaled down to
 # keep a map near this many trees. Sparse ground gets a lower share.
 FOREST_TREE_BUDGET = 60_000
-# Planted trees per hectare at density scale 1, measured on the village's
-# merged areas (254 ha): scale 0.06 planted 29/ha and scale 0.36 planted
-# 180/ha, both ~500/ha per unit of scale. Small areas plant more per hectare
-# (their outline rows are a bigger part of them); how much more has not been
-# counted in Workbench, so every tree area, a small grove too, is counted by
-# this one number: area x 500 x its written scale.
+# A closed forest: the trees per hectare asked for at a share (canopy cover,
+# density class) of 1.
 FOREST_TREES_PER_HA = 500.0
+# What each type's generator really plants per hectare at density scale 1,
+# counted on the trees stored in built worlds (seedlings in, stumps and logs
+# out), December 2026. Bixby window, 66 areas at scales of 0.02 to 0.95:
+# redwood 172, mixed 409, deciduous 496 (407 in areas over 0.5 ha), coniferous
+# 703, riparian 639. Point Sur 20 km, 2,979 areas at scales of 0.05 to 0.3:
+# redwood 215, mixed 470, deciduous 444, coniferous 889, riparian 601. The
+# redwood generator keeps 5 m round its tall spruces: they stop at 60 to 70 per
+# hectare, so a higher density setting plants no more (see CROWN_TREES).
+# low_oak is the deciduous generator with other trees: not counted yet.
+FOREST_YIELD_PER_HA = {"redwood": 170.0, "mixed": 420.0, "deciduous": 450.0,
+                       "coniferous": 700.0, "riparian": 600.0, "low_oak": 450.0}
+# Conifers stand only where the lidar shows tall crowns: where less than a tenth
+# of the LOW_AROUND_M square around is LOW_CANOPY_M or taller (the spruces the
+# game plants are 13-21 m), a mapped conifer forest is planted as low_oak.
+LOW_TYPES = ("redwood", "mixed", "coniferous")
+LOW_CANOPY_M = 18.0
+LOW_TALL_SHARE = 0.10
+LOW_AROUND_M = 30.0
+LOW_MIN_M2 = 4000.0          # no smaller patch of one inside the other
+# What these types' generators cannot plant (a share over their yield) stands on
+# the lidar's own crown tops instead, the tallest first, in objects/trees.csv:
+# (model, its height in metres).
+_CROWN_SPRUCES = (
+    ("{DE7FC095F656695C}Prefabs/Vegetation/Tree/t_picea_abies/t_picea_abies_3s.et", 26.8),
+    ("{6DF33B3CBC51D6D9}Prefabs/Vegetation/Tree/t_picea_abies/t_picea_abies_3f.et", 26.7))
+CROWN_TREES = {"redwood": _CROWN_SPRUCES, "mixed": _CROWN_SPRUCES}
 DENSITY_CLASS_SCALE = {0: 0.75, 1: 0.5, 2: 0.75, 3: 1.0}
 # How much of the budget each forest type keeps, relative to the rest. Redwood
 # stands are closed canopy (scouting photos of the redwood creeks) and bank
@@ -1216,6 +1239,17 @@ def _planted(trees, f: float) -> float:
     return sum(n * min(1.0, max(FOREST_MIN_SCALE, w * f)) for n, w in trees)
 
 
+def forest_yield(forest_type: str) -> float:
+    """Trees per hectare the type's generator plants at density scale 1."""
+    return FOREST_YIELD_PER_HA.get(forest_type, FOREST_TREES_PER_HA)
+
+
+def generator_share(forest_type: str, share: float) -> float:
+    """The density scale that plants `share` of a closed forest. Over 1 the
+    generator cannot: it plants its yield."""
+    return share * FOREST_TREES_PER_HA / forest_yield(forest_type)
+
+
 def _density_factor(trees, budget: float) -> float:
     """The factor f, at most 1, at which `trees` plant `budget`: `trees` is a
     list of (count at scale 1, share) and each plants count * min(1, share * f)
@@ -1239,24 +1273,26 @@ def forest_density_scale(areas, budget: float = FOREST_TREE_BUDGET,
     keep 1.0 (they are single bushes or brushland, not trees); tree areas get
     DENSITY_CLASS_SCALE times FOREST_TYPE_WEIGHT times one factor f, each at
     most 1, with f chosen so the expected planted count meets `budget`:
-    sum(ha * TREES_PER_HA * min(1, class * weight * f)) = budget. `weights`
+    sum(ha * yield * min(1, class * 500 / yield * weight * f)) = budget, yield
+    the type's own (FOREST_YIELD_PER_HA). `weights`
     replaces FOREST_TYPE_WEIGHT ({} for none). Scales are written to 3
     decimals: rounded, or with `down` cut off, so the sum cannot pass the
     budget by rounding."""
     weights = FOREST_TYPE_WEIGHT if weights is None else weights
 
-    def share(dc):
-        return float(dc) if isinstance(dc, float) else DENSITY_CLASS_SCALE.get(dc, 0.75)
+    def share(ft, dc):
+        return generator_share(ft, float(dc) if isinstance(dc, float)
+                               else DENSITY_CLASS_SCALE.get(dc, 0.75))
 
-    f = _density_factor([(a / 10_000.0 * FOREST_TREES_PER_HA,
-                          share(dc) * weights.get(ft, 1.0))
+    f = _density_factor([(a / 10_000.0 * forest_yield(ft),
+                          share(ft, dc) * weights.get(ft, 1.0))
                          for ft, dc, a in areas if ft != "scrub"], budget)
     def written(v):                 # 3 decimals; `down` never rounds a scale up
         return np.floor(v * 1000 + 1e-9) / 1000 if down else round(v, 3)
 
     return [1.0 if ft == "scrub" else
             float(written(min(1.0, max(FOREST_MIN_SCALE,
-                                       share(dc) * weights.get(ft, 1.0) * f))))
+                                       share(ft, dc) * weights.get(ft, 1.0) * f))))
             for ft, dc, _ in areas]
 
 
@@ -1325,9 +1361,30 @@ def canopy_mask(chm_path: str, bounds, cell_m: float = 2.0,
     return out
 
 
+def low_canopy(chm_path: str, bounds, cell_m: float = 2.0, strip_rows: int = 1024):
+    """Ground without tall crowns on the forest merge grid (as canopy_mask): True
+    where less than LOW_TALL_SHARE of the LOW_AROUND_M square around is
+    LOW_CANOPY_M or taller. World-fixed noise moves the limit by up to half, so
+    the edge is ragged; what the lidar did not survey is not low."""
+    from rasterio.transform import from_origin
+    left, bottom, right, top = bounds
+    cols = int(np.ceil((right - left) / cell_m - 1e-6))
+    rows = int(np.ceil((top - bottom) / cell_m - 1e-6))
+    grid = TerrainArea(crs=None, transform=from_origin(left, bottom + rows * cell_m, cell_m, cell_m),
+                       cell_m=cell_m, rows=rows, cols=cols)
+    out = np.zeros((rows, cols), bool)
+    for r0 in range(0, rows, strip_rows):
+        r1 = min(rows, r0 + strip_rows)
+        share = crown_share(chm_path, grid, r0, r1, LOW_CANOPY_M, LOW_AROUND_M)
+        limit = LOW_TALL_SHARE * (1 + 0.5 * edge_noise(grid.transform, slice(r0, r1),
+                                                       slice(0, cols), seed=77))
+        out[r0:r1] = share < limit
+    return out
+
+
 def expected_forest_trees(areas, scales) -> float:
     """Trees the forest generators are expected to plant at these scales."""
-    return sum(a / 10_000.0 * FOREST_TREES_PER_HA * s
+    return sum(a / 10_000.0 * forest_yield(ft) * s
                for (ft, _, a), s in zip(areas, scales) if ft != "scrub")
 
 
@@ -1384,12 +1441,13 @@ def forest_budget(total: float, lone_trees: int = 0) -> float:
 
 
 def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict | None = None,
-                  clear=None, riparian=None, roads=None, groves=None) -> list[dict]:
+                  clear=None, riparian=None, roads=None, groves=None, low=None) -> list[dict]:
     """The forest generator areas of a map, before any density is chosen: one
     dict per outline with `type`, `dc` (density class), `share` (class share),
     `biome`, `prefab`, `area` (m2), `pts` and `local` (the outline, local
     metres), `poly` (the same in map metres) and `grove` (the share of it that
-    came from `groves`). Arguments as write_vegetation_outlines."""
+    came from `groves`). Arguments as write_vegetation_outlines; `low`
+    (low_canopy) plants conifers without tall crowns as low_oak."""
     from shapely import affinity
     from .forestmerge import merge_forests
 
@@ -1407,7 +1465,8 @@ def forest_blocks(veg, crs, bounds, *, simplify_m: float = 2.0, fg_prefabs: dict
             fold_m2=VEG_FOLD_M2, min_area_m2=VEG_MIN_AREA_M2,
             min_clearing_m2=VEG_MIN_CLEARING_M2, simplify_m=simplify_m,
             clear=to_map(clear), riparian=to_map(riparian), roads=to_map(roads),
-            groves=groves, grove_min_m2=GROVE_MIN_M2, grove_share=grove_share), grove_share):
+            groves=groves, grove_min_m2=GROVE_MIN_M2, grove_share=grove_share,
+            low=low, low_types=LOW_TYPES, low_min_m2=LOW_MIN_M2), grove_share):
         # the outline is already simplified: this only drops the cuts' extra points
         # (snapped to the written precision in local metres, see _snapped_rings)
         for local in _snapped_rings(piece.exterior.simplify(0.5), left, bottom):
@@ -1675,7 +1734,7 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     With a lidar canopy: the groves it shows outside the mapped forests become
     forest areas (canopy_mask, forestmerge._add_groves), unless the scattered
     budget is 0. The scattered budget less the trees those groves are expected
-    to plant (area x FOREST_TREES_PER_HA x scale, as any forest area) is the
+    to plant (area x the type's FOREST_YIELD_PER_HA x scale, as any forest area) is the
     lone-tree budget, held to what the forest areas leave at FOREST_MIN_SCALE;
     lone trees go on lidar crowns outside the final tree areas
     (bundle_trees.place_lidar_trees, when the feature export left
@@ -1757,7 +1816,8 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                            clear=river,
                            riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
                            roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
-                           groves=groves)
+                           groves=groves,
+                           low=low_canopy(canopy, bounds, CELL_M) if lidar else None)
     del veg, groves
     areas, weights = forest_shares(blocks, canopy if lidar else None,
                                    inputs.get("trees_per_crown"))
@@ -1768,7 +1828,7 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
     if lidar:
         # the groves' share of the budget, with the mapped forests thinned to
         # what the scattered trees leave them; the rest is for lone trees
-        trees = [(a / 10_000.0 * FOREST_TREES_PER_HA, w, b["grove"])
+        trees = [(a / 10_000.0 * forest_yield(ft), generator_share(ft, w), b["grove"])
                  for (ft, w, a), b in zip(areas, blocks) if ft != "scrub"]
         f = _density_factor([(n * (1.0 - g), w) for n, w, g in trees], max(1.0, total - budget))
         in_groves = _planted([(n * g, w) for n, w, g in trees], f)
@@ -1790,7 +1850,9 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
             report["lone"] = bundle_trees.place_lidar_trees(
                 bundle_dir, area, blocks, canopy,
                 max(_count_rows(osm_csv), int(max(0.0, room))),
-                sea_level_m=inputs.get("sea_level_m"), ground=ground)
+                sea_level_m=inputs.get("sea_level_m"), ground=ground,
+                short=[max(0.0, w * f * FOREST_TREES_PER_HA - forest_yield(ft)) * a / 10_000.0
+                       if ft in CROWN_TREES else 0.0 for ft, w, a in areas])
     del ground
     n_lone = _count_rows(trees_csv)
     room = target = forest_budget(total, n_lone)
@@ -1818,6 +1880,18 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
                          f"{n_lone:,} lone trees and " if n_lone else "")
                      + f"the forest areas at their lowest density (scale {FOREST_MIN_SCALE:g}) "
                      "do not fit in it")
+    by_type: dict = {}
+    for (ft, _, a), s in zip(areas, scales):
+        if ft != "scrub":
+            t = by_type.setdefault(ft, {"areas": 0, "ha": 0.0, "generator_trees": 0.0,
+                                        "crown_trees": 0})
+            t["areas"] += 1
+            t["ha"] += a / 10_000.0
+            t["generator_trees"] += a / 10_000.0 * forest_yield(ft) * s
+    for ft, n in ((report.get("lone") or {}).get("crown_trees") or {}).items():
+        by_type[ft]["crown_trees"] = n
+    report["by_type"] = {ft: {k: round(v, 1) if k == "ha" else round(v) for k, v in t.items()}
+                         for ft, t in sorted(by_type.items())}
     report.update({
         "lone_trees": n_lone,
         "forest_trees": round(forest_trees),
@@ -1827,7 +1901,7 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         "notes": notes})
     if lidar:      # the groves' trees at the scales written
         report["grove_trees"] = round(sum(
-            a / 10_000.0 * FOREST_TREES_PER_HA * s * b["grove"]
+            a / 10_000.0 * forest_yield(ft) * s * b["grove"]
             for (ft, _, a), s, b in zip(areas, scales, blocks) if ft != "scrub"))
     with open(os.path.join(hoff, TREE_BUDGET_FILE), "w") as f:
         json.dump(report, f, indent=2)

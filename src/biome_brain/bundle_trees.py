@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections import Counter
 
 import numpy as np
 
@@ -32,7 +33,7 @@ from .features import (DEFAULT_TREE_PREFAB, TREE_MIN_GAP_M, cap_lone_trees,
                        crown_instances, drop_near, find_tree_crowns)
 from .objects import write_object_csv
 
-from .enfusion import TREE_FOREST_TYPES
+from .enfusion import CROWN_TREES, LOW_CANOPY_M, TREE_FOREST_TYPES
 
 # Lone trees from a lidar canopy: one tree per crown top. A top is the highest
 # point of the canopy, smoothed by LONE_SMOOTH_M, within LONE_TREE_GAP_M (on
@@ -437,7 +438,7 @@ def _building_mask(bundle: str, area: TerrainArea, grid, notes: list) -> np.ndar
 
 def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: str,
                       max_count: int, *, sea_level_m: float | None = None,
-                      ground: np.ndarray | None = None) -> dict:
+                      ground: np.ndarray | None = None, short: list | None = None) -> dict:
     """Write objects/trees.csv: the mapped trees of objects/trees_osm.csv plus
     one tree per lidar crown top (lidar_tree_tops), at most max_count in all.
 
@@ -451,6 +452,10 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     is tree_ground when the caller has it already. The mapped trees
     themselves are written as they are, wherever they stand (the count of
     those inside a forest area is reported). Under the cap see LONE_SPREAD_M.
+    `short` is, per block, how many trees its generator cannot plant: so many
+    of the lidar's tall crown tops inside it (LOW_CANOPY_M or more, the tallest
+    first) get a tree of the forest's kind as tall as the crown
+    (enfusion.CROWN_TREES), on top of max_count.
     Scrub bushes inside a tree area or within LONE_BUSH_GAP_M
     of a tree are taken out of objects/scrub.csv (from objects/scrub_all.csv,
     every bush the export placed, so a re-run starts from the same bushes).
@@ -490,7 +495,17 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
 
     forest = _burn([(b["local"], 1) for b in blocks if b["type"] != "scrub"], grid,
                    all_touched=True) > 0
-    drop("in a forest area", forest[row, col])
+    # crown tops that stand in for trees their forest's generator cannot plant
+    crown_of = np.full(len(x), -1)
+    if short is not None and max(short, default=0) >= 1 and len(x):
+        import shapely
+        tall = np.nonzero(height >= LOW_CANOPY_M)[0]
+        tree = shapely.STRtree(shapely.points(x[tall], z[tall]))
+        for b, n in enumerate(short):
+            if n >= 1:
+                mine = tall[tree.query(blocks[b]["local"], "contains")]
+                crown_of[mine[np.argsort(-height[mine], kind="stable")][:int(n)]] = b
+    drop("in a forest area", forest[row, col] & (crown_of < 0))
     reach = max(1, int(round(LONE_FOREST_EDGE_M / cell)))
     at_edge = ndimage.maximum_filter(forest.view("uint8"), size=2 * reach + 1)[row, col] > 0
     bush_gone = forest[cells(bush_xz[:, 0], bush_xz[:, 1])]
@@ -567,7 +582,9 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     turn = np.empty(len(idx), "int64")
     if len(order):
         turn[order] = np.arange(len(order)) - np.repeat(first, np.diff(np.r_[first, len(order)]))
-    chosen = idx[np.lexsort((-score[idx], at_edge[idx], turn))[:room]]
+    order = np.lexsort((-score[idx], at_edge[idx], turn))
+    crowns = crown_of[idx[order]] >= 0
+    chosen = idx[np.r_[order[~crowns][:room], order[crowns]]]
     chosen = chosen[np.lexsort((x[chosen], -z[chosen]))]          # north to south, west to east
 
     prefab = mapped[0]["prefab"] if mapped else DEFAULT_TREE_PREFAB
@@ -578,6 +595,11 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
               "y": float(y[k]), "yaw": float(yaw[k]),
               "scale": round(float(np.clip(height[i] / LONE_TREE_HEIGHT_M, 0.7, 1.4)), 2)}
              for k, i in enumerate(chosen)]
+    for t, i in zip(found, chosen):
+        if crown_of[i] >= 0:
+            models = CROWN_TREES[blocks[crown_of[i]]["type"]]
+            t["prefab"], tall_m = models[int(t["yaw"]) % len(models)]
+            t["scale"] = round(float(np.clip(height[i] / tall_m, 0.6, 1.4)), 2)
     # no tree and no bush where the ground is so steep that it would hang in the air
     from .canyonplants import _sampler
     from .grounding import too_steep
@@ -606,6 +628,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
            "crown_tops": int(len(x)),
            "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,
            "open_country": int((~at_edge[chosen]).sum()),
+           "crown_trees": dict(Counter(blocks[b]["type"] for b in crown_of[chosen] if b >= 0)),
            "big_crowns_on_bare_or_steep": int(big_kept[chosen].sum()),
            "bushes_removed": int(bush_gone.sum()) if len(bushes) else 0, "notes": notes}
     if hand_mapped:

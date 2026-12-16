@@ -298,14 +298,15 @@ def test_forest_density_is_scaled_to_the_tree_budget():
              ("scrub", 3, 900_000.0)]
     s = forest_density_scale(areas, budget=60_000)
     assert s[2] == 1.0                                  # scrub is not trees
-    assert abs(s[1] / s[0] - 0.5) < 0.02                # sparse ground stays sparser
+    # sparse ground stays sparser: half the trees per hectare, at each type's yield
+    assert abs(s[1] * 450 / (s[0] * 700) - 0.5) < 0.02
     assert 59_000 < expected_forest_trees(areas, s) < 61_000
     # a budget below what the generators plant at any scale: the floor holds
     tiny = forest_density_scale(areas, budget=1_000)
     assert tiny[:2] == [0.02, 0.02]
     # a small forest is under budget: only the density-class share applies
     assert forest_density_scale([("coniferous", 3, 100_000.0),
-                                 ("coniferous", 1, 100_000.0)]) == [1.0, 0.5]
+                                 ("coniferous", 1, 100_000.0)]) == [0.714, 0.357]     # 500 and 250 per ha
 
 
 def test_redwoods_keep_their_density_under_the_budget():
@@ -315,7 +316,7 @@ def test_redwoods_keep_their_density_under_the_budget():
     areas = [("redwood", 3, 240_000.0), ("deciduous", 2, 990_000.0),
              ("mixed", 2, 1_300_000.0), ("riparian", 3, 40_000.0)]
     s = forest_density_scale(areas, budget=60_000)
-    assert s[0] == 1.0 and s[1] == s[2] and s[0] > 2 * s[1]
+    assert s[0] == 1.0 and s[1] * 450 == pytest.approx(s[2] * 420, rel=0.01)
     assert s[2] < s[3] < s[0]
     assert 59_000 < expected_forest_trees(areas, s) < 61_000
 
@@ -334,8 +335,8 @@ def test_vegetation_outlines_carry_the_density_scale(tmp_path):
                                   str(out), tree_budget=40_000)
     assert n == 2
     lines = [l for l in out.read_text().splitlines() if l.startswith("AREA ")]
-    # 100 ha * 800 = 80,000 at full; 40,000 = 80,000 * (0.25 + 0.75 * s) -> s = 1/3
-    assert lines[0] == "AREA coniferous 3 redwood - 0.8"
+    # the pine generator plants 700 per ha at scale 1: 40,000 on 100 ha is 0.571
+    assert lines[0] == "AREA coniferous 3 redwood - 0.571"
     assert lines[1] == "AREA scrub 2 coastal_scrub - 1"
 
 
@@ -489,8 +490,8 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
     _chm(str(chm), bounds, lambda x, y: np.where(x < 601000, ((x - 600000) // 10) % 2 == 0,
                                                   (x % 10) < 9))
     veg = gpd.GeoDataFrame(
-        {"forest_type": ["redwood", "deciduous"], "density_class": [3, 1],
-         "biome": ["redwood", "coastal_oak_woodland"]},
+        {"forest_type": ["coniferous", "deciduous"], "density_class": [3, 1],
+         "biome": ["ponderosa_pine", "coastal_oak_woodland"]},
         geometry=[box(600000, 4018000, 601000, 4019000), box(601000, 4018000, 602000, 4019000)],
         crs="EPSG:32610")
     out = tmp_path / "v.txt"
@@ -498,15 +499,15 @@ def test_lidar_canopy_sets_each_forest_density_and_the_km2_cap_thins_all(tmp_pat
     write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
     scales = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
               if l.startswith("AREA ")}
-    assert scales["redwood"] == pytest.approx(0.5, abs=0.02)
-    assert scales["deciduous"] == pytest.approx(0.9, abs=0.02)
+    assert scales["coniferous"] * 700 == pytest.approx(0.5 * 500, abs=12)
+    assert scales["deciduous"] * 450 == pytest.approx(0.9 * 500, abs=12)
     # a ceiling of 14,000 trees per km2 over the 4 km2 map: the full 140 ha
     # (0.5 + 0.9) * 100 ha * 500 = 70,000 trees > 56,000 -> both thinned by 0.8
     monkeypatch.setattr(enfusion, "FOREST_TREES_PER_KM2_MAX", 14_000.0)
     write_vegetation_outlines(veg, "EPSG:32610", bounds, str(out), canopy=str(chm))
     capped = {l.split()[1]: float(l.split()[-1]) for l in out.read_text().splitlines()
               if l.startswith("AREA ")}
-    assert capped["redwood"] / scales["redwood"] == pytest.approx(0.8, abs=0.02)
+    assert capped["coniferous"] / scales["coniferous"] == pytest.approx(0.8, abs=0.02)
     assert capped["deciduous"] / scales["deciduous"] == pytest.approx(0.8, abs=0.02)
 
 

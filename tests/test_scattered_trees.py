@@ -270,7 +270,7 @@ def _bundle(tmp_path, groves=True, mapped_tree=None, more_crowns=()):
                   for v in veg], crs=CRS).to_file(hoff / "biome_forests.geojson", driver="GeoJSON")
 
     c = Canopy()
-    c.block(0, 0, 150, 400).block(150, 0, 200, 100)            # closed canopy on the forests
+    c.block(0, 0, 150, 400, top=24.0).block(150, 0, 200, 100)  # closed canopy; the pines are tall
     if groves:
         c.block(300, 300, 340, 340)                            # a wood on open ground
         c.block(260, 60, 300, 100)                             # a wood in the scrub
@@ -389,7 +389,7 @@ def _rows(bundle, name):
 def _planted(bundle) -> float:
     """The forest trees of a bundle, counted from the outlines file alone: area
     x trees per ha x the written scale, one rule for every tree area."""
-    return sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
+    return sum(p.area / 10_000 * E.forest_yield(ft) * scale
                for ft, _, scale, p in _areas(bundle) if ft != "scrub")
 
 
@@ -501,10 +501,11 @@ def test_a_grove_is_planted_and_counted_like_a_forest_of_the_same_cover(tmp_path
     pine_scale, _ = one(75, 200)                               # closed canopy, 6 ha
     grove_scale, grove = one(320, 320)                         # closed canopy, 0.16 ha, alone
     assert grove.area == pytest.approx(1600, rel=0.1)
-    assert grove_scale == pytest.approx(pine_scale, abs=0.02)  # same cover, same density
+    per_ha = E.FOREST_YIELD_PER_HA                             # same cover, as many trees
+    assert grove_scale * per_ha["deciduous"] == pytest.approx(pine_scale * per_ha["coniferous"], rel=0.05)
     # the report's grove trees are those two small woods and the one that joined
     # the pines, by area: no more
-    by_area = 3 * 1600 / 10_000 * E.FOREST_TREES_PER_HA * grove_scale
+    by_area = 3 * 1600 / 10_000 * per_ha["deciduous"] * grove_scale
     assert _budget(bundle)["grove_trees"] == pytest.approx(by_area, rel=0.1)
 
 
@@ -572,7 +573,7 @@ def test_lone_trees_never_take_what_the_thinnest_forest_needs(tmp_path):
     lone = len(_rows(bundle, "trees.csv"))
     assert rep["total"] == rep["scattered_budget"] == total
     assert rep["lone"]["candidates"] > total                   # crowns enough to take it all
-    floor = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * E.FOREST_MIN_SCALE
+    floor = sum(p.area / 10_000 * E.forest_yield(ft) * E.FOREST_MIN_SCALE
                 for ft, _, _, p in _areas(bundle) if ft != "scrub")
     assert floor > 50
     assert 0 < lone <= total - floor
@@ -944,7 +945,7 @@ def test_without_lidar_the_trees_are_untouched_and_come_out_of_the_map_budget(tm
     assert rep["source"] == "imagery" and "lone" not in rep and "grove_trees" not in rep
     assert rep["total"] == 60_000 and rep["scattered_budget"] == 6_000
     assert rep["lone_trees"] == 3000
-    planted = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
+    planted = sum(p.area / 10_000 * E.forest_yield(ft) * scale
                   for ft, _, scale, p in _areas(str(tmp_path)) if ft != "scrub")
     assert planted + 3000 == pytest.approx(60_000, rel=0.01)
     assert rep["notes"] == []
@@ -966,13 +967,13 @@ def test_without_lidar_the_trees_are_untouched_and_come_out_of_the_map_budget(tm
         for i in range(58_000)))
     E.write_bundle_vegetation_outlines(str(tmp_path))
     rep = _budget(str(tmp_path))
-    assert rep["forest_trees"] == 360 * 500 * E.FOREST_MIN_SCALE == 3_600
+    assert rep["forest_trees"] == 360 * 700 * E.FOREST_MIN_SCALE == 5_040
     assert rep["forest_trees"] + rep["lone_trees"] > 60_000
     assert len(rep["notes"]) == 1 and "more than its total" in rep["notes"][0]
     # without any lone tree the forests get the whole budget, as they always did
     (obj / "trees.csv").write_text("")
     E.write_bundle_vegetation_outlines(str(tmp_path))
-    planted = sum(p.area / 10_000 * E.FOREST_TREES_PER_HA * scale
+    planted = sum(p.area / 10_000 * E.forest_yield(ft) * scale
                   for ft, _, scale, p in _areas(str(tmp_path)) if ft != "scrub")
     assert planted == pytest.approx(60_000, rel=0.01)
     assert _budget(str(tmp_path))["notes"] == []
@@ -1005,3 +1006,80 @@ def test_the_build_report_and_manifest_take_the_lidar_tree_counts(tmp_path):
                       "source": "OSM/lidar"}]
     assert "trees" not in empty
     assert E.tree_budget_report(str(tmp_path / "nowhere"), {}) == {}
+
+
+# -- conifers only under tall crowns, and each type's own yield -----------------
+
+def _redwoods(tmp_path, tops=()):
+    """The bundle of _bundle with its pines mapped as redwood: tall crowns in the
+    south half of them, 8 m trees in the north half, a small low patch in the south."""
+    bundle, _ = _bundle(tmp_path, groves=False)
+    p = os.path.join(bundle, "handoff", "biome_forests.geojson")
+    veg = gpd.read_file(p)
+    veg.loc[veg["forest_type"] == "coniferous", ["forest_type", "biome"]] = ["redwood", "redwood"]
+    veg.to_file(p, driver="GeoJSON")
+    c = Canopy()
+    c.block(0, 0, 150, 200, top=10.0).block(0, 200, 150, 400, top=8.0)
+    for x in range(10, 150, 12):
+        for z in range(10, 200, 12):
+            if not (60 < x < 100 and 60 < z < 100):            # 1,600 m2 without a tall one
+                c.crown(x, z, radius=4.0, top=30.0)
+    chm = c.write(tmp_path / "red.tif")
+    return bundle, chm
+
+
+def test_conifers_stand_only_where_the_lidar_shows_tall_crowns(tmp_path):
+    bundle, chm = _redwoods(tmp_path)
+    E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
+                                       land_km2=1.0, scattered=1000)
+    areas = _areas(bundle)
+
+    def at(x, z):
+        return [ft for ft, _, _, p in areas if p.contains(Point(x, z))]
+    assert at(75, 40) == ["redwood"] and at(75, 320) == ["low_oak"]
+    assert at(80, 80) == ["redwood"]                           # a small gap makes no area
+    assert sum(biome == "redwood" for _, biome, *_ in areas) == 2
+    low = next(p for ft, _, _, p in areas if ft == "low_oak" and p.contains(Point(75, 320)))
+    edge = [z for x, z in low.exterior.coords if 10 < x < 140 and z < 300]
+    assert max(edge) - min(edge) > 6                           # ragged, not ruled
+    # a map in strips, or the same ground in another window, splits the same way
+    whole = E.low_canopy(chm, BOUNDS)
+    assert (E.low_canopy(chm, BOUNDS, strip_rows=37) == whole).all()
+
+
+def test_what_a_redwood_generator_cannot_plant_stands_on_the_crown_tops(tmp_path):
+    bundle, chm = _redwoods(tmp_path)
+    E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
+                                       land_km2=1.0, scattered=1000)
+    rep = _budget(bundle)
+    red = rep["by_type"]["redwood"]
+    assert red["generator_trees"] == pytest.approx(red["ha"] * 170, rel=0.05)     # full, no more
+    with open(os.path.join(bundle, "objects", "trees.csv")) as f:
+        rows = [ln.split('"')[1:] for ln in f]
+    spruce = [(float(r[1].split()[0]), float(r[1].split()[2]), float(r[1].split()[6]))
+              for r in rows if "t_picea_abies_3" in r[0]]
+    assert len(spruce) == red["crown_trees"] == rep["lone"]["crown_trees"]["redwood"] > 80
+    assert all(x < 150 and z < 215 for x, z, _ in spruce)
+    assert all(1.0 < s < 1.25 for *_, s in spruce)             # 30 m crowns on a 27 m model
+    # a map whose total thins the forest under its yield needs none of them
+    E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
+                                       land_km2=0.1, scattered=10)
+    assert _budget(bundle)["by_type"]["redwood"]["crown_trees"] == 0
+
+
+def test_each_forest_type_is_counted_by_its_own_yield():
+    areas = [("redwood", 0.3, 10_000.0), ("mixed", 0.3, 10_000.0), ("coniferous", 0.3, 10_000.0)]
+    scales = E.forest_density_scale(areas, 0.0, {})
+    for (ft, share, _), s in zip(areas, scales):
+        assert s * E.forest_yield(ft) == pytest.approx(share * E.FOREST_TREES_PER_HA, rel=0.01)
+    assert E.forest_density_scale([("redwood", 0.9, 10_000.0)], 0.0, {}) == [1.0]
+
+
+def test_the_plugin_knows_every_forest_type():
+    src = os.path.join(os.path.dirname(__file__), "..", "enfusion", "scripts", "WorkbenchGame",
+                       "BiomeBrain", "BB_Features.c")
+    text = open(src, encoding="utf-8").read()
+    default = text[text.index("protected string DefaultForestPrefab"):text.index("protected array<string> Hornbeams")]
+    for ft in E.TREE_FOREST_TYPES:
+        assert f'forestType == "{ft}"' in default
+        assert ft in E._LEAF_TYPE and ft in E.FOREST_YIELD_PER_HA

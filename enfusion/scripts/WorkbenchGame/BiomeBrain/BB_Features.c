@@ -1390,7 +1390,7 @@ class BB_FeatureImporter
 		// starts from hornbeam. Redwood: the tall spruce stand.
 		if (forestType == "mixed")
 			return "{5A5A06188A91D905}Prefabs/WEGenerators/Forest/FG_Forest_Spruce_1/FG_Forest_Spruce_Pine_Mix_50.et";
-		if (forestType == "riparian")
+		if (forestType == "riparian" || forestType == "low_oak")
 			return "{1209A690258A7A18}Prefabs/WEGenerators/Forest/FG_Forest_Hornbeam.et";
 		if (forestType == "redwood")
 			return "{D7B139B90DE43563}Prefabs/WEGenerators/Forest/FG_Forest_Spruce_1/FG_Forest_Spruce_Tall_Cluster_1.et";
@@ -1433,6 +1433,17 @@ class BB_FeatureImporter
 			return SwapSpecies(gen, "betula_pendula", Hornbeams());
 		if (forestType == "mixed")
 			return SwapSpecies(gen, "betula_pendula", Hornbeams()) + SwapSpecies(gen, "larix_decidua", SpeciesIn(gen, "pinus_sylvestris"));
+		// Conifer forest on the map where the lidar sees no tall crown: low live
+		// oak. Hornbeams are 13-26 m; spreading rowans of 6, 9 and 12 m take
+		// their place, the waist-high hornbeams stay.
+		if (forestType == "low_oak")
+		{
+			array<string> low = {
+				"{DB7377DFA0576DF0}PrefabLibrary/CainLibrary/Vegetation/Trees/t_sorbus_aucuparia_2s.et",
+				"{7C683290D69B52DF}PrefabLibrary/CainLibrary/Vegetation/Trees/t_sorbus_aucuparia_2sw.et",
+				"{88607508DB463AAB}PrefabLibrary/CainLibrary/Vegetation/Trees/t_sorbus_aucuparia_3sw.et"};
+			return SwapSpecies(gen, "carpinus_betulus", low, 1) + SwapSpecies(gen, "betula_pendula", low, 1);
+		}
 		if (forestType == "riparian")
 		{
 			array<string> alders = {
@@ -1538,7 +1549,8 @@ class BB_FeatureImporter
 
 	//! Each sized tree of species `fromToken` becomes the target of the nearest
 	//! size (the same shape letter where one has it), the targets taken in turn.
-	protected int SwapSpecies(IEntitySource gen, string fromToken, array<string> targets)
+	//! Trees under minSize stay as they are.
+	protected int SwapSpecies(IEntitySource gen, string fromToken, array<string> targets, int minSize = 0)
 	{
 		if (!targets || targets.IsEmpty())
 			return 0;
@@ -1558,7 +1570,7 @@ class BB_FeatureImporter
 			if (low.IndexOf(fromToken) < 0)
 				continue;
 			int size = TreeSize(prefab, shape);
-			if (size < 0)
+			if (size < minSize)
 				continue;
 			int best = 99;
 			foreach (string cand : targets)
