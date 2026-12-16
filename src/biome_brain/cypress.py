@@ -15,6 +15,13 @@ top proves nothing (a shadow, a wet rock), so the tops within VOTE_M of each
 other vote: a top is a cypress when the share VOTE of them is dark, and a stand
 has MIN_TREES or more, one of them of TALL_M. Mapped redwood is left alone.
 
+A wind-shorn grove is one closed roof with few tops of its own, so the dark
+canopy round the tops of a stand is cypress too (fill): FILL_M or taller, in one
+piece with a top and within LINK_M of one. It gets trees as tall as the canopy
+there, FILL_GAP of it apart. Where the vegetation map itself says pine or
+cypress (PINE), the canopy within MAPPED_M of a top may be MAPPED_LIGHTER, not
+as light as bare ground or a roof.
+
 What the rule does there:
   * ground: the surface `cypress_floor` under the crowns: needle litter, hardly
     a plant;
@@ -53,6 +60,11 @@ VOTE_M, VOTE = 20.0, 0.5
 MIN_TREES = 3
 LINK_M = 25.0
 GAP, GAP_MIN_M = 0.3, 4.0
+FILL_M = 3.0           # canopy round the tops of a stand, this tall and dark, belongs to it
+FILL_LIGHTER = 12.0    # its sunny side may be this much lighter than a top
+MAPPED_M, MAPPED_LIGHTER, PINE = 50.0, 30.0, "pine_floor"
+FILL_STEP_M = 2.0
+FILL_GAP = 0.55        # of its height between two of them: the crowns (0.8 of it wide) still close
 BRIDGE_M = 20.0
 MAX_SLOPE_DEG = 50.0   # a steeper dark "crown" is a wet sea cliff in its own shade
 TERRACE_DEG = 30.0     # on steeper ground than this a crown has to be STEEP_DARKER
@@ -229,9 +241,94 @@ def find(bundle: str, area, canopy: str, s: dict) -> list:
     limit = s["dark"] - np.where(slope > TERRACE_DEG, STEEP_DARKER, 0.0)
     dark = is_dark(crown_colour(photo, to_px, x + left, z + bottom), limit) & (h <= TOP_M)
     ok = stands(x, z, h, dark) & (h <= TOP_M)
-    order = np.lexsort((x[ok], -z[ok]))
-    return [(round(float(a), 2), round(float(b), 2), round(float(t), 1))
-            for a, b, t in zip(x[ok][order], z[ok][order], h[ok][order])]
+    tops = np.c_[x, z, h][ok]
+    pine = np.array([n == PINE for n in names] or [False])
+    trees = np.r_[tops, fill(bundle, area, canopy, s, tops, red[top], pine[top])]
+    order = np.lexsort((trees[:, 0], -trees[:, 1]))
+    return [(round(float(a), 2), round(float(b), 2), round(float(t), 1)) for a, b, t in trees[order]]
+
+
+def fill(bundle: str, area, canopy: str, s: dict, tops: np.ndarray, red: np.ndarray,
+         pine: np.ndarray) -> np.ndarray:
+    """(x, z, height m) of the trees between the tops of the stands: the dark
+    canopy in one piece with a top and within LINK_M of one. `red` and `pine` are
+    the cells the map calls redwood and pine or cypress."""
+    import rasterio
+    import scipy.sparse as sp
+    from rasterio.windows import Window
+    from scipy import ndimage
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    from .canyonplants import _at, _sampler
+    from .groundedges import _sea_level
+    from .lidar import CHM_NODATA, CHM_STEP_M
+    from .lushcanyon import CANOPY_CAP_M
+    from .phototiles import photo_at
+    none = np.zeros((0, 3))
+    if not len(tops):
+        return none
+    left, bottom, _r, _t = area.bounds
+    wide, tall = area.cols * area.cell_m, area.rows * area.cell_m
+    ground, sea_z = _sampler(bundle, area), _sea_level(bundle) + SEA_UP_M
+    # stands whose canopy could meet are read together
+    p = cKDTree(tops[:, :2]).query_pairs(2 * MAPPED_M + 5.0, output_type="ndarray")
+    n = len(tops)
+    k, lab = connected_components(sp.coo_matrix((np.ones(len(p)), (p[:, 0], p[:, 1])), shape=(n, n)),
+                                  directed=False)
+    out = [none]
+    with rasterio.open(canopy) as ds:
+        m = abs(ds.transform.a)
+        every = max(1, int(round(FILL_STEP_M / m)))
+        for i in range(k):
+            mine = tops[lab == i]
+            x0, z0 = mine[:, :2].min(0) - MAPPED_M
+            x1, z1 = mine[:, :2].max(0) + MAPPED_M
+            c0, r0 = (int(v) for v in np.floor(~ds.transform * (left + x0, bottom + z1)))
+            c1, r1 = (int(v) for v in np.ceil(~ds.transform * (left + x1, bottom + z0)))
+            g = ds.read(1, window=Window(c0, r0, c1 - c0, r1 - r0), boundless=True,
+                        fill_value=CHM_NODATA)
+            g = np.where(g == CHM_NODATA, 0, g).astype("float32") * CHM_STEP_M
+            g[g >= CANOPY_CAP_M] = 0.0
+            g = ndimage.median_filter(g, 3)                     # no wires, no single returns
+            roof, _n = ndimage.label(g >= FILL_M, np.ones((3, 3)))
+
+            def cell(x, z):
+                c, r = ~ds.transform * (np.asarray(x) + left, np.asarray(z) + bottom)
+                return (np.clip(np.floor(r).astype(int) - r0, 0, g.shape[0] - 1),
+                        np.clip(np.floor(c).astype(int) - c0, 0, g.shape[1] - 1))
+            held = np.unique(roof[cell(mine[:, 0], mine[:, 1])])
+            # places on a lattice of the raster itself: every window has the same
+            rr, cc = np.nonzero(np.isin(roof, held[held > 0]) & (g <= TOP_M))
+            on = ((rr + r0) % every == 0) & ((cc + c0) % every == 0)
+            rr, cc = rr[on], cc[on]
+            e, nn = ds.transform * (cc + c0 + 0.5, rr + r0 + 0.5)
+            x, z, h = np.asarray(e) - left, np.asarray(nn) - bottom, g[rr, cc].astype("float64")
+            ok = (x > 0) & (z > 0) & (x < wide) & (z < tall)
+            x, z, h = x[ok], z[ok], h[ok]
+            if not len(x):
+                continue
+            mapped = _at(pine, area, x, z)
+            ok = cKDTree(mine[:, :2]).query(np.c_[x, z])[0] <= np.where(mapped, MAPPED_M, LINK_M)
+            ok &= ~_at(red, area, x, z) & ~_by_bridge(bundle, x, z)
+            y = ground(x, z)
+            rise = np.hypot(ground(x + 2, z) - ground(x - 2, z), ground(x, z + 2) - ground(x, z - 2)) / 4
+            slope = np.degrees(np.arctan(rise))
+            ok &= (slope <= MAX_SLOPE_DEG) & (y > sea_z) & (y - sea_z <= s["up_m"])
+            x, z, h, slope, mapped = x[ok], z[ok], h[ok], slope[ok], mapped[ok]
+            photo, to_px = photo_at(bundle, area, x + left, z + bottom, CROWN_M)
+            if photo is None or not len(x):
+                continue
+            limit = s["dark"] + np.where(mapped, MAPPED_LIGHTER, FILL_LIGHTER) - np.where(slope > TERRACE_DEG, STEEP_DARKER, 0.0)
+            ok = is_dark(crown_colour(photo, to_px, x + left, z + bottom), limit)
+            x, z, h = x[ok], z[ok], h[ok]
+            # the tops stand where they are; the others keep their distance
+            near = cKDTree(mine[:, :2])
+            d, j = near.query(np.c_[x, z])
+            ok = d >= np.maximum(GAP_MIN_M, FILL_GAP * h)
+            x, z, h = x[ok], z[ok], h[ok]
+            ok = thin(x, z, h, FILL_GAP)
+            out.append(np.c_[x, z, h][ok])
+    return np.concatenate(out)
 
 
 # --------------------------------------------------------------------------- #
@@ -323,8 +420,8 @@ def zone_shape(mask: np.ndarray, cell_m: float):
     return shapely.union_all([shape(g) for g, _v in shapes(mask.astype("uint8"), mask=mask, transform=t)])
 
 
-def thin(x, z, h) -> np.ndarray:
-    """The tops that get a tree: the tallest first, GAP of its height from any
+def thin(x, z, h, gap: float = GAP) -> np.ndarray:
+    """The tops that get a tree: the tallest first, `gap` of its height from any
     other (the model crowns are wider than the gap: the row stays closed)."""
     from scipy.spatial import cKDTree
     x, z, h = (np.asarray(v, "float64") for v in (x, z, h))
@@ -335,7 +432,7 @@ def thin(x, z, h) -> np.ndarray:
     tree = cKDTree(xz)
     for i in np.lexsort((z, x, -h)):
         if keep[i]:
-            for j in tree.query_ball_point(xz[i], max(GAP_MIN_M, GAP * h[i]) - 1e-6):
+            for j in tree.query_ball_point(xz[i], max(GAP_MIN_M, gap * h[i]) - 1e-6):
                 if j != i:
                     keep[j] = False
     return keep

@@ -91,6 +91,46 @@ def test_a_dark_row_by_the_sea_is_found_and_nothing_else(tmp_path, sea):
     assert all(abs(h - 16) <= 1 for _x, _z, h in got)
 
 
+def test_the_closed_dark_roof_round_a_stand_is_filled(tmp_path):
+    b, area, canopy = _bundle(tmp_path)
+    photo = np.array(Image.open(os.path.join(b, "satellite_map.png")))
+    with rasterio.open(canopy, "r+") as ds:
+        chm = ds.read(1)
+
+        def roof(x0, x1, z0, z1, rgb):      # a wind-shorn roof of 5 m, without a top
+            at = np.s_[SIZE - z1:SIZE - z0, x0:x1]
+            chm[at] = np.maximum(chm[at], 10)
+            photo[at] = rgb
+        roof(302, 318, 100, 190, CYPRESS)   # beside the row, dark
+        roof(318, 324, 100, 190, WILLOW)    # joins it, but is not dark
+        roof(330, 345, 100, 190, CYPRESS)   # dark, but out of reach
+        roof(240, 270, 250, 280, CYPRESS)   # dark, on its own, no top near
+        ds.write(chm, 1)
+    Image.fromarray(photo).save(os.path.join(b, "satellite_map.png"))
+    t = np.array(_find(b, area, canopy))
+    assert _near(t, ROW) == len(ROW)
+    roofed = t[(t[:, 0] > 306) & (t[:, 0] < 318)]
+    assert len(roofed) >= 20 and np.all(np.abs(roofed[:, 2] - 5) <= 1)
+    assert not (t[:, 0] > 319).any() and not (t[:, 1] > 200).any()
+    d = np.hypot(*(t[:, None, :2] - t[None, :, :2]).transpose(2, 0, 1)) + np.eye(len(t)) * 99
+    assert d.min() >= C.GAP_MIN_M - 0.1
+
+
+@pytest.mark.parametrize("floor, rgb, some", [
+    ("pine_floor", (90, 95, 80), True), ("sage_scrub", (90, 95, 80), False), ("pine_floor", (165, 150, 130), False)])
+def test_where_the_map_says_cypress_the_roof_may_be_lighter(tmp_path, floor, rgb, some):
+    b, area, canopy = _bundle(tmp_path, floor=floor)
+    photo = np.array(Image.open(os.path.join(b, "satellite_map.png")))
+    with rasterio.open(canopy, "r+") as ds:
+        chm = ds.read(1)
+        at = np.s_[SIZE - 190:SIZE - 100, 302:340]
+        chm[at], photo[at] = np.maximum(chm[at], 10), rgb
+        ds.write(chm, 1)
+    Image.fromarray(photo).save(os.path.join(b, "satellite_map.png"))
+    t = np.array(_find(b, area, canopy))
+    assert (t[:, 0] > 330).any() == some
+
+
 def test_mapped_redwood_stays_redwood(tmp_path):
     assert _find(*_bundle(tmp_path, floor="redwood_floor")) == []
 
