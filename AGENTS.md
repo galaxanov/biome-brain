@@ -1114,9 +1114,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    ferns in three sizes (also `Configs/Clutter/BiomeBrain/BB_c_sword_fern_*`).
    `make.sh <blender.exe> <python.exe> <work folder>` makes everything again:
    leaf sheets, `.fbx`, materials, prefabs. Its `.tif` textures are not in git;
-   Workbench makes the `.edds` in the addon from them, beside the `.edds.meta`
-   that is there. `plants.py` `WIND` says which vertex colour holds which wind
-   weight; `None` = no vertex colours, until the game test answers.
+   the `.edds` Workbench made from them are: after a change to a leaf sheet let
+   Workbench make them again. Wind: red of the vertex colour swings the leaf
+   cards, and bark must be white (it multiplies its colour by the vertex
+   colour); `WIND` and `LEAF_SWING` in `plants.py`.
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,

@@ -92,4 +92,9 @@ def test_levels_and_parts(path):
 
 
 def test_all_are_there():
+    data = glob.glob(os.path.join(ADDON, OWN, "*", "Data", "*.edds.meta"))
+    assert len(data) == 15 and all(os.path.exists(f[:-5]) for f in data)      # made by Workbench from the .tif
+    for f in FBX:
+        with open(f, "rb") as h:
+            assert b"LayerElementColor" in h.read(), f       # the wind weights (plants.py WIND)
     assert len(FBX) == 11 and len(TREES) == 8
