@@ -559,8 +559,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - Lean: fence, wall and rail pieces pitch along their run (at most 40
      degrees) so their ends meet; logs lie along the slope (35); low plants
      (35), bushes over 2.2 m (20), stumps and branch piles (25) and loose props
-     (15) lie on the plane of the ground; trees, poles, buildings and rocks
-     stay upright. The yaw never changes.
+     (15) lie on the plane of the ground; a bush whose row has a sink (the
+     closed brush, `brush.py`) leans up to 40; trees, poles, buildings and
+     rocks stay upright. The yaw never changes.
    - Height: the pivot on the ground, then down until no foot hangs, at most a
      share of the object's height (`KINDS`). A building stands level with the
      high side of its ground (0.3 m under it), its foundation (1-9 m deep in
@@ -575,6 +576,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - Generated plants and rocks that would still hang over 0.25 m (ground too
      steep for them) are left out of `trees.csv`, `scrub.csv`, `rocks.csv` and
      `canyon.csv`.
+   - Nothing grows in a house: rows of `scrub.csv`, `canyon.csv` and
+     `rocks.csv` within 1 m of a building's model (not only its mapped
+     outline) are taken out (`clear_buildings`; `report.json` `grounding.
+     out_of_houses`).
+   - The game's fences, stone walls, guard rails and tree stumps carry
+     `placement slopelandcontact`: the editor then sets height and lean itself
+     and fights the rule in every round. The plugin sets it to `none`
+     (`FreePlacement`).
    - Every offline step samples `heightmap.asc` as Workbench does: sample
      (column, row from the south) is the terrain vertex at (column x cell, row
      x cell), not a cell's middle (`grounding.sampler`).
@@ -583,7 +592,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      `no_usable_door`; `worst` with places) on every build and
      `biome-brain objects`, with a WARNING line when anything hangs over
      0.25 m. `Build-EnfusionMap.ps1` settles until two rounds in a row move
-     nothing (the road generators change the ground for a while after a
+     nothing; after 8 rounds that still move an object over 0.25 m the build
+     ends as failed, with the world saved and each object at its last better
+     height (the road generators change the ground for a while after a
      reload), then measures the entities themselves (`BB_GroundCheck`), prints
      one line per kind, writes the worst places to `<World>.floating.txt`
      beside the world, and warns in red at the end when anything floats.

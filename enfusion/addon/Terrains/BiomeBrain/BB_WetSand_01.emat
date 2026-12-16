@@ -13,7 +13,7 @@ TerrainMaterial {
  DetailMaxDistance 150
  DetailBlendDistance 150
  DebugColor 0.5 0.46 0.38 1
- MiddleColor 0.18 0.163 0.115 1
+ MiddleColor 1.2 1.25 1.28 1
  BCRMiddleMap "{94CACD2D0DE2C3D5}Terrains/Common/Surfaces/Data/Dirt_03_Middle_BCR.edds"
  NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
  MiddleScaleUV 40

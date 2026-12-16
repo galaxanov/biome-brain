@@ -179,10 +179,11 @@ def test_the_prefabs_and_materials_are_the_ones_the_model_names():
 
 
 @pytest.mark.parametrize("on", [True, False])
-def test_load_roads_lays_the_bridge_on_the_models_line(tmp_path, imported, on):
+def test_load_roads_lays_the_bridge_on_the_models_line(tmp_path, imported, on, monkeypatch):
     """The way a build takes: a road file through load_roads, then the planner."""
     from types import SimpleNamespace
-    from biome_brain import roads
+    from biome_brain import bridges, roads
+    monkeypatch.setattr(bridges, "load_water", lambda *a, **k: None)     # no Overpass in a test
     p = tmp_path / "roads.gpkg"
     _roads().rename(columns={"highway": "fclass"}).to_file(p, driver="GPKG")
     prof = SimpleNamespace(sources={"roads": {"source": "file", "file": {"path": str(p)}}},

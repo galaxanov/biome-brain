@@ -157,7 +157,8 @@ Where: x 4773, z 4251 (the Little Sur canyon), under the redwoods.
   carpet with no duff showing; a green tint (the satellite colour: it must
   not blend in here, `SatMapBlend 0`).
 
-Second tries: too dark or black: `MiddleColor 0.115 0.07 0.042` to
+Far colour now `MiddleColor 0.055 0.058 0.03` (15 December 2026: the red-brown one
+read as bare soil between thin conifers). Second tries: too dark or black: to
 `0.16 0.10 0.06` and `Color 0.8 0.66 0.55` to `1 0.8 0.65`. Too many ferns:
 in `BB_c_set_RedwoodFloor_01.conf` remove one or two of the four
 `c_collection_fern_mixed` lines.
@@ -197,9 +198,11 @@ below Point Sur.
   satellite) can paint bare rock shelves or a pond's rim as sand. Note any
   place where sand is plainly wrong.
 
-Second tries: too dark or brown: `Color 2.3 2.2 2` to `2.8 2.6 2.3` and
-`MiddleColor 0.59 0.51 0.4` to `0.75 0.66 0.52`. Glare: `Color 1.8 1.7 1.5`.
-Stones in rows: `ScaleUV 8` to `5`.
+Far colour (over 150 m): the game multiplies `Color` with `MiddleColor`. On
+15 December 2026 a new texture took `Color` from 1.1 to 0.25 and left
+`MiddleColor 0.3 0.272 0.19`: pale sand underfoot, dark brown beach from the
+bridge. `MiddleColor 1.15 1.1 0.72` was bright but yellow; now `1.2 1.25 1.28`.
+When `Color` changes, look at the beach from the air too.
 
 ### 3.6 Rock: `BB_Rock_01` (surface `rock`; set by `big-sur` and `point-sur-20k`)
 

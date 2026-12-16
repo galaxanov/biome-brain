@@ -213,3 +213,29 @@ def test_the_plugins_rule_gives_the_same_numbers(tmp_path):
     got = np.array([[float(v) for v in line.split()] for line in p.stdout.split("\n") if line.strip()])
     assert got.shape == (len(want), 5)
     assert np.abs(got - np.array(want)).max() < 1e-6
+
+
+def test_nothing_grows_in_a_house(tmp_path):
+    """Rows within a metre of a building's model go, also where the model
+    stands beside or beyond the mapped outline; the rest stays as written."""
+    odir = tmp_path / "objects"
+    odir.mkdir()
+    from biome_brain.model_feet import FEET
+    house = next(r for r in FEET if "House_Village_E_1I01.et" in r)
+    feet = G.model(house)[3]
+    wide = float(feet[:, 0].max())
+    (odir / "buildings.csv").write_text(f'"{house}" 100 5 200 90 0 0 1\n')
+    row = '"{86909381FEDC8B93}Prefabs/Vegetation/Tree/Debris/T_trunk_debris_02.et" %g 5 %g 0 0 0 1 -0.05\n'
+    # yaw 90: the model's +X points south
+    near, far = row % (100, 200 - wide - 0.5), row % (100, 200 - wide - 1.6)
+    (odir / "canyon.csv").write_text("# head\n" + row % (100, 200) + near + far)
+    mound = '"PLACEHOLDER_BRUSH_MOUND" 100 5 %g 0 0 0 1 -0.5\n'
+    (odir / "scrub.csv").write_text(mound % (200 - wide - 2) + mound % (200 - wide - 6))
+    assert G.clear_buildings(str(tmp_path), log=lambda *_: None) == {"scrub": 1, "canyon": 2}
+    assert (odir / "canyon.csv").read_text() == "# head\n" + far
+    assert G.clear_buildings(str(tmp_path), log=lambda *_: None) == {}
+
+
+def test_the_plugin_reads_the_edge_of_the_map_beyond_it():
+    c = open(os.path.join(ROOT, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain", "BB_Seat.c"), encoding="utf-8").read()
+    assert "Math.Clamp(x, 0.05, m_fMapSize - 0.05)" in c

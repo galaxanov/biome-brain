@@ -49,6 +49,7 @@ PLUGIN_TABLE = os.path.normpath(os.path.join(
 TOLERANCE_M = 0.10       # a gap up to this is not seen
 WARN_M = 0.25            # one over this is reported as floating
 BRUSH_LEAN_DEG = 40.0    # closed brush (a bush whose row has a sink, brush.py) leans up to this
+HOUSE_CLEAR_M = 1.0      # plants, dead wood and stones keep this far off a building's model
 BURY_M = 0.3             # the ground stands this high against a building's high side...
 BURIED_SHARE = 0.2       # less than this of its height showing: buried
 BURY_MOST_M = 1.2        # ...and at most this high, where that makes a door usable
@@ -415,6 +416,56 @@ def too_steep(rows, ground, *, file="") -> np.ndarray:
                                                    for k in ("x", "z", "yaw", "scale")),
                     ground, offset=off, file=file)
     return np.nan_to_num(got["gap"], nan=-1.0) > WARN_M - 0.02      # (a CSV rounds to the cm)
+
+
+def clear_buildings(bundle: str, *, margin=HOUSE_CLEAR_M, log=print) -> dict:
+    """Take the plants, dead wood and stones out of the houses: rows of
+    scrub.csv, canyon.csv and rocks.csv that stand within `margin` of a
+    building's model as it was placed. (They kept off the mapped outline; a
+    model may be a fifth larger than that, and stand a little beside it.) The
+    wide brush mounds keep most of their crown off too. {csv name: rows gone}."""
+    import shapely
+    from .brush import PREFIX, crown_radius
+    odir, polys = os.path.join(bundle, "objects"), []
+
+    def rows(name):
+        path = os.path.join(odir, name + ".csv")
+        if not os.path.exists(path):
+            return [], []
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+        hits = [_ROW.match(ln) for ln in lines]
+        return lines, [(m[1], [float(t) for t in m[2].split()]) if m else None for m in hits]
+
+    for row in rows("buildings")[1]:
+        m = model(row[0]) if row else None
+        if m is None:
+            continue
+        x, _y, z, yaw = row[1][:4]
+        s = row[1][6] if len(row[1]) > 6 else 1.0
+        fx, fz, t = m[3][:, 0] * s, m[3][:, 1] * s, np.radians(yaw)
+        polys.append(shapely.MultiPoint(np.c_[x + fx * np.cos(t) + fz * np.sin(t),
+                                              z - fx * np.sin(t) + fz * np.cos(t)]).convex_hull)
+    out = {}
+    if not polys:
+        return out
+    tree = shapely.STRtree(polys)
+    for name in ("scrub", "canyon", "rocks"):
+        lines, got = rows(name)
+        at = [i for i, r in enumerate(got) if r]
+        if not at:
+            continue
+        reach = np.array([margin + (0.7 * crown_radius(got[i][0], got[i][1][6])
+                                    if got[i][0].startswith(PREFIX) else 0.0) for i in at])
+        pts = shapely.points([got[i][1][0] for i in at], [got[i][1][2] for i in at])
+        gone = {at[k] for k in tree.query(pts, predicate="dwithin", distance=reach)[0]}
+        if gone:
+            with open(os.path.join(odir, name + ".csv"), "w", encoding="utf-8", newline="\n") as f:
+                f.writelines(ln for i, ln in enumerate(lines) if i not in gone)
+            out[name] = len(gone)
+    if out:
+        log("  ground : taken out of the houses: " + ", ".join(f"{n} {k}" for k, n in out.items()))
+    return out
 
 
 def _standing(names, v, ground) -> dict:

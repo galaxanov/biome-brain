@@ -3156,9 +3156,10 @@ def refresh_bundle_objects(bundle: str) -> dict:
     report.json and manifest.json."""
     report = place_bundle_objects(bundle)
     from .bundle_trees import bundle_area
-    from .grounding import check_bundle
+    from .grounding import check_bundle, clear_buildings
+    cleared = clear_buildings(bundle)
     with open(os.path.join(bundle, "manifest.json")) as f:
-        checked = check_bundle(bundle, bundle_area(json.load(f)))
+        checked = {**check_bundle(bundle, bundle_area(json.load(f))), "out_of_houses": cleared}
     _update_bundle_report(bundle, {**report, "grounding": checked})
     from .counts import refresh_totals
     report["totals"] = refresh_totals(bundle)
