@@ -113,7 +113,7 @@ beds that slant down to the right, joints across them; some blocks stand out, so
 - **Textures**: two texture sets. The first carries tiling stock rock, the second the piece's
   own baked maps (normal and occlusion 1024, masks and large colour 512): red mask red-brown
   earth, green the wet dark foot, blue algae. Colours aimed at (linear albedo): dry rock
-  0.082 0.076 0.064, earth 0.098 0.057 0.036, wet 0.034 0.032 0.029.
+  0.051 0.049 0.050, earth 0.060 0.041 0.031, wet 0.025 0.024 0.023.
 - **Another rock texture**: put its maps and mean colour into `TEX` of
   `assets/bixby/write_cliffs.py` and its name into `ROCK` and `WET`, run the script. It takes
   `BB_GreyRock_01` by itself as soon as that texture is in `enfusion/addon`.
