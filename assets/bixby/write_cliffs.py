@@ -41,7 +41,7 @@ ROCK = ("GreyRock", "Granite_04")        # the first that is there
 WET = ("GreyRock", "Granite_05")
 EDGE = "{EDBC56194C78A396}" + GRANITE + "Granite_05_MASK.edds"     # frays the layers into each other
 # the colours aimed at (linear albedo): bench notes in docs/bixby-cave.md
-DRY, EARTH, DARK, GREEN = (0.082, 0.076, 0.064), (0.098, 0.057, 0.036), (0.034, 0.032, 0.029), (0.045, 0.054, 0.025)
+DRY, EARTH, DARK, GREEN = (0.051, 0.049, 0.050), (0.060, 0.041, 0.031), (0.025, 0.024, 0.023), (0.027, 0.030, 0.019)
 BIG = 0.41                               # mean of the large colour map: the game doubles it, and burns to white over 0.5
 TILE_M = 3.0                             # metres of one unit of the first texture set (build_cliffs.py)
 LOD = "20 10 3 1"
