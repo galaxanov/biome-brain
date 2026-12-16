@@ -242,7 +242,7 @@ def snap(sc, at, to, path, size, lens=35, samples=48):
     sc.cycles.use_denoising = False
     camera(sc, at, to, lens=lens)
     sc.view_settings.view_transform = "AgX"
-    sc.view_settings.exposure = .6
+    sc.view_settings.exposure = .9
     im = sc.render.image_settings
     im.file_format, im.color_mode = "PNG", "RGB"
     im.color_depth = "8"
@@ -287,7 +287,7 @@ def look(made, work):
         for k, o in enumerate(obs):
             o.location = (k * w, 0, 0)
         mid, total, h = w * (n - 1) / 2, w * n, t["h"]
-        dist = max(h * 1.5, total * .85) * 1.2
+        dist = max(h * 1.5, total * 1.02) * 1.2
         snap(sc, (mid, -dist, h * (1.8 if small else .45)), (mid, 0, h * .49), os.path.join(work, f"look_{t['name']}_levels.png"), (1500, 1100 if h > 25 else 600), lens=42)
         for k, o in enumerate(obs):
             o.hide_render = k > 0
@@ -298,3 +298,44 @@ def look(made, work):
         near = max(2.2, h * .10 + 1.5)
         snap(sc, (near * .75, -near, 1.65), (0, 0, min(1.9, h * .12 + .4)), os.path.join(work, f"look_{t['name']}_foot.png"), (900, 900), lens=26)
         snap(sc, (h * .14 + 1.5, -h * .24 - 2, 1.7), (0, 0, h * .62), os.path.join(work, f"look_{t['name']}_up.png"), (900, 1200), lens=22)
+
+
+def grove(made, work):
+    """All our plants together on a canyon floor, from eye height and from the air."""
+    import random
+    r = random.Random(4)
+    sc = bpy.context.scene
+    daylight(sc, sun=4.2, elevation=58, sky=.95)
+    near, far = {}, {}
+    for t, coll, obs in made:
+        dress(t, work)
+        near[t["name"]], far[t["name"]] = obs[0].data, obs[-1].data
+        for o in list(coll.objects):
+            o.hide_render = True
+
+    def put(name, x, y, s=1.0):
+        o = bpy.data.objects.new("g", near[name])
+        o.location, o.rotation_euler, o.scale = (x, y, 0), (0, 0, r.uniform(0, 6.28)), (s, s, s)
+        sc.collection.objects.link(o)
+        return o
+    taken = [(0, -18), (3, -10)]
+    for k in range(400):
+        x, y = r.uniform(-34, 34), r.uniform(-6, 70)
+        if abs(x - 1.5 * math.sin(y / 9)) < 4.2 or any((x - a) ** 2 + (y - b) ** 2 < 22 for a, b in taken):
+            continue
+        taken.append((x, y))
+        put(r.choice(["BB_Redwood_55m_01", "BB_Redwood_40m_01", "BB_Redwood_34m_01", "BB_Redwood_34m_01", "BB_Redwood_15m_01"]), x, y, r.uniform(.92, 1.06))
+        if len(taken) > 52:
+            break
+    put("BB_Alder_01_A", -4.8, 3)
+    put("BB_Alder_01_C", 5.6, 12)
+    put("BB_Alder_01_D", -5.4, 19)
+    put("BB_Alder_01_B", 5.2, 24).rotation_euler = (0, 0, 2.9)
+    for k in range(420):
+        x, y = r.gauss(0, 9), r.uniform(-15, 45)
+        if abs(x - 1.5 * math.sin(y / 9)) < 1.1:
+            continue
+        put(r.choice(["BB_SwordFern_S_01", "BB_SwordFern_M_01", "BB_SwordFern_M_01", "BB_SwordFern_L_01"]), x, y, r.uniform(.85, 1.15))
+    man(.6, 2)
+    snap(sc, (-.6, -14, 1.7), (.6, 12, 7.0), os.path.join(work, "grove_eye.png"), (1600, 1200), lens=20, samples=96)
+    snap(sc, (-60, -62, 62), (0, 28, 16), os.path.join(work, "grove_air.png"), (1600, 1000), lens=32, samples=64)

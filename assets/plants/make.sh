@@ -2,7 +2,7 @@
 # Everything, from nothing: make.sh <blender.exe> <python.exe> <work folder>. About 5 minutes.
 # <work folder> also needs bark_tilia_cordata.png and bark_carpinus_betulus.png for --look (own renders only).
 set -e
-here=$(cd "$(dirname "$0")" && pwd); b="$1"; p="$2"; w="$3"; out="$here/../../enfusion/addon/Assets/Vegetation/BiomeBrain"
+here=$(cd "$(dirname "$0")" && pwd); b="$1"; p="$2"; w="$3"; out="$here/../../enfusion/models/Assets/Vegetation/BiomeBrain"
 blend() { "$b" -b --factory-startup -P "$@"; }
 pack() { "$p" "$here/pack.py" "$w" "$1" "$out/$2"; }
 blend "$here/sheets.py" -- "$w"

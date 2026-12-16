@@ -1106,6 +1106,15 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Build-EnfusionMap.ps1` has Workbench make them in every build
    (`OwnModels.ps1`), and their rows count as ready without the `.xob`.
 
+   **Plants of our own** (`assets/plants`, not seen in the game yet, no map
+   uses them yet): coast redwoods of 15, 34, 40 and 55 m, four alders, sword
+   ferns in three sizes (also `Configs/Clutter/BiomeBrain/BB_c_sword_fern_*`).
+   `make.sh <blender.exe> <python.exe> <work folder>` makes everything again:
+   leaf sheets, `.fbx`, materials, prefabs. Its `.tif` textures are not in git;
+   Workbench makes the `.edds` in the addon from them, beside the `.edds.meta`
+   that is there. `plants.py` `WIND` says which vertex colour holds which wind
+   weight; `None` = no vertex colours, until the game test answers.
+
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `season`, `fetch`, `build-dem`, `lidar-canopy`,
