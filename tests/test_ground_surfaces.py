@@ -717,3 +717,41 @@ def test_a_dune_field_sees_the_same_ground_whatever_the_sea_holds():
     b = E.dune_field_masks(bid, flat, _area(), _BIOMES, [near], ndvi)
     assert (a["field"] == b["field"]).all() and (a["sand"] == b["sand"]).all()
     assert not a["field"][:, 66:90].any()             # the flat land by the sea is no dune
+
+
+def test_a_closed_forest_floor_lies_under_the_crowns(tmp_path):
+    """Bixby's south slope: redwood floor filled the whole mapped polygon, a
+    bare dark slab with straight edges where the lidar sees shrubs."""
+    n = 200
+    a = np.zeros((2 * n, 2 * n), "uint8")                       # 1 m cells, half metres
+    a[:, :200] = 30                                             # 15 m crowns in the west half
+    a[:80, 300:] = 255                                          # not surveyed in a corner
+    chm = str(tmp_path / "chm.tif")
+    with rasterio.open(chm, "w", driver="GTiff", width=2 * n, height=2 * n, count=1, dtype="uint8",
+                       crs="EPSG:26910", transform=from_origin(0, 2 * n, 1, 1)) as ds:
+        ds.write(a, 1)
+    floor = np.zeros((n, n), "uint8")
+    floor[20:180, 20:180] = 255
+    masks = {"redwood_floor": floor, "sage_scrub": np.where(floor, 0, 255).astype("uint8")}
+    before = {k: v.copy() for k, v in masks.items()}
+    assert E.thin_forest_floors(masks, _area(n=n), chm) > 0
+    red, sage = masks["redwood_floor"] > 0, masks["sage_scrub"] > 0
+    assert red[60:140, 40:85].all()                             # under the crowns
+    assert sage[60:140, 120:170].mean() > 0.95                  # the slab without any is sage
+    assert red[26:30, 160:174].mean() > 0.9                     # unseen: as the map has it
+    assert (red ^ sage).all()                                   # every cell one surface
+    strips = {k: v.copy() for k, v in before.items()}
+    E.thin_forest_floors(strips, _area(n=n), chm, strip=37)
+    assert all((strips[k] == masks[k]).all() for k in masks)    # the same however it is cut
+
+
+def test_the_forest_floor_is_dark_from_afar():
+    """The stock deciduous floor's far colour is salmon: ours is that material
+    with the far colour of a shaded floor."""
+    mat = _mat("BB_ForestFloor_01.emat")
+    r, g, b = map(float, re.search(r"^ MiddleColor (\S+) (\S+) (\S+)", mat, re.M).groups())
+    assert g >= r > b and g < 0.1
+    assert "PlantMat" not in mat and re.search(r"^ SatMapBlend 0$", mat, re.M)
+    for name in ("point-sur-20k", "big-sur"):
+        p = load_profile(os.path.join(ROOT, "profiles", name + ".yaml"))
+        assert p.output["surface_materials"]["forest_floor"].endswith("BB_ForestFloor_01.emat")

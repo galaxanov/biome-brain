@@ -505,6 +505,8 @@ output:
     road_bed: "{AAD7A00A9DDDA0AA}Terrains/BiomeBrain/BB_RedSoilBare_01.emat"
     # the Santa Lucia cliffs and scree are buff, not grey granite
     rock: "{052265C991D509EE}Terrains/BiomeBrain/BB_Rock_01.emat"
+    # the game's deciduous floor is salmon from across a valley: dark olive there
+    forest_floor: "{7C3E91D05AB84F26}Terrains/BiomeBrain/BB_ForestFloor_01.emat"
   # Object export settings (enabled: false: they apply when a build asks for
   # objects, --objects or bundle-full; this block does not turn the export on).
   # roadside_fences: Highway 1 runs between grazed pastures fenced with posts

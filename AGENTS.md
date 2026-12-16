@@ -1367,7 +1367,15 @@ and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
 `BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (dark brown-grey; no ground cover: loose stones floated on its steep faces).
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
-(`Rock_01`), `forest_floor` and `pine_floor` stay stock. A bundle exported
+(`Rock_01`), `forest_floor` and `pine_floor` stay stock; `big-sur` and
+`point-sur-20k` set `forest_floor` = `BB_ForestFloor_01`, the stock deciduous
+floor with a dark olive far colour (the stock one is salmon from across a
+valley). With a lidar canopy the closed floors (`forest_floor`, `pine_floor`,
+`redwood_floor`) lie only where crowns of 3 m or more cover a quarter of the
+18 m around (`enfusion.thin_forest_floors`); elsewhere in the mapped forest the
+nearest open ground within 150 m is painted, the edge frayed over 12 m. Ground
+the lidar did not survey keeps the floor. Paint only: biomes, forest outlines
+and trees stay. A bundle exported
 before these surfaces existed keeps its old masks and `surface_layers.json`:
 a build from it changes the sand only. Export again (`run`, `bundle-full`)
 for the new ground. Rules: steep land (38°; 55° under scrub and `dry_grass`)

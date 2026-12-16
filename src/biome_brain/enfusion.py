@@ -729,10 +729,96 @@ def grass_mottling(dry, ndvi, cell_m: float, *, strip: int = 2048, transform=Non
 ROCK_NDVI_MAX = 0.2       # steep ground this green (NAIP NDVI) is plants, not rock
 
 
+# The dark floor of a closed forest lies where the lidar sees crowns, not over
+# the whole polygon of the vegetation map: from across a valley its open parts
+# read as bare dark slabs with straight edges. (oak_floor is golden grass with
+# leaf litter, made for open stands: it stays.)
+CLOSED_FLOORS = ("forest_floor", "pine_floor", "redwood_floor")
+OPEN_FLOORS = ("oak_floor", "grass", "dry_grass", "scrub", "sage_scrub", "chaparral")
+FLOOR_CROWN_M = 3.0          # a crown this tall shades its ground
+FLOOR_CROWN_SHARE = 0.25     # crowns over less than this of the ground around: no forest floor
+FLOOR_ROUND_M = 18.0         # ...in a square this wide
+FLOOR_FRAY_M = 12.0          # the edge frays over this
+FLOOR_REACH_M = 150.0        # open ground takes the surface of the nearest open land this near
+
+
+def crown_share(canopy: str, area: TerrainArea, r0: int, r1: int):
+    """Share of the ground under crowns of FLOOR_CROWN_M or more in a square of
+    FLOOR_ROUND_M round each cell of rows r0..r1; NaN where the lidar did not look."""
+    import rasterio
+    from rasterio.windows import from_bounds
+    from scipy import ndimage
+    from .lidar import CHM_NODATA, CHM_STEP_M
+    cell, (left, _b, right, top) = float(area.cell_m), area.bounds
+    size = 2 * max(1, int(round(FLOOR_ROUND_M / 2 / cell))) + 1
+    p = size // 2
+    with rasterio.open(canopy) as ds:
+        k = max(1, int(round(cell / abs(ds.transform.a))))
+        win = from_bounds(left, top - (r1 + p) * cell, right, top - (r0 - p) * cell, ds.transform)
+        n = r1 - r0 + 2 * p
+        a = ds.read(1, window=win, out_shape=(n * k, area.cols * k), boundless=True, fill_value=CHM_NODATA)
+    seen = a != CHM_NODATA
+    tall = seen & (a >= int(np.ceil(FLOOR_CROWN_M / CHM_STEP_M)))
+
+    def mean(m):
+        return ndimage.uniform_filter(m.reshape(n, k, area.cols, k).mean((1, 3), dtype="float32"),
+                                      size, mode="nearest")[p:n - p]
+    s, t = mean(seen), mean(tall)
+    return np.where(s > 0.5, t / np.maximum(s, 1e-6), np.nan)
+
+
+def thin_forest_floors(masks: dict, area: TerrainArea, canopy: str, strip: int = 1024) -> int:
+    """Take the closed forest floors out of the places without crowns and fray
+    their edge into the open land beside them (both in place). World-fixed and
+    strip by strip. Returns the number of cells that changed."""
+    from scipy import ndimage
+    floors = [n for n in CLOSED_FLOORS if n in masks]
+    opens = [n for n in OPEN_FLOORS if n in masks]
+    if not floors or not opens:
+        return 0
+    cell, shape = float(area.cell_m), masks[floors[0]].shape
+    halo = int(np.ceil((FLOOR_REACH_M + FLOOR_FRAY_M) / cell)) + 2
+    names = floors + opens
+    out, changed = [], 0
+    for r0 in range(0, shape[0], strip):
+        r1 = min(shape[0], r0 + strip)
+        a0, a1 = max(0, r0 - halo), min(shape[0], r1 + halo)
+        cls = np.zeros((a1 - a0, shape[1]), "int8")              # 1.. in `names`
+        for i, n in enumerate(names):
+            cls[masks[n][a0:a1] > 0] = i + 1
+        floor, land = (cls > 0) & (cls <= len(floors)), cls > len(floors)
+        inner = slice(r0 - a0, r1 - a0)
+        if not floor.any() or not land.any():
+            out.append(None)
+            continue
+        rows, cols = slice(a0, a1), slice(0, shape[1])
+        share = crown_share(canopy, area, a0, a1)
+        limit = FLOOR_CROWN_SHARE + 0.1 * edge_noise(area.transform, rows, cols, seed=71)
+        keep = floor & ~(share < limit)                          # (an unseen cell stays)
+        keep = fray_edges(keep, cell, FLOOR_FRAY_M,
+                          clump_random(area.transform, rows, cols, seed=73), allowed=floor | land)
+        d, (ir, ic) = ndimage.distance_transform_edt(~land, return_indices=True)
+        opened = floor & ~keep & (d * cell <= FLOOR_REACH_M)
+        new = np.where(opened, cls[ir, ic], cls)
+        d, (ir, ic) = ndimage.distance_transform_edt(~floor, return_indices=True)
+        new = np.where(keep & land & (d * cell <= FLOOR_FRAY_M), cls[ir, ic], new)
+        out.append(new[inner])
+        changed += int((new[inner] != cls[inner]).sum())
+    for i, r0 in enumerate(range(0, shape[0], strip)):
+        if out[i] is None:
+            continue
+        r = slice(r0, r0 + out[i].shape[0])
+        for j, n in enumerate(names):
+            m = masks[n][r]
+            m[out[i] == j + 1] = 255
+            m[(out[i] > 0) & (out[i] != j + 1)] = 0
+    return changed
+
+
 def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
                         *, rock_slope_deg=38.0, scrub_rock_slope_deg=55.0,
                         ndvi=None, dune_fields=None, headlands=None, info=None,
-                        beach=None, rgb=None, photo=None):
+                        beach=None, rgb=None, photo=None, canopy=None):
     """Return {surface_class: uint8 mask (0/255)} for every class present.
     `info` (a dict) gets "dune_field": the cells the dune fields paint (the
     field and the scrub frayed into it), for the late edge layers.
@@ -753,7 +839,8 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     fields where they meet. `beach` (profile output.beach,
     beach.beach_settings) paints the bright bare coast sand, not dune
     (beach.sand_mask; `rgb`, the satellite colours on the grid, adds the
-    brightness test)."""
+    brightness test). `canopy` (the lidar canopy raster) keeps the closed
+    forest floors under the crowns (thin_forest_floors)."""
     from . import headland as hl
     land = reg["land"]
     masks = {}
@@ -773,6 +860,8 @@ def build_surface_masks(biome_id, reg, area: TerrainArea, biomes,
     surf_of_code = {spec.code: surface_for(spec) for spec in biomes}
     for code, name in surf_of_code.items():
         _add(name, (biome_id == code) & land)
+    if canopy:
+        thin_forest_floors(masks, area, canopy)
     field = dune_field_masks(biome_id, reg, area, biomes, dune_fields,
                              ndvi if has_ndvi else None, photo=photo)
     dune = dune_mask(biome_id, reg, ndvi, field, sand=beach_sand)
@@ -1800,7 +1889,8 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
     masks = build_surface_masks(biome_id, reg, area, profile.biomes, ndvi=ndvi,
                                 dune_fields=dune_fields(profile.output),
                                 headlands=(profile.output or {}).get("headlands"), info=info,
-                                beach=beach_settings(profile.output), rgb=rgb, photo=photo)
+                                beach=beach_settings(profile.output), rgb=rgb, photo=photo,
+                                canopy=canopy)
     # the dune fields, so the late edge layers (groundedges) keep off them
     df = info.get("dune_field")
     _write_mask_png(os.path.join(out_dir, DUNE_FIELD_PNG),
