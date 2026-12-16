@@ -2,6 +2,7 @@ MatPBRTreeCrown : "{43AE18CB72CB7084}Assets/Vegetation/_Data/crown_base.emat" {
  CastShadow 1
  ReceiveShadow 1
  SpecularMul 0.2
+ SpecularIBL 0.261 0.275 0.209 1
  DielectricReflectance 0.02
  GlobalAOPower 0.65
  BCRMap "{B1B5B7A1C0DE0640}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01_BCR.edds"

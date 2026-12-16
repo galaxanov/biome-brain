@@ -2,6 +2,7 @@ MatPBRTreeCrown : "{554A9EE44921BB14}Assets/Clutter/_Data/crown_clutter_base.ema
  CastShadow 1
  ReceiveShadow 1
  SpecularMul 0.5
+ SpecularIBL 0.671 0.708 0.535 1
  DielectricReflectance 0.02
  GlobalAOPower 0.65
  BCRMap "{B1B5B7A1C0DE0646}Assets/Vegetation/BiomeBrain/SwordFern_01/Data/BB_SwordFern_Frond_01_BCR.edds"
