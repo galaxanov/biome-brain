@@ -27,7 +27,7 @@ def _area():
                        cell_m=1.0, rows=SIZE, cols=SIZE, nodata=-999999.0)
 
 
-def _dem(drop_x=(0, SIZE), depth=10.0, level=50.0):
+def _dem(drop_x=(0, SIZE), depth=20.0, level=50.0):
     """Level ground at 50 m, and south of the road (from 8 m off its centre) a
     drop of `depth`, between the eastings drop_x."""
     dem = np.full((SIZE, SIZE), level, "float32")
@@ -94,6 +94,38 @@ def test_no_drop_no_rail_and_a_stale_csv_goes(tmp_path):
     assert not (tmp_path / "objects" / objects.MAPPING_FILE).exists()
 
 
+def test_a_bank_down_to_a_terrace_gets_no_rail(tmp_path):
+    # 6 m down, then level (597954,4029091 on Highway 1: no rail in truth)
+    rep, _rows = _build(tmp_path, _dem(depth=6.0), _roads())
+    assert rep["pieces"] == 0
+    # a 10 m bank down to a beach that stays level: none either
+    rep, _rows = _build(tmp_path, _dem(depth=10.0), _roads())
+    assert rep["pieces"] == 0
+    # the same bank with a cliff 20 m out, inside the 30 m looked at: a rail
+    dem = _dem(depth=10.0)
+    dem[SIZE - 1 - np.arange(int(ROAD_Z - 20))] = 20.0
+    rep, _rows = _build(tmp_path, dem, _roads())
+    assert rep["runs"] == 1
+    # a wide level pullout before the cliff: no rail at the asphalt
+    dem = np.full((SIZE, SIZE), 50.0, "float32")
+    dem[SIZE - 1 - np.arange(int(ROAD_Z - 16))] = 0.0
+    rep, _rows = _build(tmp_path, dem, _roads())
+    assert rep["pieces"] == 0
+
+
+def test_a_rail_runs_on_past_the_worst_place(tmp_path):
+    # 12 m under it falls 30 m, east and west of it 12 m: enough to run on
+    # (over 0.6 of FALL_M), not to start a rail
+    rep, rows = _build(tmp_path, _dem(depth=12.0), _roads())
+    assert rep["pieces"] == 0
+    dem = _dem(depth=12.0)
+    dem[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 8)), np.arange(200, 212))] = 20.0
+    rep, rows = _build(tmp_path, dem, _roads())
+    xs = [v[0] for _p, v in rows]
+    assert rep["runs"] == 1 and 175 <= min(xs) <= 185 and max(xs) <= 232
+    assert 46 <= rep["length_m"] <= 54
+
+
 def test_short_drops_get_no_rail(tmp_path):
     rep, rows = _build(tmp_path, _dem(drop_x=(100, 116)), _roads())        # 16 m of drop
     assert rep["pieces"] == 0
@@ -142,13 +174,15 @@ def test_a_road_hanging_over_a_gorge_gets_no_rail(tmp_path):
 
 
 def test_the_cap_asks_for_a_deeper_drop(tmp_path):
-    # 10 m drop along the west half, 4 m along the east half
+    # a cliff along the west half; along the east half a 4 m step first, the
+    # cliff 12 m off the centre
     dem = _dem(depth=4.0)
-    dem[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 8)), np.arange(0, 200))] = 40.0
+    dem[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 8)), np.arange(0, 200))] = 30.0
+    dem[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 12)), np.arange(200, SIZE))] = 30.0
     m = objects.default_mapping()
     rep, rows = _build(tmp_path, dem, _roads(), mapping=m)
     full = len(rows)
-    assert rep["drop_m"] == 3.0 and max(v[0] for _p, v in rows) > 350
+    assert rep["drop_m"] == 2.0 and max(v[0] for _p, v in rows) > 350
     m["guardrail"]["max"] = full - 5
     rep, rows = _build(tmp_path, dem, _roads(), mapping=m)
     assert 0 < len(rows) <= full - 5 and rep["drop_m"] >= 4.0
@@ -220,7 +254,7 @@ def test_the_drop_is_looked_for_past_the_class_width_not_the_drawn_asphalt(tmp_p
 
     # ground falling away 11 m off the centre: past 4 + 6 m, inside 5 + 6 m
     far = np.full((SIZE, SIZE), 50.0, "float32")
-    far[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 11)), np.arange(SIZE))] = 40.0
+    far[np.ix_(SIZE - 1 - np.arange(int(ROAD_Z - 11)), np.arange(SIZE))] = 30.0
     for i, stripes in enumerate((None, {"primary": False})):
         rep, _rows = rails(far, stripes, f"far{i}")
         assert rep["pieces"] == 0, stripes

@@ -218,7 +218,7 @@ def default_mapping() -> dict:
     m["roadside_fence"] = pieces(stockmodels.ROADSIDE_FENCE_PIECES, 0.3, ROADSIDE_FENCE_MAX)
     # Guard rails (guardrails.py): where a main road has a drop of drop_m
     # beside it. Bohemia's own Everon barrier is stockmodels.GUARDRAIL_ALT.
-    m["guardrail"] = pieces(stockmodels.GUARDRAIL_PIECES, 0.25, 3000, drop_m=3.0)
+    m["guardrail"] = pieces(stockmodels.GUARDRAIL_PIECES, 0.25, 3000, drop_m=2.0)
     # Power: a pole at each mapped pole and every spacing_m between them.
     for key, (pole, spacing, gen) in stockmodels.POWER.items():
         m[key] = {"prefab": pole, "spacing_m": spacing, "yaw_offset": 0.0,
