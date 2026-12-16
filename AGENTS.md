@@ -568,7 +568,10 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      maple; spruce for redwood only where the map has redwood or a crown passes
      34 m); sallow, elder and hazel thicket; bramble and burdock; logs,
      stumps, root plates, a log across the creek every 70 m or so; stones at
-     the water; rock ribs and ledge plants on the walls. No count cap, only
+     the water; rock ribs and ledge plants on the walls. Beside foot trails
+     ivy: mats on banks of 14 to 35 degrees within 8 m, and round a quarter of
+     the thick trunks within 10 m a sleeve of two `p_hedera_helix_corner_02`
+     (kind `ivy` in the report). No count cap, only
      spacing. Trunks and logs stay off roads, trails, water, buildings and
      hand-placed objects; crowns may hang over them.
    - The forest outlines, the lone trees and the scrub bushes are cut out of
