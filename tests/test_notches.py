@@ -46,11 +46,11 @@ def addon(tmp_path):
     d = tmp_path / "addon"
     p = d / "Prefabs" / "Rocks" / "BiomeBrain"
     p.mkdir(parents=True)
-    (p / "Test_01.et").write_text('   Object "{0123456789ABCDEF}Assets/T.xob"\n')
+    (p / "Test_01.et").write_text('   Object "{0123456789ABCDEF}Assets/BiomeBrain/T.xob"\n')
     (tmp_path / "notches").mkdir()
     (tmp_path / "notches" / "Test_01.json").write_text(json.dumps(NOTCH))
-    (d / "Assets").mkdir()
-    (d / "Assets" / "T.xob").write_bytes(b"x")
+    (d / "Assets" / "BiomeBrain").mkdir(parents=True)
+    (d / "Assets" / "BiomeBrain" / "T.xob").write_bytes(b"x")
     return str(d)
 
 
@@ -106,7 +106,7 @@ def test_no_model_no_map_or_a_coarse_terrain_cuts_nothing(addon):
         was = z.copy()
         assert notches.apply([z], where, [row], addon=addon) == []
         assert np.array_equal(z, was)
-    os.remove(os.path.join(addon, "Assets", "T.xob"))                 # not imported yet
+    os.remove(os.path.join(addon, "Assets", "BiomeBrain", "T.xob"))                 # not imported yet
     z = _cliff(area)
     assert notches.apply([z], area, [_row()], addon=addon) == []
     assert np.array_equal(z, _cliff(area))
@@ -186,7 +186,7 @@ def test_the_notch_is_the_last_height_step(tmp_path, addon):
 
 
 def test_a_model_that_is_not_imported_yet_is_left_out(tmp_path, monkeypatch, addon):
-    os.remove(os.path.join(addon, "Assets", "T.xob"))
+    os.remove(os.path.join(addon, "Assets", "BiomeBrain", "T.xob"))
     prof = _site(tmp_path, monkeypatch, addon)
     area, z = _area(), _cliff(_area())
     assert notches.step(prof, area, str(tmp_path / "b"), [z]) == []

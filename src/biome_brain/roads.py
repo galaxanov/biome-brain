@@ -91,9 +91,15 @@ def load_roads(profile, area: TerrainArea, *, cache_dir: str | None = None,
         raise ValueError(f"unknown roads.source {src!r} (use tiger|file|geofabrik|overpass)")
     # a bridge with a model of its own lies where the real one does
     from . import bridge_models, bridges, roadsurface
+    from .roadlayer import _is_bridge
     drawn = drawn_roads(cfg)
     gdf = without(_finish(gdf, area), drawn)
     gdf = bridge_models.fit_roads(gdf, area, bridges.settings(getattr(profile, "output", None)))
+    if bridges.settings(getattr(profile, "output", None)) and "bridge" in gdf.columns \
+            and any(_is_bridge(b) for b in gdf["bridge"]):
+        # a bridge over a river gets its deck however low it is
+        gdf = bridges.mark_water(gdf, bridges.load_water(profile, area, cache_dir=cache_dir,
+                                                         ttl_days=ttl_days, use_osm=use_osm))
     # asphalt, gravel or dirt: OSM's surface tag before the rule by class
     gdf = roadsurface.resolve(gdf, area, cfg, cache_dir=cache_dir, ttl_days=ttl_days,
                               use_osm=use_osm, own_tags=src == "overpass")

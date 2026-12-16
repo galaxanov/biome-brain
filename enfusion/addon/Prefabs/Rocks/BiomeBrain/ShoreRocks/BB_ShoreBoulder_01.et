@@ -9,7 +9,7 @@ SCR_IndestructibleEnvironmentalEntity : "{B94DDC61F0B7F9D7}Prefabs/Rocks/Rock_Ba
      AssignedMaterial "{B1B5B7A1C0DE0058}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_ShoreBoulder_01.emat"
     }
     MaterialAssignClass "{BB0C0DE300000078}" {
-     SourceMaterial "GraniteRocks_MLOD"
+     SourceMaterial "GraniteBoulder_01_MLOD"
      AssignedMaterial "{B1B5B7A1C0DE0060}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_ShoreRocks_MLOD.emat"
     }
    }

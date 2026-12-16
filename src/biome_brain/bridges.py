@@ -28,7 +28,16 @@ becomes a deck:
     heightmap is graded to it: the road bench level across over the last 8 m,
     the hillside beside a deck's first metres cut down to it.
 
-A bridge way only becomes a deck when the ground under it falls more than
+A way mapped as a bridge over a mapped river (or canal: mark_water) always
+becomes a deck, whatever the drop: without one the road lies across the river as
+a ford. Its underside keeps WATER_AIR_M over the water; where the road is lower
+the deck is lifted (`lift`) and the road beds climb to it (roadshape.py; without
+beds only the 20 m behind its ends are graded). Foot trails get none (the stock
+deck is 10 m wide). A bridge over a creek gets a deck too, unless it would lift the road
+over CREEK_LIFT_M: then, and under a road that is not mapped as a bridge, the
+creek keeps its culvert (roadlayer.CULVERT_MARGIN_M).
+
+Any other bridge way only becomes a deck when the ground under it falls more than
 `min_gap_m` (4 m) below the straight line between its ends, it is at least
 `min_length_m` long and no steeper than `max_grade`; a low bridge or a culvert
 stays a road on the ground, as before. The deck covers the gap only; where the
@@ -101,6 +110,16 @@ UNDER_CLEAR_M = 2.0           # road-bed paint stays under a deck where the grou
 BANK_UNDER_M = 0.1            # ... to this far under the carriageway
 PIER_MIN_M = 1.0              # a joint less than this over the ground rests on it
 PIER_BURY_M = 1.0             # the lowest pillar reaches this far into the ground
+
+# over water: the surface is at most 0.14 m over the uncut channel (roadlayer.
+# RIVER_LEVEL_UP); this much air, and the deck's 1.33 m on it
+WATER_AIR_M = {"river": 0.6, "canal": 0.6, "stream": 0.2}
+CREEK_LIFT_M = 1.0            # a creek that would lift the road more than this goes through its culvert
+WATER_REACH_M = 15.0          # the channel lies at most this far from where OSM draws it
+WATER_PAST_M = 10.0           # a deck over water goes on past the mapped way by at most this
+# least and most half width of the channel (roadlayer.RIVER_CHANNEL_M), read off the ground between
+WATER_HALF_M = {"river": (3.0, 8.0), "canal": (2.0, 4.0), "stream": (1.0, 2.5)}
+WATER_SPAN_UP_M = 0.3         # ... as far as it stays this low over the bed
 
 DEFAULTS = {
     "enabled": False,
@@ -245,6 +264,125 @@ def wants_deck(highway: str, sp: dict, cfg: dict) -> bool:
                 and sp["over_m"] <= float(cfg["max_over_m"]))
 
 
+def mark_water(roads, waters):
+    """`roads` with a column `over_water`: for each bridge way the mapped water
+    that crosses it, "kind e n;kind e n". waters: lines with `waterway`, same CRS."""
+    if waters is None or not len(waters) or not len(roads) or "bridge" not in roads.columns:
+        return roads
+    import shapely
+    from .roadlayer import _is_bridge
+    col = [""] * len(roads)
+    kinds = list(waters["waterway"])
+    under = list(waters["tunnel"]) if "tunnel" in waters.columns else [None] * len(waters)
+    keep = [i for i, (k, t, g) in enumerate(zip(kinds, under, waters.geometry))
+            if k in WATER_HALF_M and g is not None and not _is_bridge(t)]     # (a tunnel is tagged alike)
+    lines = [waters.geometry.iloc[i] for i in keep]
+    tree = shapely.STRtree(lines)
+    for r, (b, g) in enumerate(zip(roads["bridge"], roads.geometry)):
+        if not _is_bridge(b) or g is None or g.is_empty:
+            continue
+        hits = []
+        for i in sorted(tree.query(g, predicate="intersects")):
+            for c in shapely.get_coordinates(shapely.centroid(shapely.get_parts(g.intersection(lines[i])))):
+                hits.append(f"{kinds[keep[i]]} {c[0]:.1f} {c[1]:.1f}")
+        col[r] = ";".join(hits)
+    return roads.assign(over_water=col) if any(col) else roads
+
+
+def load_water(profile, area, *, cache_dir=None, ttl_days=30.0, use_osm=True):
+    """The waterway lines the features export draws, or None (with a note)."""
+    from . import features, osm
+    try:
+        shp = features._extract_dir(profile, area, cache_dir)
+        if shp or use_osm:
+            g = features._fetch(area, features.WATERWAY_TAGS, "waterways", cache_dir=cache_dir,
+                                ttl_days=ttl_days, keep_geom="line", shp_dir=shp)
+        else:
+            import geopandas as gpd
+            path = osm._cache_path(cache_dir, "waterways", area, features.WATERWAY_TAGS) if cache_dir else ""
+            if not os.path.exists(path):
+                raise FileNotFoundError("no copy on this PC")
+            g = osm._postprocess(gpd.read_file(path), area, "line")
+        return None if g is None or not len(g) else g.to_crs(area.crs)
+    except Exception as e:
+        print(f"  bridges: NOTE: the waterways could not be loaded ({type(e).__name__}: {e}); "
+              "a low bridge over a river stays a road on the ground")
+        return None
+
+
+def keep_decks(roads, decks, origin) -> None:
+    """Write the decks over water (fit) into the `over_water` of their rows, as
+    "deck e0 n0 y0 e1 n1 y1": with the road beds in the ground the same deck comes
+    out again, not one fitted to the bed that was made for it."""
+    import shapely
+    decks = [d for d in decks if d and d.get("water")]
+    if not decks or "over_water" not in roads.columns:
+        return
+    col = roads.columns.get_loc("over_water")
+    for d in decks:
+        mid = shapely.Point(*(d["way"].at(d["way"].L / 2) + origin))
+        ends = " ".join(f"{v:.3f}" for s, y in ((d["a"], d["y0"]), (d["b"], d["y1"]))
+                        for v in (*(d["way"].at(s) + origin), y))
+        for i in np.flatnonzero(roads.geometry.distance(mid) < 0.1):
+            if roads.iat[i, col]:
+                roads.iat[i, col] += f";deck {ends}"
+
+
+def _crossings(text, xy, origin) -> tuple:
+    """((kind, x, z), ...) of an `over_water` value beside the line xy (local
+    metres), and ("deck", (x0, z0, y0), (x1, z1, y1)) of a deck kept on it."""
+    out = []
+    for part in str(text or "").split(";"):
+        w = part.split()
+        if len(w) == 7 and w[0] == "deck":
+            v = np.array([float(q) for q in w[1:]]).reshape(2, 3) - (*origin, 0.0)
+            if np.hypot(*(xy - v[:, :2].mean(axis=0)).T).min() <= np.hypot(*(v[1] - v[0])[:2]):
+                out.append(("deck", *v))
+            continue
+        if len(w) != 3 or w[0] not in WATER_HALF_M:
+            continue
+        p = np.array([float(w[1]), float(w[2])]) - origin
+        a, u = xy[:-1], np.diff(xy, axis=0)
+        t = np.clip(((p - a) * u).sum(axis=1) / np.maximum((u * u).sum(axis=1), 1e-9), 0, 1)
+        if np.hypot(*(a + t[:, None] * u - p).T).min() <= WATER_REACH_M:    # (the road was moved a little)
+            out.append((w[0], float(p[0]), float(p[1])))
+    return tuple(out)
+
+
+def _takes_water(highway) -> bool:
+    """A road cars use: it gets a deck over a river."""
+    c = base_class(highway)
+    return c in DEFAULTS["classes"] or c.startswith("track")
+
+
+def _channels(way: Way, water, dem, area) -> list[tuple[float, float, float, str]]:
+    """[(from, to, least height of a deck over it, kind)] along the way of each
+    channel that crosses it."""
+    out = []
+    st = np.arange(0.0, way.L + 1e-6, 1.0)
+    p = way.many(st)
+    g = _ground(dem, area, *p.T)
+    for kind, x, z in water:
+        d = np.abs(st - st[int(np.hypot(p[:, 0] - x, p[:, 1] - z).argmin())])
+        near = np.isfinite(g) & (d <= WATER_REACH_M)
+        if not near.any():
+            continue
+        # the channel: the lowest ground near the crossing, the nearer first
+        # (under the line between the ground either side: the road may climb)
+        n = np.flatnonzero(near)
+        fall = np.interp(st, st[n[[0, -1]]], g[n[[0, -1]]])
+        k = int(np.where(near, g - fall + 0.02 * d, np.inf).argmin())
+        bed = float(np.min(g[near & (np.abs(st - st[k]) <= 2.0)]))
+        half, (least, most) = [], WATER_HALF_M[kind]
+        for side in (-1, 1):
+            m = k
+            while 0 <= m + side < len(st) and g[m + side] <= bed + WATER_SPAN_UP_M:
+                m += side
+            half.append(min(max(abs(st[m] - st[k]), least), most))
+        out.append((st[k] - half[0], st[k] + half[1], bed + 0.14 + WATER_AIR_M[kind] - DECK_BOTTOM_M, kind))
+    return out
+
+
 def deck_points(pts: list[dict], y0: float, y1: float) -> list[dict]:
     """pts with y on the straight deck line from y0 (first point) to y1."""
     xz = np.array([(p["x"], p["z"]) for p in pts], float)
@@ -303,17 +441,18 @@ def _walk(way: Way, start: float, to: float) -> list[dict]:
 
 def layout(way: Way, ga: float, gb: float) -> list[dict]:
     """The pieces that cover ga..gb, what they are longer than it shared between
-    both ends and kept on the way where it is long enough."""
-    L = way.L
+    both ends and kept on the way where it is long enough (or on ga..gb, where
+    that reaches past the way's ends: a river's far bank)."""
+    first, L = min(ga, 0.0), max(gb, way.L)
     pieces = _walk(way, ga, gb)
     for _ in range(3):
         a, b = pieces[0]["s0"], pieces[-1]["s1"]
         over = b - gb
         start = ga - max(over, 0.0) / 2
-        if b - a <= L:
-            start = min(max(start, 0.0), L - (b - a))
+        if b - a <= L - first:
+            start = min(max(start, first), L - (b - a))
         else:
-            start = (L - (b - a)) / 2
+            start = (first + L - (b - a)) / 2
         again = _walk(way, start, gb)
         if again[-1]["s1"] < gb - DECK_SHORT_OK_M:
             break
@@ -366,12 +505,57 @@ def lay_deck(deck: dict, dem, area) -> tuple[list, list]:
     return decks, pillars
 
 
-def fit(pts, highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
+def _kept_deck(way: Way, kept, dem, area) -> dict:
+    """The deck keep_decks wrote down, on the way again."""
+    st = np.arange(-WATER_PAST_M - DECK_UNIT_M, way.L + WATER_PAST_M + DECK_UNIT_M, 0.1)
+    p = way.many(st)
+    ends = sorted((float(st[np.hypot(*(p - k[:2]).T).argmin()]), float(k[2])) for k in kept)
+    pieces = layout(way, ends[0][0], ends[1][0])
+    a, b = pieces[0]["s0"], pieces[-1]["s1"]
+    g = SEAT_MAX_GRADE
+    rise = [min(max(seat(way, s, o, dem, area)[1], -g), g) for s, o in ((a, -1), (b, 1))]
+    return {"way": way, "pieces": pieces, "a": a, "b": b, "y0": ends[0][1], "y1": ends[1][1],
+            "rise0": rise[0], "rise1": rise[1], "lift": (0.0, 0.0), "water": True}
+
+
+def _over_water(way: Way, sp: dict, channels: list, dem, area, cfg: dict) -> dict | None:
+    """The deck of a bridge way over water (see fit): it covers the channels and
+    what else lies low, stands clear of the water and is no steeper than
+    max_grade; `lift` is how far each end stands over the road. None for creeks
+    alone that would lift the road over CREEK_LIFT_M."""
+    # (a river reaches past the end of a bridge drawn too short: so does the deck)
+    lo = max(-WATER_PAST_M, way.s[0], min(c[0] for c in channels) - BEARING_M)
+    hi = min(way.L + WATER_PAST_M, way.s[-1], max(c[1] for c in channels) + BEARING_M)
+    if sp["gap_m"] > GAP_EDGE_M + 0.05:
+        a, b = gap_range(way, sp, dem, area)
+        lo, hi = min(lo, a), max(hi, b)
+    pieces = layout(way, lo, hi)
+    a, b = pieces[0]["s0"], pieces[-1]["s1"]
+    (r0, rise0), (r1, rise1) = seat(way, a, -1, dem, area), seat(way, b, 1, dem, area)
+    if not np.isfinite([r0, r1]).all():
+        r0, r1 = sp["y0"], sp["y1"]
+    most = float(cfg["max_grade"]) * (b - a)
+    y0, y1 = max(r0, r1 - most), max(r1, r0 - most)
+    up = 0.0
+    for c0, c1, least, _kind in channels:
+        for s in (max(c0, a), min(c1, b)):
+            up = max(up, least - (y0 + (y1 - y0) * (s - a) / (b - a)))
+    y0, y1 = y0 + up, y1 + up
+    if max(y0 - r0, y1 - r1) > CREEK_LIFT_M and all(c[3] == "stream" for c in channels):
+        return None
+    g = SEAT_MAX_GRADE
+    return {"way": way, "pieces": pieces, "a": a, "b": b, "y0": y0, "y1": y1,
+            "rise0": min(max(rise0, -g), g), "rise1": min(max(rise1, -g), g),
+            "lift": (y0 - r0, y1 - r1), "water": True}
+
+
+def fit(pts, highway: str, dem, area, cfg: dict, water=()) -> tuple[dict, dict | None]:
     """(span, deck) of a bridge way (a Way, or its points); deck None when it stays
     a road. deck: the way, the pieces, where the first begins and the last ends
     along the way (a, b: a little past the way's own ends where the pieces are
     longer than it), the heights there (y0, y1) and the road's rise per metre
-    away from each (rise0, rise1)."""
+    away from each (rise0, rise1). water: the crossings of mapped water under the
+    way (road_lines): with one, it is a deck whatever the drop (_over_water)."""
     way = _way(pts)
     sp = span(way, dem, area)
     site = bridge_models.match(cfg, area, way.many([0.0, way.L]) + area.bounds[:2]) \
@@ -386,6 +570,14 @@ def fit(pts, highway: str, dem, area, cfg: dict) -> tuple[dict, dict | None]:
         (y0, rise0), (y1, rise1) = ends
         return sp, {"way": way, "pieces": [], "a": 0.0, "b": way.L, "y0": y0, "y1": y1,
                     "rise0": rise0, "rise1": rise1, "model": site}
+    if water and sp["ok"] and _takes_water(highway):
+        kept = [w[1:] for w in water if w[0] == "deck"]
+        if kept:
+            return sp, _kept_deck(way, kept[0], dem, area)
+        channels = _channels(way, water, dem, area)
+        deck = _over_water(way, sp, channels, dem, area, cfg) if channels else None
+        if deck:
+            return sp, deck
     if not wants_deck(highway, sp, cfg):
         return sp, None
     pieces = layout(way, *gap_range(way, sp, dem, area))
@@ -420,7 +612,8 @@ def _neighbour(lines: list, i: int, k: int):
 
 def road_lines(roads, area, geoms=None) -> list:
     """[(highway, is a bridge, points in local metres)] of every road line (a
-    gdf with `highway`, `bridge`), clipped to the map. geoms: the rows' lines
+    gdf with `highway`, `bridge`, `over_water`), clipped to the map; a bridge over
+    mapped water has its crossings in place of True. geoms: the rows' lines
     already clipped (and trimmed) as roads.layer draws them, one per row."""
     import shapely
     from shapely.geometry import box
@@ -428,15 +621,16 @@ def road_lines(roads, area, geoms=None) -> list:
     left, bottom, right, top = area.bounds
     inside, out = box(left, bottom, right, top), []
     tagged = roads["bridge"] if "bridge" in roads.columns else [None] * len(roads)
+    wet = roads["over_water"] if "over_water" in roads.columns else [""] * len(roads)
     clipped = geoms is not None
-    for hw, br, geom in zip(roads["highway"], tagged, geoms if clipped else roads.geometry):
+    for hw, br, over, geom in zip(roads["highway"], tagged, wet, geoms if clipped else roads.geometry):
         if geom is None or geom.is_empty:
             continue
         for co in _iter_lines(shapely.segmentize(geom if clipped else geom.intersection(inside),
                                                  DENSIFY_M)):
             if len(co) > 1:
-                out.append((str(hw or ""), _is_bridge(br),
-                            np.array([c[:2] for c in co], float) - (left, bottom)))
+                xy = np.array([c[:2] for c in co], float) - (left, bottom)
+                out.append((str(hw or ""), _is_bridge(br) and (_crossings(over, xy, (left, bottom)) or True), xy))
     return out
 
 
@@ -450,7 +644,7 @@ def fits(lines: list, dem, area, cfg: dict) -> dict:
         nb = [_neighbour(lines, i, k) for k in (0, -1)]
         go = [None if n is None else lines[n[0]][2][::1 if n[1] == 0 else -1] for n in nb]
         way = Way(xy, *go)
-        out[i] = (way, *fit(way, hw, dem, area, cfg), nb)
+        out[i] = (way, *fit(way, hw, dem, area, cfg, () if bridge is True else bridge), nb)
     return out
 
 
@@ -541,6 +735,8 @@ class Planner:
         self.bridges.append({**where, "y0": round(y0, 2), "y1": round(y1, 2),
                              "ground_min": round(sp["low_m"], 1), "deck_m": round(b - a, 1),
                              **({"model": deck["model"]["key"]} if deck.get("model") else {}),
+                             **({"over_water": True} if deck.get("water") else {}),
+                             **({"lift_m": round(max(deck["lift"]), 2)} if max(deck.get("lift", (0,))) > 0.05 else {}),
                              "pieces": len(decks), "pillars": len(pillars),
                              "piers": len({(p["x"], p["z"]) for p in pillars}),
                              "grade_pct": round(100 * (y1 - y0) / (b - a), 2),

@@ -477,3 +477,51 @@ def test_road_bed_paint_stays_where_the_ground_is_just_under_the_deck():
     a, b = bridges._open_under(way, deck, 5.0, dem, _area())
     assert 61.0 <= a <= 65.0 and 135.0 <= b <= 139.0
     assert bridges._open_under(way, deck, 5.0, np.full_like(dem, 79.5), _area())[0] == 140.0
+
+
+def _over(kind="river", depth=1.8, highway="unclassified", tunnel=None, level=80.0):
+    """A road over a shallow channel 18 m wide at x 200, its bridge way 24 m long."""
+    x = np.arange(SIZE) + 0.5
+    dem = np.tile((level - depth * (np.abs(x - 200) < 9)).astype("float32"), (SIZE, 1))
+    waters = gpd.GeoDataFrame({"waterway": [kind], "tunnel": [tunnel]}, crs=CRS, geometry=[
+        LineString([(E0 + 203, N0 + 10), (E0 + 203, N0 + 390)])])
+    return dem, bridges.mark_water(_roads((188, 212), highway), waters)
+
+
+def _decks_of(roads, dem):
+    p = bridges.Planner(bridges.settings(ON), dem, _area())
+    p.plan(bridges.road_lines(roads, _area()))
+    return p
+
+
+def test_a_low_bridge_over_a_river_gets_a_deck_clear_of_the_water():
+    dem, roads = _over()
+    assert list(roads["over_water"] != "") == [False, True, False]
+    p = _decks_of(roads, dem)
+    (d,), (b,) = p.decks, p.bridges
+    assert d["a"] < 4 and d["b"] > 20                                # the channel and its banks
+    assert min(d["y0"], d["y1"]) + bridges.DECK_BOTTOM_M >= 78.2 + 0.14 + 0.59
+    assert b["over_water"] and b["lift_m"] == pytest.approx(0.27, abs=0.05)
+    for other in (_over(kind="stream", depth=0.4), _over(highway="footway"), _over(tunnel="culvert")):
+        assert not _decks_of(*other[::-1]).decks                     # a culvert, as before
+    assert _decks_of(*_over(kind="stream")[::-1]).decks              # room for a deck: a deck
+    assert not _decks_of(_roads((188, 212), "unclassified"), dem).decks
+
+
+def test_the_road_beds_climb_to_a_lifted_deck_and_keep_it():
+    from types import SimpleNamespace
+    from biome_brain import roadshape
+    dem, roads = _over(depth=0.6)
+    prof = SimpleNamespace(output={"bridges": True, "road_shape": True})
+    sh = roadshape.for_map(prof, roads, _area(), dem)
+    want = _decks_of(sh.roads, dem).decks[0]
+    assert max(want["lift"]) > 1.3
+    out = roadshape.lay(sh, dem.copy(), prof)
+    (d,) = _decks_of(sh.roads, out).decks                            # the same deck on the beds
+    assert [d[k] for k in ("a", "b", "y0", "y1")] == pytest.approx(
+        [want[k] for k in ("a", "b", "y0", "y1")], abs=0.15)
+    row = out[SIZE - int(ROAD_Z) - 1]
+    end = int(188 + d["a"])
+    assert row[end - 4] > 80 + max(want["lift"]) - 0.5               # climbed to it
+    assert np.abs(np.diff(row[:end - 2])).max() < 0.10               # within the grade limit
+    assert np.abs(row[194:206] - dem[0, 194:206]).max() < 0.01       # and the river is not dammed

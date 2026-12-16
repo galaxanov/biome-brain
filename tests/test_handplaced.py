@@ -638,3 +638,50 @@ def test_measured_sizes_are_well_formed():
         assert len(v) == 5 and all(isinstance(x, (int, float)) for x in v), res
         assert v[0] >= 0 and v[1] >= 0 and v[4] > 0, res
         assert res not in hp.KNOWN, res            # stockmodels.py sizes win
+
+
+CABIN = "{D61A7F2891D457C6}Prefabs/Structures/Houses/Shed/Shed_02/Shed_02_square.et"
+
+
+def test_the_ground_before_a_known_door_is_kept_free(tmp_path):
+    # yaw 180: the +Z wall with the door faces south, the door (model x 0.69) is west of the middle
+    space, = hp.door_spaces(CABIN, E0 + 100, N0 + 100, 180)
+    assert space.contains(Point(E0 + 99.31, N0 + 95.5)) and not space.contains(Point(E0 + 99.31, N0 + 103.5))
+    assert hp.door_spaces(SHED, E0, N0, 0) == []
+    # yaw 90: +Z is east
+    assert hp.door_spaces(CABIN, E0, N0, 90)[0].centroid.x == pytest.approx(E0 + 1.6 + 1.5, abs=0.01)
+    area = _area()
+    row = {"site": "a", "prefab": CABIN, "structure": True, "x": 100.0, "z": 100.0, "yaw": 180.0,
+           "scale": 1.0, "poly": hp.footprint(CABIN, E0 + 100, N0 + 100, 180, 1)}
+    hp.write_geojson([row], area, str(tmp_path / hp.GEOJSON))
+    g = gpd.read_file(tmp_path / hp.GEOJSON)
+    assert list(g["door"]) == [False, True] and list(g["structure"]) == [True, False]
+
+
+def test_the_cabin_at_bixby_faces_the_footbridge():
+    rows = {}
+    for line in open(os.path.join(ROOT, "placements", "point-sur-20k", "bixby-beach.csv"), encoding="utf-8"):
+        for k in ("Shed_02_square", "BB_Footbridge_01"):
+            if line.startswith('"{') and k in line:
+                rows[k] = [float(v) for v in line.split('",')[1].split(",")[:2]] + [float(line.split(",")[4])]
+    (e, n, yaw), (fe, fn, _y) = rows["Shed_02_square"], rows["BB_Footbridge_01"]
+    to = np.degrees(np.arctan2(fe - e, fn - n)) % 360
+    assert abs((yaw - to + 180) % 360 - 180) < 3
+
+
+def test_the_tan_boulders_are_in_the_addon_under_the_names_the_rows_use():
+    import re
+    text = open(os.path.join(ROOT, "placements", "point-sur-20k", "bixby-bridge-viewpoint.csv"),
+                encoding="utf-8").read()
+    used = set(re.findall(r'\{([0-9A-F]{16})\}(Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_\d+\.et)', text))
+    assert len(used) == 3 and "ForestStone" not in text
+    addon = os.path.join(ROOT, "enfusion", "addon")
+    from biome_brain import notches
+    for guid, path in used:
+        assert notches.ready(f"{{{guid}}}{path}")       # a stock model: nothing to import, the rows are placed
+        assert guid in open(os.path.join(addon, path + ".meta"), encoding="utf-8").read()
+        body = open(os.path.join(addon, path), encoding="utf-8").read()
+        assert '"Common/Materials/Physics/stone"' in body and '"08__Default"' in body   # the model's own slots
+        for g, m in re.findall(r'AssignedMaterial "\{([0-9A-F]{16})\}([^"]+)"', body):
+            assert os.path.exists(os.path.join(addon, m))
+            assert g in open(os.path.join(addon, m + ".meta"), encoding="utf-8").read()

@@ -7,7 +7,9 @@ Each material inherits the stock one (all its textures, masks and layers) and
 changes the layer tints only; each prefab is the stock prefab with that
 material named for the model's material slot, the way the game's own
 Granite*_V2.et prefabs do it. The far model (MLOD) has a slot of its own: left
-out, a rock would turn pale grey at a distance.
+out, a rock would turn pale grey at a distance. A slot's name is the one in the
+model file (SLOTS), seldom the name of the material in it: under a wrong name
+the stock material stays.
 
 Colour: TARGET is the albedo of the rock ground (BB_Rock_01), so a rock and the
 cliff it stands on read as one. A tint is TARGET over the texture's own mean
@@ -76,6 +78,19 @@ ROCKS = {
     "cluster_b2": ("5E94AD3AC425CEA0", "GraniteBeachCluster_02", "GraniteBeachCluster_01", "GraniteRocks_MLOD",
                    "100 50 50 3 1", 0x80),
 }
+# the slots of each model, near and far, as its .xob names them (case and all)
+PHYSICS, GAME = "Common/Materials/Physics/stone", "Common/Materials/Game/stone"
+SLOTS = {
+    "rock_1": ("GraniteRock_01", "GraniteRock_01_mlod"), "rock_2": ("GraniteRock_02", "GraniteRock_02_MLOD"),
+    "rock_3": ("GraniteRock_03", "GraniteRock_03_MLOD"), "slab_3": (GAME, "MLOD"), "slab_4": (GAME, "MLOD"),
+    "cliff_1": ("GraniteCliff_01", "GraniteCliff_01_MLOD"), "cliff_2": ("GraniteCliff_02", "GraniteCliff_02_MLOD"),
+    "cliff_3": ("GraniteCliff_03", "GraniteCliff_03_MLOD"),
+    "boulder_1": ("GraniteBoulder_01", "GraniteBoulder_01_MLOD"),
+    "boulder_2": ("GraniteBoulder_02", "GraniteBoulder_02_MLOD"),
+    "beach_1": (PHYSICS, "08__Default"), "beach_2": (PHYSICS, "08__Default"), "beach_3": (PHYSICS, "08__Default"),
+    "stone_1": (PHYSICS, "mlod"), "stone_3": (GAME, "mlod"),
+    "cluster_b1": (PHYSICS, "08__Default"), "cluster_b2": ("GraniteBeachCluster_02", "08__Default"),
+}
 
 
 def guid(n):
@@ -105,9 +120,9 @@ def prefab_path(key):
 def prefab(key):
     mg, model, mat, far, lod, n = ROCKS[key]
     slots = "".join(
-        f'    MaterialAssignClass "{{BB0C{0xDE2 + i:04X}{n:08X}}}" {{\n     SourceMaterial "{m}"\n'
+        f'    MaterialAssignClass "{{BB0C{0xDE2 + i:04X}{n:08X}}}" {{\n     SourceMaterial "{slot}"\n'
         f'     AssignedMaterial "{{{guid(MATERIALS[m][3])}}}{OUT}{ours(m)}.emat"\n    }}\n'
-        for i, m in enumerate((mat, far)))
+        for i, (slot, m) in enumerate(zip(SLOTS[key], (mat, far))))
     return f"""SCR_IndestructibleEnvironmentalEntity : "{{B94DDC61F0B7F9D7}}Prefabs/Rocks/Rock_Base.et" {{
  ID "{guid(n)}"
  components {{

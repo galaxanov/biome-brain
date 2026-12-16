@@ -152,6 +152,9 @@ def test_the_shore_rocks_are_stock_models_under_the_cliffs_own_colour():
             body = open(os.path.join(ADDON, mat[1]), encoding="utf-8").read()
             assert mat[0] in open(os.path.join(ADDON, mat[1] + ".meta")).read()
             assert re.match(r'MatPBR\w+ : "\{[0-9A-F]{16}\}Assets/Rocks/Granite/Data/', body)
-        assert text.count("MaterialAssignClass") == 2              # the near and the far model
+        # the near and the far model, under the slot names of the model file
+        assert re.findall(r'SourceMaterial "([^"]+)"', text) == list(W.SLOTS[key])
+        assert W.SLOTS[key][0] in (W.PHYSICS, W.GAME, W.ROCKS[key][1])
+        assert W.SLOTS[key][1].upper() in ("MLOD", "08__DEFAULT", W.ROCKS[key][1].upper() + "_MLOD")
     guids = [W.guid(v[-1]) for v in (*W.MATERIALS.values(), *W.ROCKS.values())]
     assert len(set(guids)) == len(guids)

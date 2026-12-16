@@ -73,6 +73,8 @@ CLEAR_M = 1.0                          # generated pieces, poles, sites, bushes,
 OVERLAP_M2 = 0.25                      # a fence piece may share this much with a footprint grown by CLEAR_M
 BUILDING_OVERLAP_M2 = 1.0              # a generated building model this much with a footprint
 TREE_CLEAR_M = 3.0                     # lone trees keep this far off (their crown)
+DOOR_SPACE_M = (3.0, 3.0)              # free ground before a door: how far out, how wide
+DOOR_CROWN_M = 1.5                     # ... and so much more for trunks: no crown hangs into it
 PROP_RADIUS_M = 1.0                    # the ground of a prop Biome Brain has no size for
 STRUCTURE_RADIUS_M = 3.0               # ... and of an unknown structure
 RESOURCE_RE = re.compile(r"^\{[0-9A-Fa-f]{16}\}\S.*\.et$")
@@ -163,6 +165,21 @@ def footprint(prefab: str, easting: float, northing: float, yaw: float, scale: f
         return rect(ox * s, oz * s, max(sx, 0.2) / 2.0 * s, max(sz, 0.2) / 2.0 * s)
     radius = STRUCTURE_RADIUS_M if (kind is None and is_structure(prefab)) else PROP_RADIUS_M
     return Point(easting, northing).buffer(radius * s, 16)
+
+
+def door_spaces(prefab: str, easting: float, northing: float, yaw: float, scale: float = 1.0) -> list:
+    """The ground before each door of a hand-placed building (prefab_sizes.DOORS),
+    DOOR_SPACE_M out from its wall and DOOR_CROWN_M round it, grid CRS: nothing
+    grows or lies there."""
+    from shapely.geometry import Polygon
+    r, s = math.radians(yaw), max(float(scale), 0.01)
+    out = []
+    for dx, dz in prefab_sizes.DOORS.get(prefab, ()):
+        far, half = math.copysign(DOOR_SPACE_M[0], dz), DOOR_SPACE_M[1] / 2.0
+        pts = [(dx * s + a, dz * s + b) for a, b in ((-half, 0), (half, 0), (half, far), (-half, far))]
+        out.append(Polygon([(easting + x * math.cos(r) + z * math.sin(r),
+                             northing - x * math.sin(r) + z * math.cos(r)) for x, z in pts]).buffer(DOOR_CROWN_M))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -575,17 +592,23 @@ def write_rows(rows, path) -> None:
 
 
 def write_geojson(rows, area, path) -> None:
-    """The footprints of the hand-placed rows (EPSG:4326), for the steps that
-    keep trees and bushes off them (prune_bundle_rows)."""
+    """The footprints of the hand-placed rows and the free ground before their
+    doors (`door`: true), EPSG:4326, for the steps that keep trees, bushes and
+    stones off them (prune_bundle_rows, canyonplants)."""
     from .objects import _write_if_changed
     if not rows:
         _write_if_changed(path, json.dumps({"type": "FeatureCollection", "features": []}))
         return
     import geopandas as gpd
-    g = gpd.GeoDataFrame({"site": [r["site"] for r in rows],
-                          "prefab": [r["prefab"] for r in rows],
-                          "structure": [bool(r["structure"]) for r in rows]},
-                         geometry=[r["poly"] for r in rows], crs=area.crs).to_crs("EPSG:4326")
+    left, bottom = area.bounds[:2]
+    shapes = [(r, r["poly"], False) for r in rows]
+    shapes += [(r, p, True) for r in rows for p in
+               door_spaces(r["prefab"], r["x"] + left, r["z"] + bottom, r["yaw"], r["scale"])]
+    g = gpd.GeoDataFrame({"site": [r["site"] for r, _p, _d in shapes],
+                          "prefab": [r["prefab"] for r, _p, _d in shapes],
+                          "structure": [bool(r["structure"]) and not d for r, _p, d in shapes],
+                          "door": [d for _r, _p, d in shapes]},
+                         geometry=[p for _r, p, _d in shapes], crs=area.crs).to_crs("EPSG:4326")
     _write_if_changed(path, g.to_json(drop_id=True))
 
 

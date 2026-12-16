@@ -103,7 +103,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    biome-brain run <profile.path> --objects --objects-source auto --out out
    ```
    `--objects-source`: `auto` (Overture if `duckdb` present, else OSM),
-   `overture`, or `osm` (buildings only; the rest is always OSM). Output lands
+   `overture`, or `osm` (buildings only; the rest is always OSM). The Overture
+   outlines of a window are kept in the OSM cache folder
+   (`overture_buildings_<release>_<window>.gpkg`; a release never changes, so
+   the copy has no age limit and needs no network or `duckdb`). When Overture
+   cannot be read and there is no copy of this release, the export takes the
+   copy of an older one, else OSM (with `overture`: the last export's
+   buildings), prints a `NOTE:` line and writes it to `report.json`
+   `objects.source_notes`; `objects.source_used` names the source. Output lands
    in `out/<profile>/objects/`:
    `buildings.csv`, `fences.csv`, `walls.csv`, `powerlines.csv`,
    `powertowers.csv`, `sites.csv` (and `roadside_fences.csv`, see Road-side
@@ -346,6 +353,40 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `town_green.paved` file, and the forest areas are also cut 2.5 m around
    every building outline and placed model outside the town. The beach's
    open sand stays sand inside the town.
+
+   **Five more town rules** (the first four work in a profile with
+   `output.town_green` or `output.objects.town`; the last needs only a lidar
+   canopy).
+   - Trees at the road's edge (`roadtrees.py`): in town a trunk is tested
+     against the asphalt as it is drawn, not the wider painted road bed. It
+     keeps 0.5 m off it, 1.75 m on through roads and beside a guard rail,
+     and 0.6 m off the middle of a footway. A lidar crown over the street
+     belongs to a tree at its side: the trunk moves to the nearer edge it fits
+     on, at most 3.5 m, else the tree is left out. Outside the town the
+     painted bed keeps the trees off as before.
+   - Planted medians (`townstreets.median_areas`): the strip between the two
+     one-way lines of one street name (at most 24 m apart, 1.2 m or wider) is
+     painted as mulch (`pine_floor`), 1.5 m on under the asphalt. It stays
+     paved when under 20% of it is green in the satellite photo or stands
+     under 0.5 m of canopy or more.
+   - Sidewalks (`townstreets.pave_walks`): a footway is paved when its OSM
+     tags say so (a paved `surface`, `footway=sidewalk` or `crossing`) or,
+     untagged, when it runs through the commercial and retail land of
+     `town_green.paved`. It is drawn with the game's concrete panel row
+     (`RG_ConcretePanelRow_01_A`, 2.25 m) on asphalt paint and ends at the
+     asphalt it meets. A street without a mapped sidewalk gets none.
+   - Large outlines (`town._fill_large`): an outline of 350 m2 or more that
+     the usual one or two models cover less than half of is filled wing by
+     wing, each wing on one of the outline's two directions, where most of it
+     is still bare. Kept when that covers at least 10% more of the outline
+     (`objects.notes` `filled`, `wings`). Wings are seated by the same rule as
+     every house (`grounding.py`).
+   - Power poles from the lidar (`overhead.py`): a nearly straight string of
+     single cells 7-25 m high, 150 m or longer, with open ground on both
+     sides is an overhead line OSM does not map. Its poles are laid like
+     those of a mapped line; a line OSM has within 20 m is not laid twice.
+     Off with `output.objects.lidar_power_lines: false`. Needs no network.
+     Lines under ground or hidden in trees are not found.
 
    **Feature export** (optional). Add `--features` to also write these files
    into the same `objects/` folder: `water.geojson` (lakes/reservoirs),
@@ -691,8 +732,12 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      overlaps it by over 1 m2; fence, wall, road-side fence and guard rail
      pieces, site objects (by their width) and poles on a hand-placed
      footprint (1 m around it) are left out; lidar lone trees (3 m) are
-     dropped (before a tree limit, so the room goes to other crowns); bushes
-     and boulders (1 m) are taken off.
+     dropped (before a tree limit), so the room goes to other crowns; bushes
+     and boulders (1 m) are taken off. Before the door of a building whose
+     door is known (`prefab_sizes.DOORS`: the cabin `Shed_02_square`) 3 x 3 m
+     and 1.5 m round it (crowns) stay free of trees, bushes, canyon plants and
+     stones the same way (`handplaced.geojson`, `door: true`). Hand-placed
+     rows are not moved or left out for it.
    - The doors and furniture of hand-placed buildings count in
      `objects.nested_entities` and are paid first from a `building_entities` limit.
    - `report.json` `objects.handplaced` holds `rows`, `sites`, `outside`,
@@ -910,9 +955,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    trees, fences and houses are kept off its line like any road. Caps:
    `max_pieces` 200, `max_pillars` 400. `report.json` `roads.bridges` lists
    each deck (pieces, pillars, heights, approach grades) and the bridge ways
-   left on the ground (`not_decked`, why). Point Sur 20 km: 7 decks (Bixby
-   Creek 230 m on 12 piers, Rocky Creek 117 m, the Little Sur and the Big Sur
-   River, three side roads), 33 pieces and 68 pillars (about 100 entities).
+   left on the ground (`not_decked`, why). Point Sur 20 km: 15 decks (Bixby
+   Creek with its own model, Rocky Creek 117 m, the Little Sur and the Big Sur
+   River, eleven side roads), 38 pieces and 31 pillars (about 70 entities).
    An end of a road on a deck, where the next spline of the same road takes
    over, or where a paved side road stops on another road's asphalt carries
    `| flush: start|end|start+end |` in its `roads.layer` line
@@ -920,6 +965,18 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    asphalt runs up to it instead of fading out over its last 4 m. Road-bed
    paint stays under a deck's ends where the ground is less than 2 m below
    (`bridges.UNDER_CLEAR_M`), or plants stand through the deck.
+   **Bridges over rivers** get a deck whatever the drop: a way mapped as a
+   bridge (roads and tracks, not foot trails) that crosses a mapped
+   `waterway=river` or canal. `load_roads` marks it (column `over_water`; the
+   waterways of the features export, read with or without it). The deck covers
+   the channel and 2 m of each bank, past the mapped way's end by up to 10 m,
+   its underside 0.6 m over the water at least; where the road is lower the
+   deck is lifted (`lift_m`) and the road beds climb to it over 20-40 m; it is
+   never steeper than `max_grade`. A bridge over a creek gets a deck the same
+   way (0.2 m of air) unless it would lift the road over 1 m: then the creek
+   keeps its culvert, as under any road. Point Sur 20 km: 15 decks (6 without
+   this rule), among them both Coast Road bridges over the Little Sur; 4
+   bridge ways of foot trails over a drop stay on the ground. Carmel: none.
    A bridge can have a **model of its own** (`bridge_models.py`; only Bixby
    Creek Bridge so far, the real arch): three sections (`BB_BixbyBridge_01_South`,
    `_Arch`, `_North`) take the place of the deck pieces and piers in

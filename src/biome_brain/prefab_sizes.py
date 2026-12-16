@@ -298,6 +298,22 @@ MEASURED = {
         (2.92, 2.05, -0.3, 0.03, 2.54),
     "{B1B5B7A1C0DE0024}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_C.et":
         (4.4, 2.71, -0.06, -0.09, 1.87),
+    # (the stock beach stones with a tan material: assets/bixby/write_boulders.py)
+    "{B1B5B7A1C0DE00A1}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_01.et":
+        (3.9, 3.35, 0.03, -0.09, 2.73),
+    "{B1B5B7A1C0DE00A2}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_02.et":
+        (3.94, 3.48, -0.25, 0.22, 2.02),
+    "{B1B5B7A1C0DE00A3}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_03.et":
+        (2.65, 3.8, -0.04, 0.41, 2.01),
     "{B1B5B7A1C0DE0025}Prefabs/Structures/BiomeBrain/BB_Footbridge_01.et":
         (1.81, 13.2, 0.0, -0.95, 4.1),
+}
+
+# The outside doors of a building placed by hand: (x, z) of the doorway's middle in
+# model metres, on the outer face of its +Z or -Z wall. Read from the model: the door
+# socket (`socket_door_ext_right_01`) and the hole in the wall. The ground before one
+# is kept free of trees, bushes and stones (handplaced.door_spaces).
+DOORS = {
+    "{D61A7F2891D457C6}Prefabs/Structures/Houses/Shed/Shed_02/Shed_02_square.et":
+        ((0.69, 1.6),),                # beside the window; 1.0 x 2.1 m
 }

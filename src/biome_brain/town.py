@@ -836,6 +836,10 @@ def _fill_large(poly, dims, models, fp, ground, corridor, overlap, flip) -> list
             flt, bury = _seat(ground, np.array([v[1] for v in seats]),
                               np.array([v[2] for v in seats]), pts,
                               np.array([q[3]["base"] for q in some]))
+            flt, bury, _door = _seat_rule(ground, [q[3]["prefab"] for q in some],
+                                          np.array([v[1] for v in seats]),
+                                          np.array([v[2] for v in seats]),
+                                          [v[0] for v in seats], flt, bury)
             for k in np.nonzero((flt <= FLOAT_MAX_M) & (bury <= BURY_MAX_M))[0]:
                 rect = shapely.polygons(corners[k])
                 if overlap(rect) > OVERLAP_MAX_M2 or any(

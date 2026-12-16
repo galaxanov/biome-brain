@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B1B5B7A1C0DE00A1}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_01.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass PS5 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

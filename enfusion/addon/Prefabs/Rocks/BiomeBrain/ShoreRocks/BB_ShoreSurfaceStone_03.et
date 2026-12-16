@@ -5,11 +5,11 @@ SCR_IndestructibleEnvironmentalEntity : "{B94DDC61F0B7F9D7}Prefabs/Rocks/Rock_Ba
    Object "{94C1E594AE406101}Assets/Rocks/Granite/GraniteSurfaceStone_03.xob"
    Materials {
     MaterialAssignClass "{BB0C0DE200000073}" {
-     SourceMaterial "GraniteSurfaceStone_03"
+     SourceMaterial "Common/Materials/Game/stone"
      AssignedMaterial "{B1B5B7A1C0DE0056}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_ShoreSurfaceStone_03.emat"
     }
     MaterialAssignClass "{BB0C0DE300000073}" {
-     SourceMaterial "Granite_MLOD"
+     SourceMaterial "MLOD"
      AssignedMaterial "{B1B5B7A1C0DE005F}Assets/Rocks/BiomeBrain/ShoreRocks_01/Data/BB_Shore_MLOD.emat"
     }
    }

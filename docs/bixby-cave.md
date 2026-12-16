@@ -112,7 +112,7 @@ Then look at:
 - **Seams** from the beach, from above and at the sides of the mouth; the ground
   cover at the back of the cave (the floor is painted sand).
 - **Walking** in to the back wall and shooting at the walls and the roof.
-- **The cabin's door side** and the wreck's depth in the sand.
+- **The cabin's door** open and walked through, and the wreck's depth in the sand.
 
 ## The other things
 
@@ -124,5 +124,13 @@ not places that exist.
 - **Cabin**: `Shed_02_square` (4.4 x 3.7 m, one room, wooden) with a table,
   firewood and a chopping block, on the flat north of the creek 170 m up from the
   bridge, 1.5 m above the water. The nearest mapped building is over 250 m away. No
-  trail is mapped to it, so none is drawn.
+  trail is mapped to it, so none is drawn. Its one door is in the wall with the
+  window (read from the model: socket and wall hole at x 0.69, +Z side; 1.0 x 2.1 m,
+  a closed door to open), so yaw 192 turns it to the footbridge; the doorway's
+  middle is at E 598670.5, N 4025773.1. The 3 x 3 m before it stay free of plants and stones
+  (`prefab_sizes.DOORS`, `handplaced.door_spaces`).
+- **Boulders of the turnout** (`bixby-bridge-viewpoint.csv`): the stock granite
+  beach stones in pale tan (`BB_TanBoulder_01` to `_03`, `assets/bixby/
+  write_boulders.py`) in place of the mossy forest stones. The tint is worked out
+  from the textures, not yet seen in the game.
 - **Footbridge**: 24 m south of the cabin, over the creek.
