@@ -676,7 +676,9 @@ def test_the_tan_boulders_are_in_the_addon_under_the_names_the_rows_use():
     used = set(re.findall(r'\{([0-9A-F]{16})\}(Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_\d+\.et)', text))
     assert len(used) == 3 and "ForestStone" not in text
     addon = os.path.join(ROOT, "enfusion", "addon")
+    from biome_brain import notches
     for guid, path in used:
+        assert notches.ready(f"{{{guid}}}{path}")       # a stock model: nothing to import, the rows are placed
         assert guid in open(os.path.join(addon, path + ".meta"), encoding="utf-8").read()
         body = open(os.path.join(addon, path), encoding="utf-8").read()
         assert '"Common/Materials/Physics/stone"' in body and '"08__Default"' in body   # the model's own slots

@@ -51,14 +51,15 @@ def own_model(prefab: str) -> bool:
 
 
 def ready(prefab: str, addon: str | None = None) -> bool:
-    """True when the prefab names a model file by its GUID and the file is there."""
+    """True when the prefab names a model by its GUID, and the model is the game's own
+    (a stock rock in our colour) or its file is there."""
     addon = addon or ADDON
     try:
         with open(os.path.join(addon, prefab.split("}", 1)[-1]), encoding="utf-8") as f:
             m = re.search(r'Object "\{[0-9A-F]{16}\}([^"]+\.xob)"', f.read())
     except OSError:
         return False
-    return bool(m) and os.path.exists(os.path.join(addon, m.group(1)))
+    return bool(m) and ("/BiomeBrain/" not in m.group(1) or os.path.exists(os.path.join(addon, m.group(1))))
 
 
 def check(d) -> dict:
