@@ -1,0 +1,14 @@
+MatPBRBasic {
+ Color 0.26 0.24 0.22 1
+ Cull none
+ OccludeRain 0
+ OccludeWetness 0
+ NoDecals 1
+ AlphaTest 0.25
+ OpacityMap "{38824F4765623B30}Assets/_SharedData/Metal/ST_barb_wire_A.edds"
+ RoughnessScale 1.2
+ MetalnessScale 1
+ BCRMap "{24821812279D2726}Assets/_SharedData/Metal/ST_barb_wire_BCR.edds"
+ NMOMap "{1C5AA380FEEA75B8}Assets/_SharedData/Metal/ST_barb_wire_NMO.edds"
+ SurfaceProperties "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+}

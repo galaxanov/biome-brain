@@ -322,6 +322,8 @@ MEASURED = {
         (2.04, 13.36, 0.0, -0.89, 4.31),
     "{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et":
         (1.8, 0.42, 0.01, 0.0, 0.43),
+    "{B1B5FE4CE0000111}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_End.et":
+        (0.18, 0.18, 0.0, 0.0, 1.36),
 }
 
 # The outside doors of a building placed by hand: (x, z) of the doorway's middle in

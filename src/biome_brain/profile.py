@@ -316,6 +316,10 @@ def _validate(prof: Profile) -> None:
     try:
         headland_zones(prof.output if isinstance(prof.output, dict) else None)
         check_outcrop_setting(prof.output)
+        from .objects import fence_model, guardrail_model
+        objs = prof.output.get("objects") if isinstance(prof.output, dict) else None
+        for choice in (fence_model, guardrail_model):
+            choice(objs if isinstance(objs, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
     # output.objects.handplaced_max / placements: checked here, not at the end

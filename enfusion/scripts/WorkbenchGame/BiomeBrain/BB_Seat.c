@@ -11,6 +11,7 @@ class BB_SeatModel : Managed
 	float m_fHeight;                 // over the pivot
 	float m_fFrom;                   // where a piece or a log starts and ends
 	float m_fTo;
+	float m_fRise;                   // a fence piece made for a slope: its own rise per metre
 	ref array<float> m_aFeet = {};   // x z y x z y ...
 	ref array<float> m_aDoors = {};  // x z sill x z sill ...: where one stands before a door
 }
@@ -54,6 +55,8 @@ class BB_Seat
 			Set("", 0, 1, 6);
 		else if (kind == "piece")
 			Set("x", 40, 0.5, 0.6);
+		else if (kind == "fence")
+			Set("x", 25, 0.5, 0.6);
 		else if (kind == "pole")
 			Set("", 0, 0.2, 1);
 		else if (kind == "tree")
@@ -120,7 +123,10 @@ class BB_Seat
 		float a = 0;
 		float b = 0;
 		if (m_sLean == "x")
+		{
 			a = (Under(x, z, m.m_fTo, 0, scale) - Under(x, z, m.m_fFrom, 0, scale)) / ((m.m_fTo - m.m_fFrom) * scale);
+			a = (a - m.m_fRise) / (1 + a * m.m_fRise);
+		}
 		else if (m_sLean == "z")
 			b = (Under(x, z, 0, m.m_fTo, scale) - Under(x, z, 0, m.m_fFrom, scale)) / ((m.m_fTo - m.m_fFrom) * scale);
 		else if (m_sLean == "plane")
@@ -262,8 +268,14 @@ class BB_Seat
 		m.m_fHeight = tok[1].ToFloat();
 		m.m_fFrom = tok[2].ToFloat();
 		m.m_fTo = tok[3].ToFloat();
-		int doorsAt = 5 + 3 * tok[4].ToInt();
-		for (int i = 5; i < tok.Count(); i++)
+		int feetAt = 4;
+		if (m.m_sKind == "fence")
+		{
+			m.m_fRise = tok[4].ToFloat();
+			feetAt = 5;
+		}
+		int doorsAt = feetAt + 1 + 3 * tok[feetAt].ToInt();
+		for (int i = feetAt + 1; i < tok.Count(); i++)
 		{
 			if (i < doorsAt)
 				m.m_aFeet.Insert(tok[i].ToFloat());

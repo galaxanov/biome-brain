@@ -1,0 +1,9 @@
+MatPBRBasic {
+ Color 0.34 0.345 0.35 1
+ Cull none
+ RoughnessScale 1.2
+ MetalnessScale 1
+ BCRMap "{6E3195AD6C06CB70}Assets/_SharedData/Metal/ST_Metal_Galv_01_BCR.edds"
+ NMOMap "{56E92E3FB57199EE}Assets/_SharedData/Metal/ST_Metal_Galv_01_NMO.edds"
+ SurfaceProperties "{CE9253778DD8FBDE}Common/Materials/Game/metal.gamemat"
+}

@@ -50,7 +50,7 @@ import math
 import os
 import zlib
 
-from . import stockmodels
+from . import stockmodels, wirefence, woodrail
 
 # Footprint-area buckets (m^2) -> a prefab key. Order matters: first match wins.
 SIZE_BUCKETS = [
@@ -108,6 +108,8 @@ FENCE_MAX = 6000              # pieces per map; the fences farthest from any
 WALL_MAX = 1500               # building go first
 ROADSIDE_FENCE_MAX = 3000     # road-side fence pieces per map (roadfence.py,
                               # roadside_fences.csv): the longest lines go first
+END_BRACE_FROM_M = 24.0       # a wire fence this long is braced at its ends...
+END_BRACE_RISE = 0.08         # ... where the ground there rises no more than this
 ROAD_GAP_M = 1.0              # a fence or wall stops this far from a road's edge
 PATH_GAP_M = 0.5              # ... and this far from a foot path's
 ROAD_SIDE_M = 0.5             # a fence or wall along a road is moved out to
@@ -174,6 +176,9 @@ MAPPING_NOTES = {
                      "\"lengths_m\" gives each piece's length (or \"spacing_m\" for "
                      "one piece). They lie along the slope; a longer one only where "
                      "the ground is within \"slope_tol_m\" of it."),
+    "_note_wire": ("\"rises\" (metres up per metre) gives the slope each piece is made "
+                   "for; end_post and end_brace stand where a fence ends or turns. "
+                   "They come with output.objects.fence_model: wire."),
     "_note_max": ("\"max\" caps a class's pieces per map; 0 turns the class off. "
                   "power_pole's \"max\" counts every power pole of the map."),
     "_note_roadside": ("roadside_fence: the fences the imagery shows beside main roads "
@@ -381,12 +386,37 @@ def _read_json(path, *, must_parse=False):
             "command again. Nothing was written.") from None
 
 
+def fence_model(profile) -> str:
+    """Which fence an `output.objects` block asks for (`fence_model`): "stock",
+    the game's pole fences, or "wire"."""
+    return _own_or_stock(profile, "fence_model", "wire")
+
+
+def guardrail_model(profile) -> str:
+    """Which guard rail it asks for (`guardrail_model`): "stock", the game's
+    crash barrier on steel posts, or "wood", our own on wooden posts."""
+    return _own_or_stock(profile, "guardrail_model", "wood")
+
+
+def _own_or_stock(profile, key, own) -> str:
+    got = (profile or {}).get(key, "stock")
+    if got not in ("stock", own):
+        raise ValueError(f"output.objects.{key}: {got!r} is not stock or {own}")
+    return got
+
+
 def _profile_part(profile) -> dict:
     """{"mapping": {key: entry}, "settings": {key: value}} of a profile's
     `output.objects` block (or of an already split dict)."""
     p = profile or {}
     entries = {MAPPING_ALIASES.get(k, k): dict(v)
                for k, v in (p.get("mapping") or {}).items() if isinstance(v, dict)}
+    if fence_model(p) == "wire":                 # our ranch fence (wirefence.py) for both classes
+        for key in ("fence", "roadside_fence"):
+            entries.setdefault(key, wirefence.entry(DEFAULT_MAPPING[key].get("max")))
+    if guardrail_model(p) == "wood":             # our guard rail on wooden posts (woodrail.py)
+        stock = DEFAULT_MAPPING["guardrail"]
+        entries.setdefault("guardrail", woodrail.entry(stock.get("max"), stock.get("drop_m")))
     settings = dict(p.get("settings") or {})
     for key in ("power_wires", "building_entity_budget", "handplaced_max"):
         if key in p:
@@ -1478,20 +1508,79 @@ def _entry_pieces(entry, default_len=3.0):
     return [(p, float(ln)) for p, ln in zip(models, lengths) if float(ln) > 0]
 
 
+def _rise_ahead(reg, area, e, n, bearing, reach) -> float:
+    """How the ground rises per metre from a point to `reach` metres ahead
+    (to the map's edge at most: there is no ground beyond it)."""
+    b = math.radians(bearing)
+    left, bottom, right, top = area.bounds
+    cell = float(area.cell_m)
+    e2 = min(max(e + reach * math.sin(b), left), right - cell / 10)
+    n2 = min(max(n + reach * math.cos(b), bottom + cell / 10), top)
+    far = math.hypot(e2 - e, n2 - n)
+    if far < 0.5:
+        return 0.0
+    return (_dem_height(reg, area, e2, n2) - _dem_height(reg, area, e, n)) / far
+
+
+def end_rows(pieces, entry, kind, area, reg):
+    """The posts a line of wire ends and turns at (the entry's "end_post" and
+    "end_brace"): one where the line starts, one where it ends, one at every
+    corner. A line of END_BRACE_FROM_M or more gets a brace at its two ends
+    instead, where the ground is nearly level: two posts with a bar, along
+    the fence."""
+    post, brace = (entry or {}).get("end_post"), (entry or {}).get("end_brace")
+    if not post or not pieces:
+        return []
+    lines, ends = [], []
+    for i, (e, n, brg, ln) in enumerate(pieces):
+        flat = ln / math.hypot(1.0, _rise_ahead(reg, area, e, n, brg, ln))
+        b = math.radians(brg)
+        ends.append((e + flat * math.sin(b), n + flat * math.cos(b)))
+        if not i or math.dist(ends[i - 1], (e, n)) > 1.0:
+            lines.append([])
+        lines[-1].append(i)
+    out = []                                         # (easting, northing, bearing, model)
+    for ids in lines:
+        first, last = pieces[ids[0]], pieces[ids[-1]]
+        for a, b in zip(ids, ids[1:]):
+            if abs((pieces[b][2] - pieces[a][2] + 180.0) % 360.0 - 180.0) > CORNER_DEG:
+                out.append((*pieces[b][:3], post))
+        if math.dist(ends[ids[-1]], first[:2]) <= 1.0:       # a closed line has a corner there
+            out.append((*first[:3], post))
+            continue
+        long = sum(pieces[i][3] for i in ids) >= END_BRACE_FROM_M
+        for (e, n), brg in ((first[:2], first[2]), (ends[ids[-1]], last[2] + 180.0)):
+            level = abs(_rise_ahead(reg, area, e, n, brg, wirefence.BRACE_M)) <= END_BRACE_RISE
+            out.append((e, n, brg, brace if brace and long and level else post))
+    left, bottom, _r, _t = area.bounds
+    yaw_off, scale = float(entry.get("yaw_offset", 0.0)), float(entry.get("scale", 1.0))
+    return [{"prefab": model, "kind": kind, "x": e - left, "z": n - bottom,
+             "y": _dem_height(reg, area, e, n), "yaw": (brg + yaw_off) % 360.0, "scale": scale,
+             "length_m": wirefence.BRACE_M if model == brace else 0.0}
+            for e, n, brg, model in out if _on_map(area, e, n)]
+
+
 def piece_rows(pieces, entry, kind, area, reg, *, heights=False):
     """CSV rows for walk_pieces() output: the model of each piece's length
-    (the hash picks among look-alikes), yaw = bearing + the entry's yaw_offset."""
+    (the hash picks among look-alikes), yaw = bearing + the entry's yaw_offset.
+    An entry with "rises" (wirefence.py) has models made for slopes: the one
+    nearest to the ground's rise under the piece is taken."""
     left, bottom, _r, _t = area.bounds
-    by_len = {}
-    for prefab, ln in _entry_pieces(entry):
-        by_len.setdefault(ln, []).append(prefab)
+    by_len, models = {}, _entry_pieces(entry)
+    rises = (entry or {}).get("rises")
+    if not isinstance(rises, (list, tuple)) or len(rises) != len(models):
+        rises = [0.0] * len(models)
+    for (prefab, ln), rise in zip(models, rises):
+        by_len.setdefault(ln, {}).setdefault(math.atan(float(rise)), []).append(prefab)
     yaw_off = float((entry or {}).get("yaw_offset", 0.0))
     scale = float((entry or {}).get("scale", 1.0))
     rows = []
     for e, n, brg, ln in pieces:
         if not _on_map(area, e, n):
             continue
-        opts = by_len[ln]
+        made = by_len[ln]
+        slope = math.atan(_rise_ahead(reg, area, e, n, brg, ln)) if len(made) > 1 else 0.0
+        opts = made[min(made, key=lambda r: abs(r - slope))]
         prefab = opts[_hash(e, n) % len(opts)]
         rows.append({"prefab": prefab, "kind": kind, "x": e - left, "z": n - bottom,
                      "y": _dem_height(reg, area, e, n),
@@ -1568,6 +1657,7 @@ def line_instances(gdf, area, reg, entry, *, kind, cap=None, near=None, roads=No
                     on_road += len(got) - len(keep)
                     got = keep
                 rows += piece_rows(got, entry, kind, area, reg)
+                rows += end_rows(got, entry, kind, area, reg)
         if rows:
             per_line.append((geom, rows))
     kept = [r for _g, rows in _cap_lines(per_line, cap, near) for r in rows]

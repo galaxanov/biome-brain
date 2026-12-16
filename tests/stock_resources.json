@@ -358,5 +358,18 @@
 "Prefabs/Vegetation/Plant/Clutter_base.et": "6C98E4E8DE0A7F79",
 "Prefabs/Vegetation/Tree/Tree_Coniferous_Base.et": "DFC775FB2F47DF2D",
 "Prefabs/Vegetation/Tree/Tree_Leafy_Base.et": "8146D5DE15931232",
-"Terrains/Common/Surfaces/Data/ForestPine_01_Base_NHO.edds": "D3888A6D7979796C"
+"Assets/_SharedData/Metal/ST_Metal_Rust_01_BCR.edds": "D9F47D76A9247FD3",
+"Assets/_SharedData/Metal/ST_Metal_Rust_01_NMO.edds": "E12CC6E470532D4D",
+"Assets/_SharedData/Metal/ST_barb_wire_A.edds": "38824F4765623B30",
+"Assets/_SharedData/Metal/ST_barb_wire_BCR.edds": "24821812279D2726",
+"Assets/_SharedData/Metal/ST_barb_wire_NMO.edds": "1C5AA380FEEA75B8",
+"Assets/_SharedData/Wood/ST_WoodPlain_Rough_01_BCR.edds": "12F7DB7333E60620",
+"Assets/_SharedData/Wood/ST_WoodPlain_Rough_01_NMO.edds": "6E8CE1807D694599",
+"Assets/_SharedData/Wood/ST_Wood_Ends_01_BCR.edds": "38C1CFD352601073",
+"Assets/_SharedData/Wood/ST_Wood_Ends_01_NMO.edds": "001974418B1742ED",
+"Common/Materials/Game/metal.gamemat": "CE9253778DD8FBDE",
+"Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_Base.et": "8D24DF30E947CE31",
+"Assets/_SharedData/Metal/ST_Metal_Galv_01_BCR.edds": "6E3195AD6C06CB70",
+"Assets/_SharedData/Metal/ST_Metal_Galv_01_NMO.edds": "56E92E3FB57199EE",
+"Prefabs/Structures/Walls/Crashbarrier/CrashBarrier_01/CrashBarrier_01_Base.et": "974224D8D3A81ABD"
 }

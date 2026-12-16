@@ -1,0 +1,73 @@
+MetaFileClass {
+ Name "{B1B5FE4CE0000205}Assets/Structures/BiomeBrain/WireFence_01/BB_WireFence_01_8m_B_D15.xob"
+ Configurations {
+  FBXResourceClass PC {
+   MaterialAssigns {
+    MaterialAssignClass "{518745CD159D5CE5}" {
+     SourceMaterial "BB_WireFence_Post_01_B1B5FE4CE0000301"
+     AssignedMaterial "{B1B5FE4CE0000301}Assets/Structures/BiomeBrain/WireFence_01/Data/BB_WireFence_Post_01.emat"
+    }
+    MaterialAssignClass "{BF3CF5A41464B8C7}" {
+     SourceMaterial "BB_WireFence_End_01_B1B5FE4CE0000302"
+     AssignedMaterial "{B1B5FE4CE0000302}Assets/Structures/BiomeBrain/WireFence_01/Data/BB_WireFence_End_01.emat"
+    }
+    MaterialAssignClass "{8E259279778198E1}" {
+     SourceMaterial "BB_WireFence_Steel_01_B1B5FE4CE0000304"
+     AssignedMaterial "{B1B5FE4CE0000304}Assets/Structures/BiomeBrain/WireFence_01/Data/BB_WireFence_Steel_01.emat"
+    }
+    MaterialAssignClass "{3CF46EF608A3D530}" {
+     SourceMaterial "BB_WireFence_Wire_01_B1B5FE4CE0000303"
+     AssignedMaterial "{B1B5FE4CE0000303}Assets/Structures/BiomeBrain/WireFence_01/Data/BB_WireFence_Wire_01.emat"
+    }
+   }
+   GeometryParams {
+    GeometryParam UCX_BB_WireFence_01_8m_B_D15 {
+     LayerPreset "Building"
+     SurfaceProperties {
+      "{EA270CE454C419FD}"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UCX_BB_WireFence_01_8m_B_D15_Post1 {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{EA270CE454C419FD}"
+     }
+     Mass 0
+     Margin 0
+    }
+    GeometryParam UCX_BB_WireFence_01_8m_B_D15_Post2 {
+     LayerPreset "FireView"
+     SurfaceProperties {
+      "{EA270CE454C419FD}"
+     }
+     Mass 0
+     Margin 0
+    }
+   }
+   Common TXOCommonClass "{757C7A39DBD7F30E}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_ONE : PC {
+   Common TXOCommonClass "{15D6632D2D00A761}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+   Common TXOCommonClass "{B9F10F5E80FFAFFE}" : "{DD9F02115C764647}Configs/System/ResourceTypes/XBOX_SERIES/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS4 : PC {
+   Common TXOCommonClass "{B649941BFA9D7C3B}" : "{53EC476BC921D99A}Configs/System/ResourceTypes/PS4/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass PS5 : PC {
+   Common TXOCommonClass "{3330F626FFE84C4E}" : "{F62AA8E7B8EA9D26}Configs/System/ResourceTypes/PS5/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass HEADLESS : PC {
+   Common TXOCommonClass "{3C8319B542AA6CDC}" : "{3A5B3356978039E8}Configs/System/ResourceTypes/HEADLESS/MeshObjectCommon.conf" {
+   }
+  }
+ }
+}

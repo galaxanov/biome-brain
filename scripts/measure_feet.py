@@ -29,11 +29,11 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "src")]
 import meshread  # noqa: E402
 import pakread as P  # noqa: E402
-from biome_brain import grounding  # noqa: E402
+from biome_brain import grounding, wirefence, woodrail  # noqa: E402
 
 TOUCH_M = 0.1
 RES = re.compile(r"\{[0-9A-F]{16}\}Prefab[^\s`'\"|,)*]+?\.et")
-SKIP = re.compile(r"WEGenerators|/World/|/Bridges?/|BB_SeaCave|BB_Footbridge|BB_DoorStep|/Characters/|/Vehicles/")
+SKIP = re.compile(r"WEGenerators|/World/|/Bridges?/|BB_SeaCave|BB_Footbridge|BB_DoorStep|BB_WireFence|BB_GuardRail|/Characters/|/Vehicles/")
 OUT = os.path.join(ROOT, "src", "biome_brain", "model_feet.py")
 
 
@@ -217,13 +217,16 @@ def main(argv):
             continue
         doors = _doors(xob, feet) if kind == "building" else []
         rows.append((res, kind, bounds, grounding.span_of(res, kind, bounds), feet, doors))
+    # our own fence and guard rail: from their scripts' numbers, their meshes are made by the build
+    rows = sorted(rows + [(res, kind, [0, 0, 0, 0, high], span, feet, doors)
+                          for res, (kind, high, span, feet, doors) in {**wirefence.feet(), **woodrail.feet()}.items()])
     head = open(OUT, encoding="utf-8").read().split("FEET = {")[0] if os.path.exists(OUT) else HEAD
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(head + "FEET = {\n")
         for res, kind, b, span, feet, doors in rows:
             ft = ", ".join("(" + ", ".join(_num(v) for v in p) + ")" for p in feet)
             dr = ", ".join("(" + ", ".join(_num(v) for v in p) + ")" for p in doors)
-            f.write(f'    "{res}":\n        ("{kind}", {_num(b[4])}, ({_num(span[0])}, {_num(span[1])}),\n'
+            f.write(f'    "{res}":\n        ("{kind}", {_num(b[4])}, ({", ".join(_num(v) for v in span)}),\n'
                     f'         ({ft},),\n         ({dr}{"," if dr else ""})),\n')
         f.write("}\n")
     print(f"{len(rows)} models -> {OUT}")
@@ -241,7 +244,8 @@ BB_ModelFeet.c, by the Workbench plugin. Do not edit by hand.
 
 resource: (kind, height over the pivot m, (from, to), feet, doors)
   from, to: where a piece of a fence, wall or rail starts and ends on the
-        model's X, or a log on its Z (the two places its ends meet the ground)
+        model's X, or a log on its Z (the two places its ends meet the ground);
+        a third number is the slope a piece of our own fence is made for
   feet: (x, z, y) in model metres: the outer edge of what reaches the ground,
         and the lowest point of the mesh there (a foundation, a post's end, a root)
   doors: (x, z, sill y) of a building's outside doors: where one stands

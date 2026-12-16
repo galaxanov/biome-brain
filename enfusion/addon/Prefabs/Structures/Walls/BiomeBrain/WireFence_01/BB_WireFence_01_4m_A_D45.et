@@ -1,0 +1,27 @@
+SCR_DestructibleEntity : "{8D24DF30E947CE31}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_Base.et" {
+ ID "B1B5FE4CE0000110"
+ components {
+  MeshObject "{56DE7C8DCD0F4E0A}" {
+   Object "{B1B5FE4CE0000210}Assets/Structures/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_D45.xob"
+   LODFactors {
+    900 250 150 60
+   }
+  }
+  NavmeshCustomLinkComponent "{5088C72B466E73FA}" {
+   LinkType NavmeshJumpLink "{5088C72B44859B28}" {
+    "Navmesh setting presets" {
+     NavmeshCustomLinkSetting "{5C90EA9654F713FE}" {
+      BeginPoint 1.5 -0.68 1.5
+      EndPoint 1.5 -0.68 -1.5
+     }
+    }
+   }
+  }
+ }
+ FirstDestructionPhase SCR_BaseDestructionPhase "{5A18F297698A2425}" {
+  m_sPhaseModel "{B1B5FE4CE0000210}Assets/Structures/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_D45.xob"
+ }
+ LastDestructionPhase SCR_BaseDestructionPhase "{5A18F297606BF928}" {
+  m_sPhaseModel "{B1B5FE4CE0000213}Assets/Structures/BiomeBrain/WireFence_01/BB_WireFence_01_dst.xob"
+ }
+}

@@ -1,0 +1,17 @@
+MetaFileClass {
+ Name "{B1B5FE4CE0000404}Prefabs/Structures/Walls/BiomeBrain/GuardRail_01/BB_GuardRail_01_End.et"
+ Configurations {
+  EntityTemplateResourceClass PC {
+  }
+  EntityTemplateResourceClass XBOX_ONE : PC {
+  }
+  EntityTemplateResourceClass XBOX_SERIES : PC {
+  }
+  EntityTemplateResourceClass PS4 : PC {
+  }
+  EntityTemplateResourceClass PS5 : PC {
+  }
+  EntityTemplateResourceClass HEADLESS : PC {
+  }
+ }
+}

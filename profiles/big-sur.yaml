@@ -482,6 +482,14 @@ output:
   # build prints a note and places none. Options (roadfence.DEFAULTS): roads
   # (OSM classes), min_share, min_confirmed_m, max_offset_m (for an 8 m
   # road), offset_tol_m, min_piece_m, ...
+  # fence_model wire: every fence, mapped or found in the imagery, is Biome
+  # Brain's own ranch fence (wirefence.py): wooden posts, some of steel, and
+  # four barbed wires, braced where a line ends. Left out, or stock: the game's
+  # pole fences.
+  # guardrail_model wood: the guard rails stand on wooden posts with blocks,
+  # their ends turned down into the ground (woodrail.py), as on Highway 1.
   objects:
     enabled: false
+    fence_model: wire
+    guardrail_model: wood
     roadside_fences: {enabled: true}

@@ -184,7 +184,7 @@ public static class M { public const double DEG2RAD = Math.PI / 180;
   public static double AbsFloat(double v) { return Math.Abs(v); } }
 public class L { List<double> v = new List<double>(); public int Count() { return v.Count; }
   public void Insert(double x) { v.Add(x); } public double this[int i] { get { return v[i]; } } }
-public class BB_SeatModel { public string m_sKind; public double m_fHeight, m_fFrom, m_fTo; public L m_aFeet = new L(), m_aDoors = new L(); }
+public class BB_SeatModel { public string m_sKind; public double m_fHeight, m_fFrom, m_fTo, m_fRise; public L m_aFeet = new L(), m_aDoors = new L(); }
 public class BB_Seat {
   double Ground(double x, double z) { return 50 + 0.3 * x - 0.2 * z + 3 * Math.Sin(x / 5) + 2 * Math.Cos(z / 4); }
   // MATH
@@ -193,8 +193,9 @@ public class BB_Seat {
     foreach (string row in rows) {
       string[] w = row.Split('|'); string[] t = w[0].Split(' '), q = w[1].Split(' ');
       var m = new BB_SeatModel { m_sKind = t[0], m_fHeight = double.Parse(t[1], ci), m_fFrom = double.Parse(t[2], ci), m_fTo = double.Parse(t[3], ci) };
-      int d = 5 + 3 * int.Parse(t[4]);
-      for (int i = 5; i < t.Length; i++) { if (i < d) m.m_aFeet.Insert(double.Parse(t[i], ci)); else m.m_aDoors.Insert(double.Parse(t[i], ci)); }
+      int f = 4; if (t[0] == "fence") { m.m_fRise = double.Parse(t[4], ci); f = 5; }
+      int d = f + 1 + 3 * int.Parse(t[f]);
+      for (int i = f + 1; i < t.Length; i++) { if (i < d) m.m_aFeet.Insert(double.Parse(t[i], ci)); else m.m_aDoors.Insert(double.Parse(t[i], ci)); }
       double x = double.Parse(q[0], ci), z = double.Parse(q[1], ci), k = double.Parse(q[3], ci);
       s.Place(m, x, z, double.Parse(q[2], ci), k, q[4] == "1", double.Parse(q[5], ci)); s.Measure(m, x, z, k);
       o.AppendFormat(ci, "{0} {1} {2} {3} {4}\n", s.m_fY, s.m_vUp[0], s.m_vUp[1], s.m_vUp[2], s.m_fGap);
