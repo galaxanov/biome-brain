@@ -63,8 +63,11 @@ def test_road_beds_take_the_red_soil_without_the_shrub_clutter():
     d = os.path.join(ADDON, "Terrains", "BiomeBrain")
     soil = open(os.path.join(d, "BB_RedSoil_01.emat"), encoding="utf-8").read()
     bare = open(os.path.join(d, "BB_RedSoilBare_01.emat"), encoding="utf-8").read()
-    assert "ClutterConfig" not in bare
-    assert [l for l in soil.splitlines() if "ClutterConfig" not in l] == bare.splitlines()
+    assert "ClutterConfig" not in bare and "Data/BB_TrailSoil_01_BCR.edds" in bare      # soil, not leaf mulch
+    # all but the near ground (and the tint that keeps its far colour) is the red soil's
+    own = ("ClutterConfig", "Color", "BCRMap", "NHOMap", "ScaleUV", "MiddleColor")
+    rest = lambda t: [l for l in t.splitlines() if l.split()[0] not in own]
+    assert rest(soil) == rest(bare)
     meta = open(os.path.join(d, "BB_RedSoilBare_01.emat.meta"), encoding="utf-8").read()
     guid = re.search(r"\{([0-9A-F]{16})\}Terrains/BiomeBrain/BB_RedSoilBare_01\.emat", meta).group(1)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

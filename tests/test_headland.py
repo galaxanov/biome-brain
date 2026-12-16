@@ -214,10 +214,10 @@ def test_rocky_grass_has_a_place_a_material_and_a_family():
     assert "BB_c_stones_sharp_01.conf" in col and "BB_c_rock_debris_01.conf" in col
 
 
-def test_rock_material_takes_half_the_photo_and_grows_no_loose_stones():
+def test_rock_material_takes_a_little_of_the_photo_and_grows_no_loose_stones():
     mat = open(os.path.join(ADDON, "Terrains", "BiomeBrain", "BB_Rock_01.emat"), encoding="utf-8").read()
     blend = float(re.search(r"^ SatMapBlend (\S+)", mat, re.M).group(1))
-    assert blend == 0.5 and re.search(r"^ SatMapBrightness 0\.33", mat, re.M)
+    assert blend == 0.2 and re.search(r"^ SatMapBrightness 0\.33", mat, re.M)
     assert "ClutterConfig" not in mat
 
 

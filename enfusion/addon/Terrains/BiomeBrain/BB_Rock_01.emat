@@ -1,23 +1,24 @@
 TerrainMaterial {
- Color 0.8 0.74 0.595 1
+ Color 0.238 0.226 0.217 1
  Diffuse 1 1 1 1
  SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
- BCRMap "{6E61C800EDD4C693}Terrains/Common/Surfaces/Data/Ground_Granite_01_BCR.edds"
- NHOMap "{49568344EE928084}Terrains/Common/Surfaces/Data/Ground_Granite_01_NHO.edds"
- ParallaxScale 0.03
- SatMapBlend 0.5
+ BCRMap "{B782DA168BC0C9E5}Terrains/BiomeBrain/Data/BB_GreyRock_01_BCR.edds"
+ NHOMap "{90B5915288868FF2}Terrains/BiomeBrain/Data/BB_GreyRock_01_NHO.edds"
+ ParallaxScale 0.02
+ SatMapBlend 0.2
  SatMapBrightness 0.33
  LocalShadowBias 0.2
  CavityFromAO 0.6
  DetailMaxDistance 150
  DetailBlendDistance 100
  DebugColor 0.35 0.31 0.25 1
- MiddleColor 0.86 0.77 0.64 1
- BCRMiddleMap "{CB1FA8FC272E2225}Terrains/Common/Surfaces/Data/Debris_Rock_01_Middle_BCR.edds"
- NHOMiddleMap "{EC28E3B824686432}Terrains/Common/Surfaces/Data/Debris_Rock_01_Middle_NHO.edds"
- MiddleScaleUV 30
- MiddleNOBlend 0.7
- MiddleNOPower 1.5
+ MiddleColor 1 1 1 1
+ BCRMiddleMap "{2E4CDB11A75546B9}Terrains/BiomeBrain/Data/BB_GreyRock_01_Middle_BCR.edds"
+ NHOMiddleMap "{097B9055A41300AE}Terrains/BiomeBrain/Data/BB_GreyRock_01_Middle_NHO.edds"
+ MiddleScaleUV 50
+ MiddleNOBlend 0.6
+ MiddleNOPower 1
  MiddleBCRBlend 0.5
  PorosityScale 0.8
+ ScaleUV 10
 }

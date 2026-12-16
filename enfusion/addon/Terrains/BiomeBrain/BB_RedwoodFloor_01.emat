@@ -1,11 +1,11 @@
 TerrainMaterial {
- Color 0.58 0.52 0.44 1
+ Color 0.28 0.28 0.28 1
  SpecularIBL 0.502 0.502 0.502 1
  SurfaceProperties "{E046E80D76B97814}Common/Materials/Game/soil_forest_coniferous.gamemat"
- BCRMap "{BC25E9C5D8982CA6}Terrains/Common/Surfaces/Data/ForestConiferous_base_BCR.edds"
- NHOMap "{9B12A281DBDE6AB1}Terrains/Common/Surfaces/Data/ForestConiferous_base_NHO.edds"
+ BCRMap "{E768A0EED399FA36}Terrains/BiomeBrain/Data/BB_Litter_01_BCR.edds"
+ NHOMap "{C05FEBAAD0DFBC21}Terrains/BiomeBrain/Data/BB_Litter_01_NHO.edds"
  DielectricReflectance 0.02
- ScaleUV 3.99
+ ScaleUV 2.5
  ParallaxScale 0.015
  SatMapBlend 0
  LocalShadowBias 0.73
@@ -14,7 +14,7 @@ TerrainMaterial {
  DetailBlendDistance 150
  ClutterConfig "{0D83520847CBC28C}Configs/Clutter/BiomeBrain/BB_c_set_RedwoodFloor_01.conf"
  DebugColor 0.35 0.15 0.1 1
- MiddleColor 0.055 0.058 0.03 1
+ MiddleColor 0.114 0.108 0.0471 1
  BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"
  NHOMiddleMap "{2E8FF726AA0A6DDE}Terrains/Common/Surfaces/Data/Dirt_01_Middle_NHO.edds"
  MiddleScaleUV 75

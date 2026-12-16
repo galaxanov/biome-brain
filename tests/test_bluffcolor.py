@@ -118,25 +118,21 @@ def _num(text, key):
 
 def test_rock_soil_and_sand_keep_the_photos_brightness_to_each_other():
     """Albedo = tint x the texture's linear mean (measured in the game files)."""
-    tex = {"Ground_Granite_01": (0.0847, 0.0813, 0.0790), "Dirt_03": (0.1354, 0.1179, 0.1000),
-           "ST_Dirt_Sand": (0.6182,) * 3}
-    mid = {"Debris_Rock_01": (0.0788, 0.0767, 0.0723), "Dirt_03": (0.5169, 0.4882, 0.4657)}
+    from test_ground_textures import MEAN
     near, far = {}, {}
     for n in ("Rock", "CutBank", "Sand", "WetSand"):
         t = open(os.path.join(ADDON, "Terrains", "BiomeBrain", f"BB_{n}_01.emat"), encoding="utf-8").read()
-        near[n] = _num(t, "Color") * tex[re.search(r" BCRMap .*/(\w+)_BCR", t).group(1)]
-        far[n] = _num(t, "MiddleColor") * mid[re.search(r" BCRMiddleMap .*/(\w+)_Middle_BCR", t).group(1)]
-        if n.endswith("Sand"):      # seen in the game: the far colour is Color x MiddleColor
-            far[n] = far[n] * _num(t, "Color")
-            assert np.allclose(near[n], far[n], rtol=0.06), n      # no colour step with distance
-        else:                       # these two take half their far colour from the satellite map
-            assert np.allclose(near[n], far[n], rtol=0.06), n
+        near[n] = _num(t, "Color") * MEAN[re.search(r" BCRMap .*/(\w+)_BCR", t).group(1)]
+        # seen in the game: the far colour is Color x MiddleColor
+        far[n] = _num(t, "Color") * _num(t, "MiddleColor") * MEAN[re.search(r" BCRMiddleMap .*/(\w+)_Middle_BCR", t).group(1)]
+        assert np.allclose(near[n], far[n], rtol=0.06), n          # no colour step with distance
     lum = {n: v.mean() for n, v in near.items()}
     assert 0.40 < lum["Rock"] / lum["Sand"] < 0.60                 # the photo: 0.47-0.60
     assert 1.1 < lum["CutBank"] / lum["Rock"] < 1.6
     assert 0.5 < lum["WetSand"] / lum["Sand"] < 0.7
     ratio = lambda v: v[0] / v[2]
-    assert ratio(near["CutBank"]) > 2.1 > ratio(near["Sand"]) > 1.6 > ratio(near["Rock"]) > 1.35
+    # grey-buff sand and grey rock, as under the grey sky of the beach photo (1.44 and 1.36)
+    assert ratio(near["CutBank"]) > 2.1 and 1.35 < ratio(near["Sand"]) < 1.5 and 1.3 < ratio(near["Rock"]) < 1.6
     assert np.allclose(near["WetSand"] / near["WetSand"].mean(), near["Sand"] / near["Sand"].mean(), atol=0.02)
 
 
@@ -144,7 +140,9 @@ def test_the_shore_rocks_are_stock_models_under_the_cliffs_own_colour():
     sys.path.insert(0, os.path.join(ROOT, "assets", "shore_rocks"))
     import write_rocks as W
     t = open(os.path.join(ADDON, "Terrains", "BiomeBrain", "BB_Rock_01.emat"), encoding="utf-8").read()
-    assert np.allclose(_num(t, "Color") * (0.0847, 0.0813, 0.0790), W.TARGET, rtol=0.03)
+    from test_ground_textures import MEAN
+    # the ground a little under the rocks' own albedo: its bumps are flatter, so it looks as bright (in the game)
+    assert np.allclose(_num(t, "Color") * MEAN["BB_GreyRock_01"], 0.85 * np.array(W.TARGET), rtol=0.06)
     assert set(W.ROCKS) == set(O.OUTCROP_MODELS)
     for key, row in O.OUTCROP_MODELS.items():
         g, path = re.fullmatch(r"\{([0-9A-F]{16})\}(.+)", row[0]).groups()

@@ -986,11 +986,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    degrees or more (±3 jitter) within 150 m of the sea, under NDVI 0.12, that
    the photo shows grey (redness under 0.03, the same shade and steep-face
    rule as `cut_bank`'s `photo`) is rock, in patches of 100 m2 or more.
-   `BB_Rock_01` takes half its colour from the satellite map (SatMapBlend
-   0.5, SatMapBrightness 0.33); its own is a dark brown-grey (albedo 0.068,
-   0.060, 0.047), so rock is about half as bright as the sand, as in the photo
-   and in pictures from the ground. From mid range it has strong relief
-   (`MiddleNOPower` 1.5, 30 m repeat). Far off the terrain shows the satellite
+   `BB_Rock_01` is cracked grey rock with brown parts (our own texture
+   `BB_GreyRock_01`, 10 m tile, the same pattern at 50 m for the distance) and
+   takes a fifth of its colour from the satellite map (SatMapBlend 0.2,
+   SatMapBrightness 0.33). Its albedo is 0.85 of the shore rocks' (its bumps
+   are flatter, so both look alike in the game), 0.4 of the sand's. Far off the terrain shows the satellite
    map, so a headland has the photo's colour there (no grade).
 
    **Outcrops** (`outcrops.py`, off by default, on in `point-sur-20k`).
@@ -1396,15 +1396,19 @@ map as the gold does and join its family in `Write-SurfaceLayers.ps1`
 `SatMapBlend` and middle texture, but the older, warmer tints and blades,
 `BB_cp_OakGrass_01`: the forest floors were left as they were), `redwood_floor` = `BB_RedwoodFloor_01` (dark duff,
 ferns, moss; no satellite colour), `sage_scrub` = `BB_SageScrub_01` (dry
-ground under low grey-green shrubs), `sand` = `BB_Sand_01` (warm buff, sand
-footsteps, nothing growing; the colour is the game's fine sand texture
-`ST_Dirt_Sand`, not `Dirt_03` with its pale pebbles, and only the relief is
-still `Dirt_03`'s, nearly flat), `wet_sand` = `BB_WetSand_01` (the same sand at
-0.6 of its brightness, smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+ground under low grey-green shrubs), `sand` = `BB_Sand_01` (smooth pale grey-buff, sand
+footsteps, nothing growing), `wet_sand` = `BB_WetSand_01` (half as bright,
+smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
 and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =
 `BB_RedSoilBare_01` and `rock` = `BB_Rock_01` (dark brown-grey; no ground cover: loose stones floated on its steep faces).
+Nine of these materials carry our own textures (`Terrains/BiomeBrain/Data`,
+50 MB: sand, wet sand, rock and canyon wall, cut bank, redwood floor, red soil
+road bed, shoulder, creek bed): CC0 photos graded to the measured colours and
+packed by `assets/ground/pack.py`; sources in `NOTICE`, what each must keep in
+`tests/test_ground_textures.py`. A material's `Color` alone sets its
+brightness. `ScaleUV` and `MiddleScaleUV` are metres per tile.
 `grass`, `scrub` (`Heather_01`), `dune` (`BeachGrass_01`), `rock`
 (`Rock_01`), `forest_floor` and `pine_floor` stay stock; `big-sur` and
 `point-sur-20k` set `forest_floor` = `BB_ForestFloor_01`, the stock deciduous

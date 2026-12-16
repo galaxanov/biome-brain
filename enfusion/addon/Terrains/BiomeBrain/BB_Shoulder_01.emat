@@ -1,12 +1,12 @@
 TerrainMaterial {
- Color 1.16 1.12 0.96 1
+ Color 0.55 0.55 0.55 1
  SpecularIBL 0.392 0.392 0.392 1
  SurfaceProperties "{C3691F2D8FE0234F}Common/Materials/Game/dirt.gamemat"
- BCRMap "{7A1B8682ACD229B9}Terrains/Common/Surfaces/Data/Dirt_03_BCR.edds"
- NHOMap "{5D2CCDC6AF946FAE}Terrains/Common/Surfaces/Data/Dirt_03_NHO.edds"
+ BCRMap "{2F378869F4AD8494}Terrains/BiomeBrain/Data/BB_Gravel_01_BCR.edds"
+ NHOMap "{0800C32DF7EBC283}Terrains/BiomeBrain/Data/BB_Gravel_01_NHO.edds"
  DielectricReflectance 0.03
- ScaleUV 4
- ParallaxScale 0.04
+ ScaleUV 2
+ ParallaxScale 0.015
  SatMapBlend 0
  SatMapBrightness 0.33
  LocalShadowBias 0.338
@@ -14,13 +14,13 @@ TerrainMaterial {
  DetailMaxDistance 150
  DetailBlendDistance 150
  DebugColor 0.85 0.78 0.62 1
- MiddleColor 0.29 0.262 0.195 1
+ MiddleColor 0.612 0.534 0.34 1
  BCRMiddleMap "{94CACD2D0DE2C3D5}Terrains/Common/Surfaces/Data/Dirt_03_Middle_BCR.edds"
  NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
  MiddleScaleUV 40
  MiddleNOBlend 0.7
  MiddleNOPower 0.7
- MiddleBCRBlend 1.1
+ MiddleBCRBlend 0.6
  WetnessScale 0.85
  PorosityScale 0.7
  WaterAccumDetail 0.8

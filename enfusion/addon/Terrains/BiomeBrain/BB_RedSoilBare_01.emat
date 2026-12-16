@@ -1,17 +1,17 @@
 TerrainMaterial {
- Color 1.22 1.04 0.88 1
+ Color 0.54 0.54 0.54 1
  SpecularIBL 0.502 0.502 0.502 1
  SurfaceProperties "{E046E80D76B97814}Common/Materials/Game/soil_forest_coniferous.gamemat"
- BCRMap "{0C466CD605DB7E38}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_BCR.edds"
- NHOMap "{2B712792069D382F}Terrains/Common/Surfaces/Data/ForestClearing_Deciduous_01_NHO.edds"
- ScaleUV 3.99
+ BCRMap "{27DC77AC857C614C}Terrains/BiomeBrain/Data/BB_TrailSoil_01_BCR.edds"
+ NHOMap "{00EB3CE8863A275B}Terrains/BiomeBrain/Data/BB_TrailSoil_01_NHO.edds"
+ ScaleUV 4
  ParallaxScale 0.015
  SatMapBlend 0.7
  LocalShadowBias 0.65
  CavityFromAO 1
  DetailBlendDistance 80
  DebugColor 0.071 0.561 0.192 1
- MiddleColor 0.062 0.078 0.042 1
+ MiddleColor 0.14 0.15 0.0684 1
  BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"
  NHOMiddleMap "{2E8FF726AA0A6DDE}Terrains/Common/Surfaces/Data/Dirt_01_Middle_NHO.edds"
  MiddleScaleUV 75

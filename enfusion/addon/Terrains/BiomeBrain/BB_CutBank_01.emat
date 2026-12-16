@@ -1,13 +1,13 @@
 TerrainMaterial {
- Color 0.75 0.61 0.445 1
+ Color 0.4 0.38 0.37 1
  SpecularIBL 0.392 0.392 0.392 1
  SurfaceProperties "{C3691F2D8FE0234F}Common/Materials/Game/dirt.gamemat"
- BCRMap "{7A1B8682ACD229B9}Terrains/Common/Surfaces/Data/Dirt_03_BCR.edds"
- NHOMap "{5D2CCDC6AF946FAE}Terrains/Common/Surfaces/Data/Dirt_03_NHO.edds"
+ BCRMap "{F3103E7440577A96}Terrains/BiomeBrain/Data/BB_RedRock_01_BCR.edds"
+ NHOMap "{D427753043113C81}Terrains/BiomeBrain/Data/BB_RedRock_01_NHO.edds"
  DielectricReflectance 0.03
- ScaleUV 6
- ParallaxScale 0.04
- SatMapBlend 0.5
+ ScaleUV 8
+ ParallaxScale 0.02
+ SatMapBlend 0.2
  SatMapBrightness 0.33
  LocalShadowBias 0.338
  CavityFromAO 0.7
@@ -15,13 +15,13 @@ TerrainMaterial {
  DetailBlendDistance 150
  ClutterConfig "{B724D485F688074D}Configs/Clutter/Sets/c_set_Dirt_01.conf"
  DebugColor 0.75 0.45 0.25 1
- MiddleColor 0.197 0.147 0.097 1
- BCRMiddleMap "{94CACD2D0DE2C3D5}Terrains/Common/Surfaces/Data/Dirt_03_Middle_BCR.edds"
- NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
+ MiddleColor 1 1 1 1
+ BCRMiddleMap "{32D2A49803E0BC32}Terrains/BiomeBrain/Data/BB_RedRock_01_Middle_BCR.edds"
+ NHOMiddleMap "{15E5EFDC00A6FA25}Terrains/BiomeBrain/Data/BB_RedRock_01_Middle_NHO.edds"
  MiddleScaleUV 40
- MiddleNOBlend 0.7
- MiddleNOPower 0.7
- MiddleBCRBlend 1.1
+ MiddleNOBlend 0.6
+ MiddleNOPower 1
+ MiddleBCRBlend 0.5
  WetnessScale 0.85
  PorosityScale 0.7
  WaterAccumDetail 0.8

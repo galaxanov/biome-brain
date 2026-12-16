@@ -294,11 +294,10 @@ def test_the_writer_keeps_the_sea_bed_off_painted_ground():
     assert guid in meta
     o = E.SURFACE_PAINT_ORDER
     assert o.index("sand") < o.index("wet_sand") < o.index("rock") and "wet_sand" in E.SURFACE_GRAY
-    rgb = lambda n: np.array([float(x) for x in re.search(
-        r"^ Color (\S+) (\S+) (\S+)", open(os.path.join(d, n), encoding="utf-8").read(), re.M).groups()])
-    dry, wet = rgb("BB_Sand_01.emat"), rgb("BB_WetSand_01.emat")
+    from test_ground_textures import albedo
+    dry, wet = albedo("BB_Sand_01"), albedo("BB_WetSand_01")
     assert (wet < 0.7 * dry).all()                          # darker than the dry sand
-    assert 0.5 < dry[2] / dry[0] < 0.65                     # the photo's buff, on a grey texture
+    assert 0.65 < dry[2] / dry[0] < 0.75                    # grey-buff, as under the photo's grey sky (0.69)
 
 
 def test_a_creek_that_stops_on_the_beach_is_led_to_the_sea():

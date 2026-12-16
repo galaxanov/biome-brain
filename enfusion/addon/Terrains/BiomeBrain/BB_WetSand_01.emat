@@ -1,11 +1,11 @@
 TerrainMaterial {
- Color 0.15 0.129 0.087 1
+ Color 0.321 0.316 0.318 1
  SurfaceProperties "{98A7DA3689C05F5C}Common/Materials/Game/sand.gamemat"
- BCRMap "{366028E90066FC57}Assets/_SharedData/Dirt/ST_Dirt_Sand_BCR.edds"
- NHOMap "{5D2CCDC6AF946FAE}Terrains/Common/Surfaces/Data/Dirt_03_NHO.edds"
+ BCRMap "{6774E817A7E61A74}Terrains/BiomeBrain/Data/BB_DampSand_01_BCR.edds"
+ NHOMap "{4043A353A4A05C63}Terrains/BiomeBrain/Data/BB_DampSand_01_NHO.edds"
  DielectricReflectance 0.05
  ScaleUV 4
- ParallaxScale 0.01
+ ParallaxScale 0
  SatMapBlend 0
  SatMapBrightness 0.3
  LocalShadowBias 0.338
@@ -13,13 +13,13 @@ TerrainMaterial {
  DetailMaxDistance 150
  DetailBlendDistance 150
  DebugColor 0.5 0.46 0.38 1
- MiddleColor 1.2 1.25 1.28 1
- BCRMiddleMap "{94CACD2D0DE2C3D5}Terrains/Common/Surfaces/Data/Dirt_03_Middle_BCR.edds"
- NHOMiddleMap "{AC1276BFD495914B}Terrains/Common/Surfaces/Data/Dirt_03_Middle_NHO.edds"
- MiddleScaleUV 40
- MiddleNOBlend 0.7
- MiddleNOPower 0.3
- MiddleBCRBlend 1.1
+ MiddleColor 0.555 0.554 0.555 1
+ BCRMiddleMap "{C3C71A7283048557}Terrains/BiomeBrain/Data/BB_DrySand_01_Middle_BCR.edds"
+ NHOMiddleMap "{E4F051368042C340}Terrains/BiomeBrain/Data/BB_DrySand_01_Middle_NHO.edds"
+ MiddleScaleUV 60
+ MiddleNOBlend 0.4
+ MiddleNOPower 0.15
+ MiddleBCRBlend 0.5
  WetnessScale 1
  PorosityScale 0.7
  WaterAccumDetail 0.8

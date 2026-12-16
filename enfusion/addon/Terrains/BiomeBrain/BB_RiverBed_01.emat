@@ -1,9 +1,9 @@
 TerrainMaterial {
- Color 0.86 0.7 0.47 1
+ Color 0.46 0.46 0.46 1
  SurfaceProperties "{C61EEDBDB28B0366}Common/Materials/Game/pebbles_01.gamemat"
- BCRMap "{22E40AB790F09537}Terrains/Common/Surfaces/Data/Pebbles_01_BCR.edds"
- NHOMap "{05D341F393B6D320}Terrains/Common/Surfaces/Data/Pebbles_01_NHO.edds"
- ScaleUV 4
+ BCRMap "{3AB52CE4E665CEAE}Terrains/BiomeBrain/Data/BB_CreekPebbles_01_BCR.edds"
+ NHOMap "{1D8267A0E52388B9}Terrains/BiomeBrain/Data/BB_CreekPebbles_01_NHO.edds"
+ ScaleUV 2.5
  ParallaxScale 0.015
  SatMapBlend 0
  LocalShadowBias 0.396
@@ -11,7 +11,7 @@ TerrainMaterial {
  DetailMaxDistance 150
  DetailBlendDistance 150
  DebugColor 0.624 0.624 0.313 1
- MiddleColor 0.085 0.078 0.055 1
+ MiddleColor 0.159 0.119 0.0562 1
  BCRMiddleMap "{D9A59E134333BF1B}Terrains/Common/Surfaces/Data/Pebbles_02_Middle_BCR.edds"
  NHOMiddleMap "{6EB5A8B366496A53}Terrains/Common/Surfaces/Data/Pebbles_02_Middle_NHO.edds"
  MiddleScaleUV 80
