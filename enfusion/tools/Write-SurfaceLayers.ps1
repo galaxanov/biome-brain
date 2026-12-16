@@ -64,8 +64,9 @@ $redSoil = '{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat'
 $defaults = @{
     grass        = '{5E80F5F438B08C00}Terrains/Common/Surfaces/Grass_01.emat'
     pine_floor   = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
-    # cypress_floor: needle litter under the cypress rows by the sea (cypress.py)
-    cypress_floor = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
+    # cypress_floor: needle litter under the cypress rows by the sea (cypress.py):
+    # the pine floor without its forest plants
+    cypress_floor = '{9C52E07B3D16FA84}Terrains/BiomeBrain/BB_CypressFloor_01.emat'
     forest_floor = '{1D56AF99835B3D59}Terrains/Common/Surfaces/ForestDeciduous_01_Base.emat'
     # sand: pale dry sand (Dirt_03 tinted; the game ships no sand texture),
     # sand footsteps, nothing growing. SeaBed_01 grew seaweed on the beach.
