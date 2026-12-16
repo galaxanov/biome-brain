@@ -1,0 +1,9 @@
+RoadGeneratorEntity : "{50C348FDFD91BE31}Prefabs/WEGenerators/Decals/ConcretePanels/RG_ConcretePanelRow_01_A.et" {
+ ID "5502CE41AA4A26C8"
+ {
+  RoadEntity {
+   ID "5502CE41AA4A5D23"
+   Material "{B1B5B7A1C0DE00C2}Prefabs/Generators/BiomeBrain/BB_SidewalkSlabs_01.emat"
+  }
+ }
+}

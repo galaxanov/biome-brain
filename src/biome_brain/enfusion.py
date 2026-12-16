@@ -2006,6 +2006,9 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
         if blds is None or np.shape(blds) != biome_id.shape:
             blds = np.zeros(biome_id.shape, bool)
         tm = town_mod.town_mask(blds, reg["land"], area.cell_m, tset["reach_m"])
+        lawn = town_mod.lawn_parks(tset["paved"], area, tm)
+        if lawn is not None:                   # the whole park is town, its middle too
+            tm = tm | (lawn & reg["land"])
         town_mod.write_town_png(out_dir, tm)
         if tset["ground"]:
             chm = town_mod.chm_on_grid(canopy, area)
@@ -2014,7 +2017,7 @@ def export_enfusion(reg, biome_id, density_class, area: TerrainArea, profile,
             paved = town_mod.paved_mask(tset["paved"], area)
             town = {"mask": tm, "median": median, "walks": reg.get("walks"), "ground": town_mod.town_ground(
                 tm, buildings=blds, chm=chm, ndvi=ndvi,
-                paved=paved, cell_m=area.cell_m,
+                paved=paved, cell_m=area.cell_m, lawn=lawn,
                 bright=town_mod.satellite_brightness(os.path.dirname(os.path.abspath(out_dir)),
                                                      biome_id.shape))}
             del chm

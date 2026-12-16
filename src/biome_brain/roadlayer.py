@@ -94,7 +94,7 @@ PREFAB_GUIDS = {
     "RG_Road_Forest_01":               "6C770E9E60A49C05",
     "RG_TrailDirt_01":                 "47E7068FE332800D",
     "RG_TrailGravel_01":               "98DF2267CDD17758",
-    "RG_ConcretePanelRow_01_A":        "FBD760529B765632",
+    "BB_RG_Sidewalk_01":              "B1B5B7A1C0DE00C1",
 }
 KNOWN_ROAD_PREFABS = frozenset(PREFAB_GUIDS)
 
@@ -104,7 +104,7 @@ PREFAB_SURFACE = {
     "RG_Road_Asphalt_E_03": "asphalt", "RG_Road_Cobblestone_01": "cobblestone",
     "RG_Road_Dirt_01": "dirt", "RG_Road_Dirt_02": "dirt",
     "RG_Road_Forest_01": "gravel", "RG_TrailDirt_01": "dirt",
-    "RG_TrailGravel_01": "gravel", "RG_ConcretePanelRow_01_A": "concrete",
+    "RG_TrailGravel_01": "gravel", "BB_RG_Sidewalk_01": "concrete",
 }
 
 # OSM highway -> typical width (m), surface, and the closest Atlas 2 prefab.
@@ -148,9 +148,11 @@ SURFACE_PREFAB = {"dirt": "RG_Road_Forest_01", "gravel": "RG_Road_Dirt_02",
                   "grass": "RG_Road_Dirt_01"}
 LINED_PREFAB = "RG_Road_Asphalt_E_01_DashedLine"
 # A paved foot way (`footway:paved`, townstreets.pave_walks): a row of square concrete
-# slabs with joints, the game's flat "Not-a-road" decal (it moves no ground and is no
-# road to an AI driver), at the width of a village sidewalk.
-PAVED_WALK = "RG_ConcretePanelRow_01_A"
+# slabs with joints, the game's flat "Not-a-road" decal RG_ConcretePanelRow_01_A (it
+# moves no ground and is no road to an AI driver), at the width of a village sidewalk.
+# Biome Brain's copy (enfusion/addon/Prefabs/Generators) has a darker, weathered
+# colour: in the California sun the stock slabs were the brightest thing in the street.
+PAVED_WALK = "BB_RG_Sidewalk_01"
 PAVED_WALK_M = 2.25
 MIN_WALK_M = 2.0              # (a dirt trail: MIN_TRAIL_M)
 # How wide an unpaved road of a class is (RoadWidth, m) where OSM does not say: a
@@ -252,7 +254,7 @@ def fully_qualified_road_prefab(prefab_name: str) -> str | None:
 # roads.layer, so nothing that reads roads.layer (rails, corridors, fences,
 # forests) takes them for roads, and a plugin without markings ignores them.
 MARKINGS_FILE = "road_markings.layer"
-WALK_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Decals/ConcretePanels"
+WALK_PREFAB_BASE = "Prefabs/Generators/BiomeBrain"
 LINE_PREFAB_BASE = "PrefabLibrary/DefaultLibrary/Generators/Decals/Runway"
 LINE_PREFAB_GUIDS = {                       # game resourceDatabase.rdb
     "RG_Runway_Line50_01":        "84A7EE8056C08185",   # white, SortBias 4

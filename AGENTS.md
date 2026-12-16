@@ -373,7 +373,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      tags say so (a paved `surface`, `footway=sidewalk` or `crossing`) or,
      untagged, when it runs through the commercial and retail land of
      `town_green.paved`. It is drawn with the game's concrete panel row
-     (`RG_ConcretePanelRow_01_A`, 2.25 m) on asphalt paint and ends at the
+     (`BB_RG_Sidewalk_01`, the game's `RG_ConcretePanelRow_01_A` darker, 2.25 m) on asphalt paint and ends at the
      asphalt it meets. A street without a mapped sidewalk gets none.
    - Large outlines (`town._fill_large`): an outline of 350 m2 or more that
      the usual one or two models cover less than half of is filled wing by

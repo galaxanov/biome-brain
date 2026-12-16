@@ -1,0 +1,29 @@
+MatPBRRoad {
+ Color 0.36 0.35 0.33 1
+ SurfaceProperties "{1A05231C3FD1627A}Common/Materials/Game/concrete.gamemat"
+ AlphaTest 0.2
+ BlendMode AlphaBlend
+ RoughnessScale 1.2
+ CavityFromAO 0.5
+ BCRMap "{33BE4BD79726FAB4}Assets/Decals/Concrete/ConcretePanels/Data/ConcretePanelRow_01_BCR.edds"
+ OpacityMap "{CC6814CAD0DE33D7}Assets/Decals/Concrete/ConcretePanels/Data/ConcretePanelRow_01_A.edds"
+ NormalPower 1.5
+ NMOMap "{0B66F0454E51A82A}Assets/Decals/Concrete/ConcretePanels/Data/ConcretePanelRow_01_NMO.edds"
+ GlobalMapsUVTransform MatUVTransform "{55AC5561E75CDA41}" {
+  TilingV 2
+ }
+ DetailNormalPower 1
+ DetailNormalMap "{34462EC353166D29}Assets/_SharedData/Concrete/ST_Concrete_Mid_01_NMO.edds"
+ DetailNormalMapUVTransform MatUVTransform "{5502BCF1CB6C60F0}" {
+  TilingU 4
+  TilingV 4
+ }
+ FadeOutDistance 0.75
+ PuddleHeightMap "{73AB4FAFA45F4AA0}Assets/Decals/Concrete/ConcretePanels/Data/ConcretePanelRow_01_H.edds"
+ PuddleNoiseMap "{F4BF2FE292D334B3}Assets/_SharedData/DetailMask/ST_Concrete_01_Mask1.edds"
+ PuddleNoiseMapSize 50
+ PuddleWaterAccum 1.8
+ NumVersions "4"
+ RoadEndingMaterial "{B05C431E80AF675F}Assets/Decals/Concrete/ConcretePanels/Data/ConcretePanelRow_01_A_End.emat"
+ EndPieceAttachment "Rotate by 180 degrees"
+}

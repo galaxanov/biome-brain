@@ -26,55 +26,55 @@ prefab,easting,northing,height,yaw,scale,note
 {03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596356.5,4046068.5,ground,170.7,0.78,street tree (16 m on the lidar)
 {03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596539.5,4046061.4,ground,6.9,0.78,median tree
 {03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596437.5,4046071.5,ground,274.7,0.75,street tree (15 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596259.5,4046082.5,ground,151.4,1.12,street tree (14 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596259.5,4046082.5,ground,151.4,0.78,street tree (14 m on the lidar)
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596605.5,4046073.5,ground,146.6,0.76,street tree (14 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596328.5,4046071.5,ground,149.8,1.12,street tree (14 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596328.5,4046071.5,ground,149.8,0.78,street tree (14 m on the lidar)
 {A55D677BBD929F25}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2sw.et,596222.5,4046066.5,ground,112.6,1.07,street tree (14 m on the lidar)
 {03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596614.5,4046061.5,ground,299.3,0.7,median tree
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596477.5,4046060.5,ground,323.2,1.23,median tree
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596590.5,4046073.5,ground,40.6,0.68,street tree (13 m on the lidar)
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596506.5,4046071.5,ground,118.9,0.68,street tree (13 m on the lidar)
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596520.5,4046071.5,ground,319.4,0.68,street tree (13 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596327.42,4046067.23,ground,91.9,1,street tree (13 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596308.5,4046070.5,ground,171.6,0.96,street tree (12 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596212.5,4046069.5,ground,80,0.96,street tree (12 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596635.5,4046062.28,ground,19.6,0.96,median tree
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596327.42,4046067.23,ground,91.9,0.70,street tree (13 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596308.5,4046070.5,ground,171.6,0.67,street tree (12 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596212.5,4046069.5,ground,80,0.67,street tree (12 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596635.5,4046062.28,ground,19.6,0.67,median tree
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596547.5,4046072.5,ground,335.1,0.63,street tree (12 m on the lidar)
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596613.5,4046072.5,ground,354,0.63,street tree (12 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596266.5,4046056.5,ground,122.7,0.88,median tree
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596530.5,4046049.5,ground,83.5,0.88,street tree (12 m on the lidar)
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596484.5,4046039.5,ground,68.3,0.88,street tree (12 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596266.5,4046056.5,ground,122.7,0.61,median tree
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596530.5,4046049.5,ground,83.5,0.61,street tree (12 m on the lidar)
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596484.5,4046039.5,ground,68.3,0.61,street tree (12 m on the lidar)
 {F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596468.5,4046071.5,ground,66.3,0.58,street tree (11 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596344.5,4046057.52,ground,233.2,1.1,median tree
-{9CDF9E9D437FE226}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et,596623.5,4046050.5,ground,325.8,0.85,street tree (11 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596296.5,4046044.5,ground,103.8,1.1,street tree (11 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596498.5,4046040.5,ground,191.7,1.1,street tree (11 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596174.77,4046063.32,ground,334.5,1.05,street tree (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596352.5,4046047.5,ground,255,1.05,street tree (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596233.46,4046083.53,ground,51.2,1,street tree (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596310.5,4046057.5,ground,204.5,1,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596554.5,4046050.5,ground,185.5,1,street tree (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596372.5,4046047.5,ground,358.5,1,street tree (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596611.49,4046047.26,ground,164.2,1,street tree (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596393.5,4046058.42,ground,290.3,0.9,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596578.5,4046049.5,ground,341.4,0.9,street tree (9 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596561.5,4046040.5,ground,247.2,0.9,street tree (9 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596374.5,4046069.5,ground,103.9,0.85,street tree (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596387.5,4046069.5,ground,6.8,0.85,street tree (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596273.5,4046045.5,ground,34,0.8,street tree (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596637.5,4046044.5,ground,197.5,0.8,street tree (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596291.5,4046069.5,ground,319.8,0.75,street tree (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596586.5,4046060.63,ground,328.6,0.75,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596360.5,4046046.5,ground,138.6,0.75,street tree (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596551.5,4046060.5,ground,85.9,0.7,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596578.5,4046060.53,ground,94.3,0.7,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596296.5,4046057.5,ground,182.5,0.7,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596353.5,4046057.7,ground,166.2,0.7,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596280.5,4046056.5,ground,55.5,0.7,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596421.5,4046046.5,ground,184.8,0.7,street tree (7 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596509.5,4046059.98,ground,103.9,0.6,median tree
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596209.52,4046082.89,ground,284.2,0.55,street tree (6 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596260.5,4046038.5,ground,213.8,0.55,street tree (6 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596344.5,4046057.52,ground,233.2,1.17,median tree
+{F89B942712FD22D6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_2s.et,596623.5,4046050.5,ground,325.8,0.59,street tree (11 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596296.5,4046044.5,ground,103.8,1.17,street tree (11 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596498.5,4046040.5,ground,191.7,1.17,street tree (11 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596174.77,4046063.32,ground,334.5,1.12,street tree (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596352.5,4046047.5,ground,255,1.12,street tree (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596233.46,4046083.53,ground,51.2,1.06,street tree (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596310.5,4046057.5,ground,204.5,1.06,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596554.5,4046050.5,ground,185.5,1.06,street tree (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596372.5,4046047.5,ground,358.5,1.06,street tree (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596611.49,4046047.26,ground,164.2,1.06,street tree (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596393.5,4046058.42,ground,290.3,0.96,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596578.5,4046049.5,ground,341.4,0.96,street tree (9 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596561.5,4046040.5,ground,247.2,0.96,street tree (9 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596374.5,4046069.5,ground,103.9,0.90,street tree (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596387.5,4046069.5,ground,6.8,0.90,street tree (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596273.5,4046045.5,ground,34,0.85,street tree (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596637.5,4046044.5,ground,197.5,0.85,street tree (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596291.5,4046069.5,ground,319.8,0.80,street tree (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596586.5,4046060.63,ground,328.6,0.80,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596360.5,4046046.5,ground,138.6,0.80,street tree (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596551.5,4046060.5,ground,85.9,0.74,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596578.5,4046060.53,ground,94.3,0.74,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596296.5,4046057.5,ground,182.5,0.74,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596353.5,4046057.7,ground,166.2,0.74,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596280.5,4046056.5,ground,55.5,0.74,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596421.5,4046046.5,ground,184.8,0.74,street tree (7 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596509.5,4046059.98,ground,103.9,0.64,median tree
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596209.52,4046082.89,ground,284.2,0.58,street tree (6 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596260.5,4046038.5,ground,213.8,0.58,street tree (6 m on the lidar)
 {905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596270,4046058.0,ground,345.1,0.73,low planting in the median
 {81EE8FAE7539DAA1}Prefabs/Vegetation/Bush/b_juniperus_communis_0.et,596271.9,4046055.1,ground,15.9,0.78,low planting in the median
 {D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596273.8,4046058.23,ground,203.3,0.88,low planting in the median

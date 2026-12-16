@@ -180,11 +180,11 @@ def hedge_ground(hoff: str, area, hedges, town, models=None) -> int:
 #   Coast live oak (a dense, dark, rounded evergreen crown about as wide as
 #   tall, often low and spreading) is small-leaved lime (t_tilia_cordata_3s,
 #   rounded and dense) and hornbeam (t_carpinus_betulus_2s/3s, the plugin's
-#   oak stand-in in the forests) when tall, rowan in its spreading form
-#   (t_sorbus_aucuparia_2sw/3sw) when low; the white-barked birch is left out.
+#   oak stand-in in the forests) when tall, plum (t_prunus_domestica_2s, a
+#   dense round crown) when low. No rowan: its red berries are the first thing
+#   seen in a street, and Carmel has none. No white-barked birch either.
 #   Small garden trees (blackwood acacia, Victorian box, bay, fruit trees):
-#   plum, apple and rowan (t_prunus_domestica_2s, t_malus_domestica_2s,
-#   t_sorbus_aucuparia_2s).
+#   plum and apple (t_prunus_domestica_2s, t_malus_domestica_2s).
 # --------------------------------------------------------------------------- #
 _T = "Prefabs/Vegetation/Tree/"
 TREE_MODELS = {
@@ -201,8 +201,7 @@ TREE_MODELS = {
         ("{B170D4F4057DFD3F}" + _T + "t_pinus_sylvestris/T_Pinus_sylvestris_02_Hero_3s.et", 23.3, 24.0),
     ],
     "oak": [
-        ("{68D7D9054EA28A52}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et", 10.2, 8.4),
-        ("{9CDF9E9D437FE226}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et", 13.7, 12.4),
+        ("{CEFEBF266E7040A9}" + _T + "t_prunus_domestica/t_prunus_domestica_2s.et", 9.6, 9.0),
         ("{F89B942712FD22D6}" + _T + "t_carpinus_betulus/t_carpinus_betulus_2s.et", 19.7, 12.5),
         ("{8F91FCAFE65FCDA6}" + _T + "t_carpinus_betulus/t_carpinus_betulus_3s.et", 28.2, 20.8),
         ("{C46F2709EDF643D4}" + _T + "t_tilia_cordata/t_tilia_cordata_3s.et", 31.5, 22.3),
@@ -210,7 +209,6 @@ TREE_MODELS = {
     "small": [
         ("{CEFEBF266E7040A9}" + _T + "t_prunus_domestica/t_prunus_domestica_2s.et", 9.6, 9.0),
         ("{1C6F9AD2669C17F9}" + _T + "t_malus_domestica/t_malus_domestica_2s.et", 7.3, 6.5),
-        ("{AA557A5ECB3DF0B1}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_2s.et", 6.4, 4.4),
     ],
 }
 # The biggest cypress model (24 m wide) only for crowns this tall, and rarely.
@@ -494,6 +492,37 @@ def paved_mask(spec: dict | None, area) -> np.ndarray | None:
                                        dtype="uint8").astype(bool)
 
 
+LAWN_PARK_MAX_M2 = 10_000.0    # a town square or a pocket park; bigger ones are woods and beach
+LAWN_RING_M = 25.0             # town round it: this much of a ring this wide is town
+LAWN_IN_TOWN = 0.5             # (the middle of a square is farther from a house than TOWN_REACH_M)
+
+
+def lawn_parks(spec: dict | None, area, town) -> np.ndarray | None:
+    """The small parks of the town (OpenStreetMap leisure=park, at most
+    LAWN_PARK_MAX_M2) on the terrain grid: mown lawn, whatever wild grass the
+    land cover says. None without a file or a park."""
+    if not spec:
+        return None
+    import rasterio.features
+    from scipy import ndimage
+    out = None
+    for _name, g in _read_vectors(spec, area.crs, ["leisure"]):
+        if "leisure" not in g:
+            continue
+        for geom in g.geometry[(g["leisure"] == "park").to_numpy()]:
+            if geom is None or geom.geom_type not in ("Polygon", "MultiPolygon") \
+                    or geom.area > LAWN_PARK_MAX_M2:
+                continue
+            m = rasterio.features.rasterize([(geom, 1)], out_shape=area.shape,
+                                            transform=area.transform, dtype="uint8").astype(bool)
+            if not m.any():
+                continue
+            ring = (ndimage.distance_transform_edt(~m, sampling=area.cell_m) <= LAWN_RING_M) & ~m
+            if town[ring].mean() >= LAWN_IN_TOWN:
+                out = m if out is None else out | m
+    return out
+
+
 def no_tree_shapes(cfg: dict | None, area) -> list:
     """Swimming pools and sports pitches (OpenStreetMap leisure=swimming_pool
     and pitch polygons of the town_green.paved file) in local metres: no tree,
@@ -544,11 +573,13 @@ def satellite_brightness(bundle: str, shape) -> np.ndarray | None:
 
 
 def town_ground(town, *, buildings=None, chm=None, ndvi=None, paved=None,
-                bright=None, cell_m: float = 2.0) -> dict:
+                bright=None, cell_m: float = 2.0, lawn=None) -> dict:
     """The town's ground as {surface name: bool grid} (TOWN_SURFACES), for
     the cells of `town`; each town cell is in exactly one. `chm` is the lidar
     height on the grid (max per cell), `ndvi` the satellite's, `bright` the
-    satellite map's brightness (satellite_brightness)."""
+    satellite map's brightness (satellite_brightness), `lawn` the mown parks
+    (lawn_parks): lawn also under their trees and where a shopping quarter's
+    polygon lies over them."""
     from scipy import ndimage
     shape = town.shape
     nd = np.full(shape, np.nan, "float32") if ndvi is None else np.asarray(ndvi, "float32")
@@ -568,6 +599,8 @@ def town_ground(town, *, buildings=None, chm=None, ndvi=None, paved=None,
         out[name] = out.get(name, np.zeros(shape, bool)) | m
 
     take(TOWN_SURFACES["building"], bld)
+    if lawn is not None:
+        take(TOWN_SURFACES["green"], lawn)
     # paved: all of it but the planted beds and lawns open to the sky
     take(TOWN_SURFACES["paved"], pav & ~shrub & ~(green & ~canopy))
     take(TOWN_SURFACES["canopy"], canopy)

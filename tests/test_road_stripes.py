@@ -226,6 +226,10 @@ def test_every_generator_named_is_a_stock_resource():
     for name in roadlayer.PREFAB_GUIDS:
         fq = roadlayer.fully_qualified_road_prefab(name)
         guid, path = fq[1:17], fq[18:]
+        if "/BiomeBrain/" in path:             # our own: the addon's .meta holds the GUID
+            meta = os.path.join(HERE, "..", "enfusion", "addon", path + ".meta")
+            assert f'Name "{{{guid}}}{path}"' in open(meta, encoding="utf-8").read(), name
+            continue
         assert stock.get(path) == guid, name
     for name in roadlayer.LINE_PAINT.values():
         fq = roadlayer.fully_qualified_line_prefab(name)

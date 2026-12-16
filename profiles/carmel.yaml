@@ -371,7 +371,7 @@ output:
   # the frozen 2026-12-14 snapshot (no golden-grass clutter in town). It is cut
   # out of every forest area (CALVEG maps pine and oak forest over whole
   # blocks of houses): each lidar crown top in town is a lone tree instead,
-  # a stock Scots pine, weathered pine (cypress), hornbeam, lime or rowan
+  # a stock Scots pine, weathered pine (cypress), hornbeam, lime or plum
   # (oak) or a fruit tree by its height, the CALVEG type and the sea; tall
   # canopy more than 9 m from any top gets one more (9 m apart). Every green
   # lidar shrub of 0.5-3 m gets a stock bush, hedges closer along the county
@@ -389,3 +389,6 @@ output:
   surface_materials:
     asphalt: "{37DC7E40C529A95A}Terrains/Common/Surfaces/Asphalt_01.emat"
     gravel: "{CAA63A8DBAC784B8}Terrains/Common/Surfaces/Gravel_01.emat"
+    # under the streets: Dirt_01 without its loose stones and relief, which
+    # showed as pale specks through the asphalt
+    road_bed: "{B1B5B7A1C0DE00C3}Terrains/BiomeBrain/BB_RoadBed_01.emat"

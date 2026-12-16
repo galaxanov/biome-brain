@@ -27,9 +27,9 @@ prefab,easting,northing,height,yaw,scale,note
 {33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596690,4044692,ground,112.8,1,courtyard bench facing the fountain
 {33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596715,4044692,ground,235.6,1,courtyard bench facing the fountain
 {33C0565C5FE1ED74}Prefabs/Props/Civilian/BenchStreet/BenchStreet_02.et,596697,4044676,ground,41.8,1,courtyard bench facing the fountain
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596665.5,4044668,ground,235.5,0.9,courtyard tree seen on the satellite (9 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596683,4044653,ground,282.4,1,courtyard tree seen on the satellite (10 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596718,4044665,ground,344.9,0.7,courtyard tree seen on the satellite (7 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596665.5,4044668,ground,235.5,0.96,courtyard tree seen on the satellite (9 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596683,4044653,ground,282.4,1.06,courtyard tree seen on the satellite (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596718,4044665,ground,344.9,0.74,courtyard tree seen on the satellite (7 m on the lidar)
 {905290F53779597F}Prefabs/Vegetation/Bush/Betula_Nana/b_betula_nana_1.et,596707.63,4044706.45,ground,19.7,1.11,courtyard garden shrub
 {D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596680.53,4044699.92,ground,11.2,0.92,courtyard garden shrub
 {D9DF1D13919F19A0}Prefabs/Vegetation/Bush/b_rosa_canina_0s.et,596650.59,4044692.18,ground,240,1.06,courtyard garden shrub
@@ -55,22 +55,22 @@ prefab,easting,northing,height,yaw,scale,note
 {935A7079755D467F}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_white.et,596678.4,4044724.0,ground,153.5,1,flowers at the forecourt
 {06ABA7878E8CC278}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_red.et,596681.6,4044725.5,ground,153.5,1,flowers at the forecourt
 {E660190EC6E26D0D}Prefabs/Props/Decorations/Flowerpots/FlowerpotStreet_01/FlowerpotStreet_01_rect_long_begonia_pink.et,596684.8,4044727.0,ground,153.5,1,flowers at the forecourt
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596791.5,4044774.5,ground,93.6,0.85,tree the map had lost by the road (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596797.5,4044767.5,ground,103.4,0.85,tree the map had lost by the road (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596667.5,4044765.5,ground,86.4,0.55,tree the map had lost by the road (6 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596791.5,4044774.5,ground,93.6,0.90,tree the map had lost by the road (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596797.5,4044767.5,ground,103.4,0.90,tree the map had lost by the road (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596667.5,4044765.5,ground,86.4,0.58,tree the map had lost by the road (6 m on the lidar)
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596751.5,4044762.5,ground,37.2,1.05,tree the map had lost by the road (12 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596784.5,4044762.5,ground,193.6,0.75,tree the map had lost by the road (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596789.5,4044758.5,ground,338.7,0.9,tree the map had lost by the road (9 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596784.5,4044762.5,ground,193.6,0.80,tree the map had lost by the road (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596789.5,4044758.5,ground,338.7,0.96,tree the map had lost by the road (9 m on the lidar)
 {03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596769.5,4044756.5,ground,144.5,0.7,tree the map had lost by the road (14 m on the lidar)
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596758.5,4044751.5,ground,252.2,1.05,tree the map had lost by the road (12 m on the lidar)
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596762.5,4044747.5,ground,250.7,1.14,tree the map had lost by the road (12 m on the lidar)
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596775.5,4044743.5,ground,330.8,1.05,tree the map had lost by the road (12 m on the lidar)
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596769.5,4044739.5,ground,239,1.09,tree the map had lost by the road (12 m on the lidar)
 {03B4D5AAD4B9D8AA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_3s.et,596786.5,4044738.5,ground,3.3,0.7,tree the map had lost by the road (14 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596795.5,4044738.5,ground,43.2,1.05,tree the map had lost by the road (10 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596795.5,4044738.5,ground,43.2,1.12,tree the map had lost by the road (10 m on the lidar)
 {74BEBD22201B37DA}Prefabs/Vegetation/Tree/t_pinus_sylvestris/t_pinus_sylvestris_2s.et,596778.5,4044732.5,ground,311.4,1.09,tree the map had lost by the road (12 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596654.66,4044726.47,ground,338.2,0.55,tree the map had lost by the road (6 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596677.37,4044722.61,ground,169.5,0.65,tree the map had lost by the road (6 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596603.5,4044681.5,ground,233.3,0.8,tree the map had lost by the road (8 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596600.5,4044629.5,ground,81.7,0.7,tree the map had lost by the road (7 m on the lidar)
-{68D7D9054EA28A52}Prefabs/Vegetation/Tree/t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et,596683.5,4044615.5,ground,171,0.75,tree the map had lost by the road (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596654.66,4044726.47,ground,338.2,0.58,tree the map had lost by the road (6 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596677.37,4044722.61,ground,169.5,0.69,tree the map had lost by the road (6 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596603.5,4044681.5,ground,233.3,0.85,tree the map had lost by the road (8 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596600.5,4044629.5,ground,81.7,0.74,tree the map had lost by the road (7 m on the lidar)
+{CEFEBF266E7040A9}Prefabs/Vegetation/Tree/t_prunus_domestica/t_prunus_domestica_2s.et,596683.5,4044615.5,ground,171,0.80,tree the map had lost by the road (8 m on the lidar)

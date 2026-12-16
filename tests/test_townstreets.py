@@ -165,8 +165,8 @@ def test_a_paved_walk_is_drawn_as_concrete_slabs(tmp_path):
     rep = RL.write_roads_layer(roads, area, np.zeros(area.shape, "float32"), path)
     heads = [h for h, _p in RL._layer_splines(path)]
     assert len(heads) == 2 and rep["counts"]["trails"] == 2
-    assert "prefab: RG_ConcretePanelRow_01_A | width: 2.25 | fq: {FBD760529B765632}" \
-           "PrefabLibrary/DefaultLibrary/Generators/Decals/ConcretePanels/" in heads[0]
+    assert "prefab: BB_RG_Sidewalk_01 | width: 2.25 | fq: {B1B5B7A1C0DE00C1}" \
+           "Prefabs/Generators/BiomeBrain/" in heads[0]
     assert "RG_TrailDirt_01" in heads[1]
     assert TS.is_paved_walk("footway:paved") and not TS.is_paved_walk("residential:paved")
 
