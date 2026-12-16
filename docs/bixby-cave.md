@@ -99,6 +99,10 @@ After a change to `timber.py`: `blender -b --python assets/bixby/build_footbridg
 --fbx enfusion/models/Assets/Structures/BiomeBrain/Footbridge_01`, then
 `python assets/bixby/write_cave.py`, and the sizes it prints into `prefab_sizes.MEASURED`.
 
+The cave's `.fbx` ships the same way since 16 December 2026 (`BB_SeaCave_01`, without
+the thin blade that stood on the right foot of its cliff): after a change to
+`build_cave.py` copy the new one to `enfusion/models/Assets/Rocks/BiomeBrain/BixbyCave_01`.
+
 ## Workbench, in order (the cave and the rocks)
 
 Not done yet.

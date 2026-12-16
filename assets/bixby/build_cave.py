@@ -222,9 +222,13 @@ def cave_mesh():
         soft[1:-1] = (soft[:-2] + 2 * soft[1:-1] + soft[2:]) / 4
         soft = np.moveaxis(soft, 0, k % 3)
     up = np.clip((z - 2.6) / 1.0, 0, 1) * np.clip((room - 0.25) / 0.5, 0, 1)
+    # and lower down beside the mouth: a thin blade stood on the right foot of the cliff
+    up = np.maximum(up, np.clip((z - 0.7) / 0.6, 0, 1) * np.clip((room - 1.3) / 0.8, 0, 1))
     solid = np.where(up > 0, np.maximum(solid, soft - FLAKE - 3 * (1 - up)), solid)
     # (never below the ground it hides)
-    solid = np.minimum(solid, np.where(m[..., None] > 0.6, (z - t[..., None] - 0.12) / slope[..., None], 9) + 9 * (up <= 0))
+    solid = np.minimum(solid, np.where(m[..., None] > 0.6, (z - t[..., None] - 0.12) / slope[..., None], 9) + 4 * (1 - up))
+    solid = np.maximum(solid, -(room + r - 0.30))         # and never into the cave or the way out
+    solid = np.maximum(solid, -(way + 0.8 * r - 0.15))
     solid = np.maximum(solid, FOOT - z)
     v, f = mesh_of(solid, lo, STEP)
     # drop what nobody can see: under ground the notch leaves alone, and under the floor
