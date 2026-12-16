@@ -1,0 +1,20 @@
+MatPBRTreeCrown : "{43AE18CB72CB7084}Assets/Vegetation/_Data/crown_base.emat" {
+ CastShadow 1
+ ReceiveShadow 1
+ SpecularMul 0.5
+ DielectricReflectance 0.02
+ GlobalAOPower 0.65
+ BCRMap "{B1B5B7A1C0DE0649}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Leaf_01_BCR.edds"
+ OpacityMap "{B1B5B7A1C0DE064B}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Leaf_01_A.edds"
+ NTCMap "{B1B5B7A1C0DE064A}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Leaf_01_NTC.edds"
+ NormalPower 1.5
+ WindSmoothness 1
+ WindLocalBranchLength 0.1
+ WindObjectScale 0.8
+ FadeFaces 0.3
+ ThicknessScale 0.7
+ SSSIndirectionIntensity 0.9
+ SSSBackScattering 0.05
+ SSSColor 0.471 0.471 0.471 1
+ SSSColorMultiply 1
+}

@@ -106,31 +106,79 @@ def tube(mesh, path, radius, sides, mat, wind, tile=(1.0, 1.0), shape=None, arou
 def card(mesh, root, axis, side, length, width, cell, mat, wind, normal, segs=2, fold=.26, droop=0.0, half=False):
     """A leaf card: a strip along `axis`, folded down along its middle rib by
     `fold` (radians) and bent down by `droop` (radians at the tip).
-    cell: (u0, v0, u1, v1), the stem at u0. normal(point) gives the shading."""
+    cell: (u0, v0, u1, v1), the stem at u0, or an outline from pack.py, which cuts
+    the card to its leaves. normal(point) gives the shading."""
     axis, side = unit(axis), unit(side)
-    up = unit(np.cross(side, axis)) * -1
+    up = unit(np.cross(axis, side))
     if up[2] < 0:
         up = -up
-    u0, v0, u1, v1 = cell
+    if isinstance(cell, dict):
+        u0, v0, u1, v1 = cell["uv"]
+        t, down, over = cell["t"], cell["down"], cell["up"]
+    else:
+        (u0, v0, u1, v1), t, down, over = cell, [i / segs for i in range(segs + 1)], [.5] * (segs + 1), [.5] * (segs + 1)
+    if isinstance(cell, dict) and segs == 1:  # one piece: straight edges round the whole outline
+        def cover(e):
+            m = max(e[0], (e[1] - e[2] * t[1]) / (1 - t[1]) if t[1] < 1 else 0)
+            return [m, e[2]] if m < .5 else [.5, max(e[2], (e[1] - .5 * (1 - t[1])) / t[1])]
+        t, down, over = [0.0, 1.0], cover(down), cover(over)
     pts, uvs, faces, w = [], [], [], []
     cols = (-1, 1) if half else (-1, 0, 1)
-    c, d = np.asarray(root, float), axis
-    for i in range(segs + 1):
+    c, was = np.asarray(root, float), 0.0
+    for i, q0 in enumerate(t):
         if i:
-            a = droop * (i - .5) / segs
+            a = droop * (was + q0) / 2
             d = unit(axis * math.cos(a) + np.array((0, 0, -1.0)) * math.sin(a))
-            c = c + d * length / segs
+            c = c + d * length * (q0 - was)
+            was = q0
         for q in cols:
-            drop = abs(q) * width / 2 * math.sin(fold)
-            pts.append(c + side * q * width / 2 * math.cos(fold) - up * drop)
-            uvs.append((u0 + (u1 - u0) * i / segs, v0 + (v1 - v0) * (q + 1) / 2))
-            w.append(wind(i / segs) if callable(wind) else wind)
+            e = {-1: -down[i], 0: 0.0, 1: over[i]}[q]
+            pts.append(c + side * e * width * math.cos(fold) - up * abs(e) * width * math.sin(fold))
+            uvs.append((u0 + (u1 - u0) * q0, v0 + (v1 - v0) * (.5 + e)))
+            w.append(wind(q0) if callable(wind) else wind)
     k = len(cols)
-    for i in range(segs):
+    for i in range(len(t) - 1):
         for q in range(k - 1):
             a = i * k + q
             faces += [(a, a + k, a + k + 1), (a, a + k + 1, a + 1)]
-    mesh.add(pts, [unit(normal(p)) for p in pts], faces, uvs, mat, w)
+    nor = [unit(normal(p)) for p in pts]
+    a, b, c0 = (np.array(pts[i]) for i in faces[0])
+    if np.dot(np.cross(b - a, c0 - a), np.sum(nor, axis=0)) < 0:     # the front is the lit side
+        faces = [f[::-1] for f in faces]
+    mesh.add(pts, nor, faces, uvs, mat, w)
+
+
+def frond(mesh, path, side, width, cell, mat, wind, normal, fold=.3):
+    """A long leaf that follows `path`, folded in a shallow V along its stalk and cut
+    to the leaf's own width."""
+    p = np.asarray(path, float)
+    n = len(p) - 1
+    run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    run = run / run[-1]
+    half, (u0, v0, u1, v1) = np.array(cell["half"]), cell["uv"]
+    x = (np.arange(len(half)) + .5) / len(half)
+    t, _ = frames(p)
+    pts, uvs, w = [], [], []
+    for i in range(n + 1):
+        near = (x >= run[max(i - 1, 0)]) & (x <= run[min(i + 1, n)])
+        e = float(np.mean(np.sort(half[near])[-max(1, near.sum() // 2):])) if 0 < i < n else (.10 if i == 0 else .06)
+        s = unit(side - t[i] * np.dot(side, t[i]))
+        up = np.cross(s, t[i])
+        up = up if up[2] >= 0 or abs(up[2]) < .05 else -up
+        for q in (-1, 0, 1):
+            pts.append(p[i] + s * q * e * width * math.cos(fold) + up * abs(q) * e * width * math.sin(fold))
+            uvs.append((u0 + (u1 - u0) * run[i], v0 + (v1 - v0) * (.5 + q * e)))
+            w.append(wind(run[i]))
+    nor = [unit(normal(q)) for q in pts]
+    faces = []
+    for i in range(n):
+        for q in (0, 1):
+            a = i * 3 + q
+            faces += [(a, a + 3, a + 4), (a, a + 4, a + 1)]
+    a, b, c = (np.array(pts[i]) for i in faces[len(faces) // 2])
+    if np.dot(np.cross(b - a, c - a), nor[len(nor) // 2]) < 0:
+        faces = [f[::-1] for f in faces]
+    mesh.add(pts, nor, faces, uvs, mat, w)
 
 
 # --- Blender --------------------------------------------------------------- #

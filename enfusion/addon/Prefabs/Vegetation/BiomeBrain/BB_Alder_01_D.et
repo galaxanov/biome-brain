@@ -1,0 +1,22 @@
+Tree : "{8146D5DE15931232}Prefabs/Vegetation/Tree/Tree_Leafy_Base.et" {
+ ID "B1B5B7A1C0DE0666"
+ components {
+  MeshObject "{66A2B262FF2447EF}" {
+   Object "{B1B5B7A1C0DE0656}Assets/Vegetation/BiomeBrain/Alder_01/BB_Alder_01_D.xob"
+   LODFactors {
+    350 30 6 8 1
+   }
+  }
+  RigidBody "{66A2B262FB4A3A28}" {
+   ResponseIndex "Normal"
+   ModelGeometry 1
+   Static 1
+  }
+ }
+ MaxHealth 1000000
+ DamageThreshold 100000
+ FirstDestructionPhase SCR_BaseDestructionPhase "{5EA30A303A8696D4}" {
+  m_sPhaseModel "{B1B5B7A1C0DE0656}Assets/Vegetation/BiomeBrain/Alder_01/BB_Alder_01_D.xob"
+ }
+ m_iFoliageHeight 11
+}
