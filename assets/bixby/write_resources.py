@@ -62,10 +62,10 @@ def plain(color, tex, extra="", rough=1.2):
 # game's own concrete (its bridge 0.06, its walls 0.09 to 0.12): these come to about 0.10.
 # The deck takes the tints of the stock road (Road_Asphalt_E_01) and of its painted lines.
 MATERIALS = {
-    "BB_Bixby_Concrete_01": ("B1B5B7A1C0DE0001", streaked("0.3 0.265 0.213", "0.13 0.105 0.078", 0.65)),
+    "BB_Bixby_Concrete_01": ("B1B5B7A1C0DE0001", streaked("0.29 0.263 0.225", "0.12 0.105 0.085", 0.65)),
     "BB_Bixby_Concrete_Weathered_01": ("B1B5B7A1C0DE0002",
-                                       streaked("0.28 0.24 0.187", "0.11 0.09 0.07", 0.7)),
-    "BB_Bixby_Rail_Far_01": ("B1B5B7A1C0DE0003", plain("0.24 0.213 0.172", WOOD, f" NMOMap {WOOD_N}\n")),
+                                       streaked("0.265 0.24 0.205", "0.1 0.088 0.07", 0.7)),
+    "BB_Bixby_Rail_Far_01": ("B1B5B7A1C0DE0003", plain("0.235 0.213 0.182", WOOD, f" NMOMap {WOOD_N}\n")),
     "BB_Bixby_Asphalt_01": ("B1B5B7A1C0DE0004", plain(
         "0.753 0.753 0.753", f'"{{BD1F5882DBFD56B5}}{ROADS}BCR.edds"',
         f' NMOMap "{{85C7E310028A042B}}{ROADS}NMO.edds"\n DielectricReflectance 0.035\n CavityFromAO 1\n', 1.05)),

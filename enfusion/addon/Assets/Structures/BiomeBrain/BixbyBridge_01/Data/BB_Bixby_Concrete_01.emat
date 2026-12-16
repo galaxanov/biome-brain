@@ -1,5 +1,5 @@
 MatPBR2Layers {
- Color 0.3 0.265 0.213 1
+ Color 0.29 0.263 0.225 1
  RoughnessScale 1.2
  MetalnessScale 0
  BCRMap "{A2A79511EE59A8AD}Assets/_SharedData/Concrete/ST_Concrete_Wood_01_BCR.edds"
@@ -10,7 +10,7 @@ MatPBR2Layers {
   TilingV 0.23
  }
  MaskScale 0.65
- Color2 0.13 0.105 0.078 1
+ Color2 0.12 0.105 0.085 1
  RoughnessScale2 1.5
  MetalnessScale2 0
  BCRMap2 "{029A84113517FD09}Assets/_SharedData/Concrete/ST_Concrete_Clean_01_BCR.edds"

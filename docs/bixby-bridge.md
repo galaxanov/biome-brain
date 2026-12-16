@@ -74,6 +74,13 @@ Sizes: South 0.48 MB, Arch 1.07 MB, North 0.88 MB.
 A colour change needs no import: edit `write_resources.py`, run it and copy the
 `Data` folder into the addon.
 
+How bright: a tint (`Color`) multiplies the texture's own colour in linear light.
+Keep the product near the game's own materials: concrete 0.05 to 0.13 (its bridge
+0.06, its walls 0.09 to 0.12; ours about 0.10), weathered wood 0.08 to 0.15. A tint
+over 1 is nearly always wrong. The deck has the tint, roughness and reflectance of the
+stock road, its lines those of the stock painted lines. `tests/test_own_colours.py`
+holds these limits.
+
 ## Seen in the game
 
 2.5 km window, 2 m cells, 15 December 2026.
