@@ -1,7 +1,9 @@
 MatPBRBasic {
- Color 1 1 1 1
- RoughnessScale 1.2
+ Color 0.753 0.753 0.753 1
+ RoughnessScale 1.05
  MetalnessScale 0
  BCRMap "{BD1F5882DBFD56B5}Assets/Structures/Infrastructure/Roads/Data/Road_Asphalt_E_01_BCR.edds"
  NMOMap "{85C7E310028A042B}Assets/Structures/Infrastructure/Roads/Data/Road_Asphalt_E_01_NMO.edds"
+ DielectricReflectance 0.035
+ CavityFromAO 1
 }

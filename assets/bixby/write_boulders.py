@@ -5,8 +5,9 @@ granite beach stones with a tan material of ours. No new model, no new texture.
 
 Each material inherits the stone's own (its masks and normal maps) and changes the
 two layers: the lighter granite (Granite_04) in place of Granite_01, and the tints.
-A tint is the wanted colour (linear 0.22 0.17 0.11, the pale tan of Street View's
-boulders in the sun) over the texture's own mean. The names a prefab gives the
+A tint is the wanted colour (linear 0.14 0.11 0.075) over the texture's own mean.
+The hue is the pale tan of Street View's boulders; the colour a photo shows in the
+sun (0.22 0.17 0.11) holds the light too and was about twice the stock granite. The names a prefab gives the
 materials' places are the ones in the model file, as the game's own
 Granite_ForestStone prefabs do it; the far model has a place of its own.
 """
@@ -15,7 +16,7 @@ from write_resources import meta, write
 STOCK = "Assets/Rocks/Granite/"
 OUT = "Assets/Rocks/BiomeBrain/TanBoulder_01/Data/"
 PREFABS = "Prefabs/Rocks/BiomeBrain/ShoreRocks/"     # this folder is seated like the stock rocks (kind_of, BB_Seat.c)
-TAN, PATCH, FAR = "1.37 1.08 0.74 1", "1.35 1.05 0.74 1", "1.5 1.2 0.87 1"
+TAN, PATCH, FAR = "0.89 0.7 0.5 1", "0.88 0.69 0.5 1", "0.98 0.78 0.59 1"
 LIGHT = ("{808840ED6C676545}" + STOCK + "Data/Granite_04_BCR.edds", "{B850FB7FB51037DB}" + STOCK + "Data/Granite_04_NMO.edds")
 # number: (model, its material, the layer Granite_01 is on)
 STONES = {1: ("DD9FEDF7D114F139", "23C89B1E4EA55A31", ""), 2: ("4481546ECCF3C0A9", "7D20B25DF128D43E", ""),

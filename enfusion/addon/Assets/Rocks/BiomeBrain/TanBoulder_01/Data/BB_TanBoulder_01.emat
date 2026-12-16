@@ -1,6 +1,6 @@
 MatPBR2Layers : "{23C89B1E4EA55A31}Assets/Rocks/Granite/Data/GraniteBeachStone_01.emat" {
- Color 1.37 1.08 0.74 1
+ Color 0.89 0.7 0.5 1
  BCRMap "{808840ED6C676545}Assets/Rocks/Granite/Data/Granite_04_BCR.edds"
  NMOMap "{B850FB7FB51037DB}Assets/Rocks/Granite/Data/Granite_04_NMO.edds"
- Color2 1.35 1.05 0.74 1
+ Color2 0.88 0.69 0.5 1
 }
