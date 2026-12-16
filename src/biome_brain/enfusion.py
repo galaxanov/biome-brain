@@ -1109,9 +1109,10 @@ FOREST_TREES_PER_HA = 500.0
 # redwood 215, mixed 470, deciduous 444, coniferous 889, riparian 601. The
 # redwood generator keeps 5 m round its tall spruces: they stop at 60 to 70 per
 # hectare, so a higher density setting plants no more (see CROWN_TREES).
-# low_oak is the deciduous generator with other trees: not counted yet.
-FOREST_YIELD_PER_HA = {"redwood": 170.0, "mixed": 420.0, "deciduous": 450.0,
-                       "coniferous": 700.0, "riparian": 600.0, "low_oak": 450.0}
+# The next build of that window, redwood at scale 1: 148; low_oak, the deciduous
+# generator with other trees: 495 in areas over 0.5 ha.
+FOREST_YIELD_PER_HA = {"redwood": 150.0, "mixed": 420.0, "deciduous": 450.0,
+                       "coniferous": 700.0, "riparian": 600.0, "low_oak": 500.0}
 # Conifers stand only where the lidar shows tall crowns: where less than a tenth
 # of the LOW_AROUND_M square around is LOW_CANOPY_M or taller (the spruces the
 # game plants are 13-21 m), a mapped conifer forest is planted as low_oak.

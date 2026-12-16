@@ -276,8 +276,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    rowans of 6, 9 and 12 m). The edge is ragged, and no patch of one inside the
    other is under 4,000 m2. Each type is counted by what its own generator
    plants (`FOREST_YIELD_PER_HA`, trees per hectare at scale 1, counted in
-   built worlds: redwood 170, mixed 420, deciduous 450, coniferous 700,
-   riparian 600; `low_oak` takes deciduous's until it is counted). A share of 1
+   built worlds: redwood 150, mixed 420, deciduous 450, coniferous 700,
+   riparian 600, low_oak 500). A share of 1
    asks for 500 trees per hectare. The plugin does not raise a density over 1,
    and for redwood it would not help (the generator keeps 5 m round its tall
    spruces). What is missing in `redwood` and `mixed` areas stands on the

@@ -1053,7 +1053,7 @@ def test_what_a_redwood_generator_cannot_plant_stands_on_the_crown_tops(tmp_path
                                        land_km2=1.0, scattered=1000)
     rep = _budget(bundle)
     red = rep["by_type"]["redwood"]
-    assert red["generator_trees"] == pytest.approx(red["ha"] * 170, rel=0.05)     # full, no more
+    assert red["generator_trees"] == pytest.approx(red["ha"] * 150, rel=0.05)     # full, no more
     with open(os.path.join(bundle, "objects", "trees.csv")) as f:
         rows = [ln.split('"')[1:] for ln in f]
     spruce = [(float(r[1].split()[0]), float(r[1].split()[2]), float(r[1].split()[6]))
