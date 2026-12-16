@@ -2819,6 +2819,9 @@ def gather_objects(area, profile, out_dir, *, source="auto", cache_dir=None,
             if v is None and prev.get(cls) is not None and len(prev[cls]):
                 print(f"  objects: using the {cls} data of the last export")
                 src[cls] = prev[cls]
+    if profile is not None:
+        from .overhead import add_lidar_lines       # wires the lidar shows
+        add_lidar_lines(src, area, profile)
     return src, mapping, {"source": source, "source_used": used[-1] if used else source}
 
 
