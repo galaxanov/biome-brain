@@ -546,7 +546,7 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
             from .outcrops import write_outcrop_settings
             write_outcrop_settings(odir, profile)       # output.objects.outcrops
         orep = place_bundle_objects(bundle, area, objects=want_objects, mapping=obj_mapping,
-                                    unknown=obj_unknown, debug=debug)
+                                    unknown=obj_unknown, outcrops=False, debug=debug)
         rails = orep.pop("guardrails", None)
         if want_objects:
             report["objects"] = {**orep, **obj_meta}
@@ -564,6 +564,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         from .groundedges import write_ground_edges
         write_ground_edges(bundle, area, profile.output, debug=debug,
                            handoff=report.get("handoff"))
+    if want_objects:             # off the cut banks just painted
+        from .objects import place_bundle_outcrops
+        place_bundle_outcrops(bundle, area, report["objects"])
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     if (profile.output or {}).get("enfusion", True):

@@ -257,5 +257,9 @@ def test_the_build_picks_the_objects_after_the_features_and_roads(module):
             < at["export_features"] < at["export_roadside_fences"]
             < at["place_bundle_objects"]
             < at["write_bundle_vegetation_outlines"])
+    # the rocks keep off the cut banks, which are painted after the other objects:
+    # placed before, a second build into the same folder lost 30 of them
+    assert at["place_bundle_objects"] < src.index("write_ground_edges(") < src.index("place_bundle_outcrops(")
+    assert re.search(r"place_bundle_objects\(.{0,200}?outcrops=False", src, re.S)
     # the rails are laid by the object step, on the shipped heights
     assert re.search(r"write_roads_layer\(.{0,400}?guardrails=False", src, re.S)

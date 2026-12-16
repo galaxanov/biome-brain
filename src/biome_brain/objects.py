@@ -2785,7 +2785,7 @@ def bundle_ground(bundle, area):
 
 
 def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unknown=(),
-                         debug=False) -> dict:
+                         outcrops=True, debug=False) -> dict:
     """Choose the object models of a bundle and lay its guard rails, from the
     bundle's own final files: the heights of heightmap.asc (after the river
     channels are cut), the road lines of roads.layer (or road_lines.geojson)
@@ -2798,6 +2798,7 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
     area: the bundle's grid (None: from its manifest.json). objects off: the
     guard rails only (a build with --roads and no --objects). unknown: classes
     the export had no source for (write_object_sources): their CSVs stay.
+    outcrops off: a build places them later (place_bundle_outcrops).
     Returns place_objects' report, with `guardrails` when roads.layer exists."""
     if area is None:
         from .bundle_trees import bundle_area
@@ -2823,12 +2824,8 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
                                roads=roads, handplaced=sync_snapshot(bundle))
         # granite outcrops on the headlands and the shore (off unless the
         # profile turns them on: objects/outcrops.json)
-        from .outcrops import write_bundle_outcrops
-        orep = write_bundle_outcrops(bundle, area, dem, roads=_Roads(roads))
-        if orep is not None:
-            report["outcrops"] = orep
-            print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
-                  f"({', '.join(f'{k} {n}' for k, n in orep['pieces_by_place'].items())})")
+        if outcrops:
+            place_bundle_outcrops(bundle, area, report, dem=dem, roads=roads)
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
@@ -2850,6 +2847,23 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
                   f"road with a drop over {rep['drop_m']:g} m beside it")
         report["guardrails"] = rep
     return report
+
+
+def place_bundle_outcrops(bundle: str, area, report: dict, *, dem=None, roads=None) -> None:
+    """outcrops.csv on the ground as it is painted now, its counts into
+    `report` (the object report). The rocks keep off the cut bank paint, which a
+    build makes after its other objects: a build calls this after that paint
+    (groundedges.write_ground_edges), so that a first build, a second one into
+    the same folder and a re-pick all read the same ground."""
+    from .outcrops import write_bundle_outcrops
+    rep = write_bundle_outcrops(bundle, area, bundle_ground(bundle, area) if dem is None else dem,
+                                roads=_Roads(bundle_roads(bundle, area) if roads is None else roads))
+    if rep is None:
+        report.pop("outcrops", None)
+        return
+    report["outcrops"] = rep
+    print(f"  outcrops: {rep['pieces']} rocks in {sum(rep['groups'].values())} groups "
+          f"({', '.join(f'{k} {n}' for k, n in rep['pieces_by_place'].items())})")
 
 
 def refresh_bundle_objects(bundle: str) -> dict:

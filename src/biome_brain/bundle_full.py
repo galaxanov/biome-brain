@@ -386,7 +386,7 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
             from .outcrops import write_outcrop_settings
             write_outcrop_settings(odir, profile)       # output.objects.outcrops
         orep = place_bundle_objects(out_dir, area, objects=run_objects, mapping=obj_mapping,
-                                    unknown=obj_unknown, debug=debug)
+                                    unknown=obj_unknown, outcrops=False, debug=debug)
         rails = orep.pop("guardrails", None)
         if run_objects:
             report["objects"] = {**orep, **obj_meta}
@@ -404,6 +404,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
         from .groundedges import write_ground_edges
         write_ground_edges(out_dir, area, profile.output, debug=debug,
                            handoff=report.get("handoff"))
+    if run_objects:             # off the cut banks just painted
+        from .objects import place_bundle_outcrops
+        place_bundle_outcrops(out_dir, area, report["objects"])
     # the forest outlines and, with a lidar canopy, the lone trees, once the
     # river water, bank trees and roads are known
     t0 = time.time()
