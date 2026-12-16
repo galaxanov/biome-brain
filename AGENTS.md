@@ -1023,7 +1023,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    (`BB_Road_`/`BB_River_`/`BB_Veg_`/`BB_Obj_` in `<World>_Layers/*.layer`) is
    refused unless `-Update` (strips the old import from the closed world's
    layers via `Remove-BiomeBrainImport.ps1`, keeps user entities, rebuilds;
-   terrain and ground paint come from the bundle) or `-Resume` (finishes a
+   terrain and ground paint come from the bundle; import files the bundle no
+   longer has are taken out of the addon's copy of it) or `-Resume` (finishes a
    stopped build; `<AddonDir>/<World>.build_progress.json`). Not both. Other
    flags: `-Title -NoRoads -NoObjects -NoVegetation -NoShoreMap -NoAutoApprove -SatelliteUncompressed` (satellite tiles are BC1 by default, 1/8 the size). Output:
    `== <step>`, `== tile tI_J`, `memory: ...`, then `== done: ...`.

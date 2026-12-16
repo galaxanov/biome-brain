@@ -7,7 +7,8 @@
 .DESCRIPTION
   1. Creates the addon, world and empty terrain if <AddonDir>/addon.gproj does
      not exist yet (New-BiomeBrainAddon.ps1), sized from heightmap.asc.
-  2. Copies the bundle into <AddonDir>/source/<bundle name> and the Biome Brain
+  2. Copies the bundle into <AddonDir>/source/<bundle name> (an older copy loses
+     the import files this bundle no longer has) and the Biome Brain
      Workbench scripts into <AddonDir>/Scripts/WorkbenchGame/BiomeBrain.
   3. Starts Workbench on the addon if its NET API is not up (Start-Workbench.ps1).
   4. Writes the heights onto the terrain tiles (Write-TerrainHeights.ps1; the
@@ -280,11 +281,30 @@ if ($Resume) {
 function IsDone($step) { $script:done -contains $step }
 function MarkDone($step) { Add-BuildProgress $progressPath $signature $step; $script:done += $step }
 
+# Copying a bundle over an older copy of it leaves the files the new one no
+# longer has, and the import would place them again. Takes those away: only the
+# files the import reads, by name (the plugin's lists in BB_Features.c
+# ImportObjects and BB_ImportBundlePlugin.c), nothing else that lies there.
+function Remove-GoneImports([string] $Bundle, [string] $Copy) {
+    $objects = 'buildings', 'fences', 'roadside_fences', 'walls', 'trees', 'scrub', 'rocks', 'canyon', 'outcrops',
+        'powerlines', 'powertowers', 'guardrails', 'sites', 'handplaced', 'bridges'
+    $names = @($objects | % { "objects/$_.csv" }) + 'objects/prefab_mapping.json', 'roads.layer', 'road_markings.layer',
+        'rivers.layer', 'satellite_map.png', 'handoff/vegetation_outlines.txt', 'handoff/biome_forests.geojson'
+    foreach ($n in $names) {
+        $old = Join-Path $Copy $n
+        if ((Test-Path -LiteralPath $old -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $Bundle $n))) {
+            Remove-Item -LiteralPath $old -Force
+            "not in this bundle any more, taken out of the addon's copy: $n"
+        }
+    }
+}
+
 # 2. bundle and scripts into the addon
 Step 'copying bundle and scripts'
 $src = Join-Path $AddonDir ("source/" + (Split-Path $Bundle -Leaf))
 if ($src -ne $Bundle) {
     New-Item -ItemType Directory -Force $src | Out-Null
+    Remove-GoneImports $Bundle $src | Write-Host
     Copy-Item (Join-Path $Bundle '*') $src -Recurse -Force
 }
 $scriptDst = Join-Path $AddonDir 'Scripts/WorkbenchGame/BiomeBrain'
