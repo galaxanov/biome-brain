@@ -33,7 +33,8 @@ from .features import (DEFAULT_TREE_PREFAB, TREE_MIN_GAP_M, cap_lone_trees,
                        crown_instances, drop_near, find_tree_crowns)
 from .objects import write_object_csv
 
-from .enfusion import CROWN_TREES, LOW_CANOPY_M, TREE_FOREST_TYPES
+from .enfusion import (CROWN_FILL_BROAD, CROWN_FILL_LOW_M, CROWN_FILL_TYPES, CROWN_TREES, LOW_CANOPY_M,
+                       TREE_FOREST_TYPES)
 
 # Lone trees from a lidar canopy: one tree per crown top. A top is the highest
 # point of the canopy, smoothed by LONE_SMOOTH_M, within LONE_TREE_GAP_M (on
@@ -460,7 +461,8 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     `short` is, per block, how many trees its generator cannot plant: so many
     of the lidar's tall crown tops inside it (LOW_CANOPY_M or more, the tallest
     first) get a tree of the forest's kind as tall as the crown
-    (enfusion.CROWN_TREES), on top of max_count.
+    (enfusion.CROWN_TREES), on top of max_count. A block of CROWN_FILL_TYPES
+    gets its whole roof planted so, tops and the canopy between (crownfill.py).
     Scrub bushes inside a tree area or within LONE_BUSH_GAP_M
     of a tree are taken out of objects/scrub.csv (from objects/scrub_all.csv,
     every bush the export placed, so a re-run starts from the same bushes).
@@ -482,6 +484,14 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
                 np.clip((px / cell).astype(int), 0, area.cols - 1))
 
     x, z, score, height, crown = lidar_tree_tops(chm_path, area.bounds, crowns=True)
+    n_tops = len(x)
+    fill_of = np.zeros(0, int)
+    if short is not None:
+        from .crownfill import fill, short_blocks
+        roofs = short_blocks(blocks, short)
+        fx, fz, fh, fill_of = fill(chm_path, area.bounds, blocks, roofs, x, z, height)
+        x, z, height = np.r_[x, fx], np.r_[z, fz], np.r_[height, fh]
+        score, crown = np.r_[score, fh * 0.5], np.r_[crown, np.full(len(fx), LONE_SURE_CROWN_M2)]
     sure = (height >= LONE_SURE_HEIGHT_M) & (crown >= LONE_SURE_CROWN_M2)
     row, col = cells(x, z)
     keep = np.ones(len(x), bool)
@@ -510,6 +520,11 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
             if n >= 1:
                 mine = tall[tree.query(blocks[b]["local"], "contains")]
                 crown_of[mine[np.argsort(-height[mine], kind="stable")][:int(n)]] = b
+    if short is not None and len(x):
+        from .crownfill import tops_of
+        crown_of[:n_tops] = tops_of(blocks, roofs, x[:n_tops], z[:n_tops], height[:n_tops],
+                                     crown_of[:n_tops])
+        crown_of[n_tops:] = fill_of
     drop("in a forest area", forest[row, col] & (crown_of < 0))
     reach = max(1, int(round(LONE_FOREST_EDGE_M / cell)))
     at_edge = ndimage.maximum_filter(forest.view("uint8"), size=2 * reach + 1)[row, col] > 0
@@ -605,7 +620,10 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
         if crown_of[i] >= 0:
             models = CROWN_TREES[blocks[crown_of[i]]["type"]]
             t["prefab"], tall_m = models[int(t["yaw"]) % len(models)]
-            t["scale"] = round(float(np.clip(height[i] / tall_m, 0.6, 1.4)), 2)
+            if blocks[crown_of[i]]["type"] in CROWN_FILL_TYPES and height[i] < LOW_CANOPY_M \
+                    and (height[i] < CROWN_FILL_LOW_M or int(t["yaw"] * 10) % 2 == 0):
+                t["prefab"], tall_m = CROWN_FILL_BROAD
+            t["scale"] = round(float(np.clip(height[i] / tall_m, 0.22, 1.4)), 2)
     # no tree and no bush where the ground is so steep that it would hang in the air
     from .canyonplants import _sampler
     from .grounding import too_steep
@@ -633,7 +651,7 @@ def place_lidar_trees(bundle: str, area: TerrainArea, blocks: list, chm_path: st
     from .shoulder import clear_bushes
     clear_bushes(bundle, area)
     rep = {"osm": len(mapped), "osm_in_forest": mapped_in_forest, "lidar": len(found),
-           "crown_tops": int(len(x)),
+           "crown_tops": int(n_tops), "crown_fill": int((chosen >= n_tops).sum()),
            "candidates": int(len(idx)), "budget": int(max_count), "dropped": dropped,
            "open_country": int((~at_edge[chosen]).sum()),
            "crown_trees": dict(Counter(blocks[b]["type"] for b in crown_of[chosen] if b >= 0)),

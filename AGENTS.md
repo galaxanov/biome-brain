@@ -272,13 +272,20 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    With a lidar canopy a mapped conifer forest (`redwood`, `mixed`,
    `coniferous`) is planted as conifers only under tall crowns: where less than
    a tenth of the 30 m around is 18 m or taller (`enfusion.low_canopy`) it
-   becomes the forest type `low_oak` (the hornbeam generator with spreading
-   rowans of 6, 9 and 12 m). The edge is ragged, and no patch of one inside the
+   becomes the forest type `low_oak` (the hornbeam generator, its tall trees
+   scaled to 6-12 m). The edge is ragged, and no patch of one inside the
    other is under 4,000 m2. Each type is counted by what its own generator
    plants (`FOREST_YIELD_PER_HA`, trees per hectare at scale 1, counted in
    built worlds: redwood 150, mixed 420, deciduous 450, coniferous 700,
    riparian 600, low_oak 500). A share of 1
-   asks for 500 trees per hectare. The plugin does not raise a density over 1,
+   asks for 500 trees per hectare. In `deciduous` areas the share is the one
+   whose crowns cover what the lidar shows 5 m or taller (`PLANTED_CROWN_M2`,
+   55 m2 a tree: by the plain cover rule 0.31 of cover was planted as 0.71). A
+   `redwood` area's whole roof of 6 m or more gets trees as tall as the roof
+   there (`crownfill.py`, rows of `objects/trees.csv`, 0.27 of their height
+   apart: spruce from 18 m, hornbeam under 10 m, half and half between), as its
+   generator alone hides a third of the ground. No rowan is planted anywhere:
+   its red berries fit no tree of this coast. The plugin does not raise a density over 1,
    and for redwood it would not help (the generator keeps 5 m round its tall
    spruces). What is missing in `redwood` and `mixed` areas stands on the
    lidar's crown tops of 18 m or more instead, the tallest first: spruces as
@@ -556,7 +563,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    - Plants: `objects/canyon.csv`, the game's own models (`MODELS` in
      `canyonplants.py`): a tree per lidar crown and more where the canopy has
      no clear top, as tall as the lidar says (alder, crack willow, and birch
-     and rowan for the pale leaning trunks; hornbeam for bay, lime for big-leaf
+     for the pale leaning trunks; hornbeam for bay, lime for big-leaf
      maple; spruce for redwood only where the map has redwood or a crown passes
      34 m); sallow, elder and hazel thicket; bramble and burdock; logs,
      stumps, root plates, a log across the creek every 70 m or so; stones at
@@ -654,7 +661,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    map near 60,000 trees, lone trees included (redwood and riparian are
    thinned least, `FOREST_TYPE_WEIGHT`; with a lidar canopy the scale is each
    area's canopy cover, thinned alike to 6,000 trees per km2 of land). Forest types are coniferous, deciduous, mixed,
-   low_oak (spreading rowans, where a conifer forest has no tall crown),
+   low_oak (low hornbeams, where a conifer forest has no tall crown),
    redwood (tall spruce, its birch turned hornbeam for a tanoak/bay
    understory) and riparian (alder and crack willow: a ragged band about 7 m
    beyond each river bank, 6 m along creeks in open ground, cut out of the

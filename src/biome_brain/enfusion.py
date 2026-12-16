@@ -1128,6 +1128,15 @@ _CROWN_SPRUCES = (
     ("{DE7FC095F656695C}Prefabs/Vegetation/Tree/t_picea_abies/t_picea_abies_3s.et", 26.8),
     ("{6DF33B3CBC51D6D9}Prefabs/Vegetation/Tree/t_picea_abies/t_picea_abies_3f.et", 26.7))
 CROWN_TREES = {"redwood": _CROWN_SPRUCES, "mixed": _CROWN_SPRUCES}
+# Redwood covers a third of its ground with that: the lidar shows 0.8, one closed
+# roof with few tops. So its whole roof of CROWN_FILL_MIN_M or more gets trees as
+# tall as the roof there, CROWN_FILL_GAP of their height apart (crownfill.py): of
+# two under LOW_CANOPY_M one is a broad hornbeam (tanoak, bay), and all are under
+# CROWN_FILL_LOW_M; the rest are spruces, whose crowns are a third as wide as high.
+CROWN_FILL_TYPES = ("redwood",)
+CROWN_FILL_MIN_M, CROWN_FILL_LOW_M = 6.0, 10.0
+CROWN_FILL_GAP, CROWN_FILL_GAP_MIN_M = 0.27, 4.0
+CROWN_FILL_BROAD = ("{8F91FCAFE65FCDA6}Prefabs/Vegetation/Tree/t_carpinus_betulus/t_carpinus_betulus_3s.et", 27.3)
 DENSITY_CLASS_SCALE = {0: 0.75, 1: 0.5, 2: 0.75, 3: 1.0}
 # How much of the budget each forest type keeps, relative to the rest. Redwood
 # stands are closed canopy (scouting photos of the redwood creeks) and bank
@@ -1146,6 +1155,14 @@ FOREST_MIN_SCALE = 0.02
 # than a server can carry, and then thins every area by the same factor.
 CANOPY_MIN_HEIGHT_M = 2.0
 CANOPY_SCALE_PER_COVER: dict = {}
+# The m2 of ground covered per tree that FOREST_YIELD_PER_HA expects, from the
+# trees stored in the built Bixby window (December 2026, seedlings in). A share of 1 of these wide
+# hornbeams hides far more than it should: 282 trees per hectare covered 71% of
+# deciduous ground that the lidar shows 31% covered (COVER_MIN_HEIGHT_M or
+# taller). For a type named here the share is the one whose crowns, standing at
+# random, cover what the lidar shows: -ln(1 - cover) / crown trees per m2.
+PLANTED_CROWN_M2 = {"deciduous": 55.0}
+COVER_MIN_HEIGHT_M = 5.0
 FOREST_TREES_PER_KM2_MAX = 6_000.0
 # Few, large generator areas. Workbench's memory grows with every forest
 # generator, whatever its size: Big Sur village's 514 tree areas (split by biome
@@ -1521,15 +1538,27 @@ def crown_shares(blocks: list, chm_path: str, per_crown: float | dict) -> list:
             for k, e, b in zip(n, each, blocks)]
 
 
+def cover_share(cover: float, crown_m2: float) -> float:
+    """The share of a closed forest (FOREST_TREES_PER_HA) whose crowns of
+    `crown_m2`, standing at random, hide `cover` of the ground."""
+    trees_per_ha = -np.log(1.0 - min(cover, 0.95)) / crown_m2 * 10_000.0
+    return float(min(1.0, trees_per_ha / FOREST_TREES_PER_HA))
+
+
 def forest_shares(blocks: list, canopy: str | None = None,
                   per_crown: float | dict | None = None):
     """(areas, weights) for forest_density_scale: each block as (forest type,
     share of a closed forest, m2). With `canopy` (a lidar canopy-height
-    raster that exists) the share is the block's real canopy cover and no
+    raster that exists) the share is the block's real canopy cover (for a type
+    of PLANTED_CROWN_M2, the share whose crowns give that cover) and no
     forest type is favoured; else it is its density-class share and
     FOREST_TYPE_WEIGHT applies."""
     if canopy and os.path.exists(canopy) and blocks:
         covers = canopy_cover([b["poly"] for b in blocks], canopy)
+        wide = [i for i, b in enumerate(blocks) if b["type"] in PLANTED_CROWN_M2]
+        for i, c in zip(wide, canopy_cover([blocks[i]["poly"] for i in wide], canopy, COVER_MIN_HEIGHT_M)):
+            if c is not None:
+                covers[i] = cover_share(c, PLANTED_CROWN_M2[blocks[i]["type"]])
         if per_crown:
             covers = [c if c is None or v is None else v for c, v in
                       zip(covers, crown_shares(blocks, canopy, per_crown))]

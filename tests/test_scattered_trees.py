@@ -1058,9 +1058,11 @@ def test_what_a_redwood_generator_cannot_plant_stands_on_the_crown_tops(tmp_path
         rows = [ln.split('"')[1:] for ln in f]
     spruce = [(float(r[1].split()[0]), float(r[1].split()[2]), float(r[1].split()[6]))
               for r in rows if "t_picea_abies_3" in r[0]]
-    assert len(spruce) == red["crown_trees"] == rep["lone"]["crown_trees"]["redwood"] > 80
+    broad = [ln for ln in rows if "t_carpinus_betulus_3s" in ln[0]]
+    assert len(spruce) + len(broad) == red["crown_trees"] == rep["lone"]["crown_trees"]["redwood"] > 80
     assert all(x < 150 and z < 215 for x, z, _ in spruce)
-    assert all(1.0 < s < 1.25 for *_, s in spruce)             # 30 m crowns on a 27 m model
+    assert sum(1.0 < s < 1.25 for *_, s in spruce) > 80        # the 30 m crowns on a 27 m model
+    assert len(broad) > 100                                    # the 10 m roof between them
     # a map whose total thins the forest under its yield needs none of them
     E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS, canopy=chm,
                                        land_km2=0.1, scattered=10)
@@ -1083,3 +1085,43 @@ def test_the_plugin_knows_every_forest_type():
     for ft in E.TREE_FOREST_TYPES:
         assert f'forestType == "{ft}"' in default
         assert ft in E._LEAF_TYPE and ft in E.FOREST_YIELD_PER_HA
+
+
+def test_deciduous_crowns_cover_what_the_lidar_shows():
+    share = E.cover_share(0.31, 55.0)
+    per_m2 = share * E.FOREST_TREES_PER_HA / 10_000
+    assert 1 - np.exp(-per_m2 * 55.0) == pytest.approx(0.31, abs=1e-6)
+    assert E.cover_share(0.0, 55.0) == 0 and E.cover_share(1.0, 55.0) <= 1
+
+
+def test_a_redwood_roof_is_filled_between_its_tops(tmp_path):
+    import rasterio
+    from rasterio.transform import from_origin
+    from scipy.spatial import cKDTree
+    from shapely.geometry import box
+    from biome_brain import crownfill
+    chm = np.zeros((200, 200), "uint8")
+    chm[20:180, 20:180] = 30                      # a flat roof of 15 m, half metres
+    chm[100:140, 20:180] = 4                      # a gap with brush of 2 m
+    path = str(tmp_path / "chm.tif")
+    with rasterio.open(path, "w", driver="GTiff", height=200, width=200, count=1, dtype="uint8", nodata=255,
+                       crs="EPSG:26910", transform=from_origin(5000, 7200, 1, 1)) as ds:
+        ds.write(chm, 1)
+    blocks = [{"type": "redwood", "local": box(0, 0, 100, 200)}, {"type": "mixed", "local": box(100, 0, 200, 200)}]
+    x, z, h, b = crownfill.fill(path, (5000, 7000, 5200, 7200), blocks, [0], [50.0], [150.0], [20.0])
+    assert len(x) > 200 and set(b) == {0} and np.all(h == 15)
+    assert x.min() > 19 and x.max() < 100 and not ((z > 61) & (z < 99)).any()
+    d = cKDTree(np.c_[x, z]).query(np.c_[x, z], k=2)[0][:, 1]
+    assert d.min() >= 0.27 * 15 - 1e-6 and np.hypot(x - 50, z - 150).min() >= 4
+    got = crownfill.tops_of(blocks, [0], [50.0, 60.0, 150.0], [150.0] * 3, [20.0, 4.0, 20.0], [-1, -1, -1])
+    assert list(got) == [0, -1, -1]
+
+
+def test_no_rowan_anywhere():
+    """Its red berries fit no tree of the Californian coast."""
+    import glob
+    root = os.path.join(os.path.dirname(__file__), "..")
+    files = [f for pat in ("src/biome_brain/*.py", "enfusion/scripts/**/*.c", "placements/**/*.csv", "profiles/*.yaml")
+             for f in glob.glob(os.path.join(root, pat), recursive=True) if not f.endswith("model_feet.py")]
+    assert len(files) > 50
+    assert [f for f in files if "sorbus" in open(f, encoding="utf-8").read().lower()] == []

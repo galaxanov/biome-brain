@@ -420,7 +420,7 @@ def zone_shape(mask: np.ndarray, cell_m: float):
     return shapely.union_all([shape(g) for g, _v in shapes(mask.astype("uint8"), mask=mask, transform=t)])
 
 
-def thin(x, z, h, gap: float = GAP) -> np.ndarray:
+def thin(x, z, h, gap: float = GAP, least: float = GAP_MIN_M) -> np.ndarray:
     """The tops that get a tree: the tallest first, `gap` of its height from any
     other (the model crowns are wider than the gap: the row stays closed)."""
     from scipy.spatial import cKDTree
@@ -432,7 +432,7 @@ def thin(x, z, h, gap: float = GAP) -> np.ndarray:
     tree = cKDTree(xz)
     for i in np.lexsort((z, x, -h)):
         if keep[i]:
-            for j in tree.query_ball_point(xz[i], max(GAP_MIN_M, gap * h[i]) - 1e-6):
+            for j in tree.query_ball_point(xz[i], max(least, gap * h[i]) - 1e-6):
                 if j != i:
                     keep[j] = False
     return keep
