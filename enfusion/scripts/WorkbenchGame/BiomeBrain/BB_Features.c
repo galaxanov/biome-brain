@@ -483,6 +483,15 @@ class BB_FeatureImporter
 		world.Get("OceanSimulation", oceanSim);
 		if (oceanSim.Contains("BB_OceanSimSwell_01"))
 			added += SetIfEmpty(world, "ShoreSimulation", "{FF44213235FE9E4C}Terrains/Common/Water/Ocean/Simulation/ShoreSim_base.emat");
+		// the wet band along rivers and creeks: the values of every stock island.
+		// Without them the engine soaks the banks far above the water, and creek
+		// banks and boulders shone white-blue like a sheet of ice. Biome Brain
+		// switches that band on for each of its creeks, so every world gets them.
+		added += SetIfEmpty(world, "RiverWetnessHeightAbove", "0");
+		added += SetIfEmpty(world, "RiverWetnessFadeAbove", "0.1");
+		added += SetIfEmpty(world, "RiverWetnessHeightBelow", "0");
+		added += SetIfEmpty(world, "RiverWetnessFadeBelow", "1.6");
+		added += SetIfEmpty(world, "RiverWetnessFadeCoef", "1");
 		if (fresh)
 		{
 			// lens flares and the wet band along the shore: the values Everon,

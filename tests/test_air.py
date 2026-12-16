@@ -364,6 +364,12 @@ def test_plugin_gives_the_new_air_to_new_worlds_only():
                  'AddPrefabOnce("EnvironmentProbe"'):
         at = env.index(line)
         assert "if (fresh)" in env[env.rindex("\n\t\tif (", 0, at):at], line
+    # the creeks' wet band is ours to set (ShoreWetness per river): in every world,
+    # with the values all stock islands share
+    for key, v in (("HeightAbove", "0"), ("FadeAbove", "0.1"), ("HeightBelow", "0"),
+                   ("FadeBelow", "1.6"), ("FadeCoef", "1")):
+        at = env.index(f'SetIfEmpty(world, "RiverWetness{key}", "{v}")')
+        assert at < env.index("if (fresh)")
     # the ocean is Biome Brain's own already and is left as it was
     assert "BB_Ocean_01.emat" in env and "BB_OceanSimSwell_01.emat" in env
     # the import passes the profile's preset on; the map's own weather is set
