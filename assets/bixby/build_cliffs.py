@@ -188,7 +188,7 @@ def colour(v, n, kind, seed):
     # red-brown earth lies in the gullies and on what faces up, away from the waves
     mid = {"foot": 0.75, "nose": 1.0, "rib": 0.5, "face": 1.0, "spur": 1.1}[kind]
     earth = np.clip((mid - depth) * 1.1 + 0.9 * big, 0, 1) * np.clip(n[:, 2] * 1.6 + 0.35, 0, 1)
-    earth = np.maximum(earth, np.clip(n[:, 2] * 2.4 - 1.25 + 0.5 * big, 0, 1) * 0.85)
+    earth = np.maximum(earth, np.clip(n[:, 2] * 2.4 - 1.25 + 0.5 * big, 0, 1) * (0.3 if kind == "spur" else 0.85))
     earth *= np.clip((z - (1.7 if kind in ("foot", "nose", "rib") else 0.6)) / 1.0 + 0.4 * big, 0, 1)
     if kind in ("foot", "nose", "rib"):                         # the waves wash most of it off
         earth *= 0.35

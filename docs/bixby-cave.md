@@ -93,10 +93,10 @@ beds that slant down to the right, joints across them; some blocks stand out, so
 
 | Model | Size | Triangles, LOD 0 / 1 / 2 / 3 | Colliders: people / bullets |
 |---|---|---|---|
-| `BB_CliffFoot_01_A` | 9.8 x 4.8 x 5.8 m | 5,000 / 1,800 / 600 / 119 | 500 / 2,200 |
-| `BB_CliffFoot_01_B` | 10.1 x 5.0 x 5.0 m | 4,999 / 1,799 / 600 / 162 | 499 / 2,200 |
-| `BB_CliffFoot_01_C` | 6.2 x 6.1 x 6.5 m | 5,000 / 1,799 / 599 / 119 | 500 / 2,200 |
-| `BB_CliffFoot_01_D` | 11.7 x 7.1 x 3.6 m | 4,499 / 1,600 / 549 / 120 | 499 / 2,199 |
+| `BB_CliffFoot_01_A` | 9.8 x 4.7 x 5.5 m | 5,000 / 1,799 / 600 / 120 | 498 / 2,199 |
+| `BB_CliffFoot_01_B` | 10.1 x 4.8 x 4.7 m | 4,999 / 1,800 / 600 / 151 | 500 / 2,199 |
+| `BB_CliffFoot_01_C` | 6.2 x 5.9 x 5.9 m | 5,000 / 1,800 / 600 / 120 | 500 / 2,200 |
+| `BB_CliffFoot_01_D` | 11.7 x 7.0 x 3.4 m | 4,499 / 1,600 / 549 / 120 | 499 / 2,200 |
 | `BB_CliffFace_01_A` | 16.5 x 10.1 x 14.7 m | 7,998 / 2,799 / 898 / 533 | 499 / 2,200 |
 | `BB_CliffFace_01_B` | 17.2 x 9.7 x 13.7 m | 7,999 / 2,799 / 898 / 410 | 499 / 2,199 |
 | `BB_CliffFace_01_C` | 9.4 x 7.0 x 9.5 m | 4,999 / 1,800 / 599 / 125 | 500 / 2,199 |
@@ -113,10 +113,10 @@ beds that slant down to the right, joints across them; some blocks stand out, so
 - **Textures**: two texture sets. The first carries tiling stock rock, the second the piece's
   own baked maps (normal and occlusion 1024, masks and large colour 512): red mask red-brown
   earth, green the wet dark foot, blue algae. Colours aimed at (linear albedo): dry rock
-  0.051 0.049 0.050, earth 0.060 0.041 0.031, wet 0.025 0.024 0.023.
-- **Another rock texture**: put its maps and mean colour into `TEX` of
-  `assets/bixby/write_cliffs.py` and its name into `ROCK` and `WET`, run the script. It takes
-  `BB_GreyRock_01` by itself as soon as that texture is in `enfusion/addon`.
+  0.061 0.055 0.046 (the rock ground and 7 %), earth 0.066 0.043 0.030, wet 0.025 0.024 0.023.
+- **Rock texture**: `BB_GreyRock_01`, the grey rock the ground has. Without its `.edds` in
+  `enfusion/addon` the stock Granite_04 and 05. Another one: its maps and mean colour into
+  `TEX` of `assets/bixby/write_cliffs.py`, its name into `ROCK` and `WET`, run the script.
 - **Proposed places**: `assets/bixby/proposed-bixby-cliffs.csv`, 13 rows round the cave's
   headland, read off the heightmap by script. No build reads that folder.
 
