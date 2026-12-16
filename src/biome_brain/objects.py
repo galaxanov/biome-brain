@@ -1116,7 +1116,7 @@ class _Roads:
         from shapely import STRtree
         from .roadlayer import FOOT_TRAILS, drawn_half_width, road_stripes
         table = road_stripes(None)
-        self.lines, self.half, self.foot = [], [], []
+        self.lines, self.half, self.foot, self.kinds = [], [], [], []
         halves = {}
         for geom, hw in lines or []:
             hw = hw or ""
@@ -1127,6 +1127,7 @@ class _Roads:
                     self.lines.append(ln)
                     self.half.append(halves[hw])
                     self.foot.append((hw or "") in FOOT_TRAILS)
+                    self.kinds.append(hw)
         self.tree = STRtree(self.lines) if self.lines else None
         self.widest = max(self.half, default=0.0)
 

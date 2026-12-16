@@ -44,6 +44,12 @@ Where:
 A group's small rocks keep (r1 + r2) x SMALL_GAP_SHARE between their centres
 and ANCHOR_CLEAR_SHARE of the outcrop's footprint radius off its centre (one
 more angle, else left out): no rock stands inside another.
+The rocks of headland and cliff groups are sea cliff. None stands on red soil
+(SOIL_SHARE or more of its footprint on the cut bank paint), within
+ROADSIDE_M of a main road's edge, or above a main road within ROAD_CUT_M of
+it on its landward side: that slope is the road's cut, the sea cliff is under
+it (a knoll between the road and the sea is sea cliff too).
+A road on a bridge has neither. Shore and surf groups are not asked.
 Every rock keeps ROAD_GAP_M and its own radius off the roads, BUILDING_GAP_M off buildings, its
 own radius off objects placed by hand, and out of river beds. Over a cap whole
 groups are left out: surf first, then shore, cliff, headland.
@@ -149,6 +155,10 @@ KINDS = ("headland", "cliff", "shore", "surf")       # over a cap the last go fi
 
 ROAD_GAP_M = 3.0
 BUILDING_GAP_M = 4.0
+SOIL_SHARE = 0.3
+ROADSIDE_M = 10.0
+ROAD_CUT_M = 45.0
+MAIN_ROADS = ("motorway", "trunk", "primary", "secondary", "tertiary")
 ALIGN_SHARE = 0.8             # of the ground's slope; cliff pieces stand upright
 MAX_TILT_DEG = 35.0           # on steeper ground a rock leans no more and sinks deeper
 EMBED_M = 0.1                 # plus EMBED_PER_M per metre of footprint radius
@@ -384,14 +394,66 @@ def _blocked(bundle, area):
     return out
 
 
-def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=None,
-                   roads=None, cap=None, soil=None, clear=None, sand=None) -> tuple[list[dict], dict]:
+def _no_sea_cliff(dem, area, roads, red, bed, sea_level=0.0):
+    """f(x, z, footprint radius) -> True where a dark sea-cliff rock is out of
+    place: on red soil, beside a main road or on the cut above one. red, bed:
+    the cut bank and the road bed paint (bool grids) or None; a road without
+    bed paint under it is on a bridge."""
+    from shapely.geometry import Point
+    cell = float(area.cell_m)
+    left, bottom = area.bounds[0], area.bounds[1]
+    ang = np.radians(np.arange(8) * 45.0)
+    ring_x, ring_z = np.r_[0.0, np.sin(ang)], np.r_[0.0, np.cos(ang)]
+    main = [k.split(":")[0].replace("_link", "") in MAIN_ROADS for k in roads.kinds] \
+        if roads is not None and len(roads) else []
+
+    def at(m, x, z):
+        return m[np.clip(area.rows - 1 - (np.asarray(z) // cell).astype(int), 0, area.rows - 1),
+                 np.clip((np.asarray(x) // cell).astype(int), 0, area.cols - 1)]
+
+    def to_sea(x, z, x0, z0):
+        """metres from x, z to the nearest sea, looked for round x0, z0"""
+        k = int((FACE_MAX_SEA_M + 2 * ROAD_CUT_M) // cell) + 1
+        r, c = area.rows - 1 - int(z0 // cell), int(x0 // cell)
+        a, b = max(r - k, 0), max(c - k, 0)
+        g = dem[a:r + k + 1, b:c + k + 1]
+        rr, cc = np.nonzero(~np.isfinite(g) | (g <= sea_level + 0.5))
+        if not len(rr):
+            return math.inf
+        return float(np.hypot((cc + b + 0.5) * cell - x, (area.rows - rr - a - 0.5) * cell - z).min())
+
+    def out(x, z, rad):
+        if red is not None and at(red, x + 0.7 * rad * ring_x, z + 0.7 * rad * ring_z).mean() >= SOIL_SHARE:
+            return True
+        if not any(main):
+            return False
+        p = Point(left + x, bottom + z)
+        g = float(_height(dem, area, np.array([x]), np.array([z]))[0])
+        for i in roads.near(p, ROAD_CUT_M):
+            if not main[i]:
+                continue
+            ln = roads.lines[i]
+            q = ln.interpolate(ln.project(p))
+            qx, qz = np.array([q.x - left]), np.array([q.y - bottom])
+            if bed is not None and not at(bed, qx, qz)[0]:
+                continue                                  # a bridge
+            if p.distance(q) - roads.half[i] <= ROADSIDE_M:
+                return True
+            if g >= float(_height(dem, area, qx, qz)[0]) - 1.0 \
+                    and to_sea(x, z, x, z) >= to_sea(float(qx[0]), float(qz[0]), x, z):
+                return True
+        return False
+    return out
+
+
+def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=None, roads=None,
+                   cap=None, soil=None, clear=None, sand=None, red=None, bed=None) -> tuple[list[dict], dict]:
     """Rows for outcrops.csv and a report. dem: heights on the grid of `area`;
     rock: the rock paint (bool grid); zones: headland zones (headland.py);
     blocked: where no rock goes; roads: objects._Roads or None; cap: None for
     no cap; soil: a function that says which cells of a
-    bool grid are red soil (no cliff piece on it); sand: the sand paint; clear:
-    handplaced.Clearance or None."""
+    bool grid are red soil (no cliff piece on it); sand, red, bed: the sand, cut
+    bank and road bed paint; clear: handplaced.Clearance or None."""
     from .headland import headland_strength, local_relief, open_width, zone_window
     cell = float(area.cell_m)
     size_x, size_z = area.cols * cell, area.rows * cell
@@ -399,6 +461,8 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
         blocked = np.zeros(area.shape, bool)
     left, bottom = area.bounds[0], area.bounds[1]
     groups = []          # (priority, tie, kind, rows)
+    no_cliff = _no_sea_cliff(dem, area, roads, red, bed, sea_level)
+    off_place = [0]
 
     def ok_at(x, z, surf=False, rad=0.0):
         if not (1.0 < x < size_x - 1.0 and 1.0 < z < size_z - 1.0):
@@ -442,6 +506,9 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
             return False
         s = seat(dem, area, key, x, z, yaw, scale)
         if s is None:
+            return False
+        if kind in ("headland", "cliff") and no_cliff(x, z, rad):
+            off_place[0] += 1
             return False
         pitch, roll, y = s
         if kind == "surf" and y + OUTCROP_MODELS[key][3] * scale < sea_level + SURF_MIN_OUT_M:
@@ -580,7 +647,7 @@ def place_outcrops(dem, area, *, rock=None, zones=(), sea_level=0.0, blocked=Non
         models[r["key"]] = models.get(r["key"], 0) + 1
     report = {"pieces": len(out), "cap": cap, "left_out_cap": left_out, "groups": kept,
               "pieces_by_place": by_kind, "models": dict(sorted(models.items())),
-              "candidate_cells": counts}
+              "left_out_road_or_soil": off_place[0], "candidate_cells": counts}
     return out, report
 
 
@@ -626,6 +693,8 @@ def write_bundle_outcrops(bundle, area, dem, roads=None) -> dict | None:
         m = _png_mask(os.path.join(bundle, "handoff", name), area.shape)
         if m is not None:
             sand |= m > 0
+    red, bed = (_png_mask(os.path.join(bundle, "handoff", f"surface_{n}.png"), area.shape)
+                for n in ("cut_bank", "road_bed"))
     from .bluffcolor import bundle_soil
     named = [(float(z["x"]), float(z["y"]), float(z["r_m"])) for z in s.get("soil") or ()]
 
@@ -642,7 +711,8 @@ def write_bundle_outcrops(bundle, area, dem, roads=None) -> dict | None:
                                sea_level=bundle_sea_level(bundle),
                                blocked=_blocked(bundle, area), roads=roads,
                                cap=s.get("max"), soil=soil,
-                               clear=load_clearance(odir, area), sand=sand)
+                               clear=load_clearance(odir, area), sand=sand,
+                               red=None if red is None else red > 0, bed=None if bed is None else bed > 0)
     write_outcrops_csv(rows, cpath)
     rep["file"] = CSV_FILE
     return rep

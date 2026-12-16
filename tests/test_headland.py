@@ -316,6 +316,37 @@ def test_shore_groups_sit_at_the_foot_of_the_bluff_out_of_the_swash():
     assert 0 < sum(r["kind"] == "shore" for r in few) < 0.6 * len(rows)
 
 
+def test_no_dark_cliff_rock_on_the_road_cut_or_on_red_soil():
+    """A pile stood on the orange cut above Highway 1. Under the road is sea
+    cliff, above it the road's cut; a bridge and a farm track cut nothing."""
+    from shapely.geometry import LineString
+    from biome_brain.objects import _Roads
+    area, dem = _coast()
+    dem = np.where(dem > 3, 3 + (dem - 3) * 1.2, dem).astype("float32")
+    rock, (left, bottom) = dem > 3, area.bounds[:2]
+    line = LineString([(left + 135, bottom), (left + 135, bottom + 400)])
+
+    def cliff(hw, **kw):
+        rows, rep = O.place_outcrops(dem, area, rock=rock, sea_level=0.0, roads=_Roads([(line, hw)]), **kw)
+        assert sum(r["kind"] != "cliff" for r in rows) == others
+        return {(r["key"], r["x"], r["z"]) for r in rows if r["kind"] == "cliff"}, rep["left_out_road_or_soil"]
+    others = sum(r["kind"] != "cliff" for r in O.place_outcrops(dem, area, rock=rock, sea_level=0.0)[0])
+    track, n = cliff("track")
+    assert n == 0 and any(x > 145 for _k, x, _z in track)
+    bridge, n = cliff("primary", bed=np.zeros(area.shape, bool))
+    assert n == 0
+    road, n = cliff("primary", bed=np.ones(area.shape, bool))
+    half = _Roads([(line, "primary")]).half[0]
+    assert n > 0 and max(x for _k, x, _z in road) < 135 - half - O.ROADSIDE_M + 0.01
+    under = {r for r in bridge if r[1] < 115}
+    assert under and len(under & road) >= 0.9 * len(under)         # the sea cliff keeps its rocks
+    # red soil: the rocks go where a third of their footprint is on it
+    x, _y = _xy(area)
+    _r, rep = O.place_outcrops(dem, area, rock=rock, sea_level=0.0, red=x - left > 120)
+    red = [r["x"] for r in _r if r["kind"] == "cliff"]
+    assert rep["left_out_road_or_soil"] > 0 and red and max(red) < 125
+
+
 def test_cliff_pieces_stand_on_rock_faces_by_the_sea_off_soil_and_roads():
     area, dem = _coast()
     dem = np.where(dem > 3, 3 + (dem - 3) * 1.2, dem).astype("float32")      # a 50-degree face
@@ -332,6 +363,8 @@ def test_cliff_pieces_stand_on_rock_faces_by_the_sea_off_soil_and_roads():
             assert r["pitch"] == 0 and (r["yaw"] + 26) % 360 > 180       # faces the sea (west)
 
     class Roads:                                      # a road at x = 130 m
+        kinds = ()
+
         def __len__(self):
             return 1
 

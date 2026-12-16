@@ -989,6 +989,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
      big rock's footprint radius from its centre. Every rock keeps 3 m and its
      own radius off roads, its radius off hand-placed objects, 4 m off
      buildings, and stays out of river beds.
+   - The dark sea-cliff rocks (`headland`, `cliff`) keep off what is no sea
+     cliff: red soil (30% of the footprint on the cut bank paint), 10 m beside
+     a main road (motorway to tertiary), and the cut above one (within 45 m,
+     landward). A road on a bridge has no such zone. Beach and surf rocks are
+     not asked. `report.json` `left_out_road_or_soil`.
    - Rows are `"prefab" X Y Z Yaw Pitch Roll Scale`. Pitch and Roll are the
      degrees the model's +Z end and +X side are raised: 0.8 of the slope, a
      combined tilt of at most 35 degrees; cliff pieces stand upright. Y is
