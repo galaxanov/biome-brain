@@ -27,12 +27,12 @@ MatPBRMulti {
  Roughness_4 1
  Metalness_4 0
  Enabled_3 1
- Color_3 0.209 0.206 0.212 1
- BCR_3 "{7E8800A899350909}Assets/Rocks/Granite/Data/Granite_05_BCR.edds"
- NMO_3 "{4650BB3A40425B97}Assets/Rocks/Granite/Data/Granite_05_NMO.edds"
+ Color_3 0.130 0.130 0.143 1
+ BCR_3 "{B782DA168BC0C9E5}Terrains/BiomeBrain/Data/BB_GreyRock_01_BCR.edds"
+ NMO_3 "{90B5915288868FF2}Terrains/BiomeBrain/Data/BB_GreyRock_01_NHO.edds"
  UVTransform_3 MatUVTransform "{B1B5B7A1C0D30001}" {
-  TilingU 1.5
-  TilingV 1.5
+  TilingU 0.75
+  TilingV 0.75
  }
  DetNormal_3 1.2
  Roughness_3 0.5
@@ -50,12 +50,12 @@ MatPBRMulti {
  DetNormal_2 1.2
  Roughness_2 1.25
  Metalness_2 0
- Color_1 0.394 0.383 0.421 1
- BCR_1 "{808840ED6C676545}Assets/Rocks/Granite/Data/Granite_04_BCR.edds"
- NMO_1 "{B850FB7FB51037DB}Assets/Rocks/Granite/Data/Granite_04_NMO.edds"
+ Color_1 0.266 0.266 0.311 1
+ BCR_1 "{B782DA168BC0C9E5}Terrains/BiomeBrain/Data/BB_GreyRock_01_BCR.edds"
+ NMO_1 "{90B5915288868FF2}Terrains/BiomeBrain/Data/BB_GreyRock_01_NHO.edds"
  UVTransform_1 MatUVTransform "{B1B5B7A1C0D10001}" {
-  TilingU 1.5
-  TilingV 1.5
+  TilingU 0.75
+  TilingV 0.75
  }
  DetNormal_1 1.2
  Roughness_1 1.05
