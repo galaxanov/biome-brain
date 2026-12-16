@@ -155,10 +155,17 @@ exist. The footbridge and the houses up the canyon are.
   the place the owner named (its gate posts are 6 m from it): the spot and the
   turn (275 degrees) were fitted to the shipped ground, so that the west end is
   level with the bank and 0.6 m is free between the stringers and the creek bed. It is
-  made after the owner's photo: grey-violet planks laid crosswise, none alike in width
+  made after the owner's photo: weathered grey-brown planks laid crosswise, none alike in width
   or length, broad boards at the entrance, two square dark posts (the right one chest
-  high). In the photo the stair turns off to the left along the rock; here it goes
-  straight up the bank, where the trail is. The length and each step are fitted to the
+  high). The stair here goes
+  straight up the bank. In the photo it runs along the rock wall, across the bridge's end: from
+  below on the left, past the landing, up to the right, on two stringers with one handrail. That
+  does not fit the shipped ground (2 m cells, 16 December 2026): on the left of the landing
+  the bank lies level with the planks (-0.3 to +0.3 m over 9 m), so there is nothing to go down to
+  and a stair going up would end 0.9 m in the air; on the right it rises 0.8 m in 6 m, so a stair
+  as steep as the one in the photo would hang over it, and the trail is on the other side. A
+  stair slanted up to the left would have the bank about 0.4 m higher at one end of
+  each tread than at the other. It would need a wall and a gully cut into the terrain. The length and each step are fitted to the
   ground at this row (`timber.GROUND`): no step over 0.19 m, the last tread 0.01 to
   0.11 m over the bank. People walk on one unbroken body that runs into the ground at
   both ends, at most 23 degrees steep, within 0.12 m of the wood. Across it the bank rises

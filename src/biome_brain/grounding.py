@@ -97,7 +97,7 @@ def kind_of(resource: str, bounds) -> str:
             return "stump"
         if re.search(r"debris|fallen", name, re.I):
             return "log"
-        if "/Tree" in resource:
+        if "/Tree" in resource or re.search(r"hedera_helix_(?:corner|wall)", name):   # ivy on a trunk: upright
             return "tree"
         return "bush" if bounds[4] > 2.2 else "mat"
     if re.search(r"/Walls/|/Barriers/|DoorSet_\w*(?:Fence|Gate)|RetainingWall", resource):

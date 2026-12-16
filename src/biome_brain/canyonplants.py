@@ -18,7 +18,10 @@ where the ground is level. So each plant is a row:
            bridge the creek from bank to bank;
   stones   mossy granite half buried along the water;
   walls    on rock walls (canyon_wall): rock ribs sunk in the face, hazel,
-           bramble and ivy on the ledges.
+           bramble and ivy on the ledges;
+  ivy      beside foot trails: mats over the banks, and a sleeve of two pieces
+           round the foot of some thick trunks (the game's ivy for a house
+           corner, as wide as the trunk).
 
 No counts are capped: the spacings are the limit. The models are the game's
 own (Arma Reforger 1.x), chosen by look: no alder of California, no bigleaf
@@ -81,6 +84,7 @@ MODELS = {
     "bramble_1l": ("{F16C9611B13D65CD}" + _P + "Rubus_Gracilis/p_rubus_gracilis_1l.et", 1.5, 1.0),
     "burdock": ("{F4558B5B50D63585}" + _P + "Arctium_Lappa/p_arctium_lappa_1s.et", 1.8, 1.3),
     "ivy": ("{BAD7D94DDCF22C21}" + _P + "Hedera_Helix/p_hedera_helix_0s.et", 0.2, 1.4),
+    "ivy_sleeve": ("{DDE3E01CB952BF9E}" + _P + "Hedera_Helix/p_hedera_helix_corner_02.et", 3.2, 0.8),
     # dead wood: half width is half the length; all lie along the model's Z
     "log_1": ("{EAC4A761421804BD}" + _T + "Debris/T_trunk_debris_01.et", 0.8, 4.6),
     "log_2": ("{86909381FEDC8B93}" + _T + "Debris/T_trunk_debris_02.et", 0.7, 4.3),
@@ -142,9 +146,17 @@ REDWOOD_SURE_M = 34.0       # ...and anywhere: no alder, maple or bay gets there
 BESIDE_M = 14.0             # "beside the water"
 ROAD_CLEAR_M = 0.8          # trunk to the bed of a road or trail, plus its half width
 WATER_CLEAR_M = 0.5
-IVY_SHADE_M = 6.0           # ivy grows under a canopy this tall...
-IVY_PATH_M = 4.0            # ...and this far from a road or trail
-FLAT_PATCH_DEG = 14.0       # ivy and wide bramble mats lie flat: not on steeper ground
+IVY_SHADE_M = 6.0           # ivy mats lie under a canopy this tall...
+IVY_PATH_M = 4.0            # ...a single one this far from a road or trail
+FLAT_PATCH_DEG = 14.0       # wide bramble mats lie flat: not on steeper ground
+IVY_BANK_DEG = 35.0         # an ivy mat leans with its bank up to this (grounding.KINDS)
+IVY_TRAIL_M = 8.0           # ivy banks this near a foot trail...
+IVY_BANK_M = 2.6            # ...with the mats this far apart...
+IVY_CLUMP_M = 8.0           # ...in half the squares of this size
+IVY_TRUNK_M = 10.0          # trunks this near a foot trail may carry ivy...
+IVY_TRUNK_SHARE = 0.25      # ...this share of them
+# trunks thick and straight enough for a sleeve: radius at chest height, at scale 1
+SLEEVED = {"bay_2s": 0.31, "alder_3s": 0.46}
 HOUSE_CLEAR_M = 5.0
 LOG_LEVEL_M = 0.5           # the ground along a log may rise and dip this much
 
@@ -252,9 +264,9 @@ class _Off:
     def __init__(self, bundle, area):
         import shapely
         from .objects import bundle_roads
-        from .roadlayer import drawn_half_width, road_stripes
+        from .roadlayer import FOOT_TRAILS, drawn_half_width, road_stripes
         left, bottom, _r, _t = area.bounds
-        geoms, table = [], road_stripes(None)
+        geoms, table, foot = [], road_stripes(None), []
         for ln, hw in bundle_roads(bundle, area):
             if ln is None or ln.is_empty:
                 continue
@@ -262,15 +274,20 @@ class _Off:
             for part in getattr(ln, "geoms", [ln]):
                 c = shapely.get_coordinates(shapely.segmentize(part, 25.0)) - [left, bottom]
                 # in short pieces: the nearest of a few small shapes is found fast
-                geoms += [shapely.LineString(c[i:i + 3]).buffer(half, quad_segs=3)
-                          for i in range(0, len(c) - 1, 2)]
+                more = [shapely.LineString(c[i:i + 3]).buffer(half, quad_segs=3)
+                        for i in range(0, len(c) - 1, 2)]
+                geoms += more
+                foot += more if hw in FOOT_TRAILS else []
         self.tree = shapely.STRtree(geoms) if geoms else None
+        self.foot = shapely.STRtree(foot) if foot else None
 
-    def dist(self, x, z, reach: float = 12.0) -> np.ndarray:
+    def dist(self, x, z, reach: float = 12.0, *, foot: bool = False) -> np.ndarray:
+        """`foot`: to the nearest foot trail only."""
         import shapely
         out = np.full(len(x), np.inf)
-        if self.tree is not None and len(x):
-            (i, _g), d = self.tree.query_nearest(shapely.points(x, z), max_distance=reach,
+        tree = self.foot if foot else self.tree
+        if tree is not None and len(x):
+            (i, _g), d = tree.query_nearest(shapely.points(x, z), max_distance=reach,
                                                  return_distance=True, all_matches=False)
             out[i] = d
         return out
@@ -443,7 +460,8 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     swap = tight & ~red & (wide > 0.5)
     key[swap] = "alder_2f"
     hm[swap] = MODELS["alder_2f"][1]
-    add("canopy", key, X, Z, 360 * hash01(jx, jz, 7), np.clip(H / np.maximum(hm, 1), np.where(key == "bay_2s", 0.4, 0.7), 1.3))
+    tree_key, tree_scale = key, np.clip(H / np.maximum(hm, 1), np.where(key == "bay_2s", 0.4, 0.7), 1.3)
+    add("canopy", key, X, Z, 360 * hash01(jx, jz, 7), tree_scale)
 
     # --- thicket
     on = ok & (wet > 1.0)
@@ -469,8 +487,9 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     q = q[spread(x[q], z[q], hash01(ix[q], iz[q], 14), SHRUB_M)]
     key = np.array([r_[0] for r_ in SHRUBS], dtype=object)[
         _pick(SHRUBS, wet[q] <= BESIDE_M, hash01(ix[q], iz[q], 15))]
-    steep = slope(x[q], z[q]) > FLAT_PATCH_DEG
-    key[steep & np.isin(key, ("ivy", "bramble_0l", "bramble_0"))] = "bramble_1"
+    tilt = slope(x[q], z[q])
+    key[(tilt > FLAT_PATCH_DEG) & np.isin(key, ("bramble_0l", "bramble_0"))] = "bramble_1"
+    key[(tilt > IVY_BANK_DEG) & (key == "ivy")] = "bramble_1"
     # ivy is one round carpet: in the open, or at a path, it reads as a green disc
     bare = (tall[q] < IVY_SHADE_M) | (roads.dist(x[q], z[q]) < IVY_PATH_M)
     key[bare & (key == "ivy")] = "raspberry"
@@ -478,6 +497,32 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     far = roads.dist(x[q], z[q]) > 0.6 * body + 0.2
     q, key = q[far], key[far]
     add("shrub", key, x[q], z[q], 360 * hash01(ix[q], iz[q], 16), 0.8 + 0.45 * hash01(ix[q], iz[q], 17))
+
+    # --- ivy beside the foot trails: mats on the banks, sleeves round trunks
+    own = key == "ivy"
+    by_trail = roads.dist(x, z, foot=True)
+    on = ok & (wet > 0.8) & (by_trail < IVY_TRAIL_M) & (tall >= IVY_SHADE_M)
+    k = int(round(IVY_CLUMP_M / LATTICE_M))
+    on &= hash01(ix // k, iz // k, 41) < 0.5
+    on[on] = away(x[on], z[on], X, Z, 0.9)
+    on[on] = away(x[on], z[on], x[q][own], z[q][own], IVY_BANK_M)
+    i = np.nonzero(on)[0]
+    tilt = slope(x[i], z[i])
+    i = i[(tilt > FLAT_PATCH_DEG) & (tilt <= IVY_BANK_DEG)]
+    i = i[spread(x[i], z[i], hash01(ix[i], iz[i], 42), IVY_BANK_M)]
+    sc = 0.8 + 0.4 * hash01(ix[i], iz[i], 43)
+    far = roads.dist(x[i], z[i]) > 0.6 * MODELS["ivy"][2] * sc
+    i, sc = i[far], sc[far]
+    add("ivy", ["ivy"] * len(i), x[i], z[i], 360 * hash01(ix[i], iz[i], 44), sc)
+    trunk = np.array([SLEEVED.get(k_, 0.0) for k_ in tree_key]) * tree_scale
+    i = np.nonzero((trunk > 0.16) & (hash01(jx, jz, 45) < IVY_TRUNK_SHARE))[0]
+    i = i[roads.dist(X[i], Z[i], foot=True) < IVY_TRUNK_M]
+    for side in (0.0, 180.0):
+        # the piece wraps the corner of a block on its -X, +Z side: the trunk stands there
+        yaw = (360 * hash01(jx[i], jz[i], 46) + side) % 360
+        r_, c_, s_ = 0.9 * trunk[i], np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
+        add("ivy", ["ivy_sleeve"] * len(i), X[i] + r_ * (c_ - s_), Z[i] - r_ * (s_ + c_), yaw,
+            np.clip(2.1 * trunk[i], 0.35, 1.2))
 
     # --- dead wood
     on = ok & (hash01(ix, iz, 18) < np.where(wet < 8.0, 0.5, 0.2))
