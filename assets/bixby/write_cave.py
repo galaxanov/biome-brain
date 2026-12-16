@@ -28,10 +28,10 @@ FLIP = False
 # name: GUID, then for each layer (texture, colour, roughness, tiles per UV unit), then ambient light
 # DRY is the beach rocks' stone (albedo 0.070 0.060 0.048; the cliff paint BB_Rock_01: 0.057 0.052 0.042).
 # The cave's face stands nearly upright and sees half the sky the cliff beside it does: with DRY it was
-# a third darker and browner than that cliff. CLIFF is lighter and cooler for it (0.100 0.094 0.082), its
+# a third darker and browner than that cliff. CLIFF is lighter and cooler for it (0.094 0.090 0.080), its
 # stain paler; the wet foot and the inside keep their own dark stone.
 DRY, WET = ("cracked", (0.43, 0.38, 0.32), 1.1, 1.0), ("rough", (0.36, 0.33, 0.27), 0.6, 1.0)
-CLIFF = ("cracked", (0.62, 0.59, 0.55), 1.1, 1.0)
+CLIFF = ("cracked", (0.58, 0.565, 0.54), 1.1, 1.0)
 MATERIALS = {
     "BB_SeaCave_Rock_01": ("B1B5B7A1C0DE0031", DRY, WET, 1.0),
     "BB_SeaCave_Ochre_01": ("B1B5B7A1C0DE0032", CLIFF, ("stained", (0.68, 0.57, 0.38), 1.2, 1.3), 1.0),

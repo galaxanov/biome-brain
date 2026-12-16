@@ -992,7 +992,7 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the photo shows grey (redness under 0.03, the same shade and steep-face
    rule as `cut_bank`'s `photo`) is rock, in patches of 100 m2 or more.
    `BB_Rock_01` is cracked grey rock with brown parts (our own texture
-   `BB_GreyRock_01`, 10 m tile, the same pattern at 50 m for the distance) and
+   `BB_GreyRock_01`, 6 m tile (at 10 m steep faces blurred close up), the same pattern at 50 m for the distance) and
    takes a fifth of its colour from the satellite map (SatMapBlend 0.2,
    SatMapBrightness 0.33). Its albedo is 0.85 of the shore rocks' (its bumps
    are flatter, so both look alike in the game), 0.4 of the sand's. Far off the terrain shows the satellite
