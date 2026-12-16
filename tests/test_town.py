@@ -267,3 +267,95 @@ def test_every_town_model_is_known_and_sized():
         assert info["long"] >= info["short"] > 0 and info["base"] < 0 < info["top"]
     for kind in stockmodels.TOWN_KINDS:
         assert stockmodels.town_models_of(kind)
+
+
+# --------------------------------------------------------------------------- #
+# large outlines: wing by wing
+def _place(polys, role, roads=None, **kw):
+    g = _gdf(polys, building=["yes"] * len(polys), role=[role] * len(polys),
+             height_m=[None] * len(polys))
+    area = _area()
+    return building_instances(g, area, _reg(area), _town_mapping(), roads=roads,
+                              budget="none", **kw)
+
+
+def _court(x=E0 + 250, y=N0 + 250, size=70.0, wing=16.0):
+    return box(x, y, x + size, y + size).difference(
+        box(x + wing, y + wing, x + size - wing, y + size - wing))
+
+
+def test_an_inn_round_a_court_is_filled_wing_by_wing():
+    inn = _court()
+    notes = {}
+    rows = _place([inn], "hotel", notes=notes)
+    assert notes["filled"] == 1 and notes["wings"] == len(rows) >= 5
+    assert [r["part"] for r in rows] == list(range(1, len(rows) + 1))
+    import shapely
+    union = shapely.unary_union([r["rect"] for r in rows])
+    assert union.intersection(inn).area > 0.6 * inn.area
+    for i, r in enumerate(rows):
+        assert r["model_kind"] in ("house", "house2", "hotel")
+        assert r["rect"].difference(inn).area <= town.LARGE_SPILL * r["rect"].area + 1.0
+        for q in rows[:i]:
+            assert r["rect"].intersection(q["rect"]).area <= town.OVERLAP_MAX_M2 + 1e-6
+
+
+def test_wings_keep_off_roads_and_neighbours():
+    inn = _court()
+    house = box(E0 + 322, N0 + 250, E0 + 334, N0 + 262)
+    roads = objects._Roads([(LineString([(E0 + 200, N0 + 246), (E0 + 400, N0 + 246)]),
+                             "residential")])
+    rows = _place([inn, house], "hotel", roads=roads)
+    corridor = roads.corridor(inn.buffer(25.0), vehicles=True)
+    wings = [r for r in rows if r["outline"].equals(inn)]
+    assert len(wings) >= 4
+    for r in wings:
+        assert r["rect"].intersection(corridor).area <= town.OVERLAP_MAX_M2
+        assert r["rect"].intersection(house).area <= town.OVERLAP_MAX_M2
+
+
+def test_a_shop_outline_prefers_shops_and_takes_no_small_cabins():
+    mall = box(E0 + 200, N0 + 200, E0 + 290, N0 + 260)
+    rows = _place([mall], "shop")
+    kinds = [r["model_kind"] for r in rows]
+    assert kinds[0] == "shop" and kinds.count("shop") >= len(kinds) / 2
+    assert min(r["rect"].area for r in rows) >= 100.0
+
+
+def test_outlines_one_model_covers_are_left_to_the_usual_pick():
+    notes = {}
+    rows = _place([box(E0 + 200, N0 + 200, E0 + 226, N0 + 222)], "house", notes=notes)
+    assert len(rows) <= 2 and "filled" not in notes
+    small = _court(size=20.0, wing=3.0)                    # under LARGE_M2
+    notes = {}
+    _place([small], "house", notes=notes)
+    assert "filled" not in notes
+
+
+def test_a_hand_placed_building_takes_every_wing_of_its_outline(tmp_path):
+    # a small court, its south wing built by hand: the generated north wing,
+    # which the hand-placed model does not touch, goes as well
+    area, inn = _area(), _court(size=44.0, wing=14.0)
+    g = _gdf([inn], building=["hotel"], role=["hotel"], height_m=[None])
+    empty = _gdf([], kind=[])
+    src = {"buildings": g, **{k: empty for k in ("fence", "wall", "powerline", "powertower",
+                                                 "site")}}
+
+    def build(folder, sites):
+        out = tmp_path / folder / "objects"
+        out.mkdir(parents=True)
+        rep = objects.place_objects(src, area, _reg(area), _town_mapping(limits="none"),
+                                    str(out), handplaced=sites)
+        return rep, [float(line[line.rindex('"') + 1:].split()[2]) + N0
+                     for line in open(out / "buildings.csv", encoding="utf-8")]
+
+    rep, north = build("a", {})
+    assert rep["counts"]["buildings"] >= 3 and rep["town"]["further_models"] >= 1
+    assert max(north) > N0 + 275
+    office = next(m for m in stockmodels.town_models_of("shop") if "Office_E_06" in m)
+    site = ("prefab,easting,northing,height,yaw,scale,note\n"
+            f'"{office}",{E0 + 272},{N0 + 259},ground,0,1,\n')
+    rep, north = build("b", {"inn": site})
+    assert rep["handplaced"]["rows"] == 1
+    assert rep["dropped"]["under_handplaced"] >= 3
+    assert north == []

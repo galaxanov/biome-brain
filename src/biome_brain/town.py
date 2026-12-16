@@ -111,6 +111,21 @@ SECOND_GAIN = 0.12        # ... and the second model covers this share of the ou
 SHIFT_M = 1.5             # a crowded model is tried again this far (and twice it) off the middle
 CROWD_KEEP_M2 = 4.0       # a model still crowding its neighbours or the road by more than
                           # this is left out (the outline stays empty)
+LARGE_M2 = 350.0          # an outline this big (an inn, a school, a shopping centre) of
+LARGE_COVER = 0.5         # which the usual pick covers less than this is filled wing by wing:
+LARGE_MIN_M2 = (55.0, 130.0)   # a model as long as it covers LARGE_MIN_SHARE more of
+LARGE_MIN_SHARE = 0.05    # the outline, within these bounds (no cabins on a mall's corners)
+LARGE_SPILL = 0.2         # ... and stands outside it with at most this share of its own area
+LARGE_CELL_M = 0.5        # places are tried on a grid this fine
+LARGE_EDGE_M = 10.0       # ... that reaches this far past the outline
+LARGE_TRIES = 25          # the best places of a model looked at (ground, neighbours)
+LARGE_GAIN = 0.1          # kept when it covers this much more of the outline
+LARGE_LIKING = {"house2": 0.85, "house": 0.7}   # a house on a school or a shop counts less
+LARGE_KINDS = {           # the kinds such a wing may be (others: the role's own)
+    "outbuilding": ("civic", "shop", "house2", "house"),
+    "school": ("school", "civic", "house2", "house"),
+    "church": ("church", "civic", "house2", "house"),
+}
 MERGE_ROLES = ("shop",)   # two side-by-side outlines of these roles ...
 MERGE_NARROW_M = 9.0      # ... one narrower than this, are one building when together
 MERGE_MAX_M2 = 700.0      # they are no bigger than this
@@ -602,7 +617,7 @@ def town_instances(fps, area, reg, mapping, *, roads=None, notes=None, make_row=
 
     counts = {"float": 0, "bury": 0, "overlap": 0, "on_road": 0, "second": 0,
               "fallback_kind": 0, "shifted": 0, "crowded_left_out": 0, "merged": 0,
-              "front": 0}
+              "front": 0, "filled": 0, "wings": 0}
     fps = _merge_narrow(fps, counts)
 
     def ground_note(p):
@@ -664,13 +679,35 @@ def town_instances(fps, area, reg, mapping, *, roads=None, notes=None, make_row=
             if again is not None and not again.get("crowded"):
                 chosen = again
                 counts["shifted"] += 1
-            elif chosen["crowded"] > CROWD_KEEP_M2:
+            elif chosen["crowded"] > CROWD_KEEP_M2 and fp["area_m2"] < LARGE_M2:
                 # it would stand in its neighbour's model or out on the road:
                 # the outline stays empty (its neighbour's model covers part of it)
                 counts["crowded_left_out"] += 1
                 continue
-            if chosen.get("crowded"):
+            if chosen.get("crowded") and fp["area_m2"] < LARGE_M2:
                 counts["overlap" if chosen["crowded_by"] == "model" else "on_road"] += 1
+        # --- a large outline one model leaves bare: its wings, one by one
+        if fp["area_m2"] >= LARGE_M2 and (
+                chosen is None or chosen.get("crowded")
+                or chosen["inter"] < LARGE_COVER * fp["area_m2"]):
+            kinds = LARGE_KINDS.get(role) or tuple(dict.fromkeys(
+                [k for t in tiers for k in t if k != "chapel"] + list(SECOND_KINDS.get(role, ()))))
+            wings = _fill_large(poly, dims, [c for k in kinds for c in cat.get(k, [])], fp,
+                                ground, corridor, overlap, flip)
+            had = chosen["inter"] if chosen is not None and not chosen.get("crowded") else 0.0
+            if sum(w["gain"] for w in wings) >= had + LARGE_GAIN * fp["area_m2"]:
+                for k, w in enumerate(wings):
+                    accept(w["rect"])
+                    ground_note(w)
+                    out.append((fps[i], w, k + 1))
+                counts["filled"] += 1
+                counts["wings"] += len(wings)
+                continue
+        if chosen is not None and chosen.get("crowded") and fp["area_m2"] >= LARGE_M2:
+            if chosen["crowded"] > CROWD_KEEP_M2:
+                counts["crowded_left_out"] += 1
+                continue
+            counts["overlap" if chosen["crowded_by"] == "model" else "on_road"] += 1
         if chosen is None:
             continue
         accept(chosen["rect"])
@@ -703,6 +740,130 @@ def town_instances(fps, area, reg, mapping, *, roads=None, notes=None, make_row=
         out.append((fps[i], sec, 2))
         counts["second"] += 1
     notes.update({k: v for k, v in counts.items() if v})
+    return out
+
+
+def _fill_large(poly, dims, models, fp, ground, corridor, overlap, flip) -> list:
+    """Models side by side over a large outline (an inn round a court, a
+    school): the placement that covers the most of what is still bare, then
+    the next, until none adds enough. They stand on the outline's two
+    directions, not in a court, a neighbour, a placed model or a road. Each
+    placement as _choose gives it, with `gain` (m2 of the outline it adds)."""
+    import shapely
+    L, S, brg = dims
+    b = math.radians(brg)
+    ux, uy = math.sin(b), math.cos(b)
+    vx, vy = uy, -ux
+    mid = poly.minimum_rotated_rectangle.centroid
+    others = fp.get("_others")
+    out = []
+    # the outline on a fine grid along its own two directions: how much of it
+    # lies under a model is then a difference of running sums, at every place
+    least = min(max(LARGE_MIN_SHARE * poly.area, LARGE_MIN_M2[0]), LARGE_MIN_M2[1])
+    homely = fp.get("role") in ("house", "hotel")
+    half_u, half_v = L / 2 + LARGE_EDGE_M, S / 2 + LARGE_EDGE_M
+    gu = np.arange(-half_u + LARGE_CELL_M / 2, half_u, LARGE_CELL_M)
+    gv = np.arange(-half_v + LARGE_CELL_M / 2, half_v, LARGE_CELL_M)
+    uu, vv = np.meshgrid(gu, gv, indexing="ij")
+    ex, ny = mid.x + uu * ux + vv * vx, mid.y + uu * uy + vv * vy
+
+    def holds(geom):
+        shapely.prepare(geom)
+        return shapely.contains_xy(geom, ex.ravel(), ny.ravel()).reshape(ex.shape)
+
+    def sums(mask):
+        t = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1))
+        t[1:, 1:] = mask.cumsum(0).cumsum(1)
+        return t * LARGE_CELL_M ** 2
+
+    inside = holds(poly)
+    bare = inside.copy()
+    shut = np.zeros_like(inside)                 # a neighbour or a road
+    window = None
+    if not inside.any():
+        return out
+    for geom in (others, corridor):
+        if geom is not None and not geom.is_empty:
+            if window is None:
+                window = poly.buffer(LARGE_EDGE_M + 1.0)
+            near = geom.intersection(window)
+            if not near.is_empty:
+                shut |= holds(near)
+    t_in, t_shut = sums(inside), sums(shut)
+
+    def under(t, a, b):
+        return t[a:, b:] - t[:-a, b:] - t[a:, :-b] + t[:-a, :-b]
+
+    def first_standing(tries):
+        """The first of the sorted `tries` its ground and neighbours allow."""
+        for at in range(0, len(tries), 64):
+            some = tries[at:at + 64]
+            x, y, t = (np.array([q[k] for q in some]) for k in (4, 5, 6))
+            corners = _rects(x, y, t, np.array([q[3]["long"] for q in some]),
+                             np.array([q[3]["short"] for q in some]))
+            seats = [_yaw_pivot(q[4], q[5], q[6], q[3], flip) for q in some]
+            pts = np.concatenate([corners, 0.5 * (corners + np.roll(corners, -1, axis=1)),
+                                  corners.mean(axis=1, keepdims=True)], axis=1)
+            flt, bury = _seat(ground, np.array([v[1] for v in seats]),
+                              np.array([v[2] for v in seats]), pts,
+                              np.array([q[3]["base"] for q in some]))
+            for k in np.nonzero((flt <= FLOAT_MAX_M) & (bury <= BURY_MAX_M))[0]:
+                rect = shapely.polygons(corners[k])
+                if overlap(rect) > OVERLAP_MAX_M2 or any(
+                        g is not None and rect.intersection(g).area > OVERLAP_MAX_M2
+                        for g in (others, corridor, *(w["rect"] for w in out))):
+                    continue
+                _v, _o, _k, c, cx, cy, brg_k, gain = some[k]
+                inter = rect.intersection(poly).area
+                yaw, pe, pn = seats[k]
+                return {"model": c, "cx": cx, "cy": cy, "brg": brg_k, "rect": rect,
+                        "corners": corners[k], "inter": inter, "front": False, "yaw": yaw,
+                        "pe": pe, "pn": pn, "float_m": float(flt[k]), "bury_m": float(bury[k]),
+                        "iou": inter / (rect.area + poly.area - inter), "gain": gain}
+        return None
+
+    while models and bare.sum() * LARGE_CELL_M ** 2 >= least:
+        t_bare = sums(bare)
+        tries = []                               # (-value, order, place, model, cx, cy, bearing, gain)
+        for order, c in enumerate(models):
+            for turn in (0.0, 90.0):
+                du, dv = (c["long"], c["short"]) if turn == 0.0 else (c["short"], c["long"])
+                a = max(1, int(round(du / LARGE_CELL_M)))
+                b = max(1, int(round(dv / LARGE_CELL_M)))
+                if a > len(gu) or b > len(gv):
+                    continue
+                gain, size = under(t_bare, a, b), a * b * LARGE_CELL_M ** 2
+                got = under(t_in, a, b)
+                spill = size - got
+                # bare ground counts, what lies outside costs, and no wing
+                # stands in another
+                value = gain - 1.5 * spill
+                value[(gain < least) | (spill > LARGE_SPILL * size)
+                      | (got - gain > 2 * OVERLAP_MAX_M2)
+                      | (under(t_shut, a, b) > 2 * OVERLAP_MAX_M2)] = -1.0
+                if not homely:
+                    value *= np.where(value > 0, LARGE_LIKING.get(c["kind"], 1.0), 1.0)
+                flat = value.ravel()
+                top = np.argpartition(-flat, LARGE_TRIES)[:LARGE_TRIES] \
+                    if flat.size > LARGE_TRIES else np.arange(flat.size)
+                top = top[np.lexsort((top, -flat[top]))]
+                for k in top:
+                    i, j = np.unravel_index(int(k), value.shape)
+                    if value[i, j] <= 0.0:
+                        break
+                    pu = gu[i] + (a - 1) * LARGE_CELL_M / 2
+                    pv = gv[j] + (b - 1) * LARGE_CELL_M / 2
+                    tries.append((-float(value[i, j]), order, int(k), c,
+                                  float(mid.x + pu * ux + pv * vx),
+                                  float(mid.y + pu * uy + pv * vy),
+                                  (brg + turn) % 360.0, float(gain[i, j])))
+        wing = first_standing(sorted(tries, key=lambda q: q[:3]))
+        if wing is None:
+            break
+        out.append(wing)
+        bare &= ~holds(wing["rect"])
+        # of two models of one size (two colours) the other one next time
+        models = [c for c in models if c is not wing["model"]] + [wing["model"]]
     return out
 
 
