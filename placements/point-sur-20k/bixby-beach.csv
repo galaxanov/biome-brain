@@ -11,6 +11,7 @@ prefab,easting,northing,height,yaw,scale,note
 "{B1B5B7A1C0DE0024}Prefabs/Rocks/BiomeBrain/BB_BeachRock_01_C.et",598424.2,4025511.8,ground-0.5,75,2,foot of the cliff that comes out onto the sand
 "{1A1CE09F7BCA6650}Prefabs/Props/Wrecks/S105_wreck/S105_wreck_static.et",598436.5,4025685.2,ground-0.45,62,1,"car wreck sunk in the dry sand under the slope the road runs on; stock static model, no vehicle"
 "{4459413B98E2C9AD}Prefabs/Structures/Houses/Wooden/House_Wooden_E_1I02/House_Wooden_E_1I02.et",598668.5,4025774.5,ground+0.21,200,1,the cabin: an old board house of several rooms with two lean-to porches and two chimneys on the flat above the creek; the hall door looks to the trail and the creek
+"{B1B5B7A1C0DE0026}Prefabs/Structures/BiomeBrain/BB_DoorStep_01.et",598672.42,4025771.72,ground+0.19,110,1,plank step before the landing of the cabin's hall door
 "{C8A5C92E74ABB5EA}Prefabs/Props/Civilian/PicnicTable/PicnicTable_01.et",598677,4025773.5,ground,20,1,table between the cabin and the trail
 "{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et",598670.2,4025768.3,ground,20,1,firewood against the wall beside the door
 "{4D1517866E9C2362}Prefabs/Props/Forest/WoodPile/WoodPile_02_A.et",598669.7,4025767.0,ground,20,1,firewood against the wall beside the door

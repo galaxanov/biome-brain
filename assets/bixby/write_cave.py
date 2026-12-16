@@ -36,7 +36,14 @@ MATERIALS = {
 }
 MODELS = {"BB_SeaCave_01": "B1B5B7A1C0DE0021", "BB_BeachRock_01_A": "B1B5B7A1C0DE0022",
           "BB_BeachRock_01_B": "B1B5B7A1C0DE0023", "BB_BeachRock_01_C": "B1B5B7A1C0DE0024"}
-BRIDGE, BRIDGE_ASSETS = "BB_Footbridge_01", "Assets/Structures/BiomeBrain/Footbridge_01"
+# the timber models of build_footbridge.py: prefab GUID, the model's own GUID
+TIMBER = {"BB_Footbridge_01": ("B1B5B7A1C0DE0025", "C24EA1D83289C212"),
+          "BB_DoorStep_01": ("B1B5B7A1C0DE0026", "B1B5B7A1C0DE0027")}
+BRIDGE_ASSETS = "Assets/Structures/BiomeBrain/Footbridge_01"
+# The stock grey planks in the photo's grey-violet, and the dark brown of its posts
+# (linear about 0.32 0.25 0.25 and 0.07 0.045 0.035: the photo's colours less the blue of its shade)
+WOODS = {"BB_Footbridge_Wood_01": ("B1B5B7A1C0DE0035", "1.7 1.4 1.5"),
+         "BB_Footbridge_DarkWood_01": ("B1B5B7A1C0DE0036", "0.36 0.25 0.21")}
 BRIDGE_PREFAB = "Prefabs/Structures/BiomeBrain"
 WOOD = "Assets/_SharedData/Wood/ST_WoodPlanks_01_"
 
@@ -78,12 +85,12 @@ def prefab(name, guid):
 """
 
 
-def bridge_prefab():
+def timber_prefab(name, guid):
     return f"""GenericEntity : "{{10C26F96EF7A8CF5}}Prefabs/Props/Core/Props_Base.et" {{
- ID "B1B5B7A1C0DE0025"
+ ID "{guid}"
  components {{
   MeshObject "{{5872F0EB7FA40561}}" {{
-   Object "{_ref(BRIDGE, BRIDGE_ASSETS)}"
+   Object "{_ref(name, BRIDGE_ASSETS)}"
   }}
   RigidBody "{{5872F0EB7DFB5A9D}}" {{
    ModelGeometry 1
@@ -95,14 +102,20 @@ def bridge_prefab():
 
 
 def main():
-    path = f"{BRIDGE_ASSETS}/Data/BB_Footbridge_Wood_01.emat"
-    write(path, plain("1.25 1.15 1.0", f'"{{0ACA2159A24651D1}}{WOOD}BCR.edds"',
-                      f' NMOMap "{{32129ACB7B31034F}}{WOOD}NMO.edds"\n'
-                      ' SurfaceProperties "{EA270CE454C419FD}Common/Materials/Game/wood.gamemat"\n'))
-    write(path + ".meta", meta("B1B5B7A1C0DE0035", path, "EMATResourceClass"))
-    path = f"{BRIDGE_PREFAB}/{BRIDGE}.et"
-    write(path, bridge_prefab())
-    write(path + ".meta", meta("B1B5B7A1C0DE0025", path, "EntityTemplateResourceClass"))
+    from biome_brain import fbximport, notches
+    for name, (guid, color) in WOODS.items():
+        path = f"{BRIDGE_ASSETS}/Data/{name}.emat"
+        write(path, plain(color, f'"{{0ACA2159A24651D1}}{WOOD}BCR.edds"',
+                          f' NMOMap "{{32129ACB7B31034F}}{WOOD}NMO.edds"\n'
+                          ' SurfaceProperties "{EA270CE454C419FD}Common/Materials/Game/wood.gamemat"\n'))
+        write(path + ".meta", meta(guid, path, "EMATResourceClass"))
+    for name, (guid, model) in TIMBER.items():
+        path = f"{BRIDGE_ASSETS}/{name}.xob"       # Workbench makes it from this file, as the .meta says
+        info = fbximport.read(os.path.join(notches.MODELS, path[:-4] + ".fbx"))
+        write(path + ".meta", fbximport.meta_text("model", path, model, info, fbximport.materials_in(notches.ADDON)))
+        path = f"{BRIDGE_PREFAB}/{name}.et"
+        write(path, timber_prefab(name, guid))
+        write(path + ".meta", meta(guid, path, "EntityTemplateResourceClass"))
     for name, (guid, *spec) in MATERIALS.items():
         path = f"{ASSETS}/Data/{name}.emat"
         write(path, emat(*spec))
@@ -111,9 +124,8 @@ def main():
         path = f"{PREFABS}/{name}.et"
         write(path, prefab(name, guid))
         write(path + ".meta", meta(guid, path, "EntityTemplateResourceClass"))
-    from biome_brain import notches
     print("models in place:", {n: notches.ready(f"{{{g}}}{PREFABS}/{n}.et") for n, g in MODELS.items()},
-          BRIDGE, notches.ready(f"{{B1B5B7A1C0DE0025}}{BRIDGE_PREFAB}/{BRIDGE}.et"))
+          {n: notches.ready(f"{{{g}}}{BRIDGE_PREFAB}/{n}.et") for n, (g, _m) in TIMBER.items()})
 
 
 if __name__ == "__main__":

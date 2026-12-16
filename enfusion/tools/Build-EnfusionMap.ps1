@@ -145,6 +145,7 @@ $scratchWorld = '{B82E6DD9E16C665E}worlds/Tests/TestFramework/empty.ent'   # shi
 . (Join-Path $tools 'BuildProgress.ps1')
 . (Join-Path $tools 'RunLock.ps1')
 . (Join-Path $tools 'OceanAngle.ps1')
+. (Join-Path $tools 'OwnModels.ps1')
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Call($fn, $params = @{}, [int] $TimeoutMs = 600000) {
@@ -378,6 +379,11 @@ if ((& $wb BB_Status).ErrorCode -ne 'Ok') {
 Get-ChildItem $ownRes -Recurse -File | Where-Object { $_.Extension -ne '.meta' } | ForEach-Object {
     $abs = Join-Path $AddonDir $_.FullName.Substring($ownRes.Length + 1)
     try { & $wb BB_RegisterResource @{ AbsPath = $abs } | Out-Null } catch { }
+}
+$ownModels = Join-Path $repo 'enfusion/models'
+if (Test-Path -LiteralPath $ownModels) {
+    Step "making Biome Brain's own models"
+    Import-BBOwnModels $ownModels $AddonDir { param($fn, $p) Call $fn $p } | Write-Host
 }
 
 # -Update: with the world closed (Workbench on the empty test world, the open

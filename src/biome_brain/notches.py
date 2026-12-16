@@ -38,6 +38,7 @@ import numpy as np
 
 from .bridge_models import ADDON
 
+MODELS = os.path.join(os.path.dirname(ADDON), "models")     # .fbx files the build has Workbench import
 CAVE = "{B1B5B7A1C0DE0021}Prefabs/Rocks/BiomeBrain/BB_SeaCave_01.et"
 FILE = "notches.json"                  # in the bundle's objects folder
 MAX_AREA_M2 = 400.0                    # a larger polygon is a mistake
@@ -52,14 +53,20 @@ def own_model(prefab: str) -> bool:
 
 def ready(prefab: str, addon: str | None = None) -> bool:
     """True when the prefab names a model by its GUID, and the model is the game's own
-    (a stock rock in our colour) or its file is there."""
+    (a stock rock in our colour), its file is there, or the .fbx and the .meta the build
+    has Workbench make it from are (enfusion/models, OwnModels.ps1)."""
+    models = os.path.join(addon, "..", "models") if addon else MODELS
     addon = addon or ADDON
     try:
         with open(os.path.join(addon, prefab.split("}", 1)[-1]), encoding="utf-8") as f:
             m = re.search(r'Object "\{[0-9A-F]{16}\}([^"]+\.xob)"', f.read())
     except OSError:
         return False
-    return bool(m) and ("/BiomeBrain/" not in m.group(1) or os.path.exists(os.path.join(addon, m.group(1))))
+    if not m:
+        return False
+    xob = os.path.join(addon, m.group(1))
+    return "/BiomeBrain/" not in m.group(1) or os.path.exists(xob) or (
+        os.path.exists(xob + ".meta") and os.path.exists(os.path.join(models, m.group(1)[:-4] + ".fbx")))
 
 
 def check(d) -> dict:

@@ -33,7 +33,7 @@ from biome_brain import grounding  # noqa: E402
 
 TOUCH_M = 0.1
 RES = re.compile(r"\{[0-9A-F]{16}\}Prefab[^\s`'\"|,)*]+?\.et")
-SKIP = re.compile(r"WEGenerators|/World/|/Bridges?/|BB_SeaCave|BB_Footbridge|/Characters/|/Vehicles/")
+SKIP = re.compile(r"WEGenerators|/World/|/Bridges?/|BB_SeaCave|BB_Footbridge|BB_DoorStep|/Characters/|/Vehicles/")
 OUT = os.path.join(ROOT, "src", "biome_brain", "model_feet.py")
 
 

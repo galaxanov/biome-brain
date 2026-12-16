@@ -1093,6 +1093,11 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    An existing `.meta` is kept, so running it again rebuilds the model with the
    same GUID. `--check` writes nothing. Exit code 1 = not imported, with the reason.
 
+   Models whose `.fbx` lies in `enfusion/models` (with the `.xob.meta` in
+   `enfusion/addon`: the footbridge, the cabin's door step) need no call:
+   `Build-EnfusionMap.ps1` has Workbench make them in every build
+   (`OwnModels.ps1`), and their rows count as ready without the `.xob`.
+
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,
    `enfusion --write`, `trees`, `objects`, `season`, `fetch`, `build-dem`, `lidar-canopy`,

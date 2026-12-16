@@ -7,9 +7,9 @@ MetaFileClass {
      SourceMaterial "BB_Footbridge_Wood_01_B1B5B7A1C0DE0035"
      AssignedMaterial "{B1B5B7A1C0DE0035}Assets/Structures/BiomeBrain/Footbridge_01/Data/BB_Footbridge_Wood_01.emat"
     }
-   }
-   MeshParams {
-    MeshParam BB_Footbridge_01 {
+    MaterialAssignClass "{2ED6CFA9C52A4AC6}" {
+     SourceMaterial "BB_Footbridge_DarkWood_01_B1B5B7A1C0DE0036"
+     AssignedMaterial "{B1B5B7A1C0DE0036}Assets/Structures/BiomeBrain/Footbridge_01/Data/BB_Footbridge_DarkWood_01.emat"
     }
    }
    GeometryParams {
@@ -32,9 +32,6 @@ MetaFileClass {
    }
    Common TXOCommonClass "{EFC93E87F2BE28C4}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
    }
-   ApplicationVendor "Blender Foundation"
-   ApplicationName "Blender (stable FBX IO)"
-   ApplicationVersion "4.5.10 LTS"
   }
   FBXResourceClass XBOX_ONE : PC {
    Common TXOCommonClass "{E67D99728746C40B}" : "{9D5B6207F7628CE2}Configs/System/ResourceTypes/XBOX_ONE/MeshObjectCommon.conf" {
