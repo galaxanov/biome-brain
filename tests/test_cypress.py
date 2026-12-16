@@ -112,6 +112,20 @@ def test_a_eucalyptus_grove_is_too_tall(tmp_path, monkeypatch):
     assert _near(_find(*b), ROW) == 0
 
 
+def test_a_dark_sea_cliff_grows_no_cypress(tmp_path):
+    bundle, area, canopy = _bundle(tmp_path)
+    with rasterio.open(f"{bundle}/heightmap.tif", "r+") as ds:
+        dem = ds.read(1)
+        flat = dem.copy()
+        x = np.arange(N - SHORE // 2) * CELL
+        ds.write(flat + np.r_[np.zeros(SHORE // 2), x * 0.7][None].astype("float32"), 1)      # 35 degrees
+    assert _near(_find(bundle, area, canopy, up_m=900.0), ROW) == len(ROW)     # as dark as a cypress
+    assert _near(_find(bundle, area, canopy, up_m=900.0, dark=60.0), ROW) == 0
+    with rasterio.open(f"{bundle}/heightmap.tif", "r+") as ds:
+        ds.write(flat + np.r_[np.zeros(SHORE // 2), x * 2.5][None].astype("float32"), 1)      # 68 degrees
+    assert _find(bundle, area, canopy, up_m=900.0) == []
+
+
 def test_a_pool_is_not_the_sea(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "SEA_MIN_M2", 200_000.0)
     assert _find(*_bundle(tmp_path)) == []

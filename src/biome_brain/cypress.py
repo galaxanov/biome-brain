@@ -6,13 +6,14 @@ metres from the surf. The vegetation maps call that ground coastal scrub, oak or
 nothing, so the rows came out as scattered broad-leaved trees over sage ground.
 
 Where they stand (find): the crown tops the lidar sees (TREE_M or taller) within
-SEA_M of the sea and under UP_M, whose crown is dark in the satellite photo
-(DARK) and hardly greener than it is red (GREEN): willow, alder, oak and bay are
-lighter or greener, and a crown over TOP_M is a eucalyptus or a redwood. No top within BRIDGE_M of a bridge counts: its deck is a
-"crown" over its own shadow. One dark top proves nothing (a shadow, a wet rock), so the
-tops within VOTE_M of each other vote: a top is a cypress when the share VOTE of
-them is dark, and a stand has MIN_TREES or more, one of them of TALL_M. Mapped
-redwood is left alone.
+SEA_M of the sea and under UP_M, on ground no steeper than MAX_SLOPE_DEG, whose
+crown is dark in the satellite photo (DARK, and more so on a slope) and hardly
+greener than it is red (GREEN): willow, alder, oak and bay are lighter or
+greener, and a crown over TOP_M is a eucalyptus or a redwood. No top within
+BRIDGE_M of a bridge counts: its deck is a "crown" over its own shadow. One dark
+top proves nothing (a shadow, a wet rock), so the tops within VOTE_M of each
+other vote: a top is a cypress when the share VOTE of them is dark, and a stand
+has MIN_TREES or more, one of them of TALL_M. Mapped redwood is left alone.
 
 What the rule does there:
   * ground: the surface `cypress_floor` under the crowns: needle litter, hardly
@@ -53,6 +54,9 @@ MIN_TREES = 3
 LINK_M = 25.0
 GAP, GAP_MIN_M = 0.3, 4.0
 BRIDGE_M = 20.0
+MAX_SLOPE_DEG = 50.0   # a steeper dark "crown" is a wet sea cliff in its own shade
+TERRACE_DEG = 30.0     # on steeper ground than this a crown has to be STEEP_DARKER
+STEEP_DARKER = 10.0    # darker: scorched trees on a hillside are nearly as dark as DARK
 SEA_UP_M = 1.5         # a lidar sea lies up to a metre over zero
 SEA_MIN_M2 = 10_000.0  # less flat low ground than this is a pool, not the sea
 BLOCK = 512
@@ -100,7 +104,7 @@ def settings(output) -> dict | None:
 # finding them
 # --------------------------------------------------------------------------- #
 def coast_tops(bundle: str, area, canopy: str, s: dict) -> tuple:
-    """(x, z, height m) of the crown tops on land near the sea, local metres.
+    """(x, z, height m, slope of the ground deg) of the crown tops on land near the sea, local metres.
     Read square by square (BLOCK cells): a big map never lies in memory."""
     import rasterio
     from rasterio.windows import Window
@@ -108,7 +112,7 @@ def coast_tops(bundle: str, area, canopy: str, s: dict) -> tuple:
     from .bundle_trees import lidar_tree_tops
     from .groundedges import _sea_level
     from .lushcanyon import CANOPY_CAP_M
-    out = [(np.zeros(0),) * 3]
+    out = [(np.zeros(0),) * 4]
     tif = os.path.join(bundle, "heightmap.tif")
     if not os.path.exists(tif):
         return out[0]
@@ -136,6 +140,10 @@ def coast_tops(bundle: str, area, canopy: str, s: dict) -> tuple:
                     continue
                 off = ndimage.distance_transform_edt(~sea) * cell
                 near = (off > 0) & (off <= s["sea_m"]) & (g - sea_z <= s["up_m"])
+                gy, gx = np.gradient(np.where(low, sea_z, g).astype("float32"), cell)
+                slope = np.degrees(np.arctan(ndimage.uniform_filter(np.hypot(gx, gy), 3)))
+                near &= slope <= MAX_SLOPE_DEG
+                slope = slope[r0 - a0:r1 - a0, c0 - b0:c1 - b0]
                 near = near[r0 - a0:r1 - a0, c0 - b0:c1 - b0]
                 if not near.any():
                     continue
@@ -144,7 +152,7 @@ def coast_tops(bundle: str, area, canopy: str, s: dict) -> tuple:
                 r = np.clip((((r1 - r0) * cell - z) / cell).astype(int), 0, r1 - r0 - 1)
                 c = np.clip((x / cell).astype(int), 0, c1 - c0 - 1)
                 ok = near[r, c] & (h >= TREE_M) & (h < CANOPY_CAP_M)
-                out.append((x[ok] + c0 * cell, z[ok] + high - r1 * cell, h[ok]))
+                out.append((x[ok] + c0 * cell, z[ok] + high - r1 * cell, h[ok], slope[r, c][ok]))
     return tuple(np.concatenate(v) for v in zip(*out))
 
 
@@ -156,7 +164,7 @@ def crown_colour(photo, to_px, e, n) -> np.ndarray:
     return np.median(photo.sample(row, col), axis=1)
 
 
-def is_dark(rgb: np.ndarray, dark: float = DARK) -> np.ndarray:
+def is_dark(rgb: np.ndarray, dark=DARK) -> np.ndarray:
     return (rgb.mean(-1) <= dark) & (rgb[..., 1] - rgb[..., 0] <= GREEN)
 
 
@@ -205,7 +213,7 @@ def find(bundle: str, area, canopy: str, s: dict) -> list:
     """[(x, z, height m)] of the cypresses of a bundle, local metres."""
     from .groundedges import _top_surface
     from .phototiles import photo_at
-    x, z, h = coast_tops(bundle, area, canopy, s)
+    x, z, h, slope = coast_tops(bundle, area, canopy, s)
     if len(x) < MIN_TREES:
         return []
     top, names = _top_surface(os.path.join(bundle, "handoff"), area.shape)
@@ -213,12 +221,13 @@ def find(bundle: str, area, canopy: str, s: dict) -> list:
     r = np.clip(((area.rows * area.cell_m - z) / area.cell_m).astype(int), 0, area.rows - 1)
     c = np.clip((x / area.cell_m).astype(int), 0, area.cols - 1)
     free = ~red[top[r, c]] & ~_by_bridge(bundle, x, z)
-    x, z, h = x[free], z[free], h[free]
+    x, z, h, slope = x[free], z[free], h[free], slope[free]
     left, bottom, _r, _t = area.bounds
     photo, to_px = photo_at(bundle, area, x + left, z + bottom, CROWN_M)
     if photo is None or not len(x):
         return []
-    dark = is_dark(crown_colour(photo, to_px, x + left, z + bottom), s["dark"]) & (h <= TOP_M)
+    limit = s["dark"] - np.where(slope > TERRACE_DEG, STEEP_DARKER, 0.0)
+    dark = is_dark(crown_colour(photo, to_px, x + left, z + bottom), limit) & (h <= TOP_M)
     ok = stands(x, z, h, dark) & (h <= TOP_M)
     order = np.lexsort((x[ok], -z[ok]))
     return [(round(float(a), 2), round(float(b), 2), round(float(t), 1))
@@ -283,7 +292,8 @@ def write_cypress_ground(bundle: str, area, output: dict | None) -> dict:
         "material_prefab": str(materials.get(SURFACE) or "")})
     _save_layers(layers_json, doc, layers)
     rep = {"trees": len(trees), "ha": round(float(mask.sum()) * area.cell_m ** 2 / 1e4, 2)}
-    print(f"  cypress: {rep['trees']:,} crowns in dark stands by the sea, {rep['ha']:g} ha of ground under them")
+    print(f"  cypress: {rep['trees']:,} crowns in dark stands by the sea, "
+          f"{rep['ha']:g} ha of ground under them")
     return rep
 
 
