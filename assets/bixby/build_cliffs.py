@@ -225,7 +225,7 @@ def charts(me, least=0.006):
         small = np.flatnonzero(size < least * area.sum())
         part = lab
         if not len(small) or len(ids) == 1:
-            return part
+            return part, a, b
         k = small[np.argmin(size[small])]
         m = (lab[a] == k) != (lab[b] == k)
         other = np.where(lab[a[m]] == k, lab[b[m]], lab[a[m]])
@@ -262,6 +262,60 @@ def tiled(me):
     me.uv_layers[0].data.foreach_set("uv", uv.astype("float32").ravel())
 
 
+def apart(p, n, part, a, b, cell=0.04):
+    """The parts so cut that no face lies over another on the flat map: a face
+    that looks away, or falls on one already laid, starts a part of its own."""
+    near = [[] for _ in range(len(p))]
+    for i, j in zip(a.tolist(), b.tolist()):
+        near[i].append(j)
+        near[j].append(i)
+    g = (np.arange(7) + 0.5) / 7
+    s, t = (v[np.add.outer(g, g) < 1] for v in np.meshgrid(g, g))
+    s, t = (1 / 3 + (v - 1 / 3) * 0.8 for v in (s, t))
+    size = np.linalg.norm(n, axis=1)
+    unit = n / np.maximum(size, 1e-12)[:, None]
+    out, left, count = np.full(len(p), -1), np.ones(len(p), bool), 0
+    todo = [set(np.flatnonzero(part == i).tolist()) for i in np.unique(part)]
+    while todo:
+        mine = todo.pop()
+        f = np.fromiter(mine, int)
+        way = n[f].sum(0)
+        if np.linalg.norm(way) < 1e-9:
+            way = n[f[np.argmax(size[f])]]
+        way = way / max(np.linalg.norm(way), 1e-12)
+        u, v = across(way)
+        faces_it = unit @ way
+        first = f[np.argmax(faces_it[f] * size[f])]
+        queue, seen, laid = [first], {first}, {}
+        while queue:
+            now, queue = queue, []
+            for i in now:
+                q = p[i, 0] + np.outer(s, p[i, 1] - p[i, 0]) + np.outer(t, p[i, 2] - p[i, 0])
+                cells = set(zip((q @ u // cell).astype(int).tolist(), (q @ v // cell).astype(int).tolist()))
+                if i != first and (faces_it[i] < 0.2 or sum(c in laid for c in cells) > 0.34 * len(cells)):
+                    continue
+                laid.update(dict.fromkeys(cells))
+                out[i] = count
+                left[i] = False
+                for j in near[i]:
+                    if j in mine and j not in seen:
+                        seen.add(j)
+                        queue.append(j)
+        count += 1
+        rest = {i for i in mine if left[i]}
+        while rest:                                                  # what is left, in connected lots
+            lot, queue = set(), [rest.pop()]
+            while queue:
+                i = queue.pop()
+                lot.add(i)
+                for j in near[i]:
+                    if j in rest:
+                        rest.discard(j)
+                        queue.append(j)
+            todo.append(lot)
+    return out
+
+
 def unwrap(me):
     """Two texture sets: UVMap1 tiled; UVMap2, the piece's own maps: its parts
     beside each other, each seen straight on, upright and at one scale.
@@ -271,9 +325,9 @@ def unwrap(me):
     me.uv_layers.new(name="UVMap1")
     me.uv_layers.new(name="UVMap2")
     tiled(me)
-    part = charts(me)
     p = corners(me)
     n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    part = apart(p, n, *charts(me))
     uv = np.zeros((len(p), 3, 2))
     at = 0.0
     for i in np.unique(part):
