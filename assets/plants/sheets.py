@@ -318,41 +318,56 @@ def alder_leaf(s, p, ang, length, col):
             s.blade(q, a + side * .85, w / math.sin(.85) * .9, [(0, .0005, .0005), (1, .0002, .0002)], light, lift=.2)
 
 
-def alder(s, length, width, col, twigs, leaves, cones=False):
+def alder(s, length, width, col, twigs, gap=.10, cones=False):
+    """A branch, not a leaf: small leaves in clumps along the twigs, with sky between
+    the clumps wide enough (5 cm and more) to stay open in the small texture levels.
+    A filled outline read as one leaf a metre long in the game."""
     r = s.r
-    main = line((0, 0), r.uniform(-.06, .06), length * .86, 16, r.uniform(-.12, .12), .025, r)
-    todo = []
+    main = line((0, 0), r.uniform(-.06, .06), length * .88, 16, r.uniform(-.2, .2), .03, r)
+    spots = []
     for i in range(twigs):
-        t = .16 + .80 * (i + r.uniform(.2, .8)) / twigs
+        t = .14 + .82 * (i + r.uniform(.25, .75)) / twigs
         side = 1 if i % 2 else -1
-        ln = width / 2 * min(1, .55 + t) * (1 - max(0, t - .45) / .75) * r.uniform(.75, 1.1)
+        ln = width / 2 * min(1, .6 + t) * (1 - max(0, t - .5) / .75) * r.uniform(.55, 1.15)
         p, a = along(main, t)
-        ln = min(ln, .55 - abs(p[1]) * .8)
-        sub = line(p, a + side * r.uniform(.65, 1.0), ln, 7, -side * r.uniform(.1, .5), .06, r)
-        s.twig(sub, .0021, .0009, s.tone((.075, .065, .045), .1))
-        n = max(2, round(leaves * ln / (width / 2)))
-        for j in range(n):
-            u = .08 + .92 * (j + r.uniform(.2, .8)) / n
-            q, b = along(sub, min(u, .99))
-            todo.append((q, b + (1 if j % 2 else -1) * r.uniform(.35, 1.05)))
-        todo.append((sub[-1], along(sub, .95)[1] + r.uniform(-.2, .2)))
+        ln = max(.12, min(ln, .53 - abs(p[1]) * .8))
+        sub = line(p, a + side * r.uniform(.60, 1.0), ln, 7, -side * r.uniform(.1, .6), .08, r)
+        s.twig(sub, .0030, .0014, s.tone((.075, .065, .045), .1))
+        n = max(1, round(ln / gap))
+        for k in range(n):
+            if k < n - 1 and r.random() < .10:
+                continue                                                # a gap, for a ragged edge
+            q, b = along(sub, min(.99, (k + 1) / n - r.uniform(.1, .5) / n if k < n - 1 else .99))
+            if k < n - 1:                                               # on a spur beside the twig
+                c = b + (1 if (k + i) % 2 else -1) * r.uniform(.6, 1.0)
+                e = (q[0] + math.cos(c) * .03, q[1] + math.sin(c) * .03)
+                s.twig([q, e], .0016, .0012, (.075, .065, .045))
+                q, b = e, c
+            spots.append((q, b))
         if cones:
             for _ in range(2):
                 q, b = along(sub, r.uniform(.3, .9))
                 e = (q[0] + math.cos(b + .9) * .02, q[1] + math.sin(b + .9) * .02)
                 s.twig([q, e], .0007, .0007, (.07, .06, .04))
                 s.twig([e, (e[0] + .004, e[1] - .006), (e[0] + .006, e[1] - .018)], .006, .003, s.tone((.055, .035, .02), .1))
-    s.twig(main, .0046, .0014, (.085, .078, .060))
-    todo.append((main[-1], along(main, .98)[1]))
-    r.shuffle(todo)
-    for q, a in todo:
-        alder_leaf(s, q, a, r.uniform(.060, .092), col)
+    s.twig(main, .0060, .0020, (.085, .078, .060))
+    spots.append((main[-1], along(main, .98)[1]))
+    r.shuffle(spots)
+    taken = []
+    for q, a in spots:
+        o = (q[0] + math.cos(a) * .03, q[1] + math.sin(a) * .03)        # the middle of the clump
+        if any(math.dist(o, e) < gap * .92 for e in taken):
+            continue
+        taken.append(o)
+        c = s.tone(col, .16)
+        for k in range(r.choice((4, 5, 5, 6))):
+            alder_leaf(s, q, a + (k - 2.2) * r.uniform(.60, .85), r.uniform(.052, .088), c)
 
 
 def alder_sheet(s):
     """4 cells of 1.2 m x 1.2 m: two full sprays, a thin one, one with cones."""
-    todo = [("full_a", lambda: alder(s, 1.14, 1.10, (.044, .070, .022), 19, 15)), ("full_b", lambda: alder(s, 1.12, 1.06, (.050, .078, .024), 18, 15)),
-            ("thin", lambda: alder(s, 1.14, 1.0, (.056, .086, .026), 15, 11)), ("cones", lambda: alder(s, 1.12, .95, (.046, .072, .023), 16, 11, True))]
+    todo = [("full_a", lambda: alder(s, 1.14, 1.10, (.046, .070, .020), 17)), ("full_b", lambda: alder(s, 1.12, 1.06, (.054, .079, .022), 16)),
+            ("thin", lambda: alder(s, 1.14, 1.0, (.060, .087, .024), 13, .11)), ("cones", lambda: alder(s, 1.12, .98, (.049, .073, .021), 14, .11, True))]
     cells = {}
     for i, (name, do) in enumerate(todo):
         k = len(s.v)

@@ -142,7 +142,7 @@ FERN = """ WindStiffness 0.5
  GeometryAODistance 0.1
  GeometryAOIntensity 0.2
 """
-ALDER_TINT = "0.5 0.46 0.5"         # an open crown: light shines through nearly every leaf
+ALDER_TINT = "0.68 0.6 0.46"        # below 1: light shines through nearly every leaf
 # name: (folder, GUID, text). Bark: tint x stock mean = 0.093 0.050 0.032 (redwood), 0.108 0.105 0.081 (alder)
 MATERIALS = {
     "BB_Redwood_Bark_01": ("Redwood_01", "30", bark("0.95 0.5 0.48", "{401FBBBCAA638213}" + BARKS + "tilia_cordata_BCR.edds",
@@ -163,6 +163,7 @@ SHADED = {"BB_Redwood_15m_01": ("37", "BB_Redwood_Spray_01", (0, 7.8, 0), 7.5, 1
           "BB_Redwood_40m_01": ("39", "BB_Redwood_Spray_01", (0, 26, 0), 14, 3), "BB_Redwood_55m_01": ("3A", "BB_Redwood_Spray_01", (0, 36, 0), 19, 4.4),
           "BB_Alder_01_A": ("3B", "BB_Alder_Leaf_01", (0, 10.9, 0), 6, 5.2), "BB_Alder_01_C": ("3C", "BB_Alder_Leaf_01", (0, 13.1, 0), 6.5, 4.8),
           "BB_Alder_01_D": ("3D", "BB_Alder_Leaf_01", (0, 15.9, 0), 6, 3.8)}         # not B: no box fits the arch
+AO = {"Redwood_01": " GeometryAOIntensity 1", "Alder_01": " GeometryAOIntensity 0.5"}      # 1 made the alders too dark in the game
 for _tree, (_n, _of, _mid, _high, _wide) in SHADED.items():
     _folder, _g, _t = MATERIALS[_of]
     MATERIALS[_tree.replace("_01", "_Crown_01")] = (_folder, _n, f"""MatPBRTreeCrown : "{{{G}{_g}}}{OWN}/{_folder}/Data/{_of}.emat" {{
@@ -170,7 +171,7 @@ for _tree, (_n, _of, _mid, _high, _wide) in SHADED.items():
  GeometryAOHeight {_high:g}
  GeometryAOWidth {_wide:g}
  GeometryAOOffset 0.8
- GeometryAOIntensity 1
+{AO[_folder]}
 }}
 """)
 # name: (folder, number of its model 065x and prefab 066x, parent prefab, height of the leaves, level factors)
