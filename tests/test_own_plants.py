@@ -98,3 +98,36 @@ def test_all_are_there():
         with open(f, "rb") as h:
             assert b"LayerElementColor" in h.read(), f       # the wind weights (plants.py WIND)
     assert len(FBX) == 11 and len(TREES) == 8
+
+
+def test_own_trees_take_the_stock_trees_place(tmp_path):
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location("own_trees", os.path.join(root, "assets", "plants", "own_trees.py"))
+    ot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ot)
+    M = ot.MODELS
+    for d in ("objects", "handoff"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "roads.layer").write_text("coords 100 5 100\nPosition 0 0 0\nPosition 0 0 50\n")
+    row = lambda k, x, z, s: f'"{M[k][0]}" {x} 9.00 {z} 40 0 0 {s}'  # noqa: E731
+    (tmp_path / "objects" / "canyon.csv").write_text("\n".join([
+        "#block 0 0 256 256", row("redwood_3s", 30, 30, "1.00"), row("alder_3s", 102, 120, "1.00"),
+        row("ivy_sleeve", 102.3, 120, "0.90"), row("ivy_sleeve", 60, 60, "0.90"), row("alder_2s", 50, 50, "0.50")]) + "\n")
+    (tmp_path / "objects" / "trees.csv").write_text(row("redwood_3f", 35, 35, "0.50") + "\n" + row("redwood_3f", 200, 10, "1.00") + "\n")
+    (tmp_path / "handoff" / "vegetation_outlines.txt").write_text("AREA redwood 3 redwood - 1\n0 0\n9 0\nAREA riparian 2 x - 0.3\nAREA mixed 2 x - 1\n")
+    ot.swap(str(tmp_path))
+    c = (tmp_path / "objects" / "canyon.csv").read_text().splitlines()
+    assert c[0] == "#block 0 0 256 256" and len(c) == 5
+    assert "BB_Redwood_34m_01" in c[1] and c[1].endswith(" 30 9.00 30 40 0 0 0.90")     # 30.5 m high as before
+    assert "BB_Alder_01_C" in c[2] or "BB_Alder_01_D" in c[2]                          # upright beside the trail
+    assert c[3].startswith('"' + M["ivy_sleeve"][0]) and " 60 " in c[3] and c[4] == row("alder_2s", 50, 50, "0.50")
+    t = (tmp_path / "objects" / "trees.csv").read_text().splitlines()
+    assert "BB_Redwood_15m_01" in t[0] and t[1] == row("redwood_3f", 200, 10, "1.00")   # far from any redwood: stays
+    v = (tmp_path / "handoff" / "vegetation_outlines.txt").read_text()
+    assert "AREA redwood_own 3" in v and "AREA riparian_own 2" in v and "AREA mixed 2" in v
+    plugin = open(os.path.join(root, "enfusion", "scripts", "WorkbenchGame", "BiomeBrain", "BB_Features.c"), encoding="utf-8").read()
+    assert '"redwood_own"' in plugin and '"riparian_own"' in plugin
+    for res in [r[0] for r in ot.REDWOOD.values()] + list(ot.ALDER.values()):
+        guid, path = res[1:17], res[18:]
+        assert guid in open(os.path.join(root, "enfusion", "addon", path + ".meta"), encoding="utf-8").read()

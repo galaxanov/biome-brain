@@ -46,9 +46,9 @@ def test_materials_name_their_textures_and_never_brighten():
                 assert max(map(float, c.split())) <= 1
 
 
-def test_the_proposed_rows_are_switched_off():
-    with open(os.path.join(REPO, "assets", "bixby", "proposed-bixby-cliffs.csv"), encoding="utf-8") as f:
-        assert "switched off" in f.readline()
-    for p in glob.glob(os.path.join(REPO, "placements", "*", "*.csv")):
-        with open(p, encoding="utf-8") as f:
-            assert "BixbyCliff_01" not in f.read(), p
+def test_the_proposed_rows_are_the_ones_on_this_branch():
+    def rows(*p):
+        with open(os.path.join(REPO, *p), encoding="utf-8") as f:
+            return [x for x in f.read().splitlines() if x and not x.startswith("#")]
+    on = rows("placements", "point-sur-20k", "bixby-cliffs.csv")
+    assert on == rows("assets", "bixby", "proposed-bixby-cliffs.csv") and len(on) == 14

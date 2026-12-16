@@ -1111,8 +1111,9 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `Build-EnfusionMap.ps1` has Workbench make them in every build
    (`OwnModels.ps1`), and their rows count as ready without the `.xob`.
 
-   **Plants of our own** (`assets/plants`, seen in a test world only, no map
-   uses them yet): coast redwoods of 15, 34, 40 and 55 m, four alders, sword
+   **Plants of our own** (`assets/plants`; no build uses them by itself:
+   `assets/plants/own_trees.py <bundle>` puts the redwoods and alders in place of
+   the stock spruce and alder of a finished bundle, after its last objects step): coast redwoods of 15, 34, 40 and 55 m, four alders, sword
    ferns in three sizes (also `Configs/Clutter/BiomeBrain/BB_c_sword_fern_*`).
    `make.sh <blender.exe> <python.exe> <work folder>` makes everything again:
    leaf sheets, `.fbx`, materials, prefabs. Its `.tif` textures are not in git;
