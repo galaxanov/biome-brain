@@ -328,5 +328,8 @@
 "Assets/_SharedData/Wood/ST_Wood_Ends_01_BCR.edds": "38C1CFD352601073",
 "Assets/_SharedData/Wood/ST_Wood_Ends_01_NMO.edds": "001974418B1742ED",
 "Common/Materials/Game/metal.gamemat": "CE9253778DD8FBDE",
-"Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_Base.et": "8D24DF30E947CE31"
+"Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_Base.et": "8D24DF30E947CE31",
+"Assets/_SharedData/Metal/ST_Metal_Galv_01_BCR.edds": "6E3195AD6C06CB70",
+"Assets/_SharedData/Metal/ST_Metal_Galv_01_NMO.edds": "56E92E3FB57199EE",
+"Prefabs/Structures/Walls/Crashbarrier/CrashBarrier_01/CrashBarrier_01_Base.et": "974224D8D3A81ABD"
 }
