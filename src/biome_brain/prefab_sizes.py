@@ -184,6 +184,12 @@ MEASURED = {
         (0.08, 0.08, 0.0, 0.0, 2.93),
     "{56CF62993AA1EF58}Prefabs/Structures/Signs/Generic/SignGeneric_01_NoEntry_V1_pole.et":
         (0.08, 0.08, 0.0, 0.0, 2.93),
+    "{6358CFA73325EF5A}Prefabs/Structures/Signs/Generic/SignGeneric_01_DumpingProhibited_pole.et":
+        (0.08, 0.08, 0.0, 0.0, 2.93),
+    "{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et":
+        (0.08, 0.08, 0.0, 0.0, 2.93),
+    "{CEF58C0B884B0277}Prefabs/Structures/BuildingParts/Doors/DoorSet_NetFence_01_Gate_02_brown.et":
+        (3.7, 0.1, 1.85, 0.0, 2.61),
     "{CBB323D90F2FF29F}Prefabs/Structures/Walls/Net/NetFence_02/NetFence_02_8m.et":
         (8.0, 0.08, 3.99, -0.0, 4.01),
     "{095FFDBA7FE56C82}Prefabs/Structures/Walls/Stone/StoneRetainingWall_01/StoneRetainingWall_01_4m.et":

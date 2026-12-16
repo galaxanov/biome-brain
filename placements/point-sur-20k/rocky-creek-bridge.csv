@@ -1,0 +1,9 @@
+# Rocky Creek Bridge, south end: the guard rail along the bank on the land side.
+# The sea side has its rail from the guard rail rule; the ground on the land side does not fall, so no rule finds this one.
+# Sources: Google Street View (Oct 2025 and visitors' panoramas, looked at only), NAIP 1 m, the lidar ground.
+prefab,easting,northing,height,yaw,scale,note
+"{B7CF685E88661983}Prefabs/Structures/Infrastructure/Barriers/CrashBarrier_E_01/CrashBarrier_E_01_12m.et",598390.53,4026514.70,ground,126.4,1,"guard rail on the land side, south-west of the bridge"
+"{B7CF685E88661983}Prefabs/Structures/Infrastructure/Barriers/CrashBarrier_E_01/CrashBarrier_E_01_12m.et",598383.41,4026505.05,ground,126.1,1,"guard rail on the land side, south-west of the bridge"
+"{B7CF685E88661983}Prefabs/Structures/Infrastructure/Barriers/CrashBarrier_E_01/CrashBarrier_E_01_12m.et",598376.34,4026495.35,ground,126.1,1,"guard rail on the land side, south-west of the bridge"
+"{B7CF685E88661983}Prefabs/Structures/Infrastructure/Barriers/CrashBarrier_E_01/CrashBarrier_E_01_12m.et",598369.27,4026485.65,ground,126.1,1,"guard rail on the land side, south-west of the bridge"
+"{B7CF685E88661983}Prefabs/Structures/Infrastructure/Barriers/CrashBarrier_E_01/CrashBarrier_E_01_12m.et",598362.20,4026475.96,ground,127.4,1,"guard rail on the land side, south-west of the bridge"

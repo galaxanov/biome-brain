@@ -374,6 +374,10 @@ def write_lush_ground(bundle: str, area: TerrainArea, output: dict | None) -> di
     if not os.path.exists(layers_json):
         return {}
     codes = lush_mask(bundle, area, s) if s is not None else np.zeros(area.shape, "uint8")
+    from .cypress import read_zone as cypress_zone
+    rows, under = cypress_zone(bundle, area.shape)
+    if rows:                       # a cypress row stays one down to the creek
+        codes[under] = 0
     with open(layers_json) as f:
         doc = json.load(f)
     layers = [lyr for lyr in doc.get("layers", []) if lyr.get("surface") not in SURFACES]

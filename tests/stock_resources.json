@@ -313,5 +313,7 @@
 "Assets/Rocks/Granite/GraniteStone_03.xob": "0945D009CB2C5D06",
 "Assets/Rocks/Granite/GraniteSurfaceStone_03.xob": "94C1E594AE406101",
 "Assets/Rocks/Granite/GraniteSurfaceStone_04.xob": "E3CB8D1C5AE28E71",
-"Assets/_SharedData/Dirt/ST_Dirt_Sand_BCR.edds": "366028E90066FC57"
+"Assets/_SharedData/Dirt/ST_Dirt_Sand_BCR.edds": "366028E90066FC57",
+"Terrains/Common/Surfaces/Data/ForestPine_01_Base_BCR.edds": "F4BFC1297A3F3F7B",
+"Terrains/Common/Surfaces/Data/ForestPine_01_Base_NHO.edds": "D3888A6D7979796C"
 }

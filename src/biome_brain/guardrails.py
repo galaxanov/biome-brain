@@ -3,8 +3,13 @@
 OpenStreetMap rarely maps guard rails (Point Sur's 27 km of Highway 1 has
 none), so they are worked out from the terrain: along every motorway, trunk,
 primary and secondary road of roads.layer, each side is tested every 2 m, and
-where the ground within 6 m of the paved edge lies more than 3 m under the
-road, that side gets a rail. Runs under 24 m are dropped, short gaps are
+where the ground falls away from the paved edge and goes on falling, that side
+gets a rail: over 2 m under the road within 6 m of the edge, over 7.5 m within
+11 m and over 17 m within 26 m (DROP_M, FALL_M). A road bank that ends on a
+terrace, a beach or a pasture, and a wide pullout with its own edge, get none.
+The numbers were set on 25 places of Highway 1 looked at in Street View (five
+with a barrier): 22 agree with the road; at two more the rail is there but
+starts 18 and 29 m late, and one steep place has no rail in truth. Runs under 24 m are dropped, short gaps are
 closed, and a rail stops where another road or track joins, on a bridge, and
 where the road spline hangs in the air or is steeper than a real road (a
 bridge nobody built). A mapped `barrier=guard_rail` is laid as mapped and
@@ -36,8 +41,17 @@ RAIL_CLASSES = frozenset({"motorway", "motorway_link", "trunk", "trunk_link",
 PAVED_HALF_M = {"RG_Road_Asphalt_E_01": 6.0, "RG_Road_Asphalt_E_02": 4.0,
                 "RG_Road_Asphalt_E_03": 4.0}
 RAIL_OFFSET_M = 0.75          # the rail stands this far outside the paved edge
-DROP_M = 3.0                  # the ground this far under the road ...
+DROP_M = 2.0                  # the ground this far under the road ...
 DROP_REACH_M = (2.0, 4.0, 6.0)   # ... this far past the paved edge
+# ... and it has to go on falling: (within this far past the edge, this far
+# under the road). A bank down to a terrace is no drop.
+FALL_M = ((11.0, 7.5), (26.0, 17.0))
+# A rail starts before the worst place and ends after it: from a stretch that
+# passes all of that for CORE_M it runs on, RUN_ON_M at most each way, where
+# the ground still falls RUN_ON_SHARE as far.
+CORE_M = 6.0
+RUN_ON_M = 20.0
+RUN_ON_SHARE = 0.6
 STEP_M = 2.0
 JOIN_GAP_M = 12.0             # shorter gaps in a rail are closed
 MIN_RUN_M = 24.0              # shorter rails are dropped
@@ -100,12 +114,45 @@ def _ground(dem: np.ndarray, area: TerrainArea, x, z):
     return out
 
 
+def _close_gaps(need: np.ndarray) -> np.ndarray:
+    """`need` with gaps shorter than JOIN_GAP_M filled."""
+    need = need.copy()
+    idx = np.flatnonzero(need)
+    for a, b in zip(idx, idx[1:]):
+        if 1 < b - a and (b - a) * STEP_M < JOIN_GAP_M:
+            need[a:b] = True
+    return need
+
+
+def _run_on(core: np.ndarray, easy: np.ndarray) -> np.ndarray:
+    """The stations of `core` in stretches of CORE_M or more, each grown up to
+    RUN_ON_M both ways through stations that are `easy`."""
+    out = np.zeros(len(core), bool)
+    idx = np.flatnonzero(core)
+    if len(idx) == 0:
+        return out
+    for g in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
+        if (len(g) - 1) * STEP_M < CORE_M:
+            continue
+        a, b = g[0], g[-1]
+        for _ in range(int(RUN_ON_M / STEP_M)):
+            if a > 0 and easy[a - 1]:
+                a -= 1
+            if b < len(core) - 1 and easy[b + 1]:
+                b += 1
+        out[a:b + 1] = True
+    return out
+
+
 def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
-                drop_m: float = DROP_M, bridges=(), mapped=None) -> list:
+                drop_m: float = DROP_M, bridges=(), mapped=None,
+                fall=FALL_M) -> list:
     """The rails the terrain asks for: a list of runs, each an array of
     [x, z, road height] in local metres, STEP_M apart (see the module text).
 
-    bridges: road numbers (the N of `Road_N`) to leave bare. mapped: a geometry
+    fall: what must lie beyond the first drop, (distance past the paved edge,
+    metres under the road) pairs; () asks for the first drop only. bridges:
+    road numbers (the N of `Road_N`) to leave bare. mapped: a geometry
     in local metres; no run is made within MAPPED_NEAR_M of it."""
     import shapely
     from shapely.geometry import LineString
@@ -159,14 +206,19 @@ def derive_runs(layer_path: str, dem: np.ndarray, area: TerrainArea, *,
         cut = shapely.unary_union(cutters) if cutters else None
         for side in (1.0, -1.0):
             nx, nz = side * tz, -side * tx
-            low = np.fmin.reduce([_ground(dem, area, x + nx * (look + r), z + nz * (look + r))
-                                  for r in DROP_REACH_M])
-            need = (yc - low) > drop_m
-            # close short gaps
-            idx = np.flatnonzero(need)
-            for a, b in zip(idx, idx[1:]):
-                if 1 < b - a and (b - a) * STEP_M < JOIN_GAP_M:
-                    need[a:b] = True
+            def low(reach):
+                return np.fmin.reduce([_ground(dem, area, x + nx * (look + r), z + nz * (look + r))
+                                       for r in reach])
+            need = (yc - low(DROP_REACH_M)) > drop_m
+            if fall:
+                deep = [(yc - low(np.arange(DROP_REACH_M[0], far + 1e-6, 2.0)), under)
+                        for far, under in fall]
+                easy = (yc - low(DROP_REACH_M)) > drop_m * RUN_ON_SHARE
+                for under_road, under in deep:
+                    need &= under_road > under
+                    easy &= under_road > under * RUN_ON_SHARE
+                need = _run_on(_close_gaps(need), easy)
+            need = _close_gaps(need)
             rx, rz = x + nx * (half + RAIL_OFFSET_M), z + nz * (half + RAIL_OFFSET_M)
             need &= ~blocked
             if cut is not None:

@@ -355,12 +355,14 @@ def _validate(prof: Profile) -> None:
         swell_setting(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None
-    # output.verge / cut_bank / creek_fringe: the late edge paint
-    # and output.lush_canyons
+    # output.verge / cut_bank / creek_fringe / shoulder: the late edge paint
+    # and output.lush_canyons, output.coast_cypress
+    from .cypress import validate as validate_cypress
     from .groundedges import validate_edges
     from .lushcanyon import validate as validate_lush
     try:
         validate_edges(prof.output if isinstance(prof.output, dict) else None)
         validate_lush(prof.output if isinstance(prof.output, dict) else None)
+        validate_cypress(prof.output if isinstance(prof.output, dict) else None)
     except ValueError as e:
         raise ProfileError(f"[{prof.name}] {e}") from None

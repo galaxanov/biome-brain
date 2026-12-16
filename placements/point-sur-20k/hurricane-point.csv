@@ -1,0 +1,6 @@
+# Hurricane Point pullout, Highway 1: the few things on its sea rim.
+# The gravel itself is the shoulder rule (output.shoulder); nothing stands on it.
+# Sources: Google Street View (Oct 2025 and visitors' panoramas, looked at only), NAIP 1 m, the lidar ground.
+prefab,easting,northing,height,yaw,scale,note
+"{6358CFA73325EF5A}Prefabs/Structures/Signs/Generic/SignGeneric_01_DumpingProhibited_pole.et",598612.0,4023670.6,ground,40,0.8,"small white sign on a post on the low earth rim; seen from behind, its text is not known"
+"{B1B5B7A1C0DE00A1}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_01.et",598589.0,4023683.0,ground-0.2,35,0.9,"lone big tan boulder at the north-west end of the rim"

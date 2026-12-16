@@ -159,10 +159,10 @@ def _layers():
 
 
 def _dem():
-    """Level ground at 50 m with a 10 m drop south of the road (guard rails)."""
+    """Level ground at 50 m with a 20 m drop south of the road (guard rails)."""
     dem = np.full((SIZE, SIZE), 50.0, "float32")
     rows = SIZE - 1 - np.arange(SIZE)
-    dem[np.ix_(rows[: int(ROAD_Z - 8)], np.arange(SIZE))] = 40.0
+    dem[np.ix_(rows[: int(ROAD_Z - 8)], np.arange(SIZE))] = 30.0
     return dem
 
 

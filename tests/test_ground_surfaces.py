@@ -99,9 +99,10 @@ def test_every_surface_a_shipped_profile_can_paint_has_a_place_and_a_material():
         assert n in E.SURFACE_PAINT_ORDER, f"{n} would be painted last, over the roads"
         assert n in E.SURFACE_GRAY
         assert n in defaults, f"{n} has no default material in Write-SurfaceLayers.ps1"
-    # ground, then cover, then the hard surfaces: roads and river beds stay on top
+    # ground, then cover, then the hard surfaces: roads and river beds stay on
+    # top, under the gravel a main road has beside it (shoulder.py)
     order = E.SURFACE_PAINT_ORDER
-    assert order[-2:] == ["riverbed", "road_bed"] and order.index("rock") > order.index("sand")
+    assert order[-3:] == ["riverbed", "road_bed", "shoulder"] and order.index("rock") > order.index("sand")
     for ground in ("dry_grass", "sage_scrub", "oak_floor", "redwood_floor"):
         assert order.index(ground) < order.index("dune")
 

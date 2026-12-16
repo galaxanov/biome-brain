@@ -1,0 +1,18 @@
+# Palo Colorado Road and Highway 1 (Notleys Landing): what stands at the junction.
+# The tall dark wood behind it is eucalyptus and canyon forest: the tree steps plant it.
+# Sources: Google Street View (Oct 2025 and visitors' panoramas, looked at only), NAIP 1 m, the lidar ground.
+prefab,easting,northing,height,yaw,scale,note
+"{CEF58C0B884B0277}Prefabs/Structures/BuildingParts/Doors/DoorSet_NetFence_01_Gate_02_brown.et",598214.75,4028788.95,ground,231.4,1,"metal field gate of the pasture, opposite the mouth of Palo Colorado Road"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598212.38,4028791.92,ground,231.4,1,"post-and-wire fence of the pasture (a pole fence stands in), north-west of the gate"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598207.40,4028798.18,ground,231.4,1,"post-and-wire fence of the pasture (a pole fence stands in), north-west of the gate"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598202.41,4028804.44,ground,231.4,1,"post-and-wire fence of the pasture (a pole fence stands in), north-west of the gate"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598197.43,4028810.69,ground,231.4,1,"post-and-wire fence of the pasture (a pole fence stands in), north-west of the gate"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598192.44,4028816.95,ground,231.4,1,"post-and-wire fence of the pasture (a pole fence stands in), north-west of the gate"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598187.46,4028823.21,ground,231.4,1,"post-and-wire fence of the pasture (a pole fence stands in), north-west of the gate"
+"{8A96055ECB4E0721}Prefabs/Structures/Walls/Pole/PoleFence_02/PoleFence_02_8m_A.et",598219.80,4028782.62,ground,231.4,1,"post-and-wire fence of the pasture, south-east of the gate"
+"{25A6AF67C5C1FEDA}Prefabs/Structures/Signs/Warnings/SignStop_01_pole.et",598230.0,4028810.5,ground,68,1,"stop sign of Palo Colorado Road, facing the cars that come down it"
+"{3AC9CDFE7E068E5E}Prefabs/Props/Services/Post/Mailbox_02.et",598219.5,4028823.0,ground,222,1,"one of the row of mailboxes on the bank beside the highway"
+"{3AC9CDFE7E068E5E}Prefabs/Props/Services/Post/Mailbox_02.et",598219.0,4028823.6,ground,222,1,"one of the row of mailboxes on the bank beside the highway"
+"{3AC9CDFE7E068E5E}Prefabs/Props/Services/Post/Mailbox_02.et",598218.6,4028824.2,ground,222,1,"one of the row of mailboxes on the bank beside the highway"
+"{3AC9CDFE7E068E5E}Prefabs/Props/Services/Post/Mailbox_02.et",598218.1,4028824.8,ground,222,1,"one of the row of mailboxes on the bank beside the highway"
+"{3AC9CDFE7E068E5E}Prefabs/Props/Services/Post/Mailbox_02.et",598217.6,4028825.3,ground,222,1,"one of the row of mailboxes on the bank beside the highway"

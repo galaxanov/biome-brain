@@ -64,6 +64,9 @@ $redSoil = '{1247DCAE62103FB8}Terrains/BiomeBrain/BB_RedSoil_01.emat'
 $defaults = @{
     grass        = '{5E80F5F438B08C00}Terrains/Common/Surfaces/Grass_01.emat'
     pine_floor   = '{B065B644DA70652D}Terrains/Common/Surfaces/ForestPine_01_Base.emat'
+    # cypress_floor: needle litter under the cypress rows by the sea (cypress.py):
+    # the pine floor without its forest plants
+    cypress_floor = '{9C52E07B3D16FA84}Terrains/BiomeBrain/BB_CypressFloor_01.emat'
     forest_floor = '{1D56AF99835B3D59}Terrains/Common/Surfaces/ForestDeciduous_01_Base.emat'
     # sand: pale dry sand (Dirt_03 tinted; the game ships no sand texture),
     # sand footsteps, nothing growing. SeaBed_01 grew seaweed on the beach.
@@ -114,6 +117,10 @@ $defaults = @{
     verge        = '{5212C62EBDCEE3F5}Terrains/BiomeBrain/BB_Verge_01.emat'
     cut_bank     = '{D7A3D3A0F1C4B802}Terrains/BiomeBrain/BB_CutBank_01.emat'
     creek_fringe = '{A3A0FFF937A8D2AF}Terrains/BiomeBrain/BB_CreekFringe_01.emat'
+    # shoulder: pale tan gravel beside the main roads, where the satellite
+    # photo shows it (shoulder.py): Dirt_03 with its fine stones, tinted to
+    # the photo's colour, nothing growing
+    shoulder     = '{E41B7A5D2C9F6038}Terrains/BiomeBrain/BB_Shoulder_01.emat'
     # lush canyon floors (lushcanyon.py): dark moist litter under ferns, herbs
     # and nettles; grey rock walls with ferns and dry grass on the ledges
     canyon_floor = '{AFE00B1ED159931A}Terrains/BiomeBrain/BB_CanyonFloor_01.emat'
@@ -173,9 +180,10 @@ public static class BBSurfaceWriter
     // and a material that goes hands its ground to a relative left in the
     // block (a redwood floor to another forest floor; the oak floor, which is
     // golden grass with leaf litter, to a grass), not to whatever is there.
+    // The shoulders stay for the road bed they lie on.
     // The wet sand and the sea bed stay too: a sea bed that went gave its ground
     // to the dry sand, a pale square with 64 m sides in the water off the beach.
-    static readonly string[] KeepFirst = { "road_bed", "riverbed", "wet_sand" };
+    static readonly string[] KeepFirst = { "road_bed", "riverbed", "wet_sand", "shoulder" };
     // What goes first: crumbs, a material on under CrumbShare of the block that
     // has a stronger relative there to take its ground (a few bare spots in the
     // golden grass, a corner of another forest floor). Then the edge strips
@@ -187,11 +195,11 @@ public static class BBSurfaceWriter
     static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
-        new[] { "forest_floor", "pine_floor", "redwood_floor", "canyon_floor" },
+        new[] { "forest_floor", "pine_floor", "cypress_floor", "redwood_floor", "canyon_floor" },
         new[] { "scrub", "sage_scrub", "chaparral" },
         new[] { "sand", "wet_sand", "dune" },
         new[] { "rock", "canyon_wall" },
-        new[] { "road_bed", "riverbed", "dirt", "gravel", "asphalt" } };
+        new[] { "road_bed", "shoulder", "riverbed", "dirt", "gravel", "asphalt" } };
     // cut_bank is in no family: a dropped cut bank falls to the ground around
     // it (grass or scrub), never to the always-kept pebble riverbed or road bed
     // beside it (a 30-degree creek bank turned golden pebbles)
