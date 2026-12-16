@@ -1434,15 +1434,18 @@ class BB_FeatureImporter
 		if (forestType == "mixed")
 			return SwapSpecies(gen, "betula_pendula", Hornbeams()) + SwapSpecies(gen, "larix_decidua", SpeciesIn(gen, "pinus_sylvestris"));
 		// Conifer forest on the map where the lidar sees no tall crown: low live
-		// oak. Hornbeams are 13-26 m; spreading rowans of 6, 9 and 12 m take
-		// their place, the waist-high hornbeams stay.
+		// oak. The broad hornbeams (20 and 28 m) scaled to 6-12 m: dark, round
+		// and without fruit (rowans stood here, with red berries no Californian
+		// tree has). The waist-high hornbeams stay.
 		if (forestType == "low_oak")
 		{
 			array<string> low = {
-				"{DB7377DFA0576DF0}PrefabLibrary/CainLibrary/Vegetation/Trees/t_sorbus_aucuparia_2s.et",
-				"{7C683290D69B52DF}PrefabLibrary/CainLibrary/Vegetation/Trees/t_sorbus_aucuparia_2sw.et",
-				"{88607508DB463AAB}PrefabLibrary/CainLibrary/Vegetation/Trees/t_sorbus_aucuparia_3sw.et"};
-			return SwapSpecies(gen, "carpinus_betulus", low, 1) + SwapSpecies(gen, "betula_pendula", low, 1);
+				"{B3453920EE605F13}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_2s.et",
+				"{C44F51A81AC2B063}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_carpinus_betulus_3s.et"};
+			array<float> lowest = {0.32, 0.27};
+			array<float> highest = {0.58, 0.42};
+			return SwapSpecies(gen, "carpinus_betulus", low, 1, lowest, highest)
+				+ SwapSpecies(gen, "betula_pendula", low, 1, lowest, highest);
 		}
 		if (forestType == "riparian")
 		{
@@ -1549,8 +1552,9 @@ class BB_FeatureImporter
 
 	//! Each sized tree of species `fromToken` becomes the target of the nearest
 	//! size (the same shape letter where one has it), the targets taken in turn.
-	//! Trees under minSize stay as they are.
-	protected int SwapSpecies(IEntitySource gen, string fromToken, array<string> targets, int minSize = 0)
+	//! Trees under minSize stay as they are. `lowest` and `highest` are the
+	//! scale range per target (left out: the generator's own range stays).
+	protected int SwapSpecies(IEntitySource gen, string fromToken, array<string> targets, int minSize = 0, array<float> lowest = null, array<float> highest = null)
 	{
 		if (!targets || targets.IsEmpty())
 			return 0;
@@ -1601,7 +1605,14 @@ class BB_FeatureImporter
 			turn++;
 		}
 		for (int m = 0; m < idx.Count(); m++)
+		{
 			m_API.SetVariableValue(gen, paths[idx[m]], "m_Prefab", to[m]);
+			int target = targets.Find(to[m]);
+			if (!lowest || !highest || target < 0)
+				continue;
+			m_API.SetVariableValue(gen, paths[idx[m]], "m_fMinScale", lowest[target].ToString());
+			m_API.SetVariableValue(gen, paths[idx[m]], "m_fMaxScale", highest[target].ToString());
+		}
 		return idx.Count();
 	}
 

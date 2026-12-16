@@ -61,10 +61,6 @@ MODELS = {
     "willow_3s": ("{1B72E3F82B36964B}" + _T + "t_salix_fragilis/t_salix_fragilis_3s.et", 15.7, 1.0),
     "pale_3sw": ("{DA8942CAD83BA70C}" + _T + "t_betula_pendula/t_betula_pendula_3sw.et", 12.4, 0.9),
     "pale_2sw": ("{2E810552D5E6CF78}" + _T + "t_betula_pendula/t_betula_pendula_2sw.et", 6.6, 0.5),
-    "rowan_3sw": ("{9CDF9E9D437FE226}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_3sw.et", 12.2, 0.8),
-    "rowan_3s": ("{DD5F12D63F9F1FC1}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_3s.et", 15.7, 0.4),
-    "rowan_2sw": ("{68D7D9054EA28A52}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_2sw.et", 9.4, 0.6),
-    "rowan_2w": ("{E6B5C6F51AD71C80}" + _T + "t_sorbus_aucuparia/t_sorbus_aucuparia_2w.et", 4.7, 0.4),
     "bay_2s": ("{F89B942712FD22D6}" + _T + "t_carpinus_betulus/t_carpinus_betulus_2s.et", 18.7, 0.9),
     "bay_1f": ("{D209D617451DACC3}" + _T + "t_carpinus_betulus/t_carpinus_betulus_1f.et", 13.3, 0.3),
     "bay_0s": ("{168F4536FBB8FC36}" + _T + "t_carpinus_betulus/t_carpinus_betulus_0s.et", 2.0, 0.4),
@@ -109,16 +105,16 @@ PREFABS = {k: v[0] for k, v in MODELS.items()}
 
 # (model, odds beside the water, odds away from it), by the height wanted
 CANOPY = (
-    (11.0, (("pale_3sw", 5, 2), ("willow_2s", 3, 1), ("alder_2s", 3, 3), ("rowan_3sw", 2, 2), ("bay_1f", 0, 2))),
+    (11.0, (("pale_3sw", 5, 2), ("willow_2s", 3, 1), ("alder_2s", 3, 3), ("bay_2s", 2, 2), ("bay_1f", 0, 2))),
     (16.5, (("pale_3sw", 5, 2), ("willow_3s", 4, 2), ("alder_2f", 2, 2), ("alder_2s", 3, 3),
-            ("rowan_3s", 1, 2), ("bay_1f", 0, 2))),
-    (23.0, (("alder_3s", 6, 5), ("willow_3s", 3, 1), ("bay_2s", 1, 3), ("rowan_3s", 1, 1))),
+            ("bay_2s", 1, 2), ("bay_1f", 0, 2))),
+    (23.0, (("alder_3s", 6, 5), ("willow_3s", 3, 1), ("bay_2s", 2, 4))),
     (99.0, (("alder_3s", 3, 2), ("maple_3s", 2, 2), ("bay_2s", 1, 2))),
 )
 REDWOODS = (("redwood_3s", 2, 2), ("redwood_3f", 1, 1))
-THICKET = (("sallow_1", 4, 2), ("sallow_1w", 3, 1), ("rowan_2sw", 2, 2), ("rowan_2w", 2, 2),
-           ("pale_2sw", 3, 1), ("hazel_2", 1, 3), ("elder_2", 2, 2), ("bay_1f", 0, 1), ("alder_2s", 2, 1))
-THICKET_SCALE = {"bay_1f": (0.45, 0.65), "alder_2s": (0.4, 0.6), "rowan_2sw": (0.6, 1.0)}
+THICKET = (("sallow_1", 4, 2), ("sallow_1w", 3, 1), ("bay_2s", 2, 2),
+           ("pale_2sw", 3, 1), ("hazel_2", 3, 5), ("elder_2", 2, 2), ("bay_1f", 0, 1), ("alder_2s", 2, 1))
+THICKET_SCALE = {"bay_1f": (0.45, 0.65), "alder_2s": (0.4, 0.6), "bay_2s": (0.28, 0.5)}
 SHRUBS = (("bramble_0", 3, 3), ("bramble_0l", 3, 3), ("bramble_1", 2, 2), ("bramble_1l", 2, 2),
           ("raspberry", 2, 2), ("elder_1", 2, 2), ("hazel_1", 1, 2), ("hazel_1l", 1, 1), ("bay_0s", 0, 2),
           ("burdock", 2, 1), ("ivy", 2, 3))
@@ -445,7 +441,7 @@ def place(bundle: str, area, codes: np.ndarray, *, canopy=None, redwood=None) ->
     swap = tight & ~red & (wide > 0.5)
     key[swap] = "alder_2f"
     hm[swap] = MODELS["alder_2f"][1]
-    add("canopy", key, X, Z, 360 * hash01(jx, jz, 7), np.clip(H / np.maximum(hm, 1), 0.7, 1.3))
+    add("canopy", key, X, Z, 360 * hash01(jx, jz, 7), np.clip(H / np.maximum(hm, 1), np.where(key == "bay_2s", 0.4, 0.7), 1.3))
 
     # --- thicket
     on = ok & (wet > 1.0)
