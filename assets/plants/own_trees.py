@@ -6,7 +6,8 @@ objects/trees.csv: the lone spruces within NEAR_M of a redwood forest or of the 
 own trees. handoff/vegetation_outlines.txt: the types redwood and riparian become
 redwood_own and riparian_own, which the Workbench plugin fills with the same models.
 Each tree keeps its place, its heading and its height. Ivy round an alder's trunk goes
-with it (the sleeve fits the stock trunk). Run it after the last objects step: that
+with it (the sleeve fits the stock trunk). On a slope a tree goes down until the whole
+foot of its trunk is in the ground (the row's 9th number). Run it after the last objects step: that
 writes the stock trees again."""
 import os
 import re
@@ -24,6 +25,9 @@ REDWOOD = {"15": ("{B1B5B7A1C0DE0660}" + P + "BB_Redwood_15m_01.et", 15.0), "34"
            "40": ("{B1B5B7A1C0DE0661}" + P + "BB_Redwood_40m_01.et", 40.0), "55": ("{B1B5B7A1C0DE0662}" + P + "BB_Redwood_55m_01.et", 55.0)}
 ALDER = {k: "{B1B5B7A1C0DE066%d}" % n + P + f"BB_Alder_01_{k}.et" for k, n in zip("ABCD", (3, 4, 5, 6))}
 ALDER_H = {'A': 17.1, 'B': 12.8, 'C': 19.2, 'D': 21.7}   # Alder(form).h of alder.py
+# metres at scale 1: the foot's half width, and how far the trunk goes on under the origin
+FOOT = {"Redwood_15m_01": (.3, .5), "Redwood_34m_01": (.65, .5), "Redwood_40m_01": (.85, .5), "Redwood_55m_01": (1.5, .5),
+        "Alder_01_A": (.6, .45), "Alder_01_B": (.6, .45), "Alder_01_C": (.6, .45), "Alder_01_D": (.35, .45)}
 NEAR_M = 60.0
 TRAIL_M = 6.0              # nearer a road or trail only the upright alders (C, D) stand
 ALDER_LEAST = 0.65         # a smaller one is thicket brush and stays
@@ -59,10 +63,38 @@ def road_points(bundle):
     return np.array(out)
 
 
+def ground(bundle):
+    """g(x, z): the terrain's height as Workbench holds it, from heightmap.asc."""
+    import types
+    from biome_brain.grounding import sampler
+    with open(os.path.join(bundle, "heightmap.asc"), encoding="utf-8") as f:
+        cell = [f.readline().split() for _ in range(6)][4][1]
+        return sampler(np.loadtxt(f, dtype="float64", ndmin=2), types.SimpleNamespace(cell_m=float(cell)))
+
+
+def seat(rows, g):
+    """Puts each of our trees (again) as deep as its foot needs."""
+    a, n = np.linspace(0, 2 * np.pi, 16, endpoint=False), 0
+    for i, l in enumerate(rows):
+        m = ROW.match(l)
+        k = m and m.group(1).split("/BB_")[-1][:-3]
+        if k not in FOOT:
+            continue
+        x, z, s = float(m.group(2)), float(m.group(4)), float(m.group(8))
+        half, deep = FOOT[k]
+        y = float(g(np.array([x]), np.array([z]))[0])
+        low = float(g(x + half * s * np.cos(a), z + half * s * np.sin(a)).min())
+        sink = min(0.0, low - y + deep * s - .05)
+        rows[i] = f'"{m.group(1)}" {m.group(2)} {y + sink:.2f} {m.group(4)} {m.group(5)} {m.group(6)} {m.group(7)} {m.group(8)}' + (f" {sink:.2f}" if sink < -.005 else "")
+        n += sink < -.005
+    return n
+
+
 def swap(bundle):
     from scipy.spatial import cKDTree
     done = {}
     stock = {v[0]: (k, v[1]) for k, v in MODELS.items() if k.startswith(("redwood_3", "alder_"))}
+    g = ground(bundle)
     roads = cKDTree(road_points(bundle))
     obj = os.path.join(bundle, "objects")
     read = lambda p: open(p, encoding="utf-8", newline="").read().splitlines()          # noqa: E731
@@ -95,6 +127,7 @@ def swap(bundle):
                 continue
             keep.append(l)
         rows = keep
+    done["sunk on a slope"] = seat(rows, g)
     write(path, rows)
 
     path, own = os.path.join(bundle, "handoff", "vegetation_outlines.txt"), False
@@ -117,6 +150,7 @@ def swap(bundle):
             m = ROW.match(l)
             if m and stock.get(m.group(1), ("",))[0].startswith("redwood") and near.query((float(m.group(2)), float(m.group(4))))[0] < NEAR_M:
                 rows[n] = line(m, *redwood(stock[m.group(1)][1] * float(m.group(8)), n % 2))
+    done["sunk on a slope"] += seat(rows, g)
     write(path, rows)
     return done
 

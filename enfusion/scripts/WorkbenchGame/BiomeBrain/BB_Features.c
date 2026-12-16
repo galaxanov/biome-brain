@@ -2155,7 +2155,7 @@ class BB_FeatureImporter
 			}
 			serial++;
 			string objName = "BB_Obj_" + kind + "_" + serial.ToString();
-			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks" || kind == "scrub") && nums.Count() >= 8)
+			if ((kind == "handplaced" || kind == "canyon" || kind == "rocks" || kind == "scrub" || kind == "trees") && nums.Count() >= 8)
 			{
 				// the row's height over the ground: its 9th number
 				int cm = Math.Round(nums[7] * 100);

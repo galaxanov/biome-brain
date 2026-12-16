@@ -2,16 +2,16 @@
 # The cliff pieces (docs/bixby-cave.md) on the headland round the sea cave: feet where the sand meets the steep ground, faces above them.
 # Place, heading and sink fitted to the 2 m heightmap by script: the open back and the cut lower edge of each piece lie in the ground (the first places left the faces hanging 1 to 2 m over the beach).
 prefab,easting,northing,height,yaw,scale,note
-"{B1B5B7A1C0DE0330}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.et",598431.7,4025485.5,ground-0.5,333,1,cliff foot on 45-degree ground at 3.1 m
-"{B1B5B7A1C0DE0331}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_B.et",598411.5,4025479.3,ground-1,297,1,cliff foot on 38-degree ground at 2.3 m
-"{B1B5B7A1C0DE0333}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_D.et",598405.5,4025475.5,ground-1.5,310,1,cliff foot on 47-degree ground at 1.8 m
-"{B1B5B7A1C0DE0330}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.et",598406.0,4025452.8,ground-1,287,1,cliff foot on 41-degree ground at 1.7 m
-"{B1B5B7A1C0DE0331}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_B.et",598398.4,4025443.0,ground-2,300,1,cliff foot on 53-degree ground at 2.1 m
-"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598419.8,4025482.4,ground-4,328,1,cliff face on 43-degree ground at 8.3 m
-"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598424.2,4025517.7,ground-3,280,1,cliff face on 62-degree ground at 8.9 m
-"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598412.6,4025478.1,ground-3.5,338,1,cliff face on 64-degree ground at 8.8 m
-"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598435.4,4025529.7,ground-2,295,1,cliff face on 68-degree ground at 10.4 m
-"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598405.5,4025453.9,ground-1,282,1,cliff face on 78-degree ground at 8.9 m
-"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598441.8,4025538.5,ground-2,300,1,cliff face on 69-degree ground at 9.7 m
-"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598400.0,4025439.3,ground-4.5,284,1,cliff face on 66-degree ground at 7.4 m
-"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598454.7,4025548.6,ground-2.5,299,1,cliff face on 39-degree ground at 10.0 m
+"{B1B5B7A1C0DE0330}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.et",598430.4,4025483.7,ground-3.5,333,1,cliff foot on 45-degree ground at 3.1 m
+"{B1B5B7A1C0DE0331}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_B.et",598410.6,4025477.5,ground-1.5,297,1,cliff foot on 38-degree ground at 2.3 m
+"{B1B5B7A1C0DE0333}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_D.et",598404.2,4025474.0,ground-1,310,1,cliff foot on 47-degree ground at 1.8 m
+"{B1B5B7A1C0DE0330}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_A.et",598406.6,4025454.7,ground-2,287,1,cliff foot on 41-degree ground at 1.7 m
+"{B1B5B7A1C0DE0331}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFoot_01_B.et",598395.7,4025442.3,ground-1.5,300,1,cliff foot on 53-degree ground at 2.1 m
+"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598418.1,4025481.3,ground-4,328,1,cliff face on 43-degree ground at 8.3 m
+"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598422.0,4025515.9,ground-3.5,275,1,cliff face on 62-degree ground at 8.9 m
+"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598413.9,4025479.9,ground-4,333,1,cliff face on 64-degree ground at 8.8 m
+"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598433.7,4025530.7,ground-2.5,300,1,cliff face on 68-degree ground at 10.4 m
+"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598403.7,4025454.8,ground-3,297,1,cliff face on 78-degree ground at 8.9 m
+"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598442.8,4025540.2,ground-1.5,300,1,cliff face on 69-degree ground at 9.7 m
+"{B1B5B7A1C0DE0334}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_A.et",598397.7,4025437.6,ground-3.5,279,1,cliff face on 66-degree ground at 7.4 m
+"{B1B5B7A1C0DE0335}Prefabs/Rocks/BiomeBrain/BixbyCliff_01/BB_CliffFace_01_B.et",598459.7,4025545.2,ground-2.5,304,1,cliff face on 39-degree ground at 10.0 m
