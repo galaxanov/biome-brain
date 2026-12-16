@@ -10,7 +10,7 @@ The materials are laid out as the game's own granite: MatPBRMulti with tiling
 layers on the first texture set and the piece's own maps on the second
   _NMO   normal (green down), occlusion
   _MASK  red: red-brown earth, green: wet dark foot, blue: algae or lichen
-  _MCR   large colour (0.5 changes nothing), roughness
+  _MCR   large colour (0.5 changes nothing, less is darker, over it burns out), roughness
 and one flat material with its own small colour map for the last level.
 
 Another rock texture: put its two maps into TEX and name it in ROCK. A texture
@@ -41,10 +41,11 @@ ROCK = ("GreyRock", "Granite_04")        # the first that is there
 WET = ("GreyRock", "Granite_05")
 EDGE = "{EDBC56194C78A396}" + GRANITE + "Granite_05_MASK.edds"     # frays the layers into each other
 # the colours aimed at (linear albedo): bench notes in docs/bixby-cave.md
-DRY, EARTH, DARK, GREEN = (0.098, 0.092, 0.078), (0.122, 0.068, 0.041), (0.036, 0.035, 0.031), (0.050, 0.060, 0.028)
+DRY, EARTH, DARK, GREEN = (0.082, 0.076, 0.064), (0.098, 0.057, 0.036), (0.034, 0.032, 0.029), (0.045, 0.054, 0.025)
+BIG = 0.41                               # mean of the large colour map: the game doubles it, and burns to white over 0.5
 TILE_M = 3.0                             # metres of one unit of the first texture set (build_cliffs.py)
 LOD = "20 10 3 1"
-KIND = {"BCR": "TextureColorMap", "NMO": "TextureNormalMap", "MASK": "TextureMask", "MCR": "TextureMCRMap"}
+KIND = {"BCR": "TextureColorMap", "NMO": "TextureNType", "MASK": "TextureMask", "MCR": "TextureMCRMap"}
 
 
 def guid_of(path):
@@ -77,14 +78,14 @@ def near(name, number):
         return f'"{{{guid_for(p)}}}{p}"'
     out = ["Color 1 1 1 1", 'SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"',
            "Specular 0.706 0.706 0.706 1", "RoughnessScale 1", "MetalnessScale 0", "DielectricReflectance 0.03",
-           "CavityFromAO 0.5", f"GlobalMCRMap {own('MCR')}", 'UVSrcGlobalMaps "UV set 2"', f"MaskMap {own('MASK')}",
+           "CavityFromAO 0.5", "OverlayWhitePower 0.1", f"GlobalMCRMap {own('MCR')}", 'UVSrcGlobalMaps "UV set 2"', f"MaskMap {own('MASK')}",
            "NormalPower 1", f"GlobalNMOMap {own('NMO')}", 'UVSrcGlobNormal "UV set 2"']
     layers = ((ROCK, DRY, 1.05, 0), (("Soil",), EARTH, 1.25, 1), (WET, DARK, 0.5, 0), (("Moss",), GREEN, 1.0, 1))
     for i, (tex, aim, rough, fray) in reversed(list(enumerate(layers, 1))):
         c, n, mean, tile = texture(tex)
         if i > 1:
             out.append(f"Enabled_{i} 1")
-        out += [f"Color_{i} " + " ".join(f"{a / m:.3f}" for a, m in zip(aim, mean)) + " 1",
+        out += [f"Color_{i} " + " ".join(f"{a / m / (2 * BIG):.3f}" for a, m in zip(aim, mean)) + " 1",
                 f'BCR_{i} "{c}"', f'NMO_{i} "{n}"']
         if fray:
             out += [f"MaskSharpness_{i} 2", f'Mask_{i} "{EDGE}"']
@@ -163,9 +164,9 @@ def pack(name, src, out):
     save("NMO", (n[..., :1], 1 - n[..., 1:2], 0 * ones, shade), 1024)
     save("MASK", (mask, ones), 512)
     # the streaks: lighter and darker bands, some of them rusty
-    big = 0.5 * (1 + 0.55 * (tone - 0.5)) * (0.80 + 0.20 * shade)
+    big = BIG * (1 + 0.55 * (tone - 0.5)) * (0.84 + 0.16 * shade)
     warm = (rust - 0.5) * (1 - mask[..., 1:2])
-    big = np.concatenate([big * (1 + .22 * warm), big, big * (1 - .30 * warm)], -1)
+    big = np.minimum(np.concatenate([big * (1 + .22 * warm), big, big * (1 - .30 * warm)], -1), 0.5)
     rough = 0.88 - 0.40 * mask[..., 1:2]
     save("MCR", (big, rough), 512)
     c = np.array(DRY) * ones
