@@ -1,4 +1,5 @@
 MatPBRTreeCrown : "{554A9EE44921BB14}Assets/Clutter/_Data/crown_clutter_base.emat" {
+ Color 0.72 0.66 0.72 1
  CastShadow 1
  ReceiveShadow 1
  SpecularMul 0.5
@@ -16,7 +17,7 @@ MatPBRTreeCrown : "{554A9EE44921BB14}Assets/Clutter/_Data/crown_clutter_base.ema
  ThicknessScale 0.3
  SSSIndirectionIntensity 0.9
  SSSBackScattering 0.05
- SSSColor 0.305 0.305 0.305 1
+ SSSColor 0.2 0.2 0.2 1
  SSSColorMultiply 1
  WindStiffness 0.5
  WindLocalBranchSpeed 0.8
