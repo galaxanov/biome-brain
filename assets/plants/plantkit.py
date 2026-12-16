@@ -118,11 +118,15 @@ def card(mesh, root, axis, side, length, width, cell, mat, wind, normal, segs=2,
         t, down, over = cell["t"], cell["down"], cell["up"]
     else:
         (u0, v0, u1, v1), t, down, over = cell, [i / segs for i in range(segs + 1)], [.5] * (segs + 1), [.5] * (segs + 1)
+    mid = cell.get("axis", .5) if isinstance(cell, dict) else .5                          # the stem's height in the cell
     if isinstance(cell, dict) and segs == 1:  # one piece: straight edges round the whole outline
         def cover(e):
             m = max(e[0], (e[1] - e[2] * t[1]) / (1 - t[1]) if t[1] < 1 else 0)
-            return [m, e[2]] if m < .5 else [.5, max(e[2], (e[1] - .5 * (1 - t[1])) / t[1])]
-        t, down, over = [0.0, 1.0], cover(down), cover(over)
+            return [m, e[2]] if m < top else [top, max(e[2], (e[1] - top * (1 - t[1])) / t[1])]
+        top = mid
+        down = cover(down)
+        top = 1 - mid
+        t, over = [0.0, 1.0], cover(over)
     pts, uvs, faces, w = [], [], [], []
     cols = (-1, 1) if half else (-1, 0, 1)
     c, was = np.asarray(root, float), 0.0
@@ -135,7 +139,7 @@ def card(mesh, root, axis, side, length, width, cell, mat, wind, normal, segs=2,
         for q in cols:
             e = {-1: -down[i], 0: 0.0, 1: over[i]}[q]
             pts.append(c + side * e * width * math.cos(fold) - up * abs(e) * width * math.sin(fold))
-            uvs.append((u0 + (u1 - u0) * q0, v0 + (v1 - v0) * (.5 + e)))
+            uvs.append((u0 + (u1 - u0) * q0, v0 + (v1 - v0) * (mid + e)))
             w.append(wind(q0) if callable(wind) else wind)
     k = len(cols)
     for i in range(len(t) - 1):

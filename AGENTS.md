@@ -1114,10 +1114,14 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    the `.edds` Workbench made from them are: after a change to a leaf sheet let
    Workbench make them again. Wind: red of the vertex colour swings the leaf
    cards, and bark must be white (it multiplies its colour by the vertex
-   colour); `WIND` and `LEAF_SWING` in `plants.py`. Sparse sprays do not work:
+   colour); `WIND` and `LEAF_SWING` in `plants.py`. The game cuts leaves off at an opacity of
+   about a half, and the small texture levels Workbench averages fall under it:
    redwood sprays with wide gaps looked right in Blender and were gone from 60 m
-   on in the game. The redwood far pictures in git show the crowns before the
-   cards were made smaller; `make.sh` bakes new ones, to be seen in the game.
+   on. So `opacity.py` writes the leaf sheets' `_A.edds` itself, each level with
+   at least the cover of the full picture, as the game's own sheets have it
+   (`make.sh` does it last): never let Workbench make those four again. Each tree but
+   the arched alder has its own child of the leaf material with the shade inside
+   its crown (`SHADED` in `write_resources.py`): change the crown, change its box.
 
 7. **One build at a time** per PC (per user account), however it was started.
    What counts as a build: `run`, `run-full`, `bundle-full`,

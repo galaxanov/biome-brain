@@ -14,10 +14,10 @@ import plantkit as pk
 
 TAU = math.tau
 FORMS = {  # height, trunk at breast height, first green branch, crown radius, branches, seed
-    "15": dict(h=15.0, d=.30, base=1.2, r=2.1, n=88, seed=3, rise=(-14, 46), tile=.9, spray=(.85, 1.25)),
-    "34": dict(h=34.0, d=.80, base=9.0, r=3.5, n=138, seed=12, rise=(-30, 42), tile=1.1, spray=(1.15, 1.7)),
-    "40": dict(h=40.0, d=1.05, base=13.0, r=4.0, n=156, seed=5, rise=(-32, 40), tile=1.15, spray=(1.25, 1.85)),
-    "55": dict(h=55.0, d=2.0, base=19.0, r=5.2, n=146, seed=8, rise=(-34, 30), tile=1.3, spray=(1.45, 2.1)),
+    "15": dict(h=15.0, d=.30, base=1.2, r=2.1, n=112, seed=3, rise=(-14, 46), tile=.9),
+    "34": dict(h=34.0, d=.80, base=9.0, r=3.5, n=176, seed=12, rise=(-30, 42), tile=1.1),
+    "40": dict(h=40.0, d=1.05, base=13.0, r=4.0, n=205, seed=5, rise=(-32, 40), tile=1.15),
+    "55": dict(h=55.0, d=2.0, base=19.0, r=5.2, n=215, seed=8, rise=(-34, 30), tile=1.3),
 }
 NAMES = {"15": "BB_Redwood_15m_01", "34": "BB_Redwood_34m_01", "40": "BB_Redwood_40m_01", "55": "BB_Redwood_55m_01"}
 LODS = 4
@@ -129,7 +129,7 @@ class Redwood:
         r, p = self.rng, self.p
         self.form = str(int(self.h))
         base, self.limbs, self.sprays = p["base"], [], []
-        gap = [(r.uniform(base, self.h * .9), r.uniform(0, TAU)) for _ in range(5)]
+        gap = [(r.uniform(base, self.h * .9), r.uniform(0, TAU)) for _ in range(4)]
         turn, i = r.uniform(0, TAU), 0
         while len(self.limbs) < p["n"]:
             i += 1
@@ -158,7 +158,7 @@ class Redwood:
             for k in range(4):
                 a = k * TAU / 4
                 self.sprays.append(dict(p=tip - np.array((0, 0, .8)), d=(math.cos(a) * .22, math.sin(a) * .22, 1), len=1.15 if self.d > .5 else .85,
-                                        cell="sun_b", b=1.0, rank=r.random(), droop=0, top=True))
+                                        cell="sun", b=1.0, rank=r.random(), droop=0, top=True))
         if self.d > .5:
             for k in range(34 if not self.old else 46):
                 z, a = r.uniform(1.0, base) if k % 4 else r.uniform(.2, 2.5), r.uniform(0, TAU)
@@ -188,23 +188,30 @@ class Redwood:
                 self.sprays.append(dict(p=self.on(pts, s), d=d + side * r.choice((-.8, .8)), len=r.uniform(.8, 1.3), cell="dead",
                                         b=s, rank=.5 + .5 * r.random(), droop=.25))
             return
-        lo, hi = self.p["spray"]
-        n = max(3, int(round(ln * 6.2 / lo)))
-        shade = ["shade_a", "shade_b", "shade_c", "shade_a", "shade_b", "thin"]
-        for k in range(n):
-            s = .30 + .62 * (k + r.uniform(.25, .75)) / n
-            sd = 1 if k % 2 else -1
-            if s > .5 and t > .62 or t > .8:
-                cell = r.choice(("sun_a", "sun_b", "shade_b"))
-            else:
-                cell = r.choice(shade)
-            w = r.uniform(.5, 1.1)
-            hang = r.uniform(.35, 1.1) * (1 - .75 * t) if k % 3 else r.uniform(-.15, .2)     # two of three hang like a curtain
-            q = d + side * sd * w + np.array((0, 0, -hang))
-            self.sprays.append(dict(p=self.on(pts, s), d=q, len=min(r.uniform(lo, hi), ln * .8 + .35) * (1.05 - .25 * s), cell=cell, b=s,
-                                    rank=r.random(), droop=r.uniform(.25, .75) * (1 - .6 * t), roll=r.choice((-1, 1)) * r.uniform(.15, .95)))
-        self.sprays.append(dict(p=self.on(pts, .72), d=(pts[3] - pts[2]) / ln + np.array((0, 0, -.03)), len=min(r.uniform(lo, hi), ln * .8 + .4),
-                                cell="sun_a" if t > .5 else r.choice(shade), b=.9, rank=.4 * r.random(), droop=.5 * (1 - t), roll=r.gauss(0, .45)))
+        # boughs standing along the limb like curtains, flat ones over them, and dark
+        # short ones close to the trunk, so that no sky shows through the middle
+        top = t > .93
+        small = t > .70
+        up = np.array((0, 0, 1.0))
+
+        def bough(s, yaw, length, cell, lift=0.0, **more):
+            q = d * math.cos(yaw) + side * math.sin(yaw) + up * lift
+            self.sprays.append(dict(p=self.on(pts, s), d=q, len=length, cell=cell, b=s, **more))
+        hang = ["hang_a", "hang_b"]
+        r.shuffle(hang)
+        full = ln + (.45 if not small else .62)
+        if not top:
+            bough(.02, r.uniform(-.08, .08), full * r.uniform(.95, 1.1), hang[0], hang=True, rank=.45 * r.random(), droop=r.uniform(.05, .22), roll=r.uniform(-.35, .35))
+            bough(.22, r.choice((-1, 1)) * r.uniform(.25, .55), full * r.uniform(.62, .85), hang[1], hang=True, rank=.15 + .85 * r.random(), droop=r.uniform(.1, .3), roll=r.uniform(-.5, .5))
+            if r.random() < (.35 if small else .75):
+                bough(.0, r.choice((-1, 1)) * r.uniform(.6, 1.1), min(full * .62, 2.2), r.choice(hang), hang=True, rank=.2 + .8 * r.random(), droop=.2, roll=r.uniform(-.5, .5), inner=True)
+        flat = ["flat_a", "flat_b"]
+        r.shuffle(flat)
+        high = "sun" if t > .55 else flat[0]
+        bough(.12 if small else .18, r.uniform(-.2, .2), full * (1.0 if small else .80), high, rank=.5 * r.random(), droop=r.uniform(.15, .45) * (1 - .6 * t), roll=r.gauss(0, .40))
+        for k in (-1, 1):
+            bough(r.uniform(.25, .50), k * r.uniform(.45, .85), full * r.uniform(.48, .66), "sun" if small else r.choice(flat), lift=r.uniform(-.25, .05),
+                  rank=.2 + .8 * r.random(), droop=r.uniform(.2, .5) * (1 - .6 * t), roll=k * r.uniform(.15, .9))
 
     @staticmethod
     def on(pts, s):
@@ -222,7 +229,7 @@ class Redwood:
             path = [b["p"][k] for k in keep]
             pk.tube(m, path, [b["r"] * (1 - .85 * k / 3) for k in keep], [4 if lod == 0 and b["r"] > .06 else 3] * len(path), "bark",
                     [self.wind(q[2], k / 3) for q, k in zip(path, keep)], tile=(.9, 1.8), around=1)
-        share, grow, segs = [(1, 1, 1), (.72, 1.13, 1), (.27, 1.7, 1), (.085, 2.7, 1)][lod]
+        share, grow, segs = [(1, 1, 2), (.80, 1.08, 2), (.48, 1.28, 1), (.27, 1.65, 1)][lod]
         for s in self.sprays:
             if s["rank"] > share and not (s.get("top") and lod < 3):
                 continue
@@ -235,14 +242,19 @@ class Redwood:
             side = pk.unit(side)
             roll = s.get("roll", 0)
             side = side * math.cos(roll) + np.cross(d, side) * math.sin(roll)
+            if s.get("hang"):                    # the sheet stands upright, its upper edge up
+                side = pk.unit(np.array((0, 0, 1.0)) - d * d[2])
+                side = side * math.cos(roll) + np.cross(d, side) * math.sin(roll)
             root, z = np.asarray(s["p"]), s["p"][2]
 
             def normal(q):
                 o = q - self.axis(q[2])
                 flat = math.hypot(o[0], o[1]) or 1
                 return (o[0] / flat * .75, o[1] / flat * .75, .62 + .25 * (z / self.h))
-            pk.card(m, root, d, side, ln, ln * (.36 if s.get("top") else .5), cells[s["cell"]], "leaf",
-                    lambda t: self.wind(z, s["b"], t), normal, segs=segs, fold=.30, droop=s["droop"], half=lod >= 1 or s["rank"] > .5)
+            wide = min(.42, 1.05 / ln) if s.get("hang") else .25 if s["cell"] in ("dead", "shoot") else .5
+            pk.card(m, root, d, side, ln, ln * wide, cells[s["cell"]], "leaf",
+                    lambda t: self.wind(z, s["b"], t), normal, segs=segs if s.get("hang") or lod == 0 and s["rank"] < .3 else 1, fold=.0 if s.get("hang") else .30,
+                    droop=s["droop"], half=bool(s.get("hang")) or lod >= 1 or s["rank"] > .6)
         return m
 
     def collider(self):

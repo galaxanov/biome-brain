@@ -156,6 +156,23 @@ MATERIALS = {
     "BB_Alder_Leaf_01": ("Alder_01", "35", crown("BB_Alder_Leaf_01", sss=.22, tint=ALDER_TINT, length=.1, spec=.5, sky="0.433 0.456 0.346")),
     "BB_Alder_Far_01": ("Alder_01", "36", far("BB_Alder_Far_01", ALDER_TINT)),
 }
+# The inside of a crown is darker: the game's GeometryAO, an upright box of shade per
+# tree (its pine 3f and alder 3s), so each tree has its own child of the leaf material.
+# tree: (GUID, leaf material, middle of the crown east / up / north, half its height, its radius)
+SHADED = {"BB_Redwood_15m_01": ("37", "BB_Redwood_Spray_01", (0, 7.8, 0), 7.5, 1.6), "BB_Redwood_34m_01": ("38", "BB_Redwood_Spray_01", (0, 21, 0), 13.3, 2.6),
+          "BB_Redwood_40m_01": ("39", "BB_Redwood_Spray_01", (0, 26, 0), 14, 3), "BB_Redwood_55m_01": ("3A", "BB_Redwood_Spray_01", (0, 36, 0), 19, 4.4),
+          "BB_Alder_01_A": ("3B", "BB_Alder_Leaf_01", (0, 10.9, 0), 6, 5.2), "BB_Alder_01_C": ("3C", "BB_Alder_Leaf_01", (0, 13.1, 0), 6.5, 4.8),
+          "BB_Alder_01_D": ("3D", "BB_Alder_Leaf_01", (0, 15.9, 0), 6, 3.8)}         # not B: no box fits the arch
+for _tree, (_n, _of, _mid, _high, _wide) in SHADED.items():
+    _folder, _g, _t = MATERIALS[_of]
+    MATERIALS[_tree.replace("_01", "_Crown_01")] = (_folder, _n, f"""MatPBRTreeCrown : "{{{G}{_g}}}{OWN}/{_folder}/Data/{_of}.emat" {{
+ GeometryAOCenter {_mid[0]:g} {_mid[1]:g} {_mid[2]:g}
+ GeometryAOHeight {_high:g}
+ GeometryAOWidth {_wide:g}
+ GeometryAOOffset 0.8
+ GeometryAOIntensity 1
+}}
+""")
 # name: (folder, number of its model 065x and prefab 066x, parent prefab, height of the leaves, level factors)
 CONIFER, LEAFY = "{DFC775FB2F47DF2D}Prefabs/Vegetation/Tree/Tree_Coniferous_Base.et", "{8146D5DE15931232}Prefabs/Vegetation/Tree/Tree_Leafy_Base.et"
 TREES = {"BB_Redwood_15m_01": ("Redwood_01", 0, CONIFER, 2), "BB_Redwood_40m_01": ("Redwood_01", 1, CONIFER, 13), "BB_Redwood_34m_01": ("Redwood_01", "A", CONIFER, 9),

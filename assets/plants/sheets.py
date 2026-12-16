@@ -168,25 +168,77 @@ def redwood(s, length, width, col, size=.021, gap=.048, dense=1.0, dead=False, h
     s.twig(main, .0052 if length > 1 else .003, .0012, s.tone((.092, .054, .034), .1))
 
 
-SHADE, SUN, DEEP = (.036, .056, .022), (.052, .068, .025), (.029, .047, .021)
+SHADE, SUN, DEEP = (.036, .056, .022), (.050, .068, .025), (.023, .037, .017)
+
+
+def feather(s, p, ang, length, width, col, size=.015, curve=0.0):
+    """A drooping branchlet: short shoots in two rows along a thin twig, widest near its
+    foot, the tip drawn out. It stays a finger of its own in the small levels."""
+    r = s.r
+    sub = line(p, ang, length, max(4, int(length / .04)), curve, .035, r)
+    n = max(3, int(length / .030))
+    for i in range(n):
+        t = .05 + .9 * (i + r.uniform(.2, .8)) / n
+        m = width / 2 / math.sin(.80) * min(1, .5 + t / .25) * (1 - t) ** .55 * r.uniform(.75, 1.15)
+        q, b = along(sub, t)
+        sd = 1 if i % 2 else -1
+        shoot(s, q, b + sd * r.gauss(.80, .08), max(m, .022), s.tone(col, .08), size, -sd * .3, .75)
+    shoot(s, p, ang, length, s.tone(col, .08), size, curve, .75, bare=.04)
+    s.twig(sub, .0021, .0008, (.080, .056, .032))
+
+
+def hanging(s, length, depth, seed_step):
+    """A bough from the side: the limb level, its branchlets hanging from it like a
+    ragged curtain, a dark row behind a lighter one, short ones standing on top."""
+    r = s.r
+    main = line((0, 0), .05, length, 30, -.16, .02, r)
+    for col, step, deep, size in ((DEEP, .10, .92, .017), (SHADE, seed_step, 1.0, .016)):
+        n = int(length * .95 / step)
+        for i in range(n):
+            t = .05 + .93 * (i + r.uniform(.1, .9)) / n
+            p, a = along(main, t)
+            ln = depth * deep * (min(1, .55 + t / .5) * (1 - max(0, t - .45) / .62) ** .7) * r.uniform(.50, 1.10)
+            if r.random() < .12:
+                ln *= .5
+            feather(s, p, a - r.uniform(.75, 1.25) + .35 * t, max(ln, .12), r.uniform(.095, .135) * min(1, .55 + ln), col, size, -r.uniform(.05, .40))
+    for i in range(int(length / .12)):
+        t = .12 + .85 * (i + r.random()) * .12 / length
+        p, a = along(main, min(t, .98))
+        feather(s, p, a + r.uniform(.45, .9), r.uniform(.08, .17), .075, SHADE, .014, -.4)
+    feather(s, main[-3], along(main, .95)[1], .26, .10, SHADE, .015, -.3)
+    s.twig(main, .013, .003, s.tone((.092, .054, .034), .1))
+
+
+def flat(s, length, width, col, step=.105, size=.016):
+    """A bough from above: branchlets to both sides, curving forward."""
+    r = s.r
+    main = line((0, 0), r.uniform(-.04, .04), length * .95, 24, r.uniform(-.1, .1), .02, r)
+    n = int(length * .92 / step) * 2
+    for i in sorted(range(n), key=lambda _: r.random()):
+        t = .05 + .92 * (i + r.uniform(.2, .8)) / n
+        sd = 1 if i % 2 else -1
+        half = width / 2 * min(1, .5 + t / .35) * (1 - max(0, t - .35) / .72) ** .75
+        p, a = along(main, t)
+        feather(s, p, a + sd * r.gauss(.92, .1), max(.10, half / math.sin(.8) * r.uniform(.6, 1.02)), r.uniform(.085, .12) * min(1, .6 + half), s.tone(col, .12), size, -sd * r.uniform(.1, .5))
+    feather(s, main[-4], along(main, .93)[1], length * .16, .09, col, size)
+    s.twig(main, .007, .002, s.tone((.092, .054, .034), .1))
 
 
 def redwood_sheet(s):
-    """8 cells of 1024 x 512 at 1.46 m x 0.73 m; name: (cell, what)."""
-    def at(i):
-        return (i % 2) * 1.46 + .03, (i // 2) * .73 + .365
-    todo = [("shade_a", lambda: redwood(s, 1.40, .68, SHADE)), ("shade_b", lambda: redwood(s, 1.38, .62, SHADE)),
-            ("shade_c", lambda: redwood(s, 1.40, .70, DEEP, gap=.056)), ("sun_a", lambda: redwood(s, 1.36, .56, SUN, .016)),
-            ("sun_b", lambda: redwood(s, 1.30, .50, SUN, .014, gap=.042)), ("thin", lambda: redwood(s, 1.40, .60, SHADE, gap=.085)),
-            ("dead", lambda: redwood(s, 1.36, .62, SHADE, dead=True)), ("shoot", lambda: redwood(s, 1.25, .40, SUN, .020, gap=.06))]
+    """3 m x 3 m: two hanging boughs over the whole width, two flat ones, a sunny top
+    spray, a dead one and a shoot of the trunk. name: (left, bottom, width, height, stem height)."""
+    todo = [("hang_a", (0, 0, 3, .75, .84), lambda: hanging(s, 2.80, .60, .115)), ("hang_b", (0, .75, 3, .75, .84), lambda: hanging(s, 2.70, .56, .135)),
+            ("flat_a", (0, 1.5, 1.5, .75, .5), lambda: flat(s, 1.44, .70, SHADE)), ("flat_b", (1.5, 1.5, 1.5, .75, .5), lambda: flat(s, 1.42, .66, SHADE, .12)),
+            ("sun", (0, 2.25, 1.5, .75, .5), lambda: flat(s, 1.40, .56, SUN, .095, .013)),
+            ("dead", (1.5, 2.25, 1.5, .375, .5), lambda: redwood(s, 1.36, .34, SHADE, dead=True)),
+            ("shoot", (1.5, 2.625, 1.5, .375, .5), lambda: redwood(s, 1.25, .34, SUN, .018, gap=.06))]
     cells = {}
-    for i, (name, do) in enumerate(todo):
+    for name, (x, y, w, h, axis), do in todo:
         k = len(s.v)
         do()
-        x, y = at(i)
-        s.v[k:] = [(a + x, b + y, c) for a, b, c in s.v[k:]]
-        cells[name] = [(i % 2) / 2, (i // 2) / 4, (i % 2 + 1) / 2, (i // 2 + 1) / 4]
-    return (2048, 2048), 2.92, cells
+        s.v[k:] = [(a + x + .03, min(max(b, -h * axis + .004), h * (1 - axis) - .004) + y + h * axis, c) for a, b, c in s.v[k:]]
+        cells[name] = {"uv": [x / 3, y / 3, (x + w) / 3, (y + h) / 3], "axis": axis}
+    return (2048, 2048), 3.0, cells
 
 
 # --- western sword fern ---------------------------------------------------- #
@@ -280,7 +332,7 @@ def alder(s, length, width, col, twigs, leaves, cones=False):
         s.twig(sub, .0021, .0009, s.tone((.075, .065, .045), .1))
         n = max(2, round(leaves * ln / (width / 2)))
         for j in range(n):
-            u = .25 + .75 * (j + r.uniform(.2, .8)) / n
+            u = .08 + .92 * (j + r.uniform(.2, .8)) / n
             q, b = along(sub, min(u, .99))
             todo.append((q, b + (1 if j % 2 else -1) * r.uniform(.35, 1.05)))
         todo.append((sub[-1], along(sub, .95)[1] + r.uniform(-.2, .2)))
@@ -294,13 +346,13 @@ def alder(s, length, width, col, twigs, leaves, cones=False):
     todo.append((main[-1], along(main, .98)[1]))
     r.shuffle(todo)
     for q, a in todo:
-        alder_leaf(s, q, a, r.uniform(.072, .115), col)
+        alder_leaf(s, q, a, r.uniform(.060, .092), col)
 
 
 def alder_sheet(s):
     """4 cells of 1.2 m x 1.2 m: two full sprays, a thin one, one with cones."""
-    todo = [("full_a", lambda: alder(s, 1.14, 1.10, (.044, .070, .022), 15, 9)), ("full_b", lambda: alder(s, 1.12, 1.06, (.050, .078, .024), 14, 9)),
-            ("thin", lambda: alder(s, 1.14, 1.0, (.056, .086, .026), 11, 6)), ("cones", lambda: alder(s, 1.12, .95, (.046, .072, .023), 12, 6, True))]
+    todo = [("full_a", lambda: alder(s, 1.14, 1.10, (.044, .070, .022), 19, 15)), ("full_b", lambda: alder(s, 1.12, 1.06, (.050, .078, .024), 18, 15)),
+            ("thin", lambda: alder(s, 1.14, 1.0, (.056, .086, .026), 15, 11)), ("cones", lambda: alder(s, 1.12, .95, (.046, .072, .023), 16, 11, True))]
     cells = {}
     for i, (name, do) in enumerate(todo):
         k = len(s.v)

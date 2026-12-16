@@ -1,0 +1,7 @@
+MatPBRTreeCrown : "{B1B5B7A1C0DE0635}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Leaf_01.emat" {
+ GeometryAOCenter 0 13.1 0
+ GeometryAOHeight 6.5
+ GeometryAOWidth 4.8
+ GeometryAOOffset 0.8
+ GeometryAOIntensity 1
+}

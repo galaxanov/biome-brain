@@ -27,6 +27,9 @@ REDWOOD = {"bark": f"BB_Redwood_Bark_01_{G}30", "leaf": f"BB_Redwood_Spray_01_{G
            "hull": "BB_Trunk_0E8D10D017A0FF0D"}
 ALDER = {"bark": f"BB_Alder_Bark_01_{G}34", "leaf": f"BB_Alder_Leaf_01_{G}35", "far": f"BB_Alder_Far_01_{G}36",
          "hull": "BB_Trunk_4B22746945A2EF7C"}
+# each tree's own child of the leaf material, with the shade inside its crown (write_resources.py SHADED)
+SHADED = {**{f: f"BB_Redwood_{f}m_Crown_01_{G}{n}" for f, n in (("15", 37), ("34", 38), ("40", 39), ("55", "3A"))},
+          **{f: f"BB_Alder_Crown_01_{f}_{G}{n}" for f, n in (("A", "3B"), ("C", "3C"), ("D", "3D"))}}
 FERN = {"leaf": f"BB_SwordFern_Frond_01_{G}33"}
 
 
@@ -59,14 +62,14 @@ def trees(work):
     c = cells(work, "redwood")
     for i, form in enumerate(redwood.FORMS):
         t = redwood.Redwood(form)
-        yield dict(name=redwood.NAMES[form], folder="Redwood_01", mats=REDWOOD, sheet="redwood", bark="bark_tilia_cordata", tint=(.95, .50, .48),
+        yield dict(name=redwood.NAMES[form], folder="Redwood_01", mats={**REDWOOD, "leaf": SHADED[form]}, sheet="redwood", bark="bark_tilia_cordata", tint=(.95, .50, .48),
                    flat=(.093, .050, .032), h=t.h, half=t.p["r"] * 1.3, far=[(256 * (k % 8), 1024 * (k // 8)) for k in REDWOOD_CELLS[form]],
                    top=(256, 1024 + 256 * i, 256), atlas="redwood_far", build=lambda lod, t=t: t.build(lod, c), lods=redwood.LODS,
                    collider=t.collider, usage="TreeFireView")
     c = cells(work, "alder")
     for i, form in enumerate(alder.FORMS):
         t = alder.Alder(form)
-        yield dict(name=alder.NAMES[form], folder="Alder_01", mats=ALDER, sheet="alder", bark="bark_carpinus_betulus", tint=(.92, .95, 1.0),
+        yield dict(name=alder.NAMES[form], folder="Alder_01", mats={**ALDER, "leaf": SHADED.get(form, ALDER["leaf"])}, sheet="alder", bark="bark_carpinus_betulus", tint=(.92, .95, 1.0),
                    flat=(.108, .105, .081), h=t.h, half=t.half, far=[(512 * k, 512 * i) for k in range(3)], top=(1536, 512 * i, 512),
                    atlas="alder_far", build=lambda lod, t=t: t.build(lod, c), lods=alder.LODS, collider=t.collider, usage="TreeFireView")
     c = cells(work, "fern")

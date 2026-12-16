@@ -13,3 +13,10 @@ blend "$here/plants.py" -- "$w" --bake --fbx
 pack redwood_far Redwood_01/Data/BB_Redwood_Far_01
 pack alder_far Alder_01/Data/BB_Alder_Far_01
 "$p" "$here/write_resources.py"
+# the opacity with its small levels is ours, not Workbench's (opacity.py says why); it needs the .edds of an earlier import
+add="$here/../../enfusion/addon/Assets/Vegetation/BiomeBrain"
+solid() { "$p" "$here/opacity.py" "$out/$1_A.tif" "$add/$1_A.edds" $2; }
+solid Redwood_01/Data/BB_Redwood_Spray_01 "$w/redwood_cells.json"
+solid Alder_01/Data/BB_Alder_Leaf_01 "$w/alder_cells.json"
+solid Redwood_01/Data/BB_Redwood_Far_01
+solid Alder_01/Data/BB_Alder_Far_01

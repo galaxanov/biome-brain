@@ -7,9 +7,9 @@ MetaFileClass {
      SourceMaterial "BB_Redwood_Bark_01_B1B5B7A1C0DE0630"
      AssignedMaterial "{B1B5B7A1C0DE0630}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Bark_01.emat"
     }
-    MaterialAssignClass "{FB0F0A9D99BA9478}" {
-     SourceMaterial "BB_Redwood_Spray_01_B1B5B7A1C0DE0631"
-     AssignedMaterial "{B1B5B7A1C0DE0631}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_Spray_01.emat"
+    MaterialAssignClass "{B51996100524455A}" {
+     SourceMaterial "BB_Redwood_55m_Crown_01_B1B5B7A1C0DE063A"
+     AssignedMaterial "{B1B5B7A1C0DE063A}Assets/Vegetation/BiomeBrain/Redwood_01/Data/BB_Redwood_55m_Crown_01.emat"
     }
     MaterialAssignClass "{72493C7F5582E243}" {
      SourceMaterial "BB_Redwood_Far_01_B1B5B7A1C0DE0632"

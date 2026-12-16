@@ -60,7 +60,7 @@ def pack(work, name, out, rough=.68, grow=1.25):
     if os.path.exists(cells):
         with open(cells) as f:
             q = json.load(f)
-        q = {k: outline(al, u["uv"] if isinstance(u, dict) else u) for k, u in q.items()}
+        q = {k: outline(al, u["uv"], u.get("axis", .5)) if isinstance(u, dict) else outline(al, u) for k, u in q.items()}
         with open(cells, "w") as f:
             json.dump(q, f, indent=1)
     k = al > .5
@@ -80,7 +80,7 @@ def outline(al, uv, axis=.5):
     lo = np.where(hit, axis - cols.argmax(0) / n, 0)
     hi = np.where(hit, 1 - cols[::-1].argmax(0) / n - axis, 0)
     x = (np.arange(k) + .5) / k
-    g = np.linspace(0, .5, 26)
+    g = np.linspace(0, max(axis, 1 - axis), 26)
     best = None
     for m in np.linspace(.2, .8, 13):
         total, got = 0, []
@@ -101,7 +101,7 @@ def outline(al, uv, axis=.5):
             best = (total, float(m), got)
     _a, m, (d, u) = best
     end = float(x[hit].max() + .5 / k)
-    return {"uv": uv, "t": [0.0, m, 1.0], "down": d, "up": u, "end": end,
+    return {"uv": uv, "t": [0.0, m, 1.0], "down": d, "up": u, "end": end, "axis": axis,
             "half": [round(float(q), 4) for q in np.maximum(lo, hi)]}
 
 
