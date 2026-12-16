@@ -192,6 +192,12 @@ public static class BBSurfaceWriter
     // 64 m block edge, which shows more than a missing crumb. Then the rest.
     const double CrumbShare = 0.08;
     const double BeachWeight = 8.0;
+    // Loose stones end sooner than the other paints. Where a little of them is
+    // blended in, their tallest stones alone come through, pale plates lying on
+    // the next ground: creek pebbles on the bank beside a trail, the gravel of
+    // a shoulder on the face under it.
+    const int StonyBlurPx = 1;
+    static readonly string[] Stony = { "riverbed", "shoulder" };
     static readonly string[] DropFirst = { "verge", "creek_fringe" };
     static readonly string[][] Families = {
         new[] { "grass", "dry_grass", "dry_grass_green", "dry_grass_bare", "oak_floor", "crop", "water_edge", "verge", "creek_fringe", "rocky_grass" },
@@ -455,7 +461,7 @@ public static class BBSurfaceWriter
         {
             GC.Collect();       // the last row's tile files (some 100 MB), and at first what reading the masks left
             for (int l = 1; l < src.Length; l++)
-                LayerBand(src[l], maskW[l], maskH[l], N, blurPx, tz * TexSize, TexSize, band[l], near);
+                LayerBand(src[l], maskW[l], maskH[l], N, Array.IndexOf(Stony, surfaces[l]) >= 0 ? Math.Min(StonyBlurPx, blurPx) : blurPx, tz * TexSize, TexSize, band[l], near);
             for (int tx = 0; tx < tiles; tx++)
             {
                 for (int py = 0; py < TexSize; py++)

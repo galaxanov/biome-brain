@@ -492,6 +492,41 @@ def test_river_channel_is_carved_under_the_water_and_only_lowers(tmp_path, tif_t
             assert np.allclose(ds.read(1), carved, atol=0.006)
 
 
+def test_no_pebbles_on_steep_ground():
+    # a V-shaped gully: its walls of 50 degrees lose the pebbles, its floor keeps them
+    h = np.abs(np.arange(21) - 10)[:, None] * 2.0 * np.tan(np.radians(50.0)) * np.ones((1, 9))
+    bed = np.zeros(h.shape, bool)
+    bed[6:15] = True
+    steep = roadlayer.steep_cells(bed, h, 2.0, roadlayer.PEBBLE_MAX_DEG)
+    assert steep[6:10].all() and steep[11:15].all() and not steep[10].any()
+    assert not steep[~bed].any()                                # only what was asked
+    assert not roadlayer.steep_cells(bed, h * 0.4, 2.0, roadlayer.PEBBLE_MAX_DEG).any()   # 25 degrees
+    edge = np.ones((3, 3), bool)                                # the map's own edge
+    assert roadlayer.steep_cells(edge, np.arange(3)[:, None] * 2.0 * np.ones((1, 3)), 2.0, 35.0).all()
+
+
+def test_the_steep_bank_of_a_river_is_not_painted_pebbles(tmp_path):
+    import json
+    import geopandas as gpd
+    from PIL import Image
+    area = _area(rows=60, cols=60, cell=2.0)
+    z = (60 - np.mgrid[0:60, 0:60][0] - 0.5) * 2.0
+    dem = (20.0 + np.where(z > 60, 0.2, 1.4) * np.abs(z - 60.0)).astype("float32")   # 11 and 54 degrees
+    handoff = tmp_path / "handoff"
+    handoff.mkdir()
+    Image.fromarray(np.full((60, 60), 255, "uint8")).save(handoff / "surface_grass.png")
+    (handoff / "surface_layers.json").write_text(json.dumps({"layers": [
+        {"order": 0, "surface": "grass", "mask": "surface_grass.png", "gray": 100, "material_prefab": ""}]}))
+    left, top = 600000.0, 4020000.0
+    g = gpd.GeoDataFrame({"kind": ["river"], "name": ["R"], "width_m": [10.0]},
+                         geometry=[LineString([(left + 5, top - 60), (left + 115, top - 60)])], crs=area.crs)
+    roadlayer.write_rivers_layer(g, area, dem, str(tmp_path / "rivers.layer"), handoff=str(handoff))
+    bed = np.array(Image.open(handoff / "surface_riverbed.png")) > 0
+    mid = bed[:, 20:40]
+    flat, steep = mid[(z[:, 0] > 62) & (z[:, 0] < 66)], mid[(z[:, 0] < 58) & (z[:, 0] > 54)]
+    assert flat.mean() > 0.9 and not steep.any()
+
+
 def test_river_gets_a_pebble_bed_bars_and_boulders(tmp_path):
     import json
     import geopandas as gpd

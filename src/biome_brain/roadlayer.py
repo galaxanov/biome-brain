@@ -1697,6 +1697,9 @@ RIVER_WIDTH_SMOOTH = 7        # points in the running median along the river
 # gravel bars, low ground this far past the water and under RIVER_BAR_UP_M above it
 RIVER_BAR_M = {"river": 8.0, "canal": 0.0, "stream": 0.0}
 RIVER_BAR_UP_M = 0.8
+# no pebbles on ground this steep: loose stones do not lie there, and the paint is laid from
+# above, so it draws them out into long streaks. The ground under the pebble layer shows.
+PEBBLE_MAX_DEG = 35.0
 # Boulders (objects/rocks.csv), so the clear water shows a rocky bed as on the
 # Big Sur River at the village: big rounded granite in the water, many breaking
 # the surface, cobbles along the edges. A cluster (RIVER_ROCK_CLUSTER) every
@@ -2127,6 +2130,20 @@ def riverbed_mask(channels: list, area: TerrainArea, dem: np.ndarray) -> np.ndar
             sub |= (dist <= h + bar) & low
         mask[r0:r1, c0:c1] |= sub
     return mask
+
+
+def steep_cells(mask: np.ndarray, heights: np.ndarray, cell_m: float, deg: float) -> np.ndarray:
+    """The cells of `mask` whose ground is `deg` degrees or steeper (across two
+    cells, so the floor of a V-shaped gully counts as flat). Only those cells
+    are worked out: the map may be 10,000 cells wide."""
+    r, c = np.nonzero(mask)
+    last_r, last_c = heights.shape[0] - 1, heights.shape[1] - 1
+    r0, r1, c0, c1 = np.maximum(r - 1, 0), np.minimum(r + 1, last_r), np.maximum(c - 1, 0), np.minimum(c + 1, last_c)
+    rise = np.hypot((heights[r1, c].astype(float) - heights[r0, c]) / ((r1 - r0) * cell_m),
+                    (heights[r, c1].astype(float) - heights[r, c0]) / ((c1 - c0) * cell_m))
+    out = np.zeros(mask.shape, bool)
+    out[r, c] = rise >= np.tan(np.radians(deg))
+    return out
 
 
 def river_rocks(channels: list, area: TerrainArea, dem: np.ndarray, *, seed: int = 7) -> list[dict]:
@@ -2784,6 +2801,7 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
     if write_water_polygon(channels, os.path.join(os.path.dirname(os.path.abspath(out_path)),
                                                   RIVER_WATER_FILE), minus=beds):
         report["files"][RIVER_WATER_FILE] = RIVER_WATER_FILE
+    final = dem                       # the ground as the bundle ships it
     if carve_asc and channels and os.path.exists(carve_asc):
         tif = os.path.splitext(carve_asc)[0] + ".tif"
         if os.path.exists(tif):
@@ -2802,6 +2820,7 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                 carve_channels(channels, area, dem, ground, inplace=True)
                 for r0, r1, c0, c1, m in bed_cells:   # no cut under a road
                     ground[r0:r1, c0:c1][m] = before[r0:r1, c0:c1][m]
+                final = ground
                 np.subtract(before, ground, out=before)
                 report["carve"] = {"cells": int((before > 0.005).sum()),
                                    "deepest_m": round(float(before.max()), 2)}
@@ -2819,6 +2838,7 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
                 carved = carve_channels(channels, area, dem, ground)
                 for r0, r1, c0, c1, m in bed_cells:   # no cut under a road
                     carved[r0:r1, c0:c1][m] = ground[r0:r1, c0:c1][m]
+                final = carved
                 cut = ground - carved
                 report["carve"] = {"cells": int((cut > 0.005).sum()),
                                    "deepest_m": round(float(cut.max()), 2)}
@@ -2838,6 +2858,7 @@ def write_rivers_layer(lines_gdf, area: TerrainArea, dem: np.ndarray, out_path: 
         bed = riverbed_mask(channels, area, dem)
         for r0, r1, c0, c1, m in bed_cells:           # no pebbles on a road
             bed[r0:r1, c0:c1][m] = False
+        bed &= ~steep_cells(bed, final, area.cell_m, PEBBLE_MAX_DEG)
         if write_riverbed_surface(bed, handoff):
             report["counts"]["riverbed_cells"] = int(bed.sum())
     if debug:

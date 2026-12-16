@@ -16,11 +16,13 @@ TOOLS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "enfusion"
 
 
 @pytest.mark.skipif(PS is None, reason="needs Windows PowerShell")
-@pytest.mark.parametrize("mask_px", [256, 100])
-def test_the_paint_is_the_whole_maps_across_tile_rows(tmp_path, mask_px):
+@pytest.mark.parametrize("mask_px, surface, reach", [(256, "rock", 3), (100, "rock", 3), (256, "riverbed", 1),
+                                                     (256, "shoulder", 1)])
+def test_the_paint_is_the_whole_maps_across_tile_rows(tmp_path, mask_px, surface, reach):
     # the writer works out one tile row of each layer at a time; the weights it
     # writes are those of the whole layer resampled and blurred in one piece,
-    # also at the seam between two tile rows and at the map's edges
+    # also at the seam between two tile rows and at the map's edges. Loose stones
+    # (creek pebbles, shoulder gravel) are softened over 1 pixel, the rest over 3
     import subprocess
     from PIL import Image
     n = 256                                           # 2 x 2 tiles of 128 cells
@@ -34,9 +36,10 @@ def test_the_paint_is_the_whole_maps_across_tile_rows(tmp_path, mask_px):
     mask = np.where(rng.random((mask_px, mask_px)) < 0.4, 255, 0).astype(np.uint8)
     mask[:, 0] = 255; mask[0] = 255                   # something on the edges
     Image.fromarray(np.zeros_like(mask)).save(hand / "surface_grass.png")
-    Image.fromarray(mask).save(hand / "surface_rock.png")
-    (hand / "surface_layers.json").write_text(json.dumps(
-        E.build_surface_layers({"grass": 1, "rock": 1}, {})))
+    Image.fromarray(mask).save(hand / f"surface_{surface}.png")
+    (hand / "surface_layers.json").write_text(json.dumps({"layers": [
+        {"order": i, "surface": s, "mask": f"surface_{s}.png", "gray": 100, "material_prefab": ""}
+        for i, s in enumerate(("grass", surface))]}))
     addon, terr = tmp_path / "addon", tmp_path / "addon" / "Terrain"
     script = f"""$ErrorActionPreference = 'Stop'
 & '{TOOLS}\\New-BiomeBrainAddon.ps1' -AddonDir '{addon}' -Title t -Cells {n} -CellSize 2
@@ -59,8 +62,9 @@ def test_the_paint_is_the_whole_maps_across_tile_rows(tmp_path, mask_px):
     up = g[iy] * (1 - fy) + g[iy + 1] * fy
     whole = np.rint(up[:, ix] * (1 - fx) + up[:, ix + 1] * fx).astype(int)
     for ax in (1, 0):
-        pad = np.pad(whole, [(3, 3) if a == ax else (0, 0) for a in (0, 1)], mode="edge")
-        whole = (sum(np.take(pad, at + i, axis=ax) for i in range(7)) + 3) // 7
+        pad = np.pad(whole, [(reach, reach) if a == ax else (0, 0) for a in (0, 1)], mode="edge")
+        n = 2 * reach + 1
+        whole = (sum(np.take(pad, at + i, axis=ax) for i in range(n)) + n // 2) // n
     got = np.zeros((size, size), int)
     for tz in range(2):
         for tx in range(2):

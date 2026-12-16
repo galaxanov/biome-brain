@@ -4,8 +4,8 @@ MetaFileClass {
   FBXResourceClass PC {
    MaterialAssigns {
     MaterialAssignClass "{D78D93BAC93EAD49}" {
-     SourceMaterial "BB_SeaCave_Rock_01_B1B5B7A1C0DE0031"
-     AssignedMaterial "{B1B5B7A1C0DE0031}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Rock_01.emat"
+     SourceMaterial "BB_SeaCave_Cliff_01_B1B5B7A1C0DE0037"
+     AssignedMaterial "{B1B5B7A1C0DE0037}Assets/Rocks/BiomeBrain/BixbyCave_01/Data/BB_SeaCave_Cliff_01.emat"
     }
     MaterialAssignClass "{122DB0234A60E3A1}" {
      SourceMaterial "BB_SeaCave_Ochre_01_B1B5B7A1C0DE0032"

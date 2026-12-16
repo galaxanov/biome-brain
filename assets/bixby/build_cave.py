@@ -64,6 +64,7 @@ MATS = {"dry": ("BB_SeaCave_Rock_01", "B1B5B7A1C0DE0031"),
         "ochre": ("BB_SeaCave_Ochre_01", "B1B5B7A1C0DE0032"),
         "moss": ("BB_SeaCave_Moss_01", "B1B5B7A1C0DE0033"),
         "in": ("BB_SeaCave_Inside_01", "B1B5B7A1C0DE0034"),
+        "cliff": ("BB_SeaCave_Cliff_01", "B1B5B7A1C0DE0037"),   # the cave's dry stone; the beach rocks have Rock_01
         "c_stone": ("stone", "D745FD8FC67DB26A")}          # the game's own .gamemat
 TILE_M = 3.2
 CAVE, ROCKS = "BB_SeaCave_01", ("BB_BeachRock_01_A", "BB_BeachRock_01_B", "BB_BeachRock_01_C")
@@ -387,7 +388,7 @@ def finish(me, name, coll, cave, smooth, inward=False):
     used = [s for s in range(4) if (fs == s).any()]
     me.materials.clear()
     for s in used:
-        me.materials.append(material(SLOTS[s]))
+        me.materials.append(material("cliff" if cave and SLOTS[s] == "dry" else SLOTS[s]))
     me.polygons.foreach_set("material_index", np.searchsorted(used, fs).astype("int32"))
     # a corner from another slot shows what the two slots have in common there
     own = slot[tri] == fs[:, None]
