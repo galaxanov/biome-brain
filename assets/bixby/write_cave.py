@@ -41,8 +41,10 @@ TIMBER = {"BB_Footbridge_01": ("B1B5B7A1C0DE0025", "C24EA1D83289C212"),
           "BB_DoorStep_01": ("B1B5B7A1C0DE0026", "B1B5B7A1C0DE0027")}
 BRIDGE_ASSETS = "Assets/Structures/BiomeBrain/Footbridge_01"
 # The stock grey planks in the photo's grey-violet, and the dark brown of its posts
-# (linear about 0.32 0.25 0.25 and 0.07 0.045 0.035: the photo's colours less the blue of its shade)
-WOODS = {"BB_Footbridge_Wood_01": ("B1B5B7A1C0DE0035", "1.7 1.4 1.5"),
+# The tint multiplies the planks' own linear colour (0.185 0.177 0.166): about 0.13 0.11 0.11 and
+# 0.07 0.045 0.035. Weathered wood is 0.1 to 0.2; the stock duckboard is about 0.08. A tint over 1
+# is nearly always wrong: 1.7 1.4 1.5 made the planks white in the sun.
+WOODS = {"BB_Footbridge_Wood_01": ("B1B5B7A1C0DE0035", "0.7 0.6 0.66"),
          "BB_Footbridge_DarkWood_01": ("B1B5B7A1C0DE0036", "0.36 0.25 0.21")}
 BRIDGE_PREFAB = "Prefabs/Structures/BiomeBrain"
 WOOD = "Assets/_SharedData/Wood/ST_WoodPlanks_01_"

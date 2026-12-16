@@ -24,6 +24,7 @@ CONCRETE = "Assets/_SharedData/Concrete/"
 WOOD = '"{A2A79511EE59A8AD}' + CONCRETE + 'ST_Concrete_Wood_01_BCR.edds"'     # board-formed
 WOOD_N = '"{9A7F2E83372EFA33}' + CONCRETE + 'ST_Concrete_Wood_01_NMO.edds"'
 CLEAN = '"{029A84113517FD09}' + CONCRETE + 'ST_Concrete_Clean_01_BCR.edds"'
+CLEAN_N = '"{3A423F83EC60AF97}Assets/_SharedData/Concrete/ST_Concrete_Clean_01_NMO.edds"'
 MID = '"{0C9E95518A613FB7}' + CONCRETE + 'ST_Concrete_Mid_01_BCR.edds"'
 LEAKS = '"{68CF530039E6EFAD}Assets/_SharedData/DetailMask/ST_Leaks_02_Mask1.edds"'
 ROADS = "Assets/Structures/Infrastructure/Roads/Data/Road_Asphalt_E_01_"
@@ -45,26 +46,31 @@ def streaked(color, stain, scale):
  }}
  MaskScale {scale}
  Color2 {stain} 1
- BCRMap2 {CLEAN}
+ RoughnessScale2 1.5
  MetalnessScale2 0
+ BCRMap2 {CLEAN}
+ NMOMap2 {CLEAN_N}
 }}
 """
 
 
-def plain(color, tex, extra=""):
-    return f"MatPBRBasic {{\n Color {color} 1\n RoughnessScale 1.2\n MetalnessScale 0\n BCRMap {tex}\n{extra}}}\n"
+def plain(color, tex, extra="", rough=1.2):
+    return f"MatPBRBasic {{\n Color {color} 1\n RoughnessScale {rough:g}\n MetalnessScale 0\n BCRMap {tex}\n{extra}}}\n"
 
 
+# The tint multiplies the texture's own colour in linear light. Keep the product near the
+# game's own concrete (its bridge 0.06, its walls 0.09 to 0.12): these come to about 0.10.
+# The deck takes the tints of the stock road (Road_Asphalt_E_01) and of its painted lines.
 MATERIALS = {
-    "BB_Bixby_Concrete_01": ("B1B5B7A1C0DE0001", streaked("0.4 0.355 0.285", "0.17 0.135 0.1", 0.65)),
+    "BB_Bixby_Concrete_01": ("B1B5B7A1C0DE0001", streaked("0.3 0.265 0.213", "0.13 0.105 0.078", 0.65)),
     "BB_Bixby_Concrete_Weathered_01": ("B1B5B7A1C0DE0002",
-                                       streaked("0.37 0.315 0.245", "0.14 0.115 0.09", 0.7)),
-    "BB_Bixby_Rail_Far_01": ("B1B5B7A1C0DE0003", plain("0.32 0.285 0.23", WOOD)),
+                                       streaked("0.28 0.24 0.187", "0.11 0.09 0.07", 0.7)),
+    "BB_Bixby_Rail_Far_01": ("B1B5B7A1C0DE0003", plain("0.24 0.213 0.172", WOOD, f" NMOMap {WOOD_N}\n")),
     "BB_Bixby_Asphalt_01": ("B1B5B7A1C0DE0004", plain(
-        "1 1 1", f'"{{BD1F5882DBFD56B5}}{ROADS}BCR.edds"',
-        f' NMOMap "{{85C7E310028A042B}}{ROADS}NMO.edds"\n')),
-    "BB_Bixby_Line_White_01": ("B1B5B7A1C0DE0005", plain("0.7 0.7 0.68", MID)),
-    "BB_Bixby_Line_Yellow_01": ("B1B5B7A1C0DE0006", plain("0.72 0.4 0.03", MID)),
+        "0.753 0.753 0.753", f'"{{BD1F5882DBFD56B5}}{ROADS}BCR.edds"',
+        f' NMOMap "{{85C7E310028A042B}}{ROADS}NMO.edds"\n DielectricReflectance 0.035\n CavityFromAO 1\n', 1.05)),
+    "BB_Bixby_Line_White_01": ("B1B5B7A1C0DE0005", plain("0.49 0.459 0.424", MID)),
+    "BB_Bixby_Line_Yellow_01": ("B1B5B7A1C0DE0006", plain("0.333 0.204 0", MID)),
 }
 
 
