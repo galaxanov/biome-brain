@@ -150,7 +150,7 @@ def test_every_brush_key_is_mapped_here_and_in_the_plugin():
 
 def test_the_brush_keeps_its_sink_and_leans_with_the_slope():
     c = open(PLUGIN, encoding="utf-8").read()
-    assert 'kind == "rocks" || kind == "scrub")' in c              # the sink, also when settling
+    assert 'kind == "rocks" || kind == "scrub" || kind == "trees")' in c              # the sink, also when settling
     from biome_brain import grounding as G
     for key, (prefab, _w, height, most) in B.MODELS.items():
         assert G.PLACEHOLDERS[key.upper()] == prefab[:18]
