@@ -192,6 +192,8 @@ def colour(v, n, kind, seed):
     earth *= np.clip((z - (1.7 if kind in ("foot", "nose", "rib") else 0.6)) / 1.0 + 0.4 * big, 0, 1)
     if kind in ("foot", "nose", "rib"):                         # the waves wash most of it off
         earth *= 0.35
+    if kind == "spur":                                          # a rib stands clear of the hill's soil
+        earth *= 0.35
     wet = np.zeros(len(v))
     if kind in ("foot", "nose", "rib"):
         line = 1.05 if kind != "rib" else 0.55

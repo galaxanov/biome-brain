@@ -40,9 +40,9 @@ TEX = {
 ROCK = ("GreyRock", "Granite_04")        # the first that is there
 WET = ("GreyRock", "Granite_05")
 EDGE = "{EDBC56194C78A396}" + GRANITE + "Granite_05_MASK.edds"     # frays the layers into each other
-# the colours aimed at (linear albedo). DRY: the rock ground, BB_Rock_01 with its share of satellite
-# colour, and 7% more for the light the cracks take
-DRY, EARTH, DARK, GREEN = (0.061, 0.055, 0.046), (0.066, 0.043, 0.030), (0.025, 0.024, 0.023), (0.030, 0.034, 0.021)
+# the colours aimed at (linear albedo). DRY is measured: beside the rock ground (BB_Rock_01 with
+# BB_GreyRock_01) in the game, the same at noon, in the evening and in mist
+DRY, EARTH, DARK, GREEN = (0.097, 0.091, 0.089), (0.080, 0.057, 0.043), (0.025, 0.024, 0.023), (0.045, 0.048, 0.036)
 BIG = 0.41                               # mean of the large colour map: the game doubles it, and burns to white over 0.5
 TILE_M = 3.0                             # metres of one unit of the first texture set (build_cliffs.py)
 LOD = "20 10 3 1"
