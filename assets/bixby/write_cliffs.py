@@ -97,7 +97,7 @@ def far(name):
     from biome_brain.fbximport import guid_for
     p = [f"{ASSETS}/Data/{name}_{k}.edds" for k in ("Far_BCR", "NMO")]
     return ('MatPBRBasic {\n Color 1 1 1 1\n RoughnessScale 1\n MetalnessScale 0\n'
-            f' BCRMap "{{{guid_for(p[0])}}}{p[0]}"\n UVSrcBCRMap "UV set 2"\n'
+            f' BCRMap "{{{guid_for(p[0])}}}{p[0]}"\n'
             ' SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"\n}\n')
 
 
