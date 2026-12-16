@@ -60,6 +60,56 @@ def layers(x, y, z, normal, thick, seed):
     return edge.astype("float32"), bed.astype("float32")
 
 
+def _rand(*ids, seed):
+    """One number 0..1 per cell of up to three integer ids."""
+    i, j, k = (np.asarray(a, "int64") for a in (*ids, 0, 0)[:3])
+    h = _hash(i * 7 + 3, j * 13 + 5, k * 31 + 11, seed)
+    return ((h ^ (h >> 11)) & 0xFFFFFF).astype("float32") / 0xFFFFFF
+
+
+def cracks(x, y, z, normal, space, seed, bend=0.2, wave=4.0):
+    """One set of crack planes square to `normal`, about `space` metres apart
+    (30% uneven), bent by `bend` metres over `wave`: the slab number of each
+    point and the metres to the crack below it and above it."""
+    n = np.asarray(normal, float) / np.linalg.norm(normal)
+    s = x * n[0] + y * n[1] + z * n[2] + bend * noise(x / wave, y / wave, z / wave, seed)
+    s = (s / space).astype("float32")
+    i = np.floor(s)
+
+    def plane(k):                                    # crack k lies near k
+        return k + 0.3 * (2 * _rand(k, seed=seed + 1) - 1)
+    i = i - (s < plane(i)) + (s >= plane(i + 1))
+    return i.astype("int32"), (s - plane(i)) * space, (plane(i + 1) - s) * space
+
+
+def broken(d, at, sets, seed, push, gone=0.1, drop=0.6, worn=0.03, tilt=0.05):
+    """The solid `d` (a distance field) cut into blocks by crack sets. Each
+    block's skin is moved out or in by up to `push`, tilted a little, and `gone`
+    of them fell out: there the skin lies `drop` deeper. A block ends at its
+    cracks, so a neighbour that stands out shows its side: ledges, corners and
+    overhangs. `worn` rounds the edges. Returns the new solid and, for each
+    point, its block's level (metres) and the distance to the nearest crack."""
+    ids, lows, highs = zip(*(cracks(*at, *c) for c in sets))
+
+    def skin(idx):
+        r = _rand(*idx, seed=seed)
+        out = push * (2 * _rand(*idx, seed=seed + 5) - 1)
+        out = np.where(r < gone, -drop * (0.6 + 0.8 * _rand(*idx, seed=seed + 6)), out)
+        for a, (lo, hi) in enumerate(zip(lows, highs)):          # tilt about the block's middle
+            lean = tilt * (2 * _rand(*idx, seed=seed + 7 + a) - 1)
+            out = out + lean * np.clip((lo - hi) / 2, -1.5, 1.5) * (1 if idx is ids else 0)
+        return out.astype("float32")
+    level = skin(ids)
+    out = d - level
+    near = np.full(np.shape(d), 1e3, "float32")
+    for a in range(len(sets)):
+        for step, gap in ((-1, lows[a]), (1, highs[a])):
+            other = tuple(i + step if b == a else i for b, i in enumerate(ids))
+            out = smin(out, smax(d - skin(other), gap.astype("float32"), worn), worn)
+            near = np.minimum(near, gap)
+    return out, level, near
+
+
 class Ground:
     """The terrain as the game draws it: heights on vertices `cell` apart."""
 

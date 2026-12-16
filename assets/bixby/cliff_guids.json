@@ -1,0 +1,112 @@
+{
+ "BB_CliffFoot_01_A": [
+  [
+   "BB_CliffFoot_01_A",
+   "B1B5B7A1C0DE0310"
+  ],
+  [
+   "BB_CliffFoot_01_A_Far",
+   "B1B5B7A1C0DE0320"
+  ]
+ ],
+ "BB_CliffFoot_01_B": [
+  [
+   "BB_CliffFoot_01_B",
+   "B1B5B7A1C0DE0311"
+  ],
+  [
+   "BB_CliffFoot_01_B_Far",
+   "B1B5B7A1C0DE0321"
+  ]
+ ],
+ "BB_CliffFoot_01_C": [
+  [
+   "BB_CliffFoot_01_C",
+   "B1B5B7A1C0DE0312"
+  ],
+  [
+   "BB_CliffFoot_01_C_Far",
+   "B1B5B7A1C0DE0322"
+  ]
+ ],
+ "BB_CliffFoot_01_D": [
+  [
+   "BB_CliffFoot_01_D",
+   "B1B5B7A1C0DE0313"
+  ],
+  [
+   "BB_CliffFoot_01_D_Far",
+   "B1B5B7A1C0DE0323"
+  ]
+ ],
+ "BB_CliffFace_01_A": [
+  [
+   "BB_CliffFace_01_A",
+   "B1B5B7A1C0DE0314"
+  ],
+  [
+   "BB_CliffFace_01_A_Far",
+   "B1B5B7A1C0DE0324"
+  ]
+ ],
+ "BB_CliffFace_01_B": [
+  [
+   "BB_CliffFace_01_B",
+   "B1B5B7A1C0DE0315"
+  ],
+  [
+   "BB_CliffFace_01_B_Far",
+   "B1B5B7A1C0DE0325"
+  ]
+ ],
+ "BB_CliffFace_01_C": [
+  [
+   "BB_CliffFace_01_C",
+   "B1B5B7A1C0DE0316"
+  ],
+  [
+   "BB_CliffFace_01_C_Far",
+   "B1B5B7A1C0DE0326"
+  ]
+ ],
+ "BB_CliffFace_01_D": [
+  [
+   "BB_CliffFace_01_D",
+   "B1B5B7A1C0DE0317"
+  ],
+  [
+   "BB_CliffFace_01_D_Far",
+   "B1B5B7A1C0DE0327"
+  ]
+ ],
+ "BB_CliffFace_01_E": [
+  [
+   "BB_CliffFace_01_E",
+   "B1B5B7A1C0DE0318"
+  ],
+  [
+   "BB_CliffFace_01_E_Far",
+   "B1B5B7A1C0DE0328"
+  ]
+ ],
+ "BB_CliffFace_01_F": [
+  [
+   "BB_CliffFace_01_F",
+   "B1B5B7A1C0DE0319"
+  ],
+  [
+   "BB_CliffFace_01_F_Far",
+   "B1B5B7A1C0DE0329"
+  ]
+ ],
+ "BB_CliffFace_01_G": [
+  [
+   "BB_CliffFace_01_G",
+   "B1B5B7A1C0DE031A"
+  ],
+  [
+   "BB_CliffFace_01_G_Far",
+   "B1B5B7A1C0DE032A"
+  ]
+ ]
+}
