@@ -136,7 +136,8 @@ def test_rock_soil_and_sand_keep_the_photos_brightness_to_each_other():
     assert 1.1 < lum["CutBank"] / lum["Rock"] < 1.6
     assert 0.5 < lum["WetSand"] / lum["Sand"] < 0.7
     ratio = lambda v: v[0] / v[2]
-    assert ratio(near["CutBank"]) > 2.1 > ratio(near["Sand"]) > 1.6 > ratio(near["Rock"]) > 1.35
+    assert ratio(near["CutBank"]) > 2.1 and 1.35 < ratio(near["Rock"]) < 1.6
+    assert 1.35 < ratio(near["Sand"]) < 1.5                        # dry sand under cloud in the photo: 1.43
     assert np.allclose(near["WetSand"] / near["WetSand"].mean(), near["Sand"] / near["Sand"].mean(), atol=0.02)
 
 

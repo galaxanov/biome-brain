@@ -1403,7 +1403,7 @@ ground under low grey-green shrubs), `sand` = `BB_Sand_01` (pale grey-buff as in
 footsteps, nothing growing; the colour is the game's fine sand texture
 `ST_Dirt_Sand`, not `Dirt_03` with its pale pebbles, and only the relief is
 still `Dirt_03`'s, nearly flat), `wet_sand` = `BB_WetSand_01` (the same sand at
-0.43 of its brightness, smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
+0.52 of its brightness, smoother), `chaparral` = `BB_RedSoil_01`, `riverbed` =
 `BB_RiverBed_01` (wet brown gravel from afar; its far colour was near black
 and drew a creek as a black strip), `canyon_floor` = `BB_CanyonFloor_01`,
 `canyon_wall` = `BB_CanyonWall_01`. `big-sur` and `point-sur-20k` also set `road_bed` =

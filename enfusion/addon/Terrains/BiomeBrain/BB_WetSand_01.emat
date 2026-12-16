@@ -1,5 +1,5 @@
 TerrainMaterial {
- Color 0.1 0.0885 0.07 1
+ Color 0.119 0.1065 0.0838 1
  SurfaceProperties "{98A7DA3689C05F5C}Common/Materials/Game/sand.gamemat"
  BCRMap "{366028E90066FC57}Assets/_SharedData/Dirt/ST_Dirt_Sand_BCR.edds"
  NHOMap "{5D2CCDC6AF946FAE}Terrains/Common/Surfaces/Data/Dirt_03_NHO.edds"
