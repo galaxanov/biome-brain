@@ -25,12 +25,13 @@ class Mesh:
         self.v, self.n, self.w, self.f, self.uv, self.m = [], [], [], [], [], []
 
     def add(self, pts, normals, faces, uvs, mat, wind):
-        """uvs: one per point. wind: one 4-tuple or number per point, or one for all."""
+        """uvs: one per point. wind: one (trunk, branch, leaf) or number per point, or one number for all."""
         o = len(self.v)
         self.v += [tuple(map(float, p)) for p in pts]
         self.n += [tuple(map(float, n)) for n in normals]
         if np.ndim(wind) == 0:
             wind = [wind] * len(pts)
+        assert len(wind) == len(pts), (len(wind), len(pts))
         self.w += list(wind)
         for f in faces:
             self.f.append(tuple(o + i for i in f))
@@ -211,7 +212,7 @@ def to_object(mesh, name, coll, mats, colours=None, usage=None):
         me.uv_layers.new(name="UVMap").data.foreach_set("uv", [c for f in mesh.uv for q in f for c in q])
         if colours:
             at = me.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="CORNER")
-            at.data.foreach_set("color", [float(c) for f in mesh.f for i in f for c in colours(mesh.w[i])])
+            at.data.foreach_set("color", [min(1.0, float(c)) for f in mesh.f for i in f for c in colours(mesh.w[i])])
         me.normals_split_custom_set_from_vertices(mesh.n)
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)

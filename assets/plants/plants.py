@@ -82,12 +82,13 @@ def far_mesh(t):
         v1 = v0 + (v1 - v0) * top
         pts = [p + np.array((0, 0, z)) for p, z in zip((-d * w / 2, d * w / 2, d * w / 2, -d * w / 2), (-.3, -.3, h * top - .3, h * top - .3))]
         nor = [pk.unit(np.array(p) * (1, 1, 0) * 1.2 / w + np.array((0, 0, .5))) for p in pts]
-        m.add(pts, nor, [(0, 1, 2), (0, 2, 3)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], "far", (0, 0, 0))
+        m.add(pts, nor, [(0, 1, 2), (0, 2, 3)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], "far",
+              [(max(0.0, p[2] / t["h"]) ** 1.5, 0, 0) for p in pts])     # bends as the trunk does
     (x, y, c), r = t["top"], t["half"]
     u0, u1, v0, v1 = x / 2048, (x + c) / 2048, 1 - (y + c) / 2048, 1 - y / 2048
     z = t["h"] * (.62 if c == 256 else .8)
     m.add([(-r, -r, z), (r, -r, z), (r, r, z), (-r, r, z)], [(0, 0, 1)] * 4, [(0, 1, 2), (0, 2, 3)],
-          [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], "far", (0, 0, 0))
+          [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], "far", [((z / t["h"]) ** 1.5, 0, 0)] * 4)
     return m
 
 
