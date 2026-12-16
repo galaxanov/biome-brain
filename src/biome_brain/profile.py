@@ -244,6 +244,11 @@ def _validate(prof: Profile) -> None:
         dune_fields(prof.output)
     except ValueError as e:
         raise ProfileError(f"output.dune_fields {e}") from None
+    from .brush import brush_settings
+    try:
+        brush_settings(prof.output)
+    except ValueError as e:
+        raise ProfileError(f"[{prof.name}] output.brush: {e}") from None
     # output.shoreline (shoreline.py), output.beach and
     # terrain.ocean.sea_to_zero_m (beach.py)
     from .shoreline import shoreline_settings

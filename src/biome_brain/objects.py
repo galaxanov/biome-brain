@@ -164,7 +164,7 @@ MAPPING_NOTES = {
                      "or a list to choose from for buildings, fences, walls, guard "
                      "rails, power poles and sites. yaw_offset is added to the "
                      "bearing, in degrees."),
-    "_note_one_name": ("The bush_, chaparral_, rock_ and tree keys take one name, "
+    "_note_one_name": ("The bush_, brush_, chaparral_, rock_ and tree keys take one name, "
                        "not a list: the Workbench plugin reads them at import and "
                        "uses the first name. They need no biome-brain objects run."),
     "_note_buildings": ("Buildings: the list of a size bucket (shed, small, medium, "
@@ -172,8 +172,8 @@ MAPPING_NOTES = {
                         "outline."),
     "_note_pieces": ("Fences, walls, guard rails: pieces laid end to end. "
                      "\"lengths_m\" gives each piece's length (or \"spacing_m\" for "
-                     "one piece). A longer piece is used only where the ground "
-                     "rises under \"slope_tol_m\" along it."),
+                     "one piece). They lie along the slope; a longer one only where "
+                     "the ground is within \"slope_tol_m\" of it."),
     "_note_max": ("\"max\" caps a class's pieces per map; 0 turns the class off. "
                   "power_pole's \"max\" counts every power pole of the map."),
     "_note_roadside": ("roadside_fence: the fences the imagery shows beside main roads "
@@ -235,6 +235,10 @@ def default_mapping() -> dict:
     for key in ("bush_a", "bush_b", "bush_c", "chaparral_a", "chaparral_b",
                 "chaparral_c", "rock_a", "rock_b", "rock_c"):
         m[key] = {"prefab": f"PLACEHOLDER_{key.upper()}", "yaw_offset": 0.0, "scale": 1.0}
+    # Closed scrub on a lidar canopy (brush.py): wide mounds and mats.
+    from .brush import MODELS
+    for key, (prefab, *_size) in MODELS.items():
+        m[key] = {"prefab": prefab, "yaw_offset": 0.0, "scale": 1.0}
     return m
 
 
@@ -299,18 +303,28 @@ def _longest_wall_yaw(poly) -> float:
 
 
 def _dem_height(reg, area, easting: float, northing: float) -> float:
-    """Best-effort DEM elevation at a projected point. 0.0 if out of range."""
+    """The ground at a projected point as the Workbench terrain holds it
+    (bilinear between its vertices, grounding.sampler). 0.0 out of range."""
     dem = reg.get("dem")
     if dem is None:
         return 0.0
     try:
         inv = ~area.transform
         col, row = inv * (easting, northing)
+        h, w = dem.shape
+        if not (0 <= row < h and 0 <= col < w):
+            return 0.0
+        # sample (row, col) is the vertex at the south-west corner of its cell
+        row = min(max(row - 1.0, 0.0), h - 1.0)
+        col = min(col, w - 1.0)
         r, c = int(row), int(col)
-        if 0 <= r < dem.shape[0] and 0 <= c < dem.shape[1]:
-            v = float(dem[r, c])
-            if math.isfinite(v):
-                return v
+        r1, c1, fr, fc = min(r + 1, h - 1), min(c + 1, w - 1), row - r, col - c
+        v = float((dem[r, c] * (1 - fc) + dem[r, c1] * fc) * (1 - fr)
+                  + (dem[r1, c] * (1 - fc) + dem[r1, c1] * fc) * fr)
+        if not math.isfinite(v):
+            v = float(dem[int(round(row)), int(round(col))])
+        if math.isfinite(v):
+            return v
     except Exception:
         pass
     return 0.0
@@ -926,9 +940,29 @@ def _crowding(fps, picks, roads=None, obstacles=None) -> set:
 
 
 def _building_row(fp, c, area, reg):
-    """The CSV row of footprint `fp` (see building_instances) as model `c`."""
-    left, bottom, _right, _top = area.bounds
+    """The CSV row of footprint `fp` (see building_instances) as model `c`. Of
+    the two ways round the hash picks one, unless the slope leaves no door one
+    can use (or buries the house) that way and the other way does not."""
     flip = 180.0 if (fp["hash"] >> 16) & 1 else 0.0
+    row = _building_row_at(fp, c, area, reg, flip)
+    if c["axis"] is None or reg.get("dem") is None or not hasattr(area, "cell_m"):
+        return row
+    from . import grounding
+    if "ground" not in reg:
+        reg["ground"] = grounding.sampler(reg["dem"], area)
+
+    def good(r):
+        return grounding.door_side(r["prefab"], r["x"], r["z"], r["yaw"], r["scale"], reg["ground"])
+    mine = good(row)
+    if not all(mine):
+        other = _building_row_at(fp, c, area, reg, 180.0 - flip)
+        if good(other) > mine:
+            return other
+    return row
+
+
+def _building_row_at(fp, c, area, reg, flip):
+    left, bottom, _right, _top = area.bounds
     if c["axis"] is None:
         # a model we know nothing about: its long side is taken to lie as the
         # mapping's yaw_offset says, pivot in the middle
@@ -1311,11 +1345,12 @@ def walk_pieces(pts, lengths, *, height_at=None, tol=None, max_sag=None,
     (its pivot), the bearing it runs on, and which length it is.
 
     The line is split into straight runs at turns over corner_deg. Along a
-    run, each piece is the longest that still fits before the run's end, whose
-    far end is within `tol` metres of its start in height (the importer cannot
-    tilt a piece, so a long one would hang in the air or dig in on a slope)
-    and that strays no more than `max_sag` from a bending line; otherwise the
-    shortest.
+    run, each piece is the longest that still fits before the run's end, under
+    which the ground stays within `tol` metres of the straight line between its
+    ends (the plugin lies a piece along the slope, BB_Seat.c: on an even slope
+    any length fits, over a hump or a hollow only a short one does) and that
+    strays no more than `max_sag` from a bending line; otherwise the shortest.
+    On a slope a piece covers its length times the cosine of the slope.
 
     What is left at the run's end is shorter than the shortest piece. One
     more piece closes it when the surplus can be taken up without doubling
@@ -1352,9 +1387,17 @@ def walk_pieces(pts, lengths, *, height_at=None, tol=None, max_sag=None,
                 return float(np.interp(d, s, hv))
             return height_at(*at(d)) if height_at else 0.0
 
+        def covers(d, ln):
+            """Metres of the line a piece of length ln laid at d covers."""
+            end = min(d + ln, total)
+            rise = (height(end) - height(d)) / max(end - d, 1e-6)
+            return ln / math.sqrt(1.0 + min(rise * rise, 0.7))
+
         def fits(d, ln):
-            if tol is not None and abs(height(d + ln) - height(d)) > tol:
-                return False
+            if tol is not None:
+                a, b = height(d), height(d + ln)
+                if any(abs(height(d + t * ln) - a - t * (b - a)) > tol for t in (0.25, 0.5, 0.75)):
+                    return False
             if max_sag is not None:
                 (ax, ay), (bx, by) = at(d), at(d + ln)
                 inside = (s > d) & (s < d + ln)
@@ -1379,13 +1422,13 @@ def walk_pieces(pts, lengths, *, height_at=None, tol=None, max_sag=None,
         hang = PIECE_OVERHANG * shortest
         laid = []                                # (distance along the run, length)
         d = 0.0
-        while total - d >= shortest - 1e-3:
+        while total - d >= covers(d, shortest) - 1e-3:
             for ln in order:
-                if d + ln > total + 0.01:
+                if d + covers(d, ln) > total + 0.01:
                     continue
                 if ln == shortest or fits(d, ln):
                     laid.append((d, ln))
-                    d += ln
+                    d += covers(d, ln)
                     break
         left = total - d                         # under one shortest piece
         lap, shift = 0.0, 0.0
@@ -2783,8 +2826,7 @@ def place_bundle_objects(bundle, area=None, *, objects=True, mapping=None, unkno
         if orep is not None:
             report["outcrops"] = orep
             print(f"  outcrops: {orep['pieces']} rocks in {sum(orep['groups'].values())} groups "
-                  f"(headland {orep['pieces_by_place']['headland']}, shore "
-                  f"{orep['pieces_by_place']['shore']}; cap {orep['cap']})")
+                  f"({', '.join(f'{k} {n}' for k, n in orep['pieces_by_place'].items())})")
     layer = os.path.join(bundle, "roads.layer")
     if os.path.exists(layer):
         from .guardrails import write_guardrails
@@ -2814,7 +2856,11 @@ def refresh_bundle_objects(bundle: str) -> dict:
     same step the build ends its object export with), then the counts into
     report.json and manifest.json."""
     report = place_bundle_objects(bundle)
-    _update_bundle_report(bundle, report)
+    from .bundle_trees import bundle_area
+    from .grounding import check_bundle
+    with open(os.path.join(bundle, "manifest.json")) as f:
+        checked = check_bundle(bundle, bundle_area(json.load(f)))
+    _update_bundle_report(bundle, {**report, "grounding": checked})
     return report
 
 
@@ -2835,7 +2881,7 @@ def _update_bundle_report(bundle, report):
     if full is None:
         return
     old = full.get("objects") if isinstance(full.get("objects"), dict) else {}
-    obj = {k: v for k, v in report.items() if k not in ("files", "guardrails")}
+    obj = {k: v for k, v in report.items() if k not in ("files", "guardrails", "grounding")}
     for key in ("source", "source_used"):
         if key in old:
             obj[key] = old[key]
@@ -2843,6 +2889,8 @@ def _update_bundle_report(bundle, report):
     new["objects"] = {**old, **obj}
     if "outcrops" not in obj:       # outcrops off, outcrops.csv removed: no stale row
         new["objects"].pop("outcrops", None)
+    if "grounding" in report:
+        new["grounding"] = report["grounding"]
     if "guardrails" in report:
         new["roads"] = {**(full.get("roads") or {}), "guardrails": report["guardrails"]}
     if new != full:

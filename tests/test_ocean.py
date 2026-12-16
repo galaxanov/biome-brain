@@ -174,7 +174,7 @@ def test_world_gets_a_shore_simulation_and_a_shore_map():
     assert "api.BuildShoreMap();" in api and "class BB_OceanProbe : NetApiHandler" in api
     ps = _read(TOOLS, "Build-EnfusionMap.ps1")
     # after the last settle and save: the shore map is made from the saved world
-    assert ps.rindex("Call BB_Settle") < ps.index("Call BB_BuildShoreMap")
+    assert ps.rindex("\nSettle-Objects") < ps.index("Call BB_BuildShoreMap")
 
 
 @pytest.mark.skipif(not shutil.which("powershell"), reason="needs Windows PowerShell")

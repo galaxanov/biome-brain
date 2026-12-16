@@ -518,13 +518,13 @@ output:
   # canopy above no fence stands under trees over 5 m. Options
   # (roadfence.DEFAULTS): roads (OSM classes), min_share, min_confirmed_m,
   # max_offset_m (for an 8 m road), offset_tol_m, min_piece_m, ...
-  # outcrops: groups of the game's granite rocks on the headlands above and at
-  # the foot of the sea bluffs and the ends of beaches (outcrops.py), in
-  # objects/outcrops.csv, seated on the slope. Entities, held by the server
-  # and every client: at most 1,500 per map (`max` lowers it). On the 5 km
-  # test window: 449 on the Point Sur rock, 414 at the shore. Off until a
-  # Workbench and server measurement of the entity cost exists.
+  # outcrops: rocks of the game's granite models in the colour of the cliffs
+  # (outcrops.py): buttresses on the sea cliffs, boulders at their foot and at
+  # the beach ends, rocks in the surf, groups on the Point Sur headland; in
+  # objects/outcrops.csv. Entities, held by the server and every client, no
+  # cap (`max: N` sets one): 1,827 on the 5 km test window, 1,048 on the 2.5 km
+  # window at Bixby.
   objects:
     enabled: false
     roadside_fences: {enabled: true}
-    outcrops: {enabled: false}
+    outcrops: {enabled: true}

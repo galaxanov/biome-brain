@@ -1,6 +1,6 @@
 MatPBR2Layers {
  SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
- Color 0.66 0.55 0.42 1
+ Color 0.43 0.38 0.32 1
  RoughnessScale 1.1
  MetalnessScale 0
  BCRMap "{808840ED6C676545}Assets/Rocks/Granite/Data/Granite_04_BCR.edds"

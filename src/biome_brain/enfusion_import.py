@@ -114,7 +114,7 @@ def _present(bundle_dir: str):
                   else "objects/guardrails.csv (--roads; main roads with a drop beside them)"))
     if has("objects/outcrops.csv"):
         oc = (j.get("objects") or {}).get("outcrops") or {}
-        items.append(("Granite outcrops", True,
+        items.append(("Coast rocks", True,
                       f"objects/outcrops.csv ({oc.get('pieces', '?')} static rocks)"))
     if has("objects/canyon.csv"):
         n = ((j.get("tree_budget") or {}).get("canyons") or {}).get("pieces", "?")

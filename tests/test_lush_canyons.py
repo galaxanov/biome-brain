@@ -393,7 +393,7 @@ def test_rows_are_grouped_in_blocks_a_tile_can_skip():
     src = open(PLUGIN, encoding="utf-8").read()
     assert 'line.StartsWith("#block ")' in src and '"canyon"' in src
     assert 'kind == "handplaced" || kind == "canyon"' in src
-    assert "StartsWith(HAND_PREFIX) || src.GetName().StartsWith(CANYON_PREFIX)" in src
+    assert "return HandOffset(name) > 0;" in src        # a log over a creek keeps its height
 
 
 def test_every_model_is_the_games_own_and_every_table_names_one():

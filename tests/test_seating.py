@@ -48,7 +48,7 @@ def test_the_seated_boulders_keep_their_sink_in_the_csv(tmp_path):
     rows = _read_csv(tmp_path / "objects" / "rocks.csv")
     assert [r["prefab"] for r in rows] == ["PLACEHOLDER_ROCK_A", "{X}Prefabs/a_stair.et"]
     assert rows[0]["dy"] == pytest.approx(-0.3, abs=0.02) and rows[1]["dy"] == 0
-    assert rows[0]["y"] == pytest.approx(18.0 + rows[0]["dy"], abs=0.02)
+    assert rows[0]["y"] == pytest.approx(18.4 + rows[0]["dy"], abs=0.02)     # the terrain vertex at x = 20
 
 
 def test_no_tree_area_on_the_open_beach_sand(tmp_path):

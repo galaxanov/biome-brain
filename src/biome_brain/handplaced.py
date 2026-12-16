@@ -728,6 +728,7 @@ def prune_bundle_rows(objects_dir, area, clear=None) -> dict:
     close: TREE_CLEAR_M, CLEAR_M) are removed; nothing comes back here (the
     trees step and a features export write these files whole again).
     Returns {csv name: rows removed}."""
+    from .brush import crown_radius
     from .objects import write_object_csv
     clear = load_clearance(objects_dir, area) if clear is None else clear
     out = {}
@@ -739,6 +740,12 @@ def prune_bundle_rows(objects_dir, area, clear=None) -> dict:
             continue
         rows = _read_csv(path)
         kept, gone = clear.keep(rows, area, margin)
+        # the wide brush mounds also keep most of their crown off it
+        left, bottom = area.bounds[:2]
+        n = len(kept)
+        kept = [r for r in kept if not (w := crown_radius(r["prefab"], r["scale"]))
+                or not clear.hits(r["x"] + left, r["z"] + bottom, margin + w)]
+        gone += n - len(kept)
         if gone:
             write_object_csv(kept, path)
             out[name] = gone
