@@ -27,27 +27,34 @@ REDWOOD = {"bark": f"BB_Redwood_Bark_01_{G}30", "leaf": f"BB_Redwood_Spray_01_{G
            "hull": "BB_Trunk_0E8D10D017A0FF0D"}
 ALDER = {"bark": f"BB_Alder_Bark_01_{G}34", "leaf": f"BB_Alder_Leaf_01_{G}35", "far": f"BB_Alder_Far_01_{G}36",
          "hull": "BB_Trunk_4B22746945A2EF7C"}
+# each tree's own child of the leaf material, with the shade inside its crown (write_resources.py SHADED)
+SHADED = {**{f: f"BB_Redwood_{f}m_Crown_01_{G}{n}" for f, n in (("15", 37), ("34", 38), ("40", 39), ("55", "3A"))},
+          **{f: f"BB_Alder_Crown_01_{f}_{G}{n}" for f, n in (("A", "3B"), ("C", "3C"), ("D", "3D"))}}
 FERN = {"leaf": f"BB_SwordFern_Frond_01_{G}33"}
 
 
 def WIND(w, mat):
     """The vertex colour of a point with the weights w (trunk bend, branch, leaf edge).
-    Seen in the game at 4.6 m/s (16 Dec 2026, assets/plants/windtest): red swings the
-    leaf cards; green, blue and alpha do nothing; bark MULTIPLIES its colour by red,
-    green and blue, so it must be white. A trunk that bends was not seen."""
+    Seen in the game at 4.6 and 12 m/s (16 Dec 2026, assets/plants/windtest): red swings
+    the leaf cards; green, blue and alpha do nothing; trunks bend with height by
+    themselves; bark MULTIPLIES its colour by red, green and blue, so it must be white."""
     if mat == "bark":
         return 1, 1, 1, 1
     return (LEAF_SWING * w[2] if mat == "leaf" else 0), 0, 0, 1        # still at the twig, most at the tip
 
 
-LEAF_SWING = .5         # 1 swings clearly more than the stock spruce
+LEAF_SWING = .5         # as lively as the stock spruce at 12 m/s; 1 is clearly more
 FAR_CELL = {"redwood_far": (256, 1024), "alder_far": (512, 512)}       # of a 2048 x 2048 sheet
 
 REDWOOD_CELLS = {"15": (0, 1, 2), "40": (3, 4, 5), "55": (6, 7, 8), "34": (10, 11, 12)}
 
 
 def cells(work, name):
-    with open(os.path.join(work, f"{name}_cells.json")) as f:
+    """Where each spray lies on its sheet and how its card is cut. The redwoods keep the
+    cut they were tested in the game with (redwood_outline.json), a little inside the
+    sprays; delete that file to cut them to the sheet again."""
+    fixed = os.path.join(HERE, f"{name}_outline.json")
+    with open(fixed if os.path.exists(fixed) else os.path.join(work, f"{name}_cells.json")) as f:
         return json.load(f)
 
 
@@ -55,14 +62,14 @@ def trees(work):
     c = cells(work, "redwood")
     for i, form in enumerate(redwood.FORMS):
         t = redwood.Redwood(form)
-        yield dict(name=redwood.NAMES[form], folder="Redwood_01", mats=REDWOOD, sheet="redwood", bark="bark_tilia_cordata", tint=(.95, .50, .48),
+        yield dict(name=redwood.NAMES[form], folder="Redwood_01", mats={**REDWOOD, "leaf": SHADED[form]}, sheet="redwood", bark="bark_tilia_cordata", tint=(.95, .50, .48),
                    flat=(.093, .050, .032), h=t.h, half=t.p["r"] * 1.3, far=[(256 * (k % 8), 1024 * (k // 8)) for k in REDWOOD_CELLS[form]],
                    top=(256, 1024 + 256 * i, 256), atlas="redwood_far", build=lambda lod, t=t: t.build(lod, c), lods=redwood.LODS,
                    collider=t.collider, usage="TreeFireView")
     c = cells(work, "alder")
     for i, form in enumerate(alder.FORMS):
         t = alder.Alder(form)
-        yield dict(name=alder.NAMES[form], folder="Alder_01", mats=ALDER, sheet="alder", bark="bark_carpinus_betulus", tint=(.92, .95, 1.0),
+        yield dict(name=alder.NAMES[form], folder="Alder_01", mats={**ALDER, "leaf": SHADED.get(form, ALDER["leaf"])}, sheet="alder", bark="bark_carpinus_betulus", tint=(.92, .95, 1.0),
                    flat=(.108, .105, .081), h=t.h, half=t.half, far=[(512 * k, 512 * i) for k in range(3)], top=(1536, 512 * i, 512),
                    atlas="alder_far", build=lambda lod, t=t: t.build(lod, c), lods=alder.LODS, collider=t.collider, usage="TreeFireView")
     c = cells(work, "fern")

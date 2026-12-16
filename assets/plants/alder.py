@@ -13,10 +13,10 @@ import plantkit as pk
 TAU = math.tau
 FORMS = {
     # trunks: compass of the lean (radians), lean at the foot and at the top (degrees from upright), length, radius
-    "A": dict(trunks=[(.2, 17, 5, 15.0, .21), (2.2, 11, 4, 15.6, .18), (4.1, 23, 9, 13.6, .16)], clear=.45, limbs=12, reach=3.4, seed=21),
-    "B": dict(trunks=[(0.0, 38, 78, 14.0, .21), (2.9, 14, 6, 11.5, .16)], clear=.42, limbs=14, reach=3.1, seed=33),
-    "C": dict(trunks=[(1.0, 9, 3, 18.0, .235), (3.7, 14, 5, 16.6, .195)], clear=.50, limbs=15, reach=3.6, seed=45),
-    "D": dict(trunks=[(0.5, 4, 2, 20.0, .23)], clear=.56, limbs=24, reach=3.7, seed=57),
+    "A": dict(trunks=[(.2, 17, 5, 15.0, .21), (2.2, 11, 4, 15.6, .18), (4.1, 23, 9, 13.6, .16)], clear=.45, limbs=15, reach=3.4, seed=21),
+    "B": dict(trunks=[(0.0, 38, 78, 14.0, .21), (2.9, 14, 6, 11.5, .16)], clear=.42, limbs=17, reach=3.1, seed=33),
+    "C": dict(trunks=[(1.0, 9, 3, 18.0, .235), (3.7, 14, 5, 16.6, .195)], clear=.50, limbs=19, reach=3.6, seed=45),
+    "D": dict(trunks=[(0.5, 4, 2, 20.0, .23)], clear=.56, limbs=28, reach=3.7, seed=57),
 }
 NAMES = {k: f"BB_Alder_01_{k}" for k in FORMS}
 LODS = 4
@@ -78,17 +78,19 @@ class Alder:
             pts = [root + out * ln * k / 3 + side * bow * math.sin(k) + np.array((0, 0, -.10 * ln * (k / 3) ** 2)) for k in range(4)]
             limb = dict(p=pts, r=min(.012 + .015 * ln, self.radius(t, s) * .7), rank=r.random(), len=ln)
             self.limbs.append(limb)
-            for k in range(4):                  # the twigs that carry the leaves
-                u = .34 + .60 * (k + r.uniform(.2, .8)) / 4
+            for k in range(5):                  # the twigs that carry the leaves
+                u = .22 + .74 * (k + r.uniform(.2, .8)) / 5
                 q, dd = self.on(pts, u)
                 sd = 1 if k % 2 else -1
                 a = pk.unit(dd + side * sd * r.uniform(.6, 1.1) + np.array((0, 0, r.uniform(-.05, .35))))
                 tl = ln * r.uniform(.28, .42)
                 tip = q + a * tl
                 self.twigs.append(dict(p=[q, tip], r=.011, rank=r.random()))
-                for j in range(2 if k % 2 else 3):
+                for j in range(4):
                     self.spray(q + a * tl * r.uniform(.35, .95), a + side * r.uniform(-.7, .7), x)
             self.spray(pts[3] - out * .25, out, x, .25)
+            for j in range(5):                  # the middle of the crown, between the limbs
+                self.spray(self.on(pts, r.uniform(.12, .6))[0], out * .4 + np.array((r.gauss(0, .6), r.gauss(0, .6), r.gauss(.1, .5))), x)
             self.spray(self.on(pts, r.uniform(.5, .8))[0], out + side * r.uniform(-.8, .8), x)
         tip, d = t["p"][-1], self.on(t["p"], .99)[1]
         for k in range(4):
@@ -97,9 +99,9 @@ class Alder:
 
     def spray(self, p, d, x, rank=None):
         r = self.r
-        d = pk.unit(np.array((d[0], d[1], d[2] * .6 + r.uniform(-.38, .32))))        # nearly level: a ceiling
-        self.sprays.append(dict(p=p, d=d, len=r.uniform(1.25, 1.85), cell=r.choice(("full_a", "full_b", "full_a", "full_b", "thin", "cones")),
-                                rank=r.random() if rank is None else rank * r.random(), droop=r.uniform(.1, .5), roll=r.gauss(0, .8)))
+        d = pk.unit(np.array((d[0], d[1], d[2] * .6 + r.uniform(-.75, .60))))       # every way, or the crown falls into level fans
+        self.sprays.append(dict(p=p, d=d, len=r.uniform(1.15, 1.75), cell=r.choice(("full_a", "full_b", "full_a", "full_b", "thin", "cones")),
+                                rank=r.random() if rank is None else rank * r.random(), droop=r.uniform(.1, .5), roll=r.uniform(-1.35, 1.35)))
 
     def wind(self, z, branch=0.0, leaf=0.0):
         return (max(0.0, z / self.h) ** 1.5, branch, leaf)
@@ -125,7 +127,7 @@ class Alder:
         if lod == 0:
             for b in self.twigs:
                 pk.tube(m, b["p"], [b["r"], .004], [3, 3], "bark", [self.wind(q[2], 1) for q in b["p"]], tile=(1, 1), around=1)
-        share, grow, segs = [(1, 1, 2), (.60, 1.25, 1), (.32, 1.65, 1), (.15, 2.2, 1)][lod]
+        share, grow, segs = [(1, 1, 1), (.72, 1.15, 1), (.34, 1.6, 1), (.14, 2.3, 1)][lod]
         for s in self.sprays:
             if s["rank"] > share:
                 continue
@@ -139,7 +141,7 @@ class Alder:
                 return o * .75 + np.array((0, 0, .55))
             ln = s["len"] * grow
             pk.card(m, s["p"], d, side, ln, ln, cells[s["cell"]], "leaf", lambda t: self.wind(z, 1, t), normal,
-                    segs=segs, fold=.22, droop=s["droop"], half=lod >= 2)
+                    segs=segs, fold=.22, droop=s["droop"], half=lod >= 1 or s["rank"] > .5)
         return m
 
     def collider(self):

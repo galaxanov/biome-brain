@@ -7,9 +7,9 @@ MetaFileClass {
      SourceMaterial "BB_Alder_Bark_01_B1B5B7A1C0DE0634"
      AssignedMaterial "{B1B5B7A1C0DE0634}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Bark_01.emat"
     }
-    MaterialAssignClass "{091C956A63DD9AEB}" {
-     SourceMaterial "BB_Alder_Leaf_01_B1B5B7A1C0DE0635"
-     AssignedMaterial "{B1B5B7A1C0DE0635}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Leaf_01.emat"
+    MaterialAssignClass "{787140A78D6C52E7}" {
+     SourceMaterial "BB_Alder_Crown_01_D_B1B5B7A1C0DE063D"
+     AssignedMaterial "{B1B5B7A1C0DE063D}Assets/Vegetation/BiomeBrain/Alder_01/Data/BB_Alder_Crown_01_D.emat"
     }
     MaterialAssignClass "{2867E5B0A1D643C2}" {
      SourceMaterial "BB_Alder_Far_01_B1B5B7A1C0DE0636"
