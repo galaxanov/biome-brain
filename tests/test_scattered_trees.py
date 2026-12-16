@@ -1125,3 +1125,27 @@ def test_no_rowan_anywhere():
              for f in glob.glob(os.path.join(root, pat), recursive=True) if not f.endswith("model_feet.py")]
     assert len(files) > 50
     assert [f for f in files if "sorbus" in open(f, encoding="utf-8").read().lower()] == []
+
+
+def test_no_forest_area_reaches_into_a_house(tmp_path):
+    """The generators know no houses: the building outlines that got a model, the
+    structures placed by hand and their door spaces are cut out of the areas."""
+    bundle, _ = _bundle(tmp_path, groves=False)
+    E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS)
+    wood = max((a for a in _areas(bundle) if a[0] != "scrub"), key=lambda a: a[3].area)[3]
+    c = wood.representative_point()
+    def at(p, dx=0):
+        return box(p.x + dx - 5, p.y - 4, p.x + dx + 5, p.y + 4)
+    from shapely import affinity
+    grid = lambda g: affinity.translate(g, BOUNDS[0], BOUNDS[1])          # noqa: E731
+    house, empty, hand, door = at(c), at(c, 30), at(c, -30), at(c, -42)
+    gpd.GeoDataFrame({"placed": [True, False]}, geometry=[grid(house), grid(empty)], crs=CRS).to_file(
+        os.path.join(bundle, "objects", "buildings.geojson"), driver="GeoJSON")
+    gpd.GeoDataFrame({"structure": [True, False], "door": [False, True]}, geometry=[grid(hand), grid(door)],
+                     crs=CRS).to_file(os.path.join(bundle, "objects", "handplaced.geojson"), driver="GeoJSON")
+    E.write_bundle_vegetation_outlines(bundle, crs=CRS, bounds=BOUNDS)
+    import shapely
+    now = shapely.union_all([a[3] for a in _areas(bundle)])
+    assert now.distance(house) > 2 and now.distance(hand) > 2
+    assert now.intersection(door).area < 0.5
+    assert now.intersection(empty).area == pytest.approx(wood.intersection(empty).area, abs=1)

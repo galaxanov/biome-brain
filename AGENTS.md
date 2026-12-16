@@ -284,7 +284,8 @@ All commands are `biome-brain <cmd>` (entry point `biome_brain.cli:main`). Add
    `redwood` area's whole roof of 6 m or more gets trees as tall as the roof
    there (`crownfill.py`, rows of `objects/trees.csv`, 0.27 of their height
    apart: spruce from 18 m, hornbeam under 10 m, half and half between), as its
-   generator alone hides a third of the ground. No rowan is planted anywhere:
+   generator alone hides a third of the ground. Forest areas keep 3 m off every building and hand-placed
+   structure and out of the door spaces (`enfusion.house_ground`). No rowan is planted anywhere:
    its red berries fit no tree of this coast. The plugin does not raise a density over 1,
    and for redwood it would not help (the generator keeps 5 m round its tall
    spruces). What is missing in `redwood` and `mixed` areas stands on the

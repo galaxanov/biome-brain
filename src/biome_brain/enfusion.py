@@ -1173,6 +1173,8 @@ FOREST_TREES_PER_KM2_MAX = 6_000.0
 # generator fills one outline, holes and all). Village: 793 -> ~95.
 VEG_MIN_AREA_M2 = 1000.0
 VEG_MIN_CLEARING_M2 = 500.0
+# How far a forest area keeps off a building (handplaced.TREE_CLEAR_M: the crown).
+HOUSE_CLEAR_M = 3.0
 # A patch of one tree type under this size that touches a larger patch of
 # another tree type is planted by that neighbour's generator instead: a 1 ha
 # coniferous sliver inside mixed forest becomes mixed. Village: 58 -> 38 tree
@@ -1711,6 +1713,32 @@ def _count_rows(csv_path: str) -> int:
         return sum(1 for line in f if line.startswith('"'))
 
 
+def house_ground(bundle_dir: str, crs, bounds):
+    """The ground of the bundle's buildings, in local metres; None without any:
+    the outlines that got a model (objects/buildings.geojson) and the structures
+    placed by hand (handplaced.geojson), each with the HOUSE_CLEAR_M a lone tree
+    keeps, and the spaces before hand-placed doors. Cut out of every forest area
+    like the roads: the generators know no houses, and at Bixby Creek a hornbeam
+    grew through the stone terrace of a canyon house."""
+    import geopandas as gpd
+    import shapely
+    from shapely import affinity
+    parts = []
+    for name, col in (("buildings.geojson", "placed"), ("handplaced.geojson", "structure"),
+                      ("handplaced.geojson", "door")):
+        path = os.path.join(bundle_dir, "objects", name)
+        if not os.path.exists(path):
+            continue
+        g = gpd.read_file(path)
+        if not len(g) or col not in g.columns:
+            continue
+        g = (g.set_crs(4326) if g.crs is None else g).to_crs(crs)
+        on = g[col].fillna(False).astype(bool)
+        parts += [p if col == "door" else p.buffer(HOUSE_CLEAR_M, quad_segs=2)
+                  for p in g.geometry[on] if p is not None and not p.is_empty]
+    return affinity.translate(shapely.unary_union(parts), -bounds[0], -bounds[1]) if parts else None
+
+
 def open_sand(bundle_dir: str, bounds):
     """The beach sand the ground paint shows (sand, wet sand) and SAND_CLEAR_M
     round it, in local metres; None without any. No tree stands there: the
@@ -1862,10 +1890,14 @@ def write_bundle_vegetation_outlines(bundle_dir: str, crs=None, bounds=None, *,
         if budget > 0:                    # 0 scattered trees: no groves either
             groves = canopy_mask(canopy, bounds, CELL_M)
             groves &= bundle_trees.grove_ground(ground, area, groves.shape, CELL_M)
+    cuts = road_corridors(os.path.join(bundle_dir, "roads.layer"))
+    houses = house_ground(bundle_dir, crs, bounds)
+    if houses is not None:
+        cuts = houses if cuts is None else cuts.union(houses)
     blocks = forest_blocks(veg, crs, bounds, fg_prefabs=_fg_prefabs(mapping),
                            clear=river,
                            riparian=riparian_strip(layer, veg.to_crs(crs), bounds),
-                           roads=road_corridors(os.path.join(bundle_dir, "roads.layer")),
+                           roads=cuts,
                            groves=groves,
                            low=low_canopy(canopy, bounds, CELL_M) if lidar else None)
     del veg, groves
