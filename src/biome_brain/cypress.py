@@ -8,7 +8,7 @@ nothing, so the rows came out as scattered broad-leaved trees over sage ground.
 Where they stand (find): the crown tops the lidar sees (TREE_M or taller) within
 SEA_M of the sea and under UP_M, whose crown is dark in the satellite photo
 (DARK) and hardly greener than it is red (GREEN): willow, alder, oak and bay are
-lighter or greener. No top within BRIDGE_M of a bridge counts: its deck is a
+lighter or greener, and a crown over TOP_M is a eucalyptus or a redwood. No top within BRIDGE_M of a bridge counts: its deck is a
 "crown" over its own shadow. One dark top proves nothing (a shadow, a wet rock), so the
 tops within VOTE_M of each other vote: a top is a cypress when the share VOTE of
 them is dark, and a stand has MIN_TREES or more, one of them of TALL_M. Mapped
@@ -44,11 +44,12 @@ SEA_M = 350.0
 UP_M = 90.0
 TREE_M = 6.0
 TALL_M = 9.0
+TOP_M = 30.0           # no cypress of this coast is taller: eucalyptus and redwood are
 DARK = 72.0            # brightness of a crown in the photo (0-255)
 GREEN = 18.0           # green less red
 CROWN_M = 2.0          # the colour is the middle one of 5 x 5 places this far round the top
 VOTE_M, VOTE = 20.0, 0.5
-MIN_TREES = 4
+MIN_TREES = 3
 LINK_M = 25.0
 GAP, GAP_MIN_M = 0.3, 4.0
 BRIDGE_M = 20.0
@@ -217,7 +218,8 @@ def find(bundle: str, area, canopy: str, s: dict) -> list:
     photo, to_px = photo_at(bundle, area, x + left, z + bottom, CROWN_M)
     if photo is None or not len(x):
         return []
-    ok = stands(x, z, h, is_dark(crown_colour(photo, to_px, x + left, z + bottom), s["dark"]))
+    dark = is_dark(crown_colour(photo, to_px, x + left, z + bottom), s["dark"]) & (h <= TOP_M)
+    ok = stands(x, z, h, dark) & (h <= TOP_M)
     order = np.lexsort((x[ok], -z[ok]))
     return [(round(float(a), 2), round(float(b), 2), round(float(t), 1))
             for a, b, t in zip(x[ok][order], z[ok][order], h[ok][order])]

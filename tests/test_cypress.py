@@ -106,6 +106,12 @@ def test_a_bridge_and_its_shadow_are_no_trees(tmp_path, monkeypatch):
         assert (_near(_find(*b), ROW) == 0) == bridge
 
 
+def test_a_eucalyptus_grove_is_too_tall(tmp_path, monkeypatch):
+    b = _bundle(tmp_path)
+    monkeypatch.setattr(C, "TOP_M", 15.0)                # the row is 16 m tall
+    assert _near(_find(*b), ROW) == 0
+
+
 def test_a_pool_is_not_the_sea(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "SEA_MIN_M2", 200_000.0)
     assert _find(*_bundle(tmp_path)) == []
