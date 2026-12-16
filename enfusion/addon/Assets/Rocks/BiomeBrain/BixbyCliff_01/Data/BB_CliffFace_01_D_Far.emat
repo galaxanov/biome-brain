@@ -3,6 +3,5 @@ MatPBRBasic {
  RoughnessScale 1
  MetalnessScale 0
  BCRMap "{120BFF21129B5C19}Assets/Rocks/BiomeBrain/BixbyCliff_01/Data/BB_CliffFace_01_D_Far_BCR.edds"
- UVSrcBCRMap "UV set 2"
  SurfaceProperties "{D745FD8FC67DB26A}Common/Materials/Game/stone.gamemat"
 }

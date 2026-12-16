@@ -334,6 +334,13 @@ def apart(p, n, part, a, b, cell=0.04):
     return out
 
 
+def own_maps_only(me):
+    """The last level's plain material reads the first texture set only: the piece's own map goes there."""
+    uv = np.empty(len(me.loops) * 2, "float32")
+    me.uv_layers[1].data.foreach_get("uv", uv)
+    me.uv_layers[0].data.foreach_set("uv", uv)
+
+
 def unwrap(me):
     """Two texture sets: UVMap1 tiled; UVMap2, the piece's own maps: its parts
     beside each other, each seen straight on, upright and at one scale.
@@ -473,7 +480,10 @@ def build(name, out, quick=False):
     for lod, want in enumerate(numbers):
         m = low.copy() if lod == 0 else reduced(prev, want, f"{name}_LOD{lod}")
         m.name = f"{name}_LOD{lod}"
-        tiled(m)
+        if lod < len(numbers) - 1:
+            tiled(m)
+        else:
+            own_maps_only(m)
         m.materials.clear()
         MATS.update({name: near, name + "_far": far})
         m.materials.append(material(name + ("_far" if lod == len(numbers) - 1 else "")))
