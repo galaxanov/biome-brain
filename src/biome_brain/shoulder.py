@@ -263,6 +263,12 @@ def shoulder_mask(bundle: str, area, settings: dict, bed: np.ndarray,
             rep["pullout_m"] += int((laid >= 5.0).sum()) * STEP_M
     if polys:
         out |= rio.rasterize_mask(polys, area)
+        if dem is not None:                      # a cell on the foot of a bank is the bank's
+            r, c = np.nonzero(out & ~bed)
+            at = lambda dr, dc: dem[np.clip(r + dr, 0, area.rows - 1), np.clip(c + dc, 0, area.cols - 1)]
+            rise = np.hypot(at(1, 0) - at(-1, 0), at(0, 1) - at(0, -1)) / (2.0 * area.cell_m)
+            steep = rise > MAX_SLOPE
+            out[r[steep], c[steep]] = False
         out |= bed & rio.rasterize_mask(beds, area)
     if report is not None:
         report["shoulder"] = {k: int(round(v)) for k, v in rep.items()}

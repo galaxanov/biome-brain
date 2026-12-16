@@ -150,6 +150,9 @@ def test_the_gravel_ends_where_the_ground_falls_away(tmp_path):
     _edges(bundle, area)
     m = _mask(bundle, area, S.SHOULDER)
     assert m is not None and not m[ROAD // 2 + 6:].any()
+    with rasterio.open(f"{bundle}/heightmap.tif") as ds:         # and none lies on the foot of a bank
+        slope = np.hypot(*np.gradient(ds.read(1), CELL))
+    assert not (m & ~_mask(bundle, area, "road_bed") & (slope > S.MAX_SLOPE)).any()
 
 
 def test_the_verge_starts_beyond_the_gravel(tmp_path):
