@@ -566,7 +566,12 @@ output:
   # objects/outcrops.csv. Entities, held by the server and every client, no
   # cap (`max: N` sets one): 1,827 on the 5 km test window, 1,048 on the 2.5 km
   # window at Bixby.
+  # fence_model wire: every fence, mapped or found in the imagery, is Biome
+  # Brain's own ranch fence (wirefence.py): wooden posts, some of steel, and
+  # four barbed wires, braced where a line ends. Left out, or stock: the game's
+  # pole fences.
   objects:
     enabled: false
+    fence_model: wire
     roadside_fences: {enabled: true}
     outcrops: {enabled: true}

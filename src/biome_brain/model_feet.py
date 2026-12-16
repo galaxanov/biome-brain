@@ -4,7 +4,8 @@ BB_ModelFeet.c, by the Workbench plugin. Do not edit by hand.
 
 resource: (kind, height over the pivot m, (from, to), feet, doors)
   from, to: where a piece of a fence, wall or rail starts and ends on the
-        model's X, or a log on its Z (the two places its ends meet the ground)
+        model's X, or a log on its Z (the two places its ends meet the ground);
+        a third number is the slope a piece of our own fence is made for
   feet: (x, z, y) in model metres: the outer edge of what reaches the ground,
         and the lowest point of the mesh there (a foundation, a post's end, a root)
   doors: (x, z, sill y) of a building's outside doors: where one stands
@@ -1067,6 +1068,82 @@ FEET = {
     "{B1B5B7A1C0DE00A3}Prefabs/Rocks/BiomeBrain/ShoreRocks/BB_TanBoulder_03.et":
         ("rock", 1.34, (-1.36, 1.28),
          ((-0.19, 1.73, -0.43), (0.1, 1.37, -0.59), (0.31, 1.08, -0.65), (0.6, 0.65, -0.67), (0.75, 0.22, -0.65), (0.82, -0.36, -0.5), (0.53, -0.79, -0.51), (0.31, -0.94, -0.51), (0.1, -0.94, -0.52), (-0.55, -0.72, -0.47), (-0.84, -0.36, -0.45), (-0.99, -0.07, -0.45), (-0.99, 0.22, -0.45), (-0.99, 0.79, -0.36), (-0.7, 1.73, -0.38), (-0.63, 1.8, -0.37),),
+         ()),
+    "{B1B5FE4CE0000100}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A.et":
+        ("fence", 1.2, (0, 8, 0),
+         ((0, 0, -0.6), (4, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE0000101}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_B.et":
+        ("fence", 1.2, (0, 8, 0),
+         ((0, 0, -0.6), (4, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE0000102}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A_U15.et":
+        ("fence", 1.2, (0, 7.91, 0.15),
+         ((0, 0, -0.6), (3.96, 0, -0.01),),
+         ()),
+    "{B1B5FE4CE0000103}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_B_U15.et":
+        ("fence", 1.2, (0, 7.91, 0.15),
+         ((0, 0, -0.6), (3.96, 0, -0.01),),
+         ()),
+    "{B1B5FE4CE0000104}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A_D15.et":
+        ("fence", 1.2, (0, 7.91, -0.15),
+         ((0, 0, -0.6), (3.96, 0, -1.19),),
+         ()),
+    "{B1B5FE4CE0000105}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_B_D15.et":
+        ("fence", 1.2, (0, 7.91, -0.15),
+         ((0, 0, -0.6), (3.96, 0, -1.19),),
+         ()),
+    "{B1B5FE4CE0000106}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A_U30.et":
+        ("fence", 1.2, (0, 7.66, 0.3),
+         ((0, 0, -0.6), (3.83, 0, 0.55),),
+         ()),
+    "{B1B5FE4CE0000107}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A_D30.et":
+        ("fence", 1.2, (0, 7.66, -0.3),
+         ((0, 0, -0.6), (3.83, 0, -1.75),),
+         ()),
+    "{B1B5FE4CE0000108}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A_U45.et":
+        ("fence", 1.2, (0, 7.29, 0.45),
+         ((0, 0, -0.6), (3.65, 0, 1.04),),
+         ()),
+    "{B1B5FE4CE0000109}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_8m_A_D45.et":
+        ("fence", 1.2, (0, 7.29, -0.45),
+         ((0, 0, -0.6), (3.65, 0, -2.24),),
+         ()),
+    "{B1B5FE4CE000010A}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A.et":
+        ("fence", 1.2, (0, 4, 0),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE000010B}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_U15.et":
+        ("fence", 1.2, (0, 3.96, 0.15),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE000010C}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_D15.et":
+        ("fence", 1.2, (0, 3.96, -0.15),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE000010D}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_U30.et":
+        ("fence", 1.2, (0, 3.83, 0.3),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE000010E}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_D30.et":
+        ("fence", 1.2, (0, 3.83, -0.3),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE000010F}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_U45.et":
+        ("fence", 1.2, (0, 3.65, 0.45),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE0000110}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_4m_A_D45.et":
+        ("fence", 1.2, (0, 3.65, -0.45),
+         ((0, 0, -0.6),),
+         ()),
+    "{B1B5FE4CE0000111}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_End.et":
+        ("pole", 1.35, (-0.09, 0.09),
+         ((0, 0, -0.9),),
+         ()),
+    "{B1B5FE4CE0000112}Prefabs/Structures/Walls/BiomeBrain/WireFence_01/BB_WireFence_01_Brace.et":
+        ("fence", 1.35, (0, 2.4, 0),
+         ((0, 0, -0.9), (2.4, 0, -0.9),),
          ()),
     "{B20A80CD8C03BB6C}Prefabs/Vegetation/Tree/t_pinus_sylvestris/T_Pinus_sylvestris_02_2fw.et":
         ("tree", 14.57, (-8.6, 4.46),

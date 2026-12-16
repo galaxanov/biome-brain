@@ -67,6 +67,7 @@ class Kind(NamedTuple):
 KINDS = {
     "building": Kind("", 0.0, 1.0, 6.0),
     "piece": Kind("x", 40.0, 0.5, 0.6),
+    "fence": Kind("x", 25.0, 0.5, 0.6),   # a piece made for a slope (wirefence.py): tilts by the rest
     "pole": Kind("", 0.0, 0.2, 1.0),
     "tree": Kind("", 0.0, 0.12, 1.2),
     "bush": Kind("plane", 20.0, 0.35, 1.0),
@@ -176,7 +177,8 @@ def _points(axes, scale, pts):
 
 def lean(kind, span, feet, ground, x, z, yaw, scale, most_deg=None):
     """(n, 2): how the ground rises along the model's X and Z, as far as the
-    kind leans (or most_deg)."""
+    kind leans (or most_deg). A span with a third number is of a piece whose own
+    line rises that much per metre: it turns only by the difference."""
     k = KINDS[kind]
     out = np.zeros((len(x), 2))
     if not k.lean:
@@ -187,10 +189,12 @@ def lean(kind, span, feet, ground, x, z, yaw, scale, most_deg=None):
         o = _points(flat, scale, np.array([[px, pz, 0.0]]))[:, 0]
         return ground(x + o[:, 0], z + o[:, 2])
     if k.lean in "xz":
-        a, b = span
+        a, b = span[:2]
         run = (b - a) * scale
         axis = 0 if k.lean == "x" else 1
         out[:, axis] = (at(b, 0.0) - at(a, 0.0) if axis == 0 else at(0.0, b) - at(0.0, a)) / run
+        if len(span) > 2:
+            out[:, axis] = (out[:, axis] - span[2]) / (1 + out[:, axis] * span[2])
     else:
         half = np.maximum(np.abs(feet[:, :2]).max(0), 0.2)
         for axis, h in enumerate(half):

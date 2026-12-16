@@ -51,7 +51,7 @@ import math
 import os
 import re
 
-from . import prefab_sizes, stockmodels
+from . import prefab_sizes, stockmodels, wirefence
 
 CSV = "handplaced.csv"                 # objects/: the rows the plugin imports
 GEOJSON = "handplaced.geojson"         # objects/: the footprints
@@ -94,6 +94,9 @@ def _known() -> dict:
     for r, ln in (stockmodels.FENCE_PIECES + stockmodels.ROADSIDE_FENCE_PIECES
                   + stockmodels.WALL_PIECES + stockmodels.GUARDRAIL_PIECES):
         out[r] = ("piece", ln)
+    for name, ln, rise, _look in wirefence.PIECES:
+        out[wirefence.resource(name)] = ("piece", wirefence.ahead(ln, rise))
+    out[wirefence.resource(wirefence.BRACE)] = ("piece", wirefence.BRACE_M)
     return out
 
 

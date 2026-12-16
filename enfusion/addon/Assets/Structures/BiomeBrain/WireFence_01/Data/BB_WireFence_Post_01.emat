@@ -1,0 +1,9 @@
+MatPBRBasic {
+ Color 0.20 0.168 0.132 1
+ NormalPower 1.5
+ RoughnessScale 1.2
+ MetalnessScale 0
+ BCRMap "{12F7DB7333E60620}Assets/_SharedData/Wood/ST_WoodPlain_Rough_01_BCR.edds"
+ NMOMap "{6E8CE1807D694599}Assets/_SharedData/Wood/ST_WoodPlain_Rough_01_NMO.edds"
+ SurfaceProperties "{EA270CE454C419FD}Common/Materials/Game/wood.gamemat"
+}
