@@ -250,6 +250,7 @@ class BB_FeatureImporter
 	{
 		if (!m_Seat)
 			m_Seat = new BB_Seat(m_API);
+		m_Seat.m_fMapSize = m_fMapSize;
 		return m_Seat;
 	}
 

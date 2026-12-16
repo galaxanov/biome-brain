@@ -588,8 +588,9 @@ def run_pipeline(profile: Profile, dem_path: str | None = None,
         tree_budget_report(os.path.join(out_root, profile.name), report)
 
     # the floating check: every object seated on the final heights as the plugin does
-    from .grounding import check_bundle
-    report["grounding"] = check_bundle(bundle, area)
+    from .grounding import check_bundle, clear_buildings
+    cleared = clear_buildings(bundle)
+    report["grounding"] = {**check_bundle(bundle, area), "out_of_houses": cleared}
     import json
     with open(os.path.join(out_root, profile.name, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

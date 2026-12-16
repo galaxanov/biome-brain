@@ -426,8 +426,9 @@ def bundle_full(profile, out_root: str = "out", *, run_objects: bool = True,
     t["forests"] = time.time() - t0
     print(f"  forests: {report['handoff']['vegetation_outlines']} forest areas")
     # the floating check: every object seated on the final heights as the plugin does
-    from .grounding import check_bundle
-    report["grounding"] = check_bundle(out_dir, area)
+    from .grounding import check_bundle, clear_buildings
+    cleared = clear_buildings(out_dir)
+    report["grounding"] = {**check_bundle(out_dir, area), "out_of_houses": cleared}
 
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=str)

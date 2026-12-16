@@ -229,10 +229,15 @@ class BB_Seat
 		s_mModel = new map<string, ref BB_SeatModel>();
 	}
 
+	float m_fMapSize;                // metres, set by BB_Features: for feet beyond the map's edge
+
 	protected float Ground(float x, float z)
 	{
 		float y;
 		if (m_API.TryGetTerrainSurfaceY(x, z, y))
+			return y;
+		// off the map: the height of its edge, as offline (grounding.sampler)
+		if (m_fMapSize > 1 && m_API.TryGetTerrainSurfaceY(Math.Clamp(x, 0.05, m_fMapSize - 0.05), Math.Clamp(z, 0.05, m_fMapSize - 0.05), y))
 			return y;
 		return 0;
 	}

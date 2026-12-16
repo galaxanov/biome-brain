@@ -14,7 +14,7 @@ TerrainMaterial {
  DetailBlendDistance 150
  ClutterConfig "{0D83520847CBC28C}Configs/Clutter/BiomeBrain/BB_c_set_RedwoodFloor_01.conf"
  DebugColor 0.35 0.15 0.1 1
- MiddleColor 0.115 0.07 0.042 1
+ MiddleColor 0.055 0.058 0.03 1
  BCRMiddleMap "{09B8BC62A94C2BC9}Terrains/Common/Surfaces/Data/Dirt_01_Middle_BCR.edds"
  NHOMiddleMap "{2E8FF726AA0A6DDE}Terrains/Common/Surfaces/Data/Dirt_01_Middle_NHO.edds"
  MiddleScaleUV 75

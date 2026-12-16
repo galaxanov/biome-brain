@@ -126,7 +126,11 @@ def test_rock_soil_and_sand_keep_the_photos_brightness_to_each_other():
         t = open(os.path.join(ADDON, "Terrains", "BiomeBrain", f"BB_{n}_01.emat"), encoding="utf-8").read()
         near[n] = _num(t, "Color") * tex[re.search(r" BCRMap .*/(\w+)_BCR", t).group(1)]
         far[n] = _num(t, "MiddleColor") * mid[re.search(r" BCRMiddleMap .*/(\w+)_Middle_BCR", t).group(1)]
-        assert np.allclose(near[n], far[n], rtol=0.06), n          # no colour step with distance
+        if n.endswith("Sand"):      # seen in the game: the far colour is Color x MiddleColor
+            far[n] = far[n] * _num(t, "Color")
+            assert np.allclose(near[n], far[n], rtol=0.06), n      # no colour step with distance
+        else:                       # these two take half their far colour from the satellite map
+            assert np.allclose(near[n], far[n], rtol=0.06), n
     lum = {n: v.mean() for n, v in near.items()}
     assert 0.40 < lum["Rock"] / lum["Sand"] < 0.60                 # the photo: 0.47-0.60
     assert 1.1 < lum["CutBank"] / lum["Rock"] < 1.6
