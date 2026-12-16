@@ -1399,9 +1399,9 @@ class BB_FeatureImporter
 		// starts from hornbeam. Redwood: the tall spruce stand.
 		if (forestType == "mixed")
 			return "{5A5A06188A91D905}Prefabs/WEGenerators/Forest/FG_Forest_Spruce_1/FG_Forest_Spruce_Pine_Mix_50.et";
-		if (forestType == "riparian" || forestType == "low_oak")
+		if (forestType == "riparian" || forestType == "riparian_own" || forestType == "low_oak")
 			return "{1209A690258A7A18}Prefabs/WEGenerators/Forest/FG_Forest_Hornbeam.et";
-		if (forestType == "redwood")
+		if (forestType == "redwood" || forestType == "redwood_own")
 			return "{D7B139B90DE43563}Prefabs/WEGenerators/Forest/FG_Forest_Spruce_1/FG_Forest_Spruce_Tall_Cluster_1.et";
 		return "";
 	}
@@ -1440,6 +1440,30 @@ class BB_FeatureImporter
 		// meets the alders along the river.
 		if (forestType == "redwood")
 			return SwapSpecies(gen, "betula_pendula", Hornbeams());
+		// redwood_own, riparian_own (assets/plants/own_trees.py): the same stands
+		// with Biome Brain's own coast redwoods and alders
+		if (forestType == "redwood_own")
+		{
+			array<string> tall = {
+				"{B1B5B7A1C0DE066A}Prefabs/Vegetation/BiomeBrain/BB_Redwood_34m_01.et",
+				"{B1B5B7A1C0DE0661}Prefabs/Vegetation/BiomeBrain/BB_Redwood_40m_01.et",
+				"{B1B5B7A1C0DE066A}Prefabs/Vegetation/BiomeBrain/BB_Redwood_34m_01.et"};
+			array<string> young = {"{B1B5B7A1C0DE0660}Prefabs/Vegetation/BiomeBrain/BB_Redwood_15m_01.et"};
+			return SwapSpecies(gen, "betula_pendula", Hornbeams())
+				+ SwapOwn(gen, "picea_abies", tall, 2, 9, 0.75, 1.1)
+				+ SwapOwn(gen, "picea_abies", young, 1, 1, 0.6, 1.1);
+		}
+		if (forestType == "riparian_own")
+		{
+			array<string> own = {
+				"{B1B5B7A1C0DE0663}Prefabs/Vegetation/BiomeBrain/BB_Alder_01_A.et",
+				"{B1B5B7A1C0DE0665}Prefabs/Vegetation/BiomeBrain/BB_Alder_01_C.et",
+				"{B1B5B7A1C0DE0666}Prefabs/Vegetation/BiomeBrain/BB_Alder_01_D.et"};
+			array<string> sallows = {
+				"{5D765B912A33A615}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_salix_fragilis_2s.et",
+				"{2A7C3319DE914965}PrefabLibrary/DefaultLibrary/Vegetation/Trees/t_salix_fragilis_3s.et"};
+			return SwapOwn(gen, "carpinus_betulus", own, 1, 9, 0.75, 1.1) + SwapSpecies(gen, "betula_pendula", sallows);
+		}
 		if (forestType == "mixed")
 			return SwapSpecies(gen, "betula_pendula", Hornbeams()) + SwapSpecies(gen, "larix_decidua", SpeciesIn(gen, "pinus_sylvestris"));
 		// Conifer forest on the map where the lidar sees no tall crown: low live
@@ -1468,6 +1492,37 @@ class BB_FeatureImporter
 			return SwapSpecies(gen, "carpinus_betulus", alders) + SwapSpecies(gen, "betula_pendula", willows);
 		}
 		return 0;
+	}
+
+	//! Standing trees of species `fromToken` and of size class minSize to maxSize
+	//! become our own models, which carry no size token, taken in turn. Fallen
+	//! trunks and stumps stay.
+	protected int SwapOwn(IEntitySource gen, string fromToken, array<string> targets, int minSize, int maxSize, float lowest, float highest)
+	{
+		array<BaseContainer> trees = {};
+		array<ref array<ref ContainerIdPathEntry>> paths = {};
+		GeneratorTrees(gen, trees, paths);
+		array<int> idx = {};
+		for (int n = 0; n < trees.Count(); n++)
+		{
+			string prefab, shape;
+			if (!trees[n] || !trees[n].Get("m_Prefab", prefab))
+				continue;
+			string low = prefab;
+			low.ToLower();
+			if (low.IndexOf(fromToken) < 0 || low.IndexOf("fallen") >= 0 || low.IndexOf("stump") >= 0)
+				continue;
+			int size = TreeSize(prefab, shape);
+			if (size >= minSize && size <= maxSize)
+				idx.Insert(n);
+		}
+		for (int m = 0; m < idx.Count(); m++)
+		{
+			m_API.SetVariableValue(gen, paths[idx[m]], "m_Prefab", targets[m % targets.Count()]);
+			m_API.SetVariableValue(gen, paths[idx[m]], "m_fMinScale", lowest.ToString());
+			m_API.SetVariableValue(gen, paths[idx[m]], "m_fMaxScale", highest.ToString());
+		}
+		return idx.Count();
 	}
 
 	//! Size class of a vegetation prefab, from its size token: "t_betula_pendula_2sw"
